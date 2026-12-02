@@ -69,8 +69,8 @@ in that test until they are migrated:
 
 | Layer | Never imports |
 |-------|---------------|
-| `domain` | Any other layer, FastAPI, SQLAlchemy, httpx, the OpenSearch client |
-| `services` | `api`, `infra`, `persistence`, FastAPI, the Docling, PDF, HTTP, graph, search and cryptography libraries, and the filesystem (`os`, `shutil`, `pathlib.Path`, `open()`): services reach them through ports |
+| `domain` | Any other layer, FastAPI, SQLAlchemy, httpx, PyJWT, OpenFeature, the OpenSearch client |
+| `services` | `api`, `infra`, `persistence`, FastAPI, Starlette, PyJWT, OpenFeature, the Docling, PDF, HTTP, graph, search and cryptography libraries, and the filesystem (`os`, `shutil`, `pathlib.Path`, `open()`): services reach them through ports |
 | `api` | `infra`, `persistence` |
 | `mcp_adapter` | `api`, `infra`, `persistence` |
 | `infra` | `api`, `services` |
@@ -85,13 +85,16 @@ in that test until they are migrated:
 
 | Prefix | What it serves |
 |--------|----------------|
+| `/api/auth` | Public OIDC discovery settings (`GET /api/auth/config`) and caller identity (`GET /api/auth/me`) |
+| `/api/fake-oidc` | Local/CI RS256 OIDC provider (`.well-known/openid-configuration`, `/jwks`, `/authorize`, `/token`, `/userinfo`, `/logout`), mounted only when `AUTH_MODE=fake-oidc` |
+| `/api/ofrep/v1/evaluate` | OpenFeature Remote Evaluation Protocol (OFREP v1) flag evaluation (`POST …/flags`, `POST …/flags/{key}`) |
 | `/api/documents` | Documents, their PDF (`/export`, `/preview`, `/pages`), chunks, versions, graph (Neo4j, deprecated), Ask (`POST /api/documents/{id}/reasoning`), and the [analysis editor](analysis-editor.md#api) (`/analysis-editor`, `/analysis-edits/…`) |
 | `/api/analyses` | Analyses: start, import, list (in full or as light `/summaries`), read, rechunk and edit its chunks, delete |
 | `/api/stores` | Ingestion targets (OpenSearch, Neo4j). Deprecated, removed in 0.8.0 |
 | `/api/ingestion` | Sending chunks to stores, when ingestion is on. Deprecated, removed in 0.8.0 |
 | `/api/config` | The reasoning and MCP settings edited in **Settings** (`/reasoning`, `/mcp`) |
 | `/api/mcp` | Read only: what the MCP server published at start (`GET /api/mcp/server`) |
-| `/api/health` | Status, engine, version, and the flags the frontend reads |
+| `/api/health` | Status, engine, version, runtime capabilities, and fallback flag defaults |
 | `/mcp` | The MCP server itself (streamable HTTP), outside `/api`. See [MCP server](mcp-server.md) |
 
 ### An analysis
@@ -123,6 +126,24 @@ An analysis waits in `PENDING` until one of the `MAX_CONCURRENT_ANALYSES` slots 
 
 `api/reasoning.py` calls `services/reasoning_service.py`, which runs [docling-agent](https://github.com/docling-project/docling-agent) through a port (`ReasoningRunner`). The adapter is `infra/docling_agent_reasoning.py`. `domain/trace_builder.py` turns the agent's raw result into the steps shown in the timeline.
 
+### Authentication and multitenancy
+
+`domain/identity.py` defines the caller's immutable `Principal` (`user_id`, `org_id`, `roles`, `email`, `display_name`, `issuer`), resolved through the `TokenVerifier` port according to `AUTH_MODE`:
+
+- `disabled` (default): `DisabledTokenVerifier` (`infra/auth/oidc_verifier.py`) returns `Principal.system_default()` (`org_id="default"`, `user_id="system"`).
+- `fake-oidc`: `FakeOidcProvider` (`infra/auth/fake_oidc.py`) serves an in-memory RS256 OIDC provider at `/api/fake-oidc` (Authorization Code + PKCE `S256` and dev-persona grants), verified end-to-end by `OidcJwksTokenVerifier`.
+- `oidc`: `OidcJwksTokenVerifier` validates RS256/ES256 Bearer JWTs against `OIDC_ISSUER_URL` discovery and cached JWKS.
+
+`ClaimMapper` (`infra/auth/claim_mapper.py`, selected via `OIDC_CLAIM_PRESET=standard|zitadel`) normalizes `"standard"` claims (`sub`, `org_id` / `organization`, `roles` / `groups`) and `"zitadel"` URN claims (`urn:zitadel:iam:org:id` / `urn:zitadel:iam:user:resourceowner:id`, `urn:zitadel:iam:org:project:roles`)—plus optional `OIDC_ORG_ID_CLAIM` and `OIDC_ROLES_CLAIM` overrides—into identical `Principal` objects (`401` on invalid/missing token, `403` when no organization claim is present).
+
+### Feature flags (OpenFeature & OFREP)
+
+`domain/feature_flags.py` defines `FlagEvaluationContext` (`targeting_key="org:<org_id>"`, `org_id`, `user_id`, `roles`, `deployment_mode`) and the declarative Precondition DAG in `FLAG_CATALOG` (`rag.pipeline` → `rag.inspect` → `analysis.editor`, `rag.pipeline` → `rag.linked`, `ask.surface` → `ask.reasoning`, `mcp.server` → `mcp.apps` → `mcp.citation_card`), validated for acyclicity and topological order at boot by `validate_flag_catalog`.
+
+`services/feature_flag_service.py` (`FeatureFlagService`) evaluates flags in ancestor-first order, enforcing runtime capabilities (`CAPABILITY_UNAVAILABLE`) and parent preconditions (`PRECONDITION_FAILED` with `blockedBy` metadata) before delegating leaf resolution through `OpenFeatureAdapter` (`infra/feature_flags/openfeature_adapter.py`) to `EnvAndRuleProvider` (`infra/feature_flags/rule_provider.py`, combining `FEATURE_FLAGS_RULES_PATH` JSON targeting rules on `org_id`/`user_id`/`role`/`deployment_mode` with env defaults).
+
+`api/flags.py` exposes OFREP v1 (`POST /api/ofrep/v1/evaluate/flags` and `/flags/{key}`). Identity attributes (`targetingKey`, `org_id`, `user_id`, `roles`, `deployment_mode`) are always derived from `CurrentPrincipalDep` and stripped from client JSON to prevent tenant spoofing; server-side route guards (such as `ensure_analysis_editor_enabled` in `api/deps.py`) enforce the same flag evaluation per request.
+
 ## Frontend
 
 | Folder | Content |
@@ -134,7 +155,7 @@ An analysis waits in `PENDING` until one of the `MAX_CONCURRENT_ANALYSES` slots 
 
 A feature uses another feature only through its `index.ts`. ESLint enforces it (`no-restricted-imports`).
 
-On start, the app reads `/api/health`. The answer decides which pages exist (`STUDIO_MODE_ENABLED`, `RAG_PIPELINE_ENABLED`), whether the Ask tab shows up (`ASK_MODE`, and a wired reasoning runner), and whether **Edit analysis** does (`ANALYSIS_EDITOR_ENABLED`).
+On start, the app initializes authentication (`/api/auth/config`, `/api/auth/me`, PKCE callback `/auth/callback`), reads runtime capabilities from `/api/health`, and evaluates tenant-scoped flags via OpenFeature (`OFREPWebProvider` against `POST /api/ofrep/v1/evaluate/flags`, falling back to `/api/health` fields when OFREP is unavailable). Changing the active principal updates the OpenFeature context and re-evaluates route guards (`rag.pipeline`, `studio.mode`, `rag.inspect`, `rag.linked`, `ask.surface`, `analysis.editor`).
 
 ## Going further
 
