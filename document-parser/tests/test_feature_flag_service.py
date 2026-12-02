@@ -573,3 +573,27 @@ class TestPolicyEnabledAndTypedAccessors:
             service.get_str("rag.pipeline", ctx)
         with pytest.raises(TypeError, match="expected str"):
             service.get_str("limits.max_file_size_mb", ctx)
+
+    def test_is_reasoning_policy_enabled_handles_hidden_static_vs_targeted_off(self) -> None:
+        ctx = _default_ctx()
+
+        # 1. Static/default `ask.surface=False` (`ASK_MODE=hidden`) with `ask.reasoning=True` -> True
+        svc_hidden_default = FeatureFlagService(
+            _RecordingEvaluator({"ask.surface": False, "ask.reasoning": True}),
+            capabilities_probe=lambda: {"reasoning_runner": False},
+        )
+        assert svc_hidden_default.is_reasoning_policy_enabled(ctx) is True
+
+        # 2. Static `ask.surface=False` + explicit `ask.reasoning=False` -> False
+        svc_leaf_disabled = FeatureFlagService(
+            _RecordingEvaluator({"ask.surface": False, "ask.reasoning": False}),
+            capabilities_probe=lambda: {"reasoning_runner": True},
+        )
+        assert svc_leaf_disabled.is_reasoning_policy_enabled(ctx) is False
+
+        # 3. `ask.surface=True` + `ask.reasoning=False` -> False
+        svc_visible_disabled = FeatureFlagService(
+            _RecordingEvaluator({"ask.surface": True, "ask.reasoning": False}),
+            capabilities_probe=lambda: {"reasoning_runner": True},
+        )
+        assert svc_visible_disabled.is_reasoning_policy_enabled(ctx) is False

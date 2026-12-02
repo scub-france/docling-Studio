@@ -6,7 +6,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Query
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.schemas import (
     IngestionResponse,
     IngestionStatusResponse,
@@ -22,14 +22,17 @@ router = APIRouter(prefix="/api/ingestion", tags=["ingestion"])
 @router.post("/{analysis_id}", response_model=IngestionResponse)
 async def ingest_analysis(
     analysis_id: str,
-    ingestion: deps.IngestionServiceDep,
     analysis: deps.AnalysisServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> IngestionResponse:
     """Ingest a completed analysis into the vector index.
 
     Takes the chunks from an existing analysis, embeds them,
     and indexes them into OpenSearch.
     """
+    deps.ensure_flag_enabled(state, flag_ctx, "ingestion.enabled", detail="Ingestion is disabled")
+    ingestion = deps.get_ingestion_service(state)
     job = await analysis.find_by_id(analysis_id)
     if not job:
         raise HTTPException(status_code=404, detail="Analysis not found")
@@ -55,8 +58,14 @@ async def ingest_analysis(
 
 
 @router.delete("/{doc_id}", status_code=204, response_model=None)
-async def delete_ingested_document(doc_id: str, ingestion: deps.IngestionServiceDep) -> None:
+async def delete_ingested_document(
+    doc_id: str,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
+) -> None:
     """Delete all indexed chunks for a document."""
+    deps.ensure_flag_enabled(state, flag_ctx, "ingestion.enabled", detail="Ingestion is disabled")
+    ingestion = deps.get_ingestion_service(state)
     await ingestion.delete_document(doc_id)
 
 

@@ -341,3 +341,27 @@ class TestFilesGoThroughTheStore:
 
         service._analysis_repo.delete_by_document.assert_awaited_once_with("doc-1")
         store.delete.assert_called_once_with("/srv/uploads/x.pdf")
+
+    async def test_upload_per_request_quota_overrides_precedence(self):
+        service, store = self._service(pages=3, max_page_count=10)
+        content = b"%PDF-1.4 fake pdf content"
+
+        # Tightening per-request page limit to 2 rejects a 3-page PDF and discards
+        with pytest.raises(ValueError, match=r"Too many pages \(3\)\. Maximum allowed: 2"):
+            await service.upload(
+                "report.pdf",
+                "application/pdf",
+                content,
+                max_page_count=2,
+            )
+        store.discard.assert_called_once_with("/srv/uploads/stored.pdf")
+
+        # Relaxing per-request page limit to 0 (unlimited) overrides stricter config
+        strict_service, _ = self._service(pages=15, max_page_count=2)
+        doc = await strict_service.upload(
+            "report.pdf",
+            "application/pdf",
+            content,
+            max_page_count=0,
+        )
+        assert doc.page_count == 15

@@ -132,9 +132,11 @@ class AppStateBuilder:
 
     def _probe_capabilities(self) -> dict[str, bool]:
         runner = self._state.reasoning_runner
+        graph = self._state.graph_service
         return {
-            "reasoning_runner": runner is not None and runner.is_available,
+            "reasoning_runner": runner is not None and bool(runner.is_available),
             "ingestion": self._state.ingestion_service is not None,
+            "graph": graph is not None and bool(graph.is_available),
         }
 
     def _update(self, **changes) -> AppState:
@@ -163,7 +165,7 @@ class AppStateBuilder:
         backend_resolver = build_backend_resolver(repos.store_repo)
         current_analysis = _build_current_analysis(repos)
         core = _build_analysis_services(repos, current_analysis, graph_writer, active_settings=s)
-        files = _build_file_services(repos, core.analysis_edit_service)
+        files = _build_file_services(repos, core.analysis_edit_service, active_settings=s)
         stores = _build_store_services(repos, backend_resolver, ingestion_service)
         structure = _build_structure_services(repos, core.analysis_edit_service, graph_reader)
         self._update(
@@ -231,12 +233,13 @@ class AppStateBuilder:
                 ),
             )
 
+        s = self._settings
         self._update(
             app_config_service=AppConfigService(
                 repo=SqliteAppSettingsRepository(),
-                env_defaults=build_env_reasoning_config(),
-                provider_type=settings.llm_provider_type,
-                read_only=settings.deployment_mode == "huggingface",
+                env_defaults=build_env_reasoning_config(s),
+                provider_type=s.llm_provider_type,
+                read_only=s.deployment_mode == "huggingface",
                 probe=OllamaProbe(),
                 apply_config=apply_config,
                 diagnostics_provider=self._read_reasoning_diagnostics,
@@ -278,11 +281,12 @@ class AppStateBuilder:
         async def get_server_status() -> McpServerStatus:
             return await describe_mcp_server(mounted)
 
+        s = self._settings
         self._update(
             mcp_config_service=McpConfigService(
                 repo=SqliteAppSettingsRepository(),
-                env_defaults=build_env_mcp_config(),
-                read_only=settings.deployment_mode == "huggingface",
+                env_defaults=build_env_mcp_config(s),
+                read_only=s.deployment_mode == "huggingface",
                 apply_config=apply_config,
                 status_provider=get_server_status,
                 mounted=mounted is not None,
@@ -400,12 +404,19 @@ class _FileServices:
 
 
 def _build_file_services(
-    repos: Repositories, active_result_service: AnalysisEditService
+    repos: Repositories,
+    active_result_service: AnalysisEditService,
+    *,
+    active_settings: Settings | None = None,
 ) -> _FileServices:
     # One file store for every service that touches an uploaded file.
-    file_store = build_document_file_store()
+    file_store = build_document_file_store(active_settings)
     return _FileServices(
-        document_service=build_document_service(repos, file_store=file_store),
+        document_service=build_document_service(
+            repos,
+            file_store=file_store,
+            active_settings=active_settings,
+        ),
         preview_service=PreviewService(
             documents=repos.document_repo,
             files=file_store,

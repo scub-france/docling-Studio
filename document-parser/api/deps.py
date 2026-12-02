@@ -125,20 +125,60 @@ def get_analysis_service(state: AppStateDep) -> AnalysisService:
 AnalysisServiceDep = Annotated[AnalysisService, Depends(get_analysis_service)]
 
 
+def _resolve_flag_context(
+    state: AppState,
+    flag_ctx: FlagEvaluationContext | None,
+) -> FlagEvaluationContext:
+    if flag_ctx is not None:
+        return flag_ctx
+    return FlagEvaluationContext.from_principal(
+        Principal.system_default(),
+        deployment_mode=state.deployment_mode,
+    )
+
+
+def ensure_flag_enabled(
+    state: AppState,
+    flag_ctx: FlagEvaluationContext | None,
+    flag_key: str,
+    *,
+    detail: str,
+    status_code: int = 404,
+) -> None:
+    """Enforce that `flag_key` is enabled by policy for `flag_ctx` when OpenFeature is wired.
+
+    No-op when `state.feature_flag_service is None` so standalone unit-test
+    routers with partial `AppState` containers keep their default behavior.
+    Uses `is_policy_enabled` so capability-backed flags (`graph.view`,
+    `ingestion.enabled`, `ask.reasoning`) raise 404 only when disabled by
+    policy/precondition and let unwired runtime infrastructure raise its 503.
+    """
+    if state.feature_flag_service is None:
+        return
+    resolved_ctx = _resolve_flag_context(state, flag_ctx)
+    if not state.feature_flag_service.is_policy_enabled(flag_key, resolved_ctx):
+        raise HTTPException(status_code=status_code, detail=detail)
+
+
+def ensure_reasoning_enabled(
+    state: AppState,
+    flag_ctx: FlagEvaluationContext | None = None,
+) -> None:
+    """Enforce `ask.reasoning` policy while preserving legacy `ASK_MODE=hidden` behavior."""
+    if state.feature_flag_service is None:
+        return
+    resolved_ctx = _resolve_flag_context(state, flag_ctx)
+    if not state.feature_flag_service.is_reasoning_policy_enabled(resolved_ctx):
+        raise HTTPException(status_code=404, detail="Reasoning is disabled")
+
+
 def ensure_analysis_editor_enabled(
     state: AppState,
     flag_ctx: FlagEvaluationContext | None = None,
 ) -> None:
     """Hide every editor surface while the analysis editor is switched off."""
     if state.feature_flag_service is not None:
-        resolved_ctx = (
-            flag_ctx
-            if flag_ctx is not None
-            else FlagEvaluationContext.from_principal(
-                Principal.system_default(),
-                deployment_mode=state.deployment_mode,
-            )
-        )
+        resolved_ctx = _resolve_flag_context(state, flag_ctx)
         enabled = state.feature_flag_service.is_enabled("analysis.editor", resolved_ctx)
     else:
         enabled = state.analysis_editor_enabled
