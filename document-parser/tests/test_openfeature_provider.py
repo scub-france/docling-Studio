@@ -10,6 +10,7 @@ import openfeature.api
 import pytest
 
 from domain.feature_flags import (
+    FLAG_CATALOG,
     FlagEvaluationContext,
     FlagSpec,
 )
@@ -113,12 +114,57 @@ class TestOpenFeatureWiringAndPrecedence:
             studio_mode_enabled=True,
             ask_mode="visible",
             mcp_citation_card=True,
+            chunking_enabled=False,
+            ingestion_enabled=False,
+            graph_view_enabled=False,
+            analysis_import_enabled=False,
+            paste_image_enabled=False,
+            max_file_size_mb=120,
+            max_page_count=40,
+            max_paste_image_size_mb=25,
+            rate_limit_rpm=300,
+            default_table_mode="fast",
+            batch_page_size=15,
+            reasoning_max_iterations=8,
         )
         defaults = env_defaults_from_settings(settings)
+        assert set(defaults) == set(FLAG_CATALOG)
+        assert len(defaults) == 24
         assert defaults["studio.mode"] is True
         assert defaults["ask.surface"] is True
+        assert defaults["ask.reasoning"] is True
         assert defaults["mcp.citation_card"] is True
         assert defaults["rag.pipeline"] is True
+        assert defaults["chunking.enabled"] is False
+        assert defaults["ingestion.enabled"] is False
+        assert defaults["graph.view"] is False
+        assert defaults["analyses.json_import"] is False
+        assert defaults["documents.paste_image"] is False
+        assert defaults["admin.config_write"] is True
+        assert defaults["ui.disclaimer_banner"] is False
+        assert defaults["limits.max_file_size_mb"] == 120
+        assert defaults["limits.max_page_count"] == 40
+        assert defaults["limits.max_paste_image_mb"] == 25
+        assert defaults["limits.rate_limit_rpm"] == 300
+        assert defaults["conversion.default_table_mode"] == "fast"
+        assert defaults["conversion.batch_page_size"] == 15
+        assert defaults["ask.max_iterations"] == 8
+
+        # Hugging Face deployment mode disables admin.config_write and enables ui.disclaimer_banner
+        hf_defaults = env_defaults_from_settings(Settings(deployment_mode="huggingface"))
+        assert hf_defaults["admin.config_write"] is False
+        assert hf_defaults["ui.disclaimer_banner"] is True
+
+        # Self-hosted explicit env switches also control admin.config_write & ui.disclaimer_banner
+        explicit_defaults = env_defaults_from_settings(
+            Settings(
+                deployment_mode="self-hosted",
+                admin_config_write_enabled=False,
+                disclaimer_banner_enabled=True,
+            )
+        )
+        assert explicit_defaults["admin.config_write"] is False
+        assert explicit_defaults["ui.disclaimer_banner"] is True
 
 
 class TestMultitenantTargetingConditions:
@@ -240,6 +286,125 @@ class TestMultitenantTargetingConditions:
             )
             is False
         )
+
+    def test_per_org_and_per_user_typed_quotas_variants_and_ingestion_dag(self) -> None:
+        provider = EnvAndRuleProvider(
+            env_defaults=env_defaults_from_settings(Settings()),
+            rules={
+                "flags": {
+                    "limits.max_file_size_mb": {
+                        "rules": [
+                            {"when": {"user_id": "usr_power"}, "value": 500},
+                            {"when": {"org_id": "org-enterprise"}, "value": 250},
+                            {"when": {"org_id": "org-trial"}, "value": 10},
+                        ]
+                    },
+                    "limits.max_page_count": {
+                        "rules": [
+                            {"when": {"org_id": "org-trial"}, "value": 20},
+                        ]
+                    },
+                    "conversion.default_table_mode": {
+                        "rules": [
+                            {"when": {"user_id": "usr_fast"}, "value": "fast"},
+                            {"when": {"org_id": "org-trial"}, "value": "fast"},
+                        ]
+                    },
+                    "ask.max_iterations": {
+                        "rules": [
+                            {"when": {"org_id": "org-enterprise"}, "value": 15},
+                        ]
+                    },
+                    "rag.pipeline": {
+                        "rules": [
+                            {"when": {"org_id": "org-studio-only"}, "value": False},
+                        ]
+                    },
+                    "chunking.enabled": {
+                        "rules": [
+                            {"when": {"org_id": "org-no-chunks"}, "value": False},
+                        ]
+                    },
+                    "ingestion.enabled": {
+                        "rules": [
+                            {"when": {"user_id": "usr_readonly"}, "value": False},
+                        ]
+                    },
+                }
+            },
+        )
+        openfeature.api.set_provider(provider)
+        service = FeatureFlagService(
+            OpenFeatureAdapter(),
+            capabilities_probe=lambda: {"ingestion": True, "graph": True},
+        )
+
+        # Typed `int` quota overrides per org_id & user_id
+        assert service.get_int("limits.max_file_size_mb", _ctx_for(org_id="org-default")) == 50
+        assert service.get_int("limits.max_file_size_mb", _ctx_for(org_id="org-trial")) == 10
+        assert service.get_int("limits.max_file_size_mb", _ctx_for(org_id="org-enterprise")) == 250
+        assert (
+            service.get_int(
+                "limits.max_file_size_mb",
+                _ctx_for(org_id="org-trial", user_id="usr_power"),
+            )
+            == 500
+        )
+        assert service.get_int("limits.max_page_count", _ctx_for(org_id="org-default")) == 0
+        assert service.get_int("limits.max_page_count", _ctx_for(org_id="org-trial")) == 20
+        assert service.get_int("ask.max_iterations", _ctx_for(org_id="org-default")) == 5
+        assert service.get_int("ask.max_iterations", _ctx_for(org_id="org-enterprise")) == 15
+
+        # Typed `str` variant overrides per org_id & user_id
+        assert (
+            service.get_str("conversion.default_table_mode", _ctx_for(org_id="org-enterprise"))
+            == "accurate"
+        )
+        assert (
+            service.get_str("conversion.default_table_mode", _ctx_for(org_id="org-trial")) == "fast"
+        )
+        assert (
+            service.get_str(
+                "conversion.default_table_mode",
+                _ctx_for(org_id="org-enterprise", user_id="usr_fast"),
+            )
+            == "fast"
+        )
+
+        # Transitive precondition chain: `rag.pipeline -> chunking.enabled -> ingestion.enabled`
+        ok_ctx = _ctx_for(org_id="org-enterprise", user_id="usr_alice")
+        assert service.is_enabled("chunking.enabled", ok_ctx) is True
+        assert service.is_enabled("ingestion.enabled", ok_ctx) is True
+
+        # Root `rag.pipeline=False` transitively blocks `chunking.enabled` & `ingestion.enabled`
+        studio_only_all = service.evaluate_all(_ctx_for(org_id="org-studio-only"))
+        assert studio_only_all["rag.pipeline"].value is False
+        assert studio_only_all["chunking.enabled"].value is False
+        assert studio_only_all["chunking.enabled"].reason == "PRECONDITION_FAILED"
+        assert studio_only_all["chunking.enabled"].blocked_by == "rag.pipeline"
+        assert studio_only_all["ingestion.enabled"].value is False
+        assert studio_only_all["ingestion.enabled"].reason == "PRECONDITION_FAILED"
+        assert studio_only_all["ingestion.enabled"].blocked_by == "chunking.enabled"
+        assert (
+            service.is_policy_enabled("ingestion.enabled", _ctx_for(org_id="org-studio-only"))
+            is False
+        )
+
+        # Middle `chunking.enabled=False` blocks `ingestion.enabled` while keeping `graph.view` on
+        no_chunks_ctx = _ctx_for(org_id="org-no-chunks")
+        assert service.is_enabled("rag.pipeline", no_chunks_ctx) is True
+        assert service.is_enabled("graph.view", no_chunks_ctx) is True
+        ing_mid = service.evaluate_flag("ingestion.enabled", no_chunks_ctx)
+        assert ing_mid.value is False
+        assert ing_mid.reason == "PRECONDITION_FAILED"
+        assert ing_mid.blocked_by == "chunking.enabled"
+
+        # Per-user override on leaf `ingestion.enabled=False`
+        ro_ctx = _ctx_for(org_id="org-enterprise", user_id="usr_readonly")
+        ing_leaf = service.evaluate_flag("ingestion.enabled", ro_ctx)
+        assert ing_leaf.value is False
+        assert ing_leaf.reason == "TARGETING_MATCH"
+        assert service.is_policy_enabled("ingestion.enabled", ro_ctx) is False
 
 
 class TestPercentageRolloutAndRuleRequires:

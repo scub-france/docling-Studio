@@ -129,6 +129,14 @@ class Settings:
     # Independent rollout switch for analysis editing; existing installs
     # retain the current enabled-by-default behavior.
     analysis_editor_enabled: bool = True
+    # Feature switches promoted into the OpenFeature catalog (bootstrap defaults).
+    chunking_enabled: bool = True
+    ingestion_enabled: bool = True
+    graph_view_enabled: bool = True
+    analysis_import_enabled: bool = True
+    paste_image_enabled: bool = True
+    admin_config_write_enabled: bool = True
+    disclaimer_banner_enabled: bool = False
     # Multi-tenant OIDC authentication and OpenFeature targeting rules.
     auth_mode: str = "disabled"  # "disabled", "fake-oidc", or "oidc"
     oidc_issuer_url: str = ""
@@ -264,7 +272,7 @@ class Settings:
 
 
 def _read_flag(name: str, default: str) -> bool:
-    return os.environ.get(name, default).lower() in ("1", "true", "yes", "on")
+    return (os.environ.get(name) or default).strip().lower() in ("1", "true", "yes", "on")
 
 
 def _read_list(raw: str) -> list[str]:
@@ -340,6 +348,14 @@ def _read_surface_flags_env() -> dict[str, Any]:
         "inspect_mode_enabled": _read_flag("INSPECT_MODE_ENABLED", "true"),
         "linked_mode_enabled": _read_flag("LINKED_MODE_ENABLED", "true"),
         "analysis_editor_enabled": _read_flag("ANALYSIS_EDITOR_ENABLED", "true"),
+        # Promoted feature switches (OpenFeature bootstrap defaults).
+        "chunking_enabled": _read_flag("CHUNKING_ENABLED", "true"),
+        "ingestion_enabled": _read_flag("INGESTION_ENABLED", "true"),
+        "graph_view_enabled": _read_flag("GRAPH_VIEW_ENABLED", "true"),
+        "analysis_import_enabled": _read_flag("ANALYSIS_IMPORT_ENABLED", "true"),
+        "paste_image_enabled": _read_flag("PASTE_IMAGE_ENABLED", "true"),
+        "admin_config_write_enabled": _read_flag("ADMIN_CONFIG_WRITE_ENABLED", "true"),
+        "disclaimer_banner_enabled": _read_flag("DISCLAIMER_BANNER_ENABLED", "false"),
     }
 
 
