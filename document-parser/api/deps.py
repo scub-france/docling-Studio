@@ -9,9 +9,11 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 
 from api.state import AppState, get_app_state, require
+from domain.feature_flags import FlagEvaluationContext
+from domain.identity import AuthenticationError, Principal
 from domain.ports import CurrentAnalysisReader
 from services.analysis_edit_service import AnalysisEditService
 from services.analysis_service import AnalysisService
@@ -21,6 +23,7 @@ from services.chunk_service import ChunkService
 from services.document_service import DocumentService
 from services.document_tree_service import DocumentTreeService
 from services.export_service import ExportService
+from services.feature_flag_service import FeatureFlagService
 from services.graph_service import GraphService
 from services.ingestion_service import IngestionService
 from services.mcp_config_service import McpConfigService
@@ -30,6 +33,68 @@ from services.store_service import StoreService
 from services.version_service import VersionService
 
 AppStateDep = Annotated[AppState, Depends(get_app_state)]
+
+
+def get_optional_app_state(request: Request) -> AppState:
+    """Resolve `AppState` (honoring `get_app_state` overrides) or a bare default before boot."""
+    override = request.app.dependency_overrides.get(get_app_state)
+    if override is not None:
+        return override()
+    return getattr(request.app.state, "container", None) or AppState()
+
+
+OptionalAppStateDep = Annotated[AppState, Depends(get_optional_app_state)]
+
+
+def _extract_bearer_token(request: Request) -> str | None:
+    auth_header = request.headers.get("authorization")
+    if not auth_header:
+        return None
+    scheme, sep, credentials = auth_header.strip().partition(" ")
+    if not sep or scheme.lower() != "bearer":
+        return None
+    token = credentials.strip()
+    return token or None
+
+
+async def get_current_principal(request: Request, state: AppStateDep) -> Principal:
+    """Resolve the caller's `Principal` from the Bearer token, or system default when unwired."""
+    if state.token_verifier is None:
+        return Principal.system_default()
+    token = _extract_bearer_token(request)
+    try:
+        return await state.token_verifier.verify_token(token)
+    except AuthenticationError as exc:
+        headers = {"WWW-Authenticate": "Bearer"} if exc.http_status == 401 else None
+        raise HTTPException(
+            status_code=exc.http_status,
+            detail=str(exc),
+            headers=headers,
+        ) from exc
+
+
+CurrentPrincipalDep = Annotated[Principal, Depends(get_current_principal)]
+
+
+def get_flag_context(
+    principal: CurrentPrincipalDep,
+    state: AppStateDep,
+) -> FlagEvaluationContext:
+    """Build a verified tenant-scoped `FlagEvaluationContext` from `principal`."""
+    return FlagEvaluationContext.from_principal(
+        principal,
+        deployment_mode=state.deployment_mode,
+    )
+
+
+FlagContextDep = Annotated[FlagEvaluationContext, Depends(get_flag_context)]
+
+
+def get_feature_flag_service(state: AppStateDep) -> FeatureFlagService:
+    return require(state.feature_flag_service, detail="Feature flag service not available")
+
+
+FeatureFlagServiceDep = Annotated[FeatureFlagService, Depends(get_feature_flag_service)]
 
 
 def get_document_service(state: AppStateDep) -> DocumentService:
@@ -60,14 +125,72 @@ def get_analysis_service(state: AppStateDep) -> AnalysisService:
 AnalysisServiceDep = Annotated[AnalysisService, Depends(get_analysis_service)]
 
 
-def ensure_analysis_editor_enabled(state: AppState) -> None:
+def _resolve_flag_context(
+    state: AppState,
+    flag_ctx: FlagEvaluationContext | None,
+) -> FlagEvaluationContext:
+    if flag_ctx is not None:
+        return flag_ctx
+    return FlagEvaluationContext.from_principal(
+        Principal.system_default(),
+        deployment_mode=state.deployment_mode,
+    )
+
+
+def ensure_flag_enabled(
+    state: AppState,
+    flag_ctx: FlagEvaluationContext | None,
+    flag_key: str,
+    *,
+    detail: str,
+    status_code: int = 404,
+) -> None:
+    """Enforce that `flag_key` is enabled by policy for `flag_ctx` when OpenFeature is wired.
+
+    No-op when `state.feature_flag_service is None` so standalone unit-test
+    routers with partial `AppState` containers keep their default behavior.
+    Uses `is_policy_enabled` so capability-backed flags (`graph.view`,
+    `ingestion.enabled`, `ask.reasoning`) raise 404 only when disabled by
+    policy/precondition and let unwired runtime infrastructure raise its 503.
+    """
+    if state.feature_flag_service is None:
+        return
+    resolved_ctx = _resolve_flag_context(state, flag_ctx)
+    if not state.feature_flag_service.is_policy_enabled(flag_key, resolved_ctx):
+        raise HTTPException(status_code=status_code, detail=detail)
+
+
+def ensure_reasoning_enabled(
+    state: AppState,
+    flag_ctx: FlagEvaluationContext | None = None,
+) -> None:
+    """Enforce `ask.reasoning` policy while preserving legacy `ASK_MODE=hidden` behavior."""
+    if state.feature_flag_service is None:
+        return
+    resolved_ctx = _resolve_flag_context(state, flag_ctx)
+    if not state.feature_flag_service.is_reasoning_policy_enabled(resolved_ctx):
+        raise HTTPException(status_code=404, detail="Reasoning is disabled")
+
+
+def ensure_analysis_editor_enabled(
+    state: AppState,
+    flag_ctx: FlagEvaluationContext | None = None,
+) -> None:
     """Hide every editor surface while the analysis editor is switched off."""
-    if not state.analysis_editor_enabled:
+    if state.feature_flag_service is not None:
+        resolved_ctx = _resolve_flag_context(state, flag_ctx)
+        enabled = state.feature_flag_service.is_enabled("analysis.editor", resolved_ctx)
+    else:
+        enabled = state.analysis_editor_enabled
+    if not enabled:
         raise HTTPException(status_code=404, detail="Analysis editor is disabled")
 
 
-def get_analysis_edit_service(state: AppStateDep) -> AnalysisEditService:
-    ensure_analysis_editor_enabled(state)
+def get_analysis_edit_service(
+    state: AppStateDep,
+    flag_ctx: FlagContextDep,
+) -> AnalysisEditService:
+    ensure_analysis_editor_enabled(state, flag_ctx)
     return require(state.analysis_edit_service, detail="Analysis editor not available")
 
 

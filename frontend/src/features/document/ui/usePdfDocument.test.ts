@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, ref, type Ref } from 'vue'
 import { getDocument } from 'pdfjs-dist'
+import { registerAccessTokenProvider } from '../../../shared/auth'
 import { usePdfDocument } from './usePdfDocument'
 
 vi.mock('pdfjs-dist', () => ({
@@ -36,7 +37,26 @@ function mountWith(documentId: Ref<string | undefined>) {
 }
 
 describe('usePdfDocument', () => {
-  afterEach(() => vi.mocked(getDocument).mockReset())
+  afterEach(() => {
+    vi.mocked(getDocument).mockReset()
+    registerAccessTokenProvider(null)
+  })
+
+  it('forwards the active OIDC Bearer token in PDF.js httpHeaders when authenticated', async () => {
+    registerAccessTokenProvider(() => 'tok-123')
+    const task = loadingTask()
+    vi.mocked(getDocument).mockReturnValue(task as never)
+    const { wrapper } = mountWith(ref('doc-drive'))
+    await flushPromises()
+
+    expect(getDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: expect.stringContaining('doc-drive'),
+        httpHeaders: { Authorization: 'Bearer tok-123' },
+      }),
+    )
+    wrapper.unmount()
+  })
 
   it('loads the PDF by ranges from the export route', async () => {
     const task = loadingTask()

@@ -878,9 +878,11 @@ dependencies = [
     { name = "httpx" },
     { name = "mcp" },
     { name = "neo4j" },
+    { name = "openfeature-sdk" },
     { name = "opensearch-py", extra = ["async"] },
     { name = "pdf2image" },
     { name = "pillow" },
+    { name = "pyjwt" },
     { name = "pypdfium2" },
     { name = "python-multipart" },
     { name = "uvicorn", extra = ["standard"] },
@@ -917,9 +919,11 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27.0,<1.0.0" },
     { name = "mcp", specifier = ">=2.2.0,<3.0.0" },
     { name = "neo4j", specifier = ">=5.15.0,<6.0.0" },
+    { name = "openfeature-sdk", specifier = ">=0.7.0,<1.0.0" },
     { name = "opensearch-py", extras = ["async"], specifier = ">=2.6.0,<3.0.0" },
     { name = "pdf2image", specifier = ">=1.17.0,<2.0.0" },
     { name = "pillow", specifier = ">=10.0.0,<11.0.0" },
+    { name = "pyjwt", specifier = ">=2.9.0,<3.0.0" },
     { name = "pypdfium2", specifier = ">=4.0.0,<5.0.0" },
     { name = "python-multipart", specifier = ">=0.0.12,<1.0.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32.0,<1.0.0" },
@@ -2324,6 +2328,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/cf/4c/c73f828fdbcd37eaf21d08fa852544a3ca7c2dbb3ea76873d64f2ea413d1/opencv_python-5.0.0.93-cp37-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:c8de2dec111122a02e8beb28e16c31904992dfd6186560b142a92c71403c1039", size = 73783032, upload-time = "2026-07-02T06:55:03.415Z" },
     { url = "https://files.pythonhosted.org/packages/e2/4b/edaf83b996ca5a1a3d8ccad485706b9c6d4742b13b9c4586bf1c1e7d9423/opencv_python-5.0.0.93-cp37-abi3-win32.whl", hash = "sha256:4b4b1a34c79bf8d3738e3cfe9a9e67b51a79663f6b692cbdad8c31f570da4157", size = 35564734, upload-time = "2026-07-02T05:49:57.704Z" },
     { url = "https://files.pythonhosted.org/packages/21/f0/9fa6e85cb10c8eb36a0222d27e50fe381b86ce49a55446bf39f491727564/opencv_python-5.0.0.93-cp37-abi3-win_amd64.whl", hash = "sha256:f90ba04b8f73bc5c3814037699739f0156f597338a98f05956c684e7c3ca10d2", size = 44000345, upload-time = "2026-07-02T05:49:54.971Z" },
+]
+
+[[package]]
+name = "openfeature-sdk"
+version = "0.11.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/3b/01/b2d86467db0334ab3e8134e8ee09d7097c1519ff32cac56661e3abd5d835/openfeature_sdk-0.11.0.tar.gz", hash = "sha256:117bdd8f742bbf9e433816e63f4eaf6db48ab64409855b6d5eb79f686b67e16c", size = 36758, upload-time = "2026-11-30T13:36:42.245Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/63/c1/27b13b9362ac3d6f96ed1bc4299bb930fc5a959518e067833f9a7c70bb49/openfeature_sdk-0.11.0-py3-none-any.whl", hash = "sha256:3e59e4943e6a9077de722da110ebfb0efe0e9510c63185a10931807a82fb4b55", size = 39684, upload-time = "2026-11-30T13:36:41.237Z" },
 ]
 
 [[package]]

@@ -17,7 +17,7 @@ import logging
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.errors import to_http_error
 from services.graph_service import GraphServiceError
 
@@ -64,7 +64,13 @@ def _to_response(payload) -> GraphResponse:
 
 
 @router.get("/{doc_id}/graph", response_model=GraphResponse)
-async def get_document_graph(doc_id: str, service: deps.GraphServiceDep) -> GraphResponse:
+async def get_document_graph(
+    doc_id: str,
+    service: deps.GraphServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
+) -> GraphResponse:
+    deps.ensure_flag_enabled(state, flag_ctx, "graph.view", detail="Graph view is disabled")
     try:
         payload = await service.fetch_document_graph(doc_id)
     except GraphServiceError as exc:

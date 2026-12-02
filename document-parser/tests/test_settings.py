@@ -22,6 +22,13 @@ class TestSettingsDefaults:
         assert s.paste_allowed_image_types == ["image/png", "image/jpeg", "image/webp"]
         assert s.batch_page_size == 0
         assert s.analysis_editor_enabled is True
+        assert s.chunking_enabled is True
+        assert s.ingestion_enabled is True
+        assert s.graph_view_enabled is True
+        assert s.analysis_import_enabled is True
+        assert s.paste_image_enabled is True
+        assert s.admin_config_write_enabled is True
+        assert s.disclaimer_banner_enabled is False
         assert s.upload_dir == "./uploads"
         assert s.db_path == "./data/docling_studio.db"
         assert "http://localhost:3000" in s.cors_origins
@@ -312,3 +319,99 @@ class TestSettingsFromEnv:
         s = Settings.from_env()
         assert len(s.cors_origins) == 3
         assert s.cors_origins[2] == "http://c.com"
+
+
+class TestAuthAndFeatureFlagSettings:
+    def test_defaults(self):
+        s = Settings()
+        assert s.auth_mode == "disabled"
+        assert s.oidc_issuer_url == ""
+        assert s.oidc_client_id == "docling-studio"
+        assert s.oidc_audience == ""
+        assert s.oidc_claim_preset == "standard"
+        assert s.oidc_org_id_claim == ""
+        assert s.oidc_roles_claim == ""
+        assert s.feature_flags_rules_path == ""
+
+    def test_from_env_parses_oidc_and_flag_fields(self, monkeypatch):
+        monkeypatch.setenv("AUTH_MODE", " OIDC ")
+        monkeypatch.setenv("OIDC_ISSUER_URL", " https://auth.acme.example ")
+        monkeypatch.setenv("OIDC_CLIENT_ID", " studio-web ")
+        monkeypatch.setenv("OIDC_AUDIENCE", " api://docling ")
+        monkeypatch.setenv("OIDC_CLAIM_PRESET", " Zitadel ")
+        monkeypatch.setenv("OIDC_ORG_ID_CLAIM", " tenant.id ")
+        monkeypatch.setenv("OIDC_ROLES_CLAIM", " realm_access.roles ")
+        monkeypatch.setenv("FEATURE_FLAGS_RULES_PATH", " /etc/docling/flags.json ")
+
+        s = Settings.from_env()
+        assert s.auth_mode == "oidc"
+        assert s.oidc_issuer_url == "https://auth.acme.example"
+        assert s.oidc_client_id == "studio-web"
+        assert s.oidc_audience == "api://docling"
+        assert s.oidc_claim_preset == "zitadel"
+        assert s.oidc_org_id_claim == "tenant.id"
+        assert s.oidc_roles_claim == "realm_access.roles"
+        assert s.feature_flags_rules_path == "/etc/docling/flags.json"
+
+    def test_empty_env_values_fall_back_to_defaults(self, monkeypatch):
+        monkeypatch.setenv("AUTH_MODE", "")
+        monkeypatch.setenv("OIDC_CLIENT_ID", "")
+        monkeypatch.setenv("OIDC_CLAIM_PRESET", "")
+        monkeypatch.delenv("OIDC_ISSUER_URL", raising=False)
+        monkeypatch.delenv("FEATURE_FLAGS_RULES_PATH", raising=False)
+
+        s = Settings.from_env()
+        assert s.auth_mode == "disabled"
+        assert s.oidc_client_id == "docling-studio"
+        assert s.oidc_claim_preset == "standard"
+        assert s.oidc_issuer_url == ""
+        assert s.feature_flags_rules_path == ""
+
+    def test_invalid_auth_mode_rejected(self):
+        import pytest
+
+        with pytest.raises(ValueError, match="auth_mode must be"):
+            Settings(auth_mode="saml")
+
+    def test_oidc_mode_requires_non_empty_issuer_url(self):
+        import pytest
+
+        with pytest.raises(ValueError, match="oidc_issuer_url must not be empty"):
+            Settings(auth_mode="oidc", oidc_issuer_url="")
+
+        with pytest.raises(ValueError, match="oidc_issuer_url must not be empty"):
+            Settings(auth_mode="oidc", oidc_issuer_url="   ")
+
+        valid = Settings(auth_mode="oidc", oidc_issuer_url="https://idp.example.com")
+        assert valid.auth_mode == "oidc"
+
+    def test_fake_oidc_allows_empty_issuer_url(self):
+        s = Settings(auth_mode="fake-oidc", oidc_issuer_url="")
+        assert s.auth_mode == "fake-oidc"
+
+    def test_invalid_claim_preset_rejected(self):
+        import pytest
+
+        with pytest.raises(ValueError, match="oidc_claim_preset must be"):
+            Settings(oidc_claim_preset="custom")
+
+        valid = Settings(oidc_claim_preset="zitadel")
+        assert valid.oidc_claim_preset == "zitadel"
+
+    def test_promoted_feature_switch_env_vars(self, monkeypatch):
+        monkeypatch.setenv("CHUNKING_ENABLED", "false")
+        monkeypatch.setenv("INGESTION_ENABLED", "0")
+        monkeypatch.setenv("GRAPH_VIEW_ENABLED", "no")
+        monkeypatch.setenv("ANALYSIS_IMPORT_ENABLED", "off")
+        monkeypatch.setenv("PASTE_IMAGE_ENABLED", "false")
+        monkeypatch.setenv("ADMIN_CONFIG_WRITE_ENABLED", "false")
+        monkeypatch.setenv("DISCLAIMER_BANNER_ENABLED", "true")
+
+        s = Settings.from_env()
+        assert s.chunking_enabled is False
+        assert s.ingestion_enabled is False
+        assert s.graph_view_enabled is False
+        assert s.analysis_import_enabled is False
+        assert s.paste_image_enabled is False
+        assert s.admin_config_write_enabled is False
+        assert s.disclaimer_banner_enabled is True

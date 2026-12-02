@@ -18,11 +18,14 @@
     "format:check": "prettier --check src/"
   },
   "dependencies": {
+    "@openfeature/ofrep-web-provider": "^0.4.3",
+    "@openfeature/web-sdk": "^1.10.0",
     "cytoscape": "^3.30.0",
     "cytoscape-dagre": "^2.5.0",
     "cytoscape-expand-collapse": "^4.1.1",
     "dompurify": "^3.3.3",
     "marked": "^17.0.4",
+    "oidc-client-ts": "^3.5.0",
     "pdfjs-dist": "^6.5.438",
     "pinia": "^2.3.0",
     "vue": "^3.4.0",

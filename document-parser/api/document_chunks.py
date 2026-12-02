@@ -16,7 +16,7 @@ from typing import NoReturn
 
 from fastapi import APIRouter, HTTPException, Query
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.errors import to_http_error
 from api.schemas import (
     AddChunkRequest,
@@ -81,9 +81,14 @@ async def list_chunks(doc_id: str, service: deps.ChunkServiceDep) -> list[DocChu
 
 @router.post("/{doc_id}/chunks", response_model=DocChunkResponse, status_code=201)
 async def add_chunk(
-    doc_id: str, body: AddChunkRequest, service: deps.ChunkServiceDep
+    doc_id: str,
+    body: AddChunkRequest,
+    service: deps.ChunkServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> DocChunkResponse:
     """Insert a new chunk (optionally after `afterId`)."""
+    deps.ensure_flag_enabled(state, flag_ctx, "chunking.enabled", detail="Chunking is disabled")
     if not body.text:
         raise HTTPException(status_code=400, detail="text is required")
     try:
@@ -99,8 +104,11 @@ async def update_chunk(
     chunk_id: str,
     body: UpdateChunkRequest,
     service: deps.ChunkServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> DocChunkResponse:
     """Update a chunk's text or title (mapped to first heading)."""
+    deps.ensure_flag_enabled(state, flag_ctx, "chunking.enabled", detail="Chunking is disabled")
     if body.text is None and body.title is None:
         raise HTTPException(status_code=400, detail="text or title is required")
     headings: list[str] | None = None
@@ -114,8 +122,15 @@ async def update_chunk(
 
 
 @router.delete("/{doc_id}/chunks/{chunk_id}", status_code=204, response_model=None)
-async def delete_chunk(doc_id: str, chunk_id: str, service: deps.ChunkServiceDep) -> None:
+async def delete_chunk(
+    doc_id: str,
+    chunk_id: str,
+    service: deps.ChunkServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
+) -> None:
     """Soft-delete a chunk."""
+    deps.ensure_flag_enabled(state, flag_ctx, "chunking.enabled", detail="Chunking is disabled")
     try:
         await service.delete_chunk(doc_id, chunk_id)
     except ChunkServiceError as e:
@@ -128,8 +143,11 @@ async def split_chunk(
     chunk_id: str,
     body: SplitChunkRequest,
     service: deps.ChunkServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> list[DocChunkResponse]:
     """Split a chunk in two at `cursorOffset` characters."""
+    deps.ensure_flag_enabled(state, flag_ctx, "chunking.enabled", detail="Chunking is disabled")
     try:
         chunks = await service.split_chunk(doc_id, chunk_id, body.cursor_offset)
     except ChunkServiceError as e:
@@ -139,10 +157,15 @@ async def split_chunk(
 
 @router.post("/{doc_id}/chunks/merge", response_model=DocChunkResponse)
 async def merge_chunks(
-    doc_id: str, body: MergeChunksRequest, service: deps.ChunkServiceDep
+    doc_id: str,
+    body: MergeChunksRequest,
+    service: deps.ChunkServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> DocChunkResponse:
     """Merge contiguous chunks into one. Order in `ids` is irrelevant — the
     service sorts by sequence."""
+    deps.ensure_flag_enabled(state, flag_ctx, "chunking.enabled", detail="Chunking is disabled")
     try:
         merged = await service.merge_chunks(doc_id, body.ids)
     except ChunkServiceError as e:
@@ -160,9 +183,12 @@ async def rechunk_document(
     doc_id: str,
     body: DocRechunkRequest | None,
     service: deps.ChunkServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> list[DocChunkResponse]:
     """Re-run the chunker on the document's current analysis, with its saved
     edits, and replace the canonical chunks."""
+    deps.ensure_flag_enabled(state, flag_ctx, "chunking.enabled", detail="Chunking is disabled")
     options = body.chunking_options.model_dump() if body and body.chunking_options else None
     try:
         chunks = await service.rechunk_document(doc_id, options)
@@ -208,8 +234,11 @@ async def push_chunks(
     doc_id: str,
     body: PushChunksRequest,
     service: deps.ChunkPushServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> PushChunksResponse:
     """Push the canonical chunkset to a store and record a `ChunkPush`."""
+    deps.ensure_flag_enabled(state, flag_ctx, "ingestion.enabled", detail="Ingestion is disabled")
     try:
         result = await service.push_to_store(doc_id, body.store)
     except ChunkServiceError as e:

@@ -16,8 +16,27 @@ import io
 from pathlib import Path
 
 from pdf2image import convert_from_path
+from pdf2image.exceptions import PDFInfoNotInstalledError
 
 from domain.navigation import RasterCrop
+
+
+def _render_with_pdfium(storage_path: str, *, page: int, dpi: int):
+    """Fallback single-page rasterizer via pypdfium2 when Poppler CLI is absent."""
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(storage_path)
+    try:
+        if page < 1 or page > len(doc):
+            raise ValueError(f"Page {page} not found in {storage_path}")
+        pdf_page = doc[page - 1]
+        try:
+            bitmap = pdf_page.render(scale=dpi / 72.0)
+            return [bitmap.to_pil()]
+        finally:
+            pdf_page.close()
+    finally:
+        doc.close()
 
 
 class PdfPageRasterizer:
@@ -28,7 +47,10 @@ class PdfPageRasterizer:
         # page: the PDF is never read whole into memory (#398).
         if not Path(storage_path).is_file():
             raise FileNotFoundError(storage_path)
-        images = convert_from_path(storage_path, first_page=page, last_page=page, dpi=dpi)
+        try:
+            images = convert_from_path(storage_path, first_page=page, last_page=page, dpi=dpi)
+        except PDFInfoNotInstalledError:
+            images = _render_with_pdfium(storage_path, page=page, dpi=dpi)
         if not images:
             raise ValueError(f"Page {page} not found in {storage_path}")
         buffer = io.BytesIO()

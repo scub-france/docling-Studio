@@ -21,6 +21,8 @@ if TYPE_CHECKING:
         StoredEditCommand,
     )
     from domain.app_config import LLMHostProbeResult
+    from domain.feature_flags import FlagEvaluationContext, FlagResolution, FlagSpec
+    from domain.identity import Principal
     from domain.models import (
         AnalysisJob,
         Chunk,
@@ -839,3 +841,26 @@ class ReasoningRunner(Protocol):
         """Execute the reasoning loop. `model_id` overrides the provider's
         default for this call only."""
         ...
+
+
+@runtime_checkable
+class TokenVerifier(Protocol):
+    """Port for resolving an incoming bearer token (or absence thereof) into a `Principal`.
+
+    Implementations handle `AUTH_MODE` semantics (`disabled`, `fake-oidc`, `oidc`),
+    JWKS signature verification, and claim-preset extraction (`standard`, `zitadel`),
+    raising `AuthenticationError` (401) or `MissingOrganizationError` (403) on failure.
+    """
+
+    async def verify_token(self, token: str | None) -> Principal: ...
+
+
+@runtime_checkable
+class RawFlagEvaluator(Protocol):
+    """Port for single-flag OpenFeature evaluation before DAG precondition gating.
+
+    Adapters wrap the OpenFeature SDK client/provider and translate SDK evaluation
+    details into a domain `FlagResolution` without leaking `openfeature` types.
+    """
+
+    def evaluate(self, spec: FlagSpec, ctx: FlagEvaluationContext) -> FlagResolution: ...
