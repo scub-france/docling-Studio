@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from domain.app_config import ReasoningConfig
 from domain.mcp_config import McpRuntimeConfig
@@ -20,13 +20,14 @@ from infra.docling_agent_reasoning import (
     has_usable_deps,
 )
 from infra.llm.ollama_provider import OllamaProvider
-from infra.settings import settings
+from infra.settings import Settings, settings
 from persistence.database import get_connection
 from services.analysis_service import AnalysisConfig, AnalysisService
 from services.citation_image_service import CitationImageService
 from services.citation_service import CitationService
 from services.document_service import DocumentConfig, DocumentService
 from services.document_tools import DocumentTools
+from services.feature_flag_service import FeatureFlagService
 from services.ingestion_service import IngestionConfig, IngestionService
 from services.navigation_config import NavigationConfig
 from services.navigation_service import NavigationService
@@ -35,6 +36,13 @@ from services.source_service import SourceService
 from services.store_backend_resolver import StoreBackendResolver
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    import httpx
+
+    from domain.identity import ClaimPreset
+    from domain.ports import TokenVerifier
+    from infra.auth import FakeOidcProvider
     from persistence.analysis_repo import SqliteAnalysisRepository
     from persistence.chunk_repo import SqliteChunkRepository
     from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
@@ -50,16 +58,17 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def build_converter():
+def build_converter(active_settings: Settings | None = None):
     """Build the converter adapter based on configuration."""
-    if settings.conversion_engine == "remote":
+    s = active_settings if active_settings is not None else settings
+    if s.conversion_engine == "remote":
         from infra.serve_converter import ServeConverter
 
-        logger.info("Using remote Docling Serve at %s", settings.docling_serve_url)
+        logger.info("Using remote Docling Serve at %s", s.docling_serve_url)
         return ServeConverter(
-            base_url=settings.docling_serve_url,
-            api_key=settings.docling_serve_api_key,
-            timeout=settings.conversion_timeout,
+            base_url=s.docling_serve_url,
+            api_key=s.docling_serve_api_key,
+            timeout=s.conversion_timeout,
         )
     from infra.local_converter import LocalConverter
 
@@ -206,19 +215,29 @@ def build_backend_resolver(store_repo) -> StoreBackendResolver:
     )
 
 
-def build_analysis_service(document_repo, analysis_repo, graph_writer) -> AnalysisService:
+def build_analysis_service(
+    document_repo,
+    analysis_repo,
+    graph_writer,
+    *,
+    active_settings: Settings | None = None,
+) -> AnalysisService:
     from infra.docling_importer import DoclingDocumentImporter
 
+    s = active_settings if active_settings is not None else settings
+    converter = (
+        build_converter(active_settings) if active_settings is not None else build_converter()
+    )
     return AnalysisService(
-        converter=build_converter(),
+        converter=converter,
         analysis_repo=analysis_repo,
         document_repo=document_repo,
         chunker=build_chunker(),
         config=AnalysisConfig(
-            default_table_mode=settings.default_table_mode,
-            batch_page_size=settings.batch_page_size,
-            conversion_timeout=settings.conversion_timeout,
-            max_concurrent=settings.max_concurrent_analyses,
+            default_table_mode=s.default_table_mode,
+            batch_page_size=s.batch_page_size,
+            conversion_timeout=s.conversion_timeout,
+            max_concurrent=s.max_concurrent_analyses,
         ),
         graph_writer=graph_writer,
         docling_importer=DoclingDocumentImporter(),
@@ -382,3 +401,154 @@ def _build_vector_store():
     from infra.opensearch_store import OpenSearchStore
 
     return OpenSearchStore(settings.opensearch_url)
+
+
+# ---------------------------------------------------------------------------
+# Multi-tenant OIDC authentication & OpenFeature flag factories
+# ---------------------------------------------------------------------------
+
+_DEFAULT_OIDC_SCOPES: tuple[str, ...] = ("openid", "profile", "email")
+
+
+@dataclass(frozen=True)
+class AuthComponents:
+    """Wired `TokenVerifier`, `/api/auth/config` dictionary, and optional Fake OIDC handles."""
+
+    token_verifier: TokenVerifier
+    auth_config: dict[str, Any]
+    fake_oidc_provider: FakeOidcProvider | None = None
+    http_client: httpx.AsyncClient | None = None
+
+
+def build_fake_oidc_provider(
+    active_settings: Settings | None = None,
+) -> FakeOidcProvider | None:
+    """Create the in-memory `FakeOidcProvider` when `auth_mode == 'fake-oidc'`."""
+    s = active_settings if active_settings is not None else settings
+    if s.auth_mode != "fake-oidc":
+        return None
+    from infra.auth import FakeOidcProvider
+
+    return FakeOidcProvider(
+        claim_preset=cast("ClaimPreset", s.oidc_claim_preset),
+        issuer_url=s.oidc_issuer_url or None,
+        default_audience=s.oidc_audience or s.oidc_client_id,
+    )
+
+
+def build_auth_components(
+    active_settings: Settings | None = None,
+    *,
+    fake_oidc_provider: FakeOidcProvider | None = None,
+) -> AuthComponents:
+    """Build `TokenVerifier` and public `auth_config` dictionary for `settings.auth_mode`."""
+    import httpx
+    from fastapi import FastAPI
+
+    from infra.auth import (
+        ClaimMapper,
+        DisabledTokenVerifier,
+        OidcJwksTokenVerifier,
+        create_fake_oidc_router,
+    )
+
+    s = active_settings if active_settings is not None else settings
+    preset = cast("ClaimPreset", s.oidc_claim_preset)
+
+    if s.auth_mode == "disabled":
+        return AuthComponents(
+            token_verifier=DisabledTokenVerifier(),
+            auth_config={
+                "mode": "disabled",
+                "issuer_url": None,
+                "client_id": None,
+                "scopes": [],
+                "personas": [],
+            },
+        )
+
+    claim_mapper = ClaimMapper(
+        preset=preset,
+        org_id_claim=s.oidc_org_id_claim,
+        roles_claim=s.oidc_roles_claim,
+    )
+
+    if s.auth_mode == "fake-oidc":
+        provider = fake_oidc_provider or build_fake_oidc_provider(s)
+        assert provider is not None
+        fake_oidc_subapp = FastAPI()
+        fake_oidc_subapp.include_router(
+            create_fake_oidc_router(provider),
+            prefix="/api/fake-oidc",
+        )
+        http_client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=fake_oidc_subapp),
+            base_url="http://localhost:8000",
+        )
+        verifier_issuer = (
+            s.oidc_issuer_url
+            if s.oidc_issuer_url.startswith(("http://", "https://"))
+            else "http://localhost:8000/api/fake-oidc"
+        )
+        verifier = OidcJwksTokenVerifier(
+            issuer_url=verifier_issuer,
+            claim_mapper=claim_mapper,
+            audience=s.oidc_audience or None,
+            http_client=http_client,
+            verify_issuer=False,
+        )
+        return AuthComponents(
+            token_verifier=verifier,
+            auth_config={
+                "mode": "fake-oidc",
+                "issuer_url": s.oidc_issuer_url or "/api/fake-oidc",
+                "client_id": s.oidc_client_id,
+                "scopes": list(_DEFAULT_OIDC_SCOPES),
+                "personas": provider.list_personas(),
+            },
+            fake_oidc_provider=provider,
+            http_client=http_client,
+        )
+
+    verifier = OidcJwksTokenVerifier(
+        issuer_url=s.oidc_issuer_url,
+        claim_mapper=claim_mapper,
+        audience=s.oidc_audience or None,
+    )
+    return AuthComponents(
+        token_verifier=verifier,
+        auth_config={
+            "mode": "oidc",
+            "issuer_url": s.oidc_issuer_url,
+            "client_id": s.oidc_client_id,
+            "scopes": list(_DEFAULT_OIDC_SCOPES),
+            "personas": [],
+        },
+    )
+
+
+def build_feature_flag_service(
+    active_settings: Settings | None = None,
+    *,
+    capabilities_probe: Callable[[], Mapping[str, bool]] | None = None,
+) -> FeatureFlagService:
+    """Seed `EnvAndRuleProvider` from `settings`, register OpenFeature, and wire `FeatureFlagService`."""
+    import openfeature.api
+
+    from infra.feature_flags import (
+        EnvAndRuleProvider,
+        OpenFeatureAdapter,
+        env_defaults_from_settings,
+    )
+
+    s = active_settings if active_settings is not None else settings
+    provider = EnvAndRuleProvider(
+        env_defaults=env_defaults_from_settings(s),
+        rules_path=s.feature_flags_rules_path or None,
+    )
+    openfeature.api.set_provider(provider)
+    adapter = OpenFeatureAdapter()
+    return FeatureFlagService(
+        evaluator=adapter,
+        capabilities_probe=capabilities_probe,
+    )

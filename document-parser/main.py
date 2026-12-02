@@ -17,16 +17,19 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.analyses import router as analyses_router
 from api.analysis_edits import router as analysis_edits_router
+from api.auth import router as auth_router
 from api.config import router as config_router
 from api.document_chunks import router as document_chunks_router
 from api.document_versions import router as document_versions_router
 from api.documents import router as documents_router
+from api.flags import router as flags_router
 from api.graph import router as graph_router
 from api.ingestion import router as ingestion_router
 from api.mcp import router as mcp_router
@@ -35,12 +38,17 @@ from api.schemas import HealthResponse
 from api.state import AppState
 from api.stores import router as stores_router
 from bootstrap import AppStateBuilder
+from bootstrap.factories import build_fake_oidc_provider
 from bootstrap.mcp_mount import mount_mcp_server
+from infra.auth import create_fake_oidc_router
 from infra.body_limit import BodySizeLimitMiddleware
 from infra.host_guard import ApiHostGuardMiddleware, log_host_check
 from infra.rate_limiter import RateLimiterMiddleware
 from infra.settings import settings
 from persistence.database import get_connection
+
+if TYPE_CHECKING:
+    from infra.settings import Settings
 
 logging.basicConfig(
     level=logging.INFO,
@@ -51,133 +59,188 @@ logger = logging.getLogger(__name__)
 # Body ceiling of `POST /api/analyses/import`. Page images embedded as base64
 # make a Docling JSON large; nginx bounds every `/api` body before this.
 MAX_IMPORT_SIZE_MB = 200
+_UNSET = object()
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    builder = AppStateBuilder(
-        publish=lambda state: setattr(app.state, "container", state),
-        mcp_server=_mcp,
+def create_app(active_settings: Settings | None = None) -> FastAPI:
+    """Construct the FastAPI application, wiring middlewares, routers, and lifespan."""
+    boot_settings = active_settings if active_settings is not None else settings
+    fake_oidc_provider = build_fake_oidc_provider(boot_settings)
+    mcp_mounted = None
+
+    @asynccontextmanager
+    async def _app_lifespan(target_app: FastAPI) -> AsyncIterator[None]:
+        current_settings = active_settings if active_settings is not None else settings
+        previous_container = getattr(target_app.state, "container", _UNSET)
+        initial_route_count = len(target_app.router.routes)
+
+        shared_provider = (
+            fake_oidc_provider
+            if (
+                fake_oidc_provider is not None
+                and current_settings.auth_mode == "fake-oidc"
+                and fake_oidc_provider.claim_preset == current_settings.oidc_claim_preset
+            )
+            else None
+        )
+
+        builder = AppStateBuilder(
+            publish=lambda state: setattr(target_app.state, "container", state),
+            mcp_server=mcp_mounted,
+            fake_oidc_provider=shared_provider,
+            app_settings=current_settings,
+        )
+        state = await builder.build()
+
+        if (
+            current_settings.auth_mode == "fake-oidc"
+            and shared_provider is None
+            and builder.fake_oidc_provider is not None
+        ):
+            target_app.include_router(
+                create_fake_oidc_router(builder.fake_oidc_provider),
+                prefix="/api/fake-oidc",
+            )
+
+        # Mounted conditionally: without an ingestion service every route would
+        # 503, so the surface stays out of OpenAPI entirely.
+        if state.ingestion_service is not None:
+            target_app.include_router(ingestion_router)
+            logger.info("Ingestion router mounted")
+
+        async with AsyncExitStack() as stack:
+            # The MCP streamable-HTTP transport needs its session manager running
+            # for the lifetime of the app. It is created at import time (see the
+            # `mount_mcp_server` call below) because the ASGI route must exist
+            # before the first request; entering it here is what starts it.
+            if mcp_mounted is not None:
+                await stack.enter_async_context(mcp_mounted.session)
+            try:
+                yield
+            finally:
+                await builder.aclose()
+                # Drain both backend pools (#279). `close_driver` drains the Neo4j
+                # pool (every (uri, user) entry, not just the env-based one); the
+                # OpenSearch pool is drained explicitly.
+                from infra.neo4j import close_driver
+                from infra.opensearch_pool import get_pool as get_opensearch_pool
+
+                await close_driver()
+                await get_opensearch_pool().close_all()
+                del target_app.router.routes[initial_route_count:]
+                if previous_container is _UNSET:
+                    if hasattr(target_app.state, "container"):
+                        delattr(target_app.state, "container")
+                else:
+                    target_app.state.container = previous_container
+
+    target_app = FastAPI(
+        title="Docling Studio",
+        description="Document analysis studio powered by Docling",
+        lifespan=_app_lifespan,
     )
-    state = await builder.build()
 
-    # Mounted conditionally: without an ingestion service every route would
-    # 503, so the surface stays out of OpenAPI entirely.
-    if state.ingestion_service is not None:
-        app.include_router(ingestion_router)
-        logger.info("Ingestion router mounted")
-
-    async with AsyncExitStack() as stack:
-        # The MCP streamable-HTTP transport needs its session manager running
-        # for the lifetime of the app. It is created at import time (see the
-        # `mount_mcp_server` call below) because the ASGI route must exist
-        # before the first request; entering it here is what starts it.
-        if _mcp is not None:
-            await stack.enter_async_context(_mcp.session)
-        try:
-            yield
-        finally:
-            # Drain both backend pools (#279). `close_driver` drains the Neo4j
-            # pool (every (uri, user) entry, not just the env-based one); the
-            # OpenSearch pool is drained explicitly.
-            from infra.neo4j import close_driver
-            from infra.opensearch_pool import get_pool as get_opensearch_pool
-
-            await close_driver()
-            await get_opensearch_pool().close_all()
-
-
-app = FastAPI(
-    title="Docling Studio",
-    description="Document analysis studio powered by Docling",
-    lifespan=lifespan,
-)
-
-# Middlewares run outermost-last-added: the Host check, then the rate limiter,
-# then CORS, then the import body limit (inside CORS, so its 413 carries the
-# CORS headers the browser needs to read it).
-app.add_middleware(
-    BodySizeLimitMiddleware,
-    path="/api/analyses/import",  # `import_analysis` in api/analyses.py
-    max_bytes=MAX_IMPORT_SIZE_MB * 1024 * 1024,
-    detail=f"Docling JSON too large (max {MAX_IMPORT_SIZE_MB} MB)",
-)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
-)
-if settings.rate_limit_rpm > 0:
-    app.add_middleware(
-        RateLimiterMiddleware,
-        requests_per_window=settings.rate_limit_rpm,
-        window_seconds=60,
+    # Middlewares run outermost-last-added: the Host check, then the rate limiter,
+    # then CORS, then the import body limit (inside CORS, so its 413 carries the
+    # CORS headers the browser needs to read it).
+    target_app.add_middleware(
+        BodySizeLimitMiddleware,
+        path="/api/analyses/import",  # `import_analysis` in api/analyses.py
+        max_bytes=MAX_IMPORT_SIZE_MB * 1024 * 1024,
+        detail=f"Docling JSON too large (max {MAX_IMPORT_SIZE_MB} MB)",
     )
-# Outermost: a request for a foreign Host is refused before it counts
-# against the rate limit or reaches a route.
-if settings.api_allowed_hosts:
-    app.add_middleware(ApiHostGuardMiddleware, allowed_hosts=settings.api_allowed_hosts)
-log_host_check(settings.api_allowed_hosts)
-
-app.include_router(documents_router)
-app.include_router(document_chunks_router)
-app.include_router(analyses_router)
-app.include_router(analysis_edits_router)
-app.include_router(stores_router)
-# Document versions (#267) — workspace History timeline.
-app.include_router(document_versions_router)
-# Graph view — mounted regardless; individual requests 503 if Neo4j is absent.
-app.include_router(graph_router)
-# Live reasoning (#303). Mounted unconditionally so the route is
-# introspectable in OpenAPI; the handler 503s when reasoning is off.
-app.include_router(reasoning_router)
-# Runtime config (#317, #364) — admin panel read/write over the reasoning and
-# MCP knobs.
-app.include_router(config_router)
-# What the MCP transport publishes (#364) — answers even when it is off.
-app.include_router(mcp_router)
-
-# MCP document server (read-only agent surface) — mounted at import time so
-# the ASGI route and its session manager exist before the first request; the
-# lifespan above enters its session and hands the server to the builder, which
-# describes it to the admin panel. `None` when MCP_ENABLED is off, in which
-# case nothing is mounted at all.
-_mcp = mount_mcp_server(app)
-
-
-@app.get("/api/health", response_model=HealthResponse)
-async def health() -> HealthResponse:
-    """Health check endpoint — verifies database connectivity."""
-    db_status = await _probe_database()
-
-    # Tolerates a missing container: the app is importable (and this endpoint
-    # answerable) before lifespan has run, which is how the API tests mount it.
-    state: AppState = getattr(app.state, "container", None) or AppState()
-    return HealthResponse(
-        status="ok" if db_status == "ok" else "degraded",
-        version=settings.app_version,
-        engine=settings.conversion_engine,
-        deployment_mode=settings.deployment_mode,
-        database=db_status,
-        max_page_count=settings.max_page_count if settings.max_page_count > 0 else None,
-        max_file_size_mb=settings.max_file_size_mb if settings.max_file_size_mb > 0 else None,
-        max_paste_image_size_mb=(
-            settings.max_paste_image_size_mb if settings.max_paste_image_size_mb > 0 else None
-        ),
-        paste_allowed_image_types=settings.paste_allowed_image_types,
-        ingestion_available=state.ingestion_service is not None,
-        reasoning_available=_is_reasoning_available(state),
-        ask_mode=settings.ask_mode,
-        # 0.6.1 — Surface flags (#257).
-        studio_mode_enabled=settings.studio_mode_enabled,
-        rag_pipeline_enabled=settings.rag_pipeline_enabled,
-        # 0.6.0 — RAG-pipeline sub-flags (#210, renamed in #257).
-        inspect_mode_enabled=settings.inspect_mode_enabled,
-        linked_mode_enabled=settings.linked_mode_enabled,
-        analysis_editor_enabled=settings.analysis_editor_enabled,
+    target_app.add_middleware(
+        CORSMiddleware,
+        allow_origins=boot_settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Authorization"],
     )
+    if boot_settings.rate_limit_rpm > 0:
+        target_app.add_middleware(
+            RateLimiterMiddleware,
+            requests_per_window=boot_settings.rate_limit_rpm,
+            window_seconds=60,
+        )
+    # Outermost: a request for a foreign Host is refused before it counts
+    # against the rate limit or reaches a route.
+    if boot_settings.api_allowed_hosts:
+        target_app.add_middleware(
+            ApiHostGuardMiddleware,
+            allowed_hosts=boot_settings.api_allowed_hosts,
+        )
+    if active_settings is None:
+        log_host_check(boot_settings.api_allowed_hosts)
+
+    target_app.include_router(auth_router)
+    target_app.include_router(flags_router)
+    if fake_oidc_provider is not None:
+        target_app.include_router(
+            create_fake_oidc_router(fake_oidc_provider),
+            prefix="/api/fake-oidc",
+        )
+    target_app.include_router(documents_router)
+    target_app.include_router(document_chunks_router)
+    target_app.include_router(analyses_router)
+    target_app.include_router(analysis_edits_router)
+    target_app.include_router(stores_router)
+    # Document versions (#267) — workspace History timeline.
+    target_app.include_router(document_versions_router)
+    # Graph view — mounted regardless; individual requests 503 if Neo4j is absent.
+    target_app.include_router(graph_router)
+    # Live reasoning (#303). Mounted unconditionally so the route is
+    # introspectable in OpenAPI; the handler 503s when reasoning is off.
+    target_app.include_router(reasoning_router)
+    # Runtime config (#317, #364) — admin panel read/write over the reasoning and
+    # MCP knobs.
+    target_app.include_router(config_router)
+    # What the MCP transport publishes (#364) — answers even when it is off.
+    target_app.include_router(mcp_router)
+
+    # MCP document server (read-only agent surface) — mounted at import time so
+    # the ASGI route and its session manager exist before the first request; the
+    # lifespan above enters its session and hands the server to the builder, which
+    # describes it to the admin panel. `None` when MCP_ENABLED is off, in which
+    # case nothing is mounted at all.
+    if boot_settings.mcp_enabled:
+        mcp_mounted = mount_mcp_server(target_app)
+
+    @target_app.get("/api/health", response_model=HealthResponse)
+    async def health() -> HealthResponse:
+        """Health check endpoint — verifies database connectivity."""
+        db_status = await _probe_database()
+        effective = active_settings if active_settings is not None else settings
+
+        # Tolerates a missing container: the app is importable (and this endpoint
+        # answerable) before lifespan has run, which is how the API tests mount it.
+        state: AppState = getattr(target_app.state, "container", None) or AppState()
+        return HealthResponse(
+            status="ok" if db_status == "ok" else "degraded",
+            version=effective.app_version,
+            engine=effective.conversion_engine,
+            deployment_mode=effective.deployment_mode,
+            database=db_status,
+            max_page_count=effective.max_page_count if effective.max_page_count > 0 else None,
+            max_file_size_mb=(
+                effective.max_file_size_mb if effective.max_file_size_mb > 0 else None
+            ),
+            max_paste_image_size_mb=(
+                effective.max_paste_image_size_mb if effective.max_paste_image_size_mb > 0 else None
+            ),
+            paste_allowed_image_types=effective.paste_allowed_image_types,
+            ingestion_available=state.ingestion_service is not None,
+            reasoning_available=_is_reasoning_available(state),
+            ask_mode=effective.ask_mode,
+            # 0.6.1 — Surface flags (#257).
+            studio_mode_enabled=effective.studio_mode_enabled,
+            rag_pipeline_enabled=effective.rag_pipeline_enabled,
+            # 0.6.0 — RAG-pipeline sub-flags (#210, renamed in #257).
+            inspect_mode_enabled=effective.inspect_mode_enabled,
+            linked_mode_enabled=effective.linked_mode_enabled,
+            analysis_editor_enabled=effective.analysis_editor_enabled,
+        )
+
+    return target_app
 
 
 async def _probe_database() -> str:
@@ -198,3 +261,7 @@ def _is_reasoning_available(state: AppState) -> bool:
     # never block on the LLM host. Follows #317 runtime rebuilds.
     runner = state.reasoning_runner
     return runner is not None and runner.is_available
+
+
+app = create_app()
+lifespan = app.router.lifespan_context

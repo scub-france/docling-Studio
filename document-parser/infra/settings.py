@@ -129,6 +129,15 @@ class Settings:
     # Independent rollout switch for analysis editing; existing installs
     # retain the current enabled-by-default behavior.
     analysis_editor_enabled: bool = True
+    # Multi-tenant OIDC authentication and OpenFeature targeting rules.
+    auth_mode: str = "disabled"  # "disabled", "fake-oidc", or "oidc"
+    oidc_issuer_url: str = ""
+    oidc_client_id: str = "docling-studio"
+    oidc_audience: str = ""
+    oidc_claim_preset: str = "standard"  # "standard" or "zitadel"
+    oidc_org_id_claim: str = ""
+    oidc_roles_claim: str = ""
+    feature_flags_rules_path: str = ""
 
     def __post_init__(self) -> None:
         errors = [
@@ -136,6 +145,7 @@ class Settings:
             *self._check_size_and_rate_limits(),
             *self._check_embedding_and_mcp(),
             *self._check_modes(),
+            *self._check_auth(),
             *self._check_timeout_cascade(),
         ]
         if errors:
@@ -207,6 +217,20 @@ class Settings:
             errors.append(f"ask_mode must be 'hidden' or 'visible' (got '{self.ask_mode}')")
         return errors
 
+    def _check_auth(self) -> list[str]:
+        errors: list[str] = []
+        if self.auth_mode not in ("disabled", "fake-oidc", "oidc"):
+            errors.append(
+                f"auth_mode must be 'disabled', 'fake-oidc', or 'oidc' (got '{self.auth_mode}')"
+            )
+        if self.auth_mode == "oidc" and not self.oidc_issuer_url.strip():
+            errors.append("oidc_issuer_url must not be empty when auth_mode is 'oidc'")
+        if self.oidc_claim_preset not in ("standard", "zitadel"):
+            errors.append(
+                f"oidc_claim_preset must be 'standard' or 'zitadel' (got '{self.oidc_claim_preset}')"
+            )
+        return errors
+
     def _check_timeout_cascade(self) -> list[str]:
         # Timeout cascade: document_timeout < lock_timeout < conversion_timeout
         errors: list[str] = []
@@ -235,6 +259,7 @@ class Settings:
             **_read_reasoning_env(),
             **_read_surface_flags_env(),
             **_read_mcp_env(),
+            **_read_auth_and_flags_env(),
         )
 
 
@@ -333,6 +358,19 @@ def _read_mcp_env() -> dict[str, Any]:
         "mcp_max_read_tokens": int(os.environ.get("MCP_MAX_READ_TOKENS", "4000")),
         "mcp_max_rounds": int(os.environ.get("MCP_MAX_ROUNDS", "5")),
         "mcp_studio_base_url": os.environ.get("MCP_STUDIO_BASE_URL", ""),
+    }
+
+
+def _read_auth_and_flags_env() -> dict[str, Any]:
+    return {
+        "auth_mode": (os.environ.get("AUTH_MODE") or "disabled").strip().lower(),
+        "oidc_issuer_url": os.environ.get("OIDC_ISSUER_URL", "").strip(),
+        "oidc_client_id": (os.environ.get("OIDC_CLIENT_ID") or "docling-studio").strip(),
+        "oidc_audience": os.environ.get("OIDC_AUDIENCE", "").strip(),
+        "oidc_claim_preset": (os.environ.get("OIDC_CLAIM_PRESET") or "standard").strip().lower(),
+        "oidc_org_id_claim": os.environ.get("OIDC_ORG_ID_CLAIM", "").strip(),
+        "oidc_roles_claim": os.environ.get("OIDC_ROLES_CLAIM", "").strip(),
+        "feature_flags_rules_path": os.environ.get("FEATURE_FLAGS_RULES_PATH", "").strip(),
     }
 
 
