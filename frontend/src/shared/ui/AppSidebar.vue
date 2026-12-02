@@ -116,6 +116,13 @@ const AnalysesIcon: Component = () =>
     }),
   ])
 
+const DriveIcon: Component = () =>
+  h('svg', { viewBox: '0 0 20 20', fill: 'currentColor' }, [
+    h('path', {
+      d: 'M2 6a2 2 0 012-2h4.2l1.6 1.6H16a2 2 0 012 2V14a2 2 0 01-2 2H4a2 2 0 01-2-2V6z',
+    }),
+  ])
+
 const FeatureFlagsIcon: Component = () =>
   h('svg', { viewBox: '0 0 20 20', fill: 'currentColor' }, [
     h('path', {
@@ -130,6 +137,7 @@ type NavItem = {
   icon: Component
   primary?: boolean
   adminOnly?: boolean
+  requiresFlag?: 'googleDrive'
   matchPrefixes: readonly string[]
 }
 
@@ -148,6 +156,14 @@ const allItems: NavItem[] = [
     icon: DocsIcon,
     primary: true,
     matchPrefixes: ['/docs'],
+  },
+  {
+    key: 'google-drive',
+    to: { name: ROUTES.GOOGLE_DRIVE },
+    labelKey: 'nav.drive',
+    icon: DriveIcon,
+    requiresFlag: 'googleDrive',
+    matchPrefixes: ['/drive'],
   },
   {
     key: 'analyses',
@@ -180,7 +196,13 @@ const allItems: NavItem[] = [
   },
 ]
 
-const items = computed(() => allItems.filter((item) => !item.adminOnly || authStore.isAdmin))
+const items = computed(() =>
+  allItems.filter(
+    (item) =>
+      (!item.adminOnly || authStore.isAdmin) &&
+      (!item.requiresFlag || featureStore.isEnabled(item.requiresFlag)),
+  ),
+)
 
 function isActive(item: NavItem): boolean {
   return matchesActive(route.path, item.matchPrefixes)

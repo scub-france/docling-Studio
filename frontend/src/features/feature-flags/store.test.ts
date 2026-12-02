@@ -954,5 +954,26 @@ describe('useFeatureFlagStore', () => {
       expect(store.batchPageSize).toBe(25)
       expect(store.askMaxIterations).toBe(10)
     })
+
+    it('gates googleDrive behind both integrations.google_drive and rag.pipeline', async () => {
+      mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'remote', ragPipelineEnabled: true })
+
+      let ragEnabled = false
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        ofrepJsonResponse([
+          { key: OPENFEATURE_FLAG_KEYS.ragPipeline, value: ragEnabled, reason: 'TARGETING_MATCH' },
+          { key: OPENFEATURE_FLAG_KEYS.googleDrive, value: true, reason: 'TARGETING_MATCH' },
+        ]),
+      )
+
+      const store = useFeatureFlagStore()
+      await store.load()
+      expect(store.googleDriveEnabled).toBe(true)
+      expect(store.isEnabled('googleDrive')).toBe(false)
+
+      ragEnabled = true
+      await store.reload()
+      expect(store.isEnabled('googleDrive')).toBe(true)
+    })
   })
 })

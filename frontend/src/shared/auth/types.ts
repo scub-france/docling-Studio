@@ -44,6 +44,7 @@ export const OPENFEATURE_FLAG_KEYS = {
   pasteImage: 'documents.paste_image',
   adminConfigWrite: 'admin.config_write',
   disclaimer: 'ui.disclaimer_banner',
+  googleDrive: 'integrations.google_drive',
 } as const
 
 export type OpenFeatureFlagKey = (typeof OPENFEATURE_FLAG_KEYS)[keyof typeof OPENFEATURE_FLAG_KEYS]

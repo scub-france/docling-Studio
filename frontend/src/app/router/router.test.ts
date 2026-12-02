@@ -441,4 +441,35 @@ describe('router guards, /auth/callback & live tenant sync (margate-7tg.8)', () 
     await router.push('/feature-flags')
     expect(router.currentRoute.value.name).toBe(ROUTES.FEATURE_FLAGS)
   })
+
+  it('redirects away from /drive when googleDrive flag is disabled and permits access when enabled', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+
+    const authStore = useAuthStore()
+    const flagStore = useFeatureFlagStore()
+
+    authStore.mode = 'fake-oidc'
+    authStore.initialized = true
+    authStore.principal = {
+      userId: 'usr_bob',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+    }
+    flagStore.ragPipelineEnabled = true
+    flagStore.googleDriveEnabled = false
+    flagStore.loaded = true
+    vi.spyOn(authStore, 'init').mockResolvedValue()
+    vi.spyOn(flagStore, 'load').mockResolvedValue()
+    vi.spyOn(flagStore, 'setIdentityContext').mockResolvedValue()
+
+    const router = buildGuardedStubRouter()
+    await router.push('/drive')
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe(ROUTES.DOCS_LIBRARY)
+
+    flagStore.googleDriveEnabled = true
+    await router.push('/drive')
+    expect(router.currentRoute.value.name).toBe(ROUTES.GOOGLE_DRIVE)
+  })
 })

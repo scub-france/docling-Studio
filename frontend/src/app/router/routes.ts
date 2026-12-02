@@ -89,6 +89,11 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('../../pages/DocsLibraryPage.vue'),
   },
   {
+    path: '/drive',
+    name: ROUTES.GOOGLE_DRIVE,
+    component: () => import('../../pages/GoogleDrivePage.vue'),
+  },
+  {
     path: '/docs/new',
     name: ROUTES.DOCS_NEW,
     component: () => import('../../pages/DocsNewPage.vue'),
