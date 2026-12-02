@@ -162,12 +162,23 @@ export function resolveGuardRedirect(
   flagStore: Pick<
     ReturnType<typeof useFeatureFlagStore>,
     'studioModeEnabled' | 'ragPipelineEnabled' | 'getModeFlags'
-  >,
+  > &
+    Partial<Pick<ReturnType<typeof useFeatureFlagStore>, 'isEnabled'>>,
   options?: { isAdmin?: boolean },
 ): RouteLocationRaw | null {
   const name = String(to.name ?? '')
 
   if (name === ROUTES.FEATURE_FLAGS && options?.isAdmin === false) {
+    if (flagStore.ragPipelineEnabled) return { name: ROUTES.DOCS_LIBRARY }
+    if (flagStore.studioModeEnabled) return { name: ROUTES.STUDIO }
+    return { name: ROUTES.HOME }
+  }
+
+  if (
+    name === ROUTES.GOOGLE_DRIVE &&
+    typeof flagStore.isEnabled === 'function' &&
+    !flagStore.isEnabled('googleDrive')
+  ) {
     if (flagStore.ragPipelineEnabled) return { name: ROUTES.DOCS_LIBRARY }
     if (flagStore.studioModeEnabled) return { name: ROUTES.STUDIO }
     return { name: ROUTES.HOME }

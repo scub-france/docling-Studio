@@ -26,6 +26,7 @@ export const ROUTES = {
   DOCS_LIBRARY: 'docs-library',
   DOCS_NEW: 'docs-new',
   DOC_WORKSPACE: 'doc-workspace',
+  GOOGLE_DRIVE: 'google-drive',
   RUNS: 'runs',
   RUN_DETAIL: 'run-detail',
 

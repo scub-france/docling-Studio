@@ -70,6 +70,7 @@ describe('tokenProvider', () => {
       pasteImage: 'documents.paste_image',
       adminConfigWrite: 'admin.config_write',
       disclaimer: 'ui.disclaimer_banner',
+      googleDrive: 'integrations.google_drive',
     })
 
     expect(OPENFEATURE_QUOTA_KEYS).toEqual({

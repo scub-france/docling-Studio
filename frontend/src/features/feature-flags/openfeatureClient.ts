@@ -92,6 +92,7 @@ const CATALOG_DEFAULT_VALUES: Record<OpenFeatureFlagKeyName, boolean> = {
   pasteImage: true,
   adminConfigWrite: true,
   disclaimer: false,
+  googleDrive: false,
 }
 
 const CATALOG_DEFAULT_QUOTAS: OpenFeatureQuotaValueMap = {

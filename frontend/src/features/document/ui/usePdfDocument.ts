@@ -1,4 +1,4 @@
-import { onBeforeUnmount, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&url'
 import { resolveAccessToken } from '../../../shared/auth'
@@ -16,12 +16,12 @@ interface PdfLoaderState {
 
 function openPdfTask(
   pdfjs: typeof import('pdfjs-dist'),
-  id: string,
+  url: string,
   token: string | null,
 ): PDFDocumentLoadingTask {
   pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
   return pdfjs.getDocument({
-    url: getExportUrl(id, 'pdf'),
+    url,
     disableStream: true,
     disableAutoFetch: true,
     rangeChunkSize: PDF_RANGE_CHUNK_BYTES,
@@ -29,7 +29,7 @@ function openPdfTask(
   })
 }
 
-async function loadPdf(state: PdfLoaderState, id: string | undefined): Promise<void> {
+async function loadPdf(state: PdfLoaderState, url: string | undefined): Promise<void> {
   const current = ++state.generation
   const previous = state.task
   state.task = null
@@ -37,10 +37,10 @@ async function loadPdf(state: PdfLoaderState, id: string | undefined): Promise<v
   state.failed.value = false
   try {
     if (previous) await previous.destroy()
-    if (!id || current !== state.generation) return
+    if (!url || current !== state.generation) return
     const [pdfjs, token] = await Promise.all([import('pdfjs-dist'), resolveAccessToken()])
     if (current !== state.generation) return
-    const loadingTask = openPdfTask(pdfjs, id, token)
+    const loadingTask = openPdfTask(pdfjs, url, token)
     state.task = loadingTask
     const loaded = await loadingTask.promise
     if (current !== state.generation) return
@@ -50,8 +50,8 @@ async function loadPdf(state: PdfLoaderState, id: string | undefined): Promise<v
   }
 }
 
-/** Load one PDF per viewer, leaving page selection to the caller. */
-export function usePdfDocument(documentId: Ref<string | undefined>) {
+/** Load any PDF URL via PDF.js RFC 9110 byte-range requests with Bearer auth. */
+export function usePdfUrlDocument(pdfUrl: Ref<string | undefined>) {
   const state: PdfLoaderState = {
     document: shallowRef<PDFDocumentProxy | null>(null),
     failed: ref(false),
@@ -59,11 +59,19 @@ export function usePdfDocument(documentId: Ref<string | undefined>) {
     generation: 0,
   }
 
-  watch(documentId, (id) => void loadPdf(state, id), { immediate: true })
+  watch(pdfUrl, (url) => void loadPdf(state, url), { immediate: true })
   onBeforeUnmount(() => {
     state.generation += 1
     void state.task?.destroy()
   })
 
   return { document: state.document, failed: state.failed }
+}
+
+/** Load one PDF per viewer, leaving page selection to the caller. */
+export function usePdfDocument(documentId: Ref<string | undefined>) {
+  const exportUrl = computed(() =>
+    documentId.value ? getExportUrl(documentId.value, 'pdf') : undefined,
+  )
+  return usePdfUrlDocument(exportUrl)
 }
