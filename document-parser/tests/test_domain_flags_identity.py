@@ -123,11 +123,25 @@ class TestFlagCatalogAndDagValidation:
         "mcp.server",
         "mcp.apps",
         "mcp.citation_card",
+        "chunking.enabled",
+        "ingestion.enabled",
+        "graph.view",
+        "analyses.json_import",
+        "documents.paste_image",
+        "admin.config_write",
+        "ui.disclaimer_banner",
+        "limits.max_file_size_mb",
+        "limits.max_page_count",
+        "limits.max_paste_image_mb",
+        "limits.rate_limit_rpm",
+        "conversion.default_table_mode",
+        "conversion.batch_page_size",
+        "ask.max_iterations",
     )
 
     def test_canonical_flag_catalog_contents(self) -> None:
         assert tuple(FLAG_CATALOG.keys()) == self.EXPECTED_KEYS
-        assert len(FLAG_CATALOG) == 10
+        assert len(FLAG_CATALOG) == 24
 
         assert FLAG_CATALOG["studio.mode"].default is False
         assert FLAG_CATALOG["studio.mode"].legacy_env_var == "STUDIO_MODE_ENABLED"
@@ -175,16 +189,87 @@ class TestFlagCatalogAndDagValidation:
             FlagPrecondition("mcp.apps", True),
         )
 
+        # +7 Boolean Feature Switches
+        assert FLAG_CATALOG["chunking.enabled"].default is True
+        assert FLAG_CATALOG["chunking.enabled"].legacy_env_var == "CHUNKING_ENABLED"
+        assert FLAG_CATALOG["chunking.enabled"].required_capability is None
+        assert FLAG_CATALOG["chunking.enabled"].preconditions == (
+            FlagPrecondition("rag.pipeline", True),
+        )
+
+        assert FLAG_CATALOG["ingestion.enabled"].default is True
+        assert FLAG_CATALOG["ingestion.enabled"].legacy_env_var == "INGESTION_ENABLED"
+        assert FLAG_CATALOG["ingestion.enabled"].required_capability == "ingestion"
+        assert FLAG_CATALOG["ingestion.enabled"].preconditions == (
+            FlagPrecondition("chunking.enabled", True),
+        )
+
+        assert FLAG_CATALOG["graph.view"].default is True
+        assert FLAG_CATALOG["graph.view"].legacy_env_var == "GRAPH_VIEW_ENABLED"
+        assert FLAG_CATALOG["graph.view"].required_capability == "graph"
+        assert FLAG_CATALOG["graph.view"].preconditions == (FlagPrecondition("rag.pipeline", True),)
+
+        assert FLAG_CATALOG["analyses.json_import"].default is True
+        assert FLAG_CATALOG["analyses.json_import"].legacy_env_var == "ANALYSIS_IMPORT_ENABLED"
+        assert FLAG_CATALOG["analyses.json_import"].preconditions == ()
+
+        assert FLAG_CATALOG["documents.paste_image"].default is True
+        assert FLAG_CATALOG["documents.paste_image"].legacy_env_var == "PASTE_IMAGE_ENABLED"
+        assert FLAG_CATALOG["documents.paste_image"].preconditions == ()
+
+        assert FLAG_CATALOG["admin.config_write"].default is True
+        assert FLAG_CATALOG["admin.config_write"].legacy_env_var == "ADMIN_CONFIG_WRITE_ENABLED"
+        assert FLAG_CATALOG["admin.config_write"].preconditions == ()
+
+        assert FLAG_CATALOG["ui.disclaimer_banner"].default is False
+        assert FLAG_CATALOG["ui.disclaimer_banner"].legacy_env_var == "DISCLAIMER_BANNER_ENABLED"
+        assert FLAG_CATALOG["ui.disclaimer_banner"].preconditions == ()
+
+        # +7 Typed Quota & Variant Flags
+        assert type(FLAG_CATALOG["limits.max_file_size_mb"].default) is int
+        assert FLAG_CATALOG["limits.max_file_size_mb"].default == 50
+        assert FLAG_CATALOG["limits.max_file_size_mb"].legacy_env_var == "MAX_FILE_SIZE_MB"
+
+        assert type(FLAG_CATALOG["limits.max_page_count"].default) is int
+        assert FLAG_CATALOG["limits.max_page_count"].default == 0
+        assert FLAG_CATALOG["limits.max_page_count"].legacy_env_var == "MAX_PAGE_COUNT"
+
+        assert type(FLAG_CATALOG["limits.max_paste_image_mb"].default) is int
+        assert FLAG_CATALOG["limits.max_paste_image_mb"].default == 10
+        assert FLAG_CATALOG["limits.max_paste_image_mb"].legacy_env_var == "MAX_PASTE_IMAGE_SIZE_MB"
+
+        assert type(FLAG_CATALOG["limits.rate_limit_rpm"].default) is int
+        assert FLAG_CATALOG["limits.rate_limit_rpm"].default == 100
+        assert FLAG_CATALOG["limits.rate_limit_rpm"].legacy_env_var == "RATE_LIMIT_RPM"
+
+        assert type(FLAG_CATALOG["conversion.default_table_mode"].default) is str
+        assert FLAG_CATALOG["conversion.default_table_mode"].default == "accurate"
+        assert FLAG_CATALOG["conversion.default_table_mode"].legacy_env_var == "DEFAULT_TABLE_MODE"
+
+        assert type(FLAG_CATALOG["conversion.batch_page_size"].default) is int
+        assert FLAG_CATALOG["conversion.batch_page_size"].default == 0
+        assert FLAG_CATALOG["conversion.batch_page_size"].legacy_env_var == "BATCH_PAGE_SIZE"
+
+        assert type(FLAG_CATALOG["ask.max_iterations"].default) is int
+        assert FLAG_CATALOG["ask.max_iterations"].default == 5
+        assert FLAG_CATALOG["ask.max_iterations"].legacy_env_var == "REASONING_MAX_ITERATIONS"
+
     def test_validate_flag_catalog_topological_ordering_on_canonical_catalog(self) -> None:
         order = validate_flag_catalog(FLAG_CATALOG)
         assert set(order) == set(self.EXPECTED_KEYS)
-        assert len(order) == 10
+        assert len(order) == 24
 
         for key, spec in FLAG_CATALOG.items():
             for pre in spec.preconditions:
                 assert order.index(pre.flag) < order.index(key), (
                     f"Ancestor '{pre.flag}' must precede '{key}' in {order}"
                 )
+        assert (
+            order.index("rag.pipeline")
+            < order.index("chunking.enabled")
+            < order.index("ingestion.enabled")
+        )
+        assert order.index("rag.pipeline") < order.index("graph.view")
 
     def test_topological_sort_reorders_descendants_listed_before_ancestors(self) -> None:
         # Reverse-ordered chain + diamond dependency: leaf -> mid_a / mid_b -> root

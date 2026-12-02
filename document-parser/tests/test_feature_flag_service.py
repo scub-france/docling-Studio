@@ -112,6 +112,15 @@ class TestFeatureFlagServiceCatalogAndBasics:
         with pytest.raises(KeyError):
             service.is_enabled("does.not.exist", ctx)
 
+        with pytest.raises(KeyError):
+            service.is_policy_enabled("does.not.exist", ctx)
+
+        with pytest.raises(KeyError):
+            service.get_int("does.not.exist", ctx)
+
+        with pytest.raises(KeyError):
+            service.get_str("does.not.exist", ctx)
+
 
 class TestPreconditionDagShortCircuiting:
     def test_rag_pipeline_false_blocks_inspect_linked_and_transitively_analysis_editor(
@@ -248,6 +257,72 @@ class TestPreconditionDagShortCircuiting:
         assert citation_on.reason == "STATIC"
         assert svc_all_on.is_enabled("mcp.citation_card", ctx) is True
 
+    def test_ingestion_transitive_precondition_chain_and_graph_view(self) -> None:
+        ctx = _default_ctx()
+
+        # 1. `rag.pipeline=False` short-circuits `chunking.enabled`, `ingestion.enabled`, `graph.view`
+        eval_rag_off = _RecordingEvaluator(
+            {
+                "rag.pipeline": False,
+                "chunking.enabled": True,
+                "ingestion.enabled": True,
+                "graph.view": True,
+            }
+        )
+        svc_rag_off = FeatureFlagService(
+            eval_rag_off,
+            capabilities_probe=lambda: {"ingestion": True, "graph": True},
+        )
+        all_off = svc_rag_off.evaluate_all(ctx)
+        assert all_off["chunking.enabled"] == FlagResolution(
+            key="chunking.enabled",
+            value=False,
+            reason="PRECONDITION_FAILED",
+            variant="false",
+            blocked_by="rag.pipeline",
+            metadata={"blockedBy": "rag.pipeline"},
+        )
+        assert all_off["ingestion.enabled"] == FlagResolution(
+            key="ingestion.enabled",
+            value=False,
+            reason="PRECONDITION_FAILED",
+            variant="false",
+            blocked_by="chunking.enabled",
+            metadata={"blockedBy": "chunking.enabled"},
+        )
+        assert all_off["graph.view"] == FlagResolution(
+            key="graph.view",
+            value=False,
+            reason="PRECONDITION_FAILED",
+            variant="false",
+            blocked_by="rag.pipeline",
+            metadata={"blockedBy": "rag.pipeline"},
+        )
+        assert eval_rag_off.calls["chunking.enabled"] == 0
+        assert eval_rag_off.calls["ingestion.enabled"] == 0
+        assert eval_rag_off.calls["graph.view"] == 0
+
+        # 2. `rag.pipeline=True` + `chunking.enabled=False` blocks `ingestion.enabled`
+        #    while leaving `graph.view` enabled!
+        eval_chunk_off = _RecordingEvaluator(
+            {
+                "rag.pipeline": True,
+                "chunking.enabled": False,
+                "ingestion.enabled": True,
+                "graph.view": True,
+            }
+        )
+        svc_chunk_off = FeatureFlagService(
+            eval_chunk_off,
+            capabilities_probe=lambda: {"ingestion": True, "graph": True},
+        )
+        assert svc_chunk_off.is_enabled("graph.view", ctx) is True
+        ing_blocked = svc_chunk_off.evaluate_flag("ingestion.enabled", ctx)
+        assert ing_blocked.value is False
+        assert ing_blocked.reason == "PRECONDITION_FAILED"
+        assert ing_blocked.blocked_by == "chunking.enabled"
+        assert eval_chunk_off.calls["ingestion.enabled"] == 0
+
 
 class TestCapabilityGating:
     def test_ask_reasoning_returns_capability_unavailable_when_runner_missing(self) -> None:
@@ -264,7 +339,8 @@ class TestCapabilityGating:
             blocked_by="reasoning_runner",
             metadata={"blockedBy": "reasoning_runner"},
         )
-        assert evaluator.calls["ask.reasoning"] == 0
+        assert service_no_probe.is_enabled("ask.reasoning", ctx) is False
+        assert service_no_probe.is_policy_enabled("ask.reasoning", ctx) is True
 
         service_false_probe = FeatureFlagService(
             evaluator,
@@ -273,7 +349,7 @@ class TestCapabilityGating:
         res_false = service_false_probe.evaluate_flag("ask.reasoning", ctx)
         assert res_false.reason == "CAPABILITY_UNAVAILABLE"
         assert res_false.blocked_by == "reasoning_runner"
-        assert evaluator.calls["ask.reasoning"] == 0
+        assert service_false_probe.is_policy_enabled("ask.reasoning", ctx) is True
 
     def test_ask_reasoning_checks_precondition_and_delegates_when_capability_present(
         self,
@@ -413,3 +489,87 @@ class TestMemoizationAndNonBooleanFallbacks:
             blocked_by="gpu_worker",
             metadata={"blockedBy": "gpu_worker"},
         )
+
+
+class TestPolicyEnabledAndTypedAccessors:
+    def test_is_policy_enabled_distinguishes_policy_denial_from_unwired_capability(
+        self,
+    ) -> None:
+        ctx = _default_ctx()
+
+        # 1. Policy enabled, infrastructure unwired -> `is_enabled` False, `is_policy_enabled` True
+        svc_unwired = FeatureFlagService(
+            _RecordingEvaluator({"ingestion.enabled": True, "graph.view": True}),
+            capabilities_probe=lambda: {"ingestion": False, "graph": False},
+        )
+        assert svc_unwired.is_enabled("ingestion.enabled", ctx) is False
+        assert svc_unwired.is_policy_enabled("ingestion.enabled", ctx) is True
+        assert svc_unwired.is_enabled("graph.view", ctx) is False
+        assert svc_unwired.is_policy_enabled("graph.view", ctx) is True
+
+        # 2. Leaf flag disabled by policy (`ingestion.enabled=False`), even with unwired infra -> False
+        svc_policy_off = FeatureFlagService(
+            _RecordingEvaluator({"ingestion.enabled": False, "graph.view": False}),
+            capabilities_probe=lambda: {"ingestion": False, "graph": False},
+        )
+        assert svc_policy_off.evaluate_flag("ingestion.enabled", ctx).reason == "STATIC"
+        assert svc_policy_off.is_policy_enabled("ingestion.enabled", ctx) is False
+        assert svc_policy_off.is_policy_enabled("graph.view", ctx) is False
+
+        # 3. Ancestor precondition disabled (`rag.pipeline=False`), even with unwired infra -> False
+        svc_precond_off = FeatureFlagService(
+            _RecordingEvaluator({"rag.pipeline": False, "ingestion.enabled": True}),
+            capabilities_probe=lambda: {"ingestion": False, "graph": False},
+        )
+        assert (
+            svc_precond_off.evaluate_flag("ingestion.enabled", ctx).reason == "PRECONDITION_FAILED"
+        )
+        assert svc_precond_off.is_policy_enabled("ingestion.enabled", ctx) is False
+        assert svc_precond_off.is_policy_enabled("graph.view", ctx) is False
+
+        # 4. Both policy and capability enabled -> both True
+        svc_wired = FeatureFlagService(
+            _RecordingEvaluator({"ingestion.enabled": True, "graph.view": True}),
+            capabilities_probe=lambda: {"ingestion": True, "graph": True},
+        )
+        assert svc_wired.is_enabled("ingestion.enabled", ctx) is True
+        assert svc_wired.is_policy_enabled("ingestion.enabled", ctx) is True
+
+    def test_get_int_and_get_str_typed_accessors_and_strict_type_errors(self) -> None:
+        ctx = _default_ctx()
+        service = FeatureFlagService(
+            _RecordingEvaluator(
+                {
+                    "limits.max_file_size_mb": 200,
+                    "ask.max_iterations": 12,
+                    "conversion.default_table_mode": "fast",
+                }
+            )
+        )
+
+        # Overridden and default int flags
+        assert service.get_int("limits.max_file_size_mb", ctx) == 200
+        assert service.get_int("ask.max_iterations", ctx) == 12
+        assert service.get_int("limits.max_page_count", ctx) == 0
+        assert service.get_int("limits.max_paste_image_mb", ctx) == 10
+        assert service.get_int("limits.rate_limit_rpm", ctx) == 100
+        assert service.get_int("conversion.batch_page_size", ctx) == 0
+
+        # Overridden and default str flag
+        assert service.get_str("conversion.default_table_mode", ctx) == "fast"
+        default_svc = FeatureFlagService(_RecordingEvaluator())
+        assert default_svc.get_str("conversion.default_table_mode", ctx) == "accurate"
+
+        # `get_int` rejects `bool` (`True` and `False`) and `str`
+        with pytest.raises(TypeError, match="expected int"):
+            service.get_int("rag.pipeline", ctx)  # bool True
+        with pytest.raises(TypeError, match="expected int"):
+            service.get_int("studio.mode", ctx)  # bool False
+        with pytest.raises(TypeError, match="expected int"):
+            service.get_int("conversion.default_table_mode", ctx)  # str
+
+        # `get_str` rejects `bool` and `int`
+        with pytest.raises(TypeError, match="expected str"):
+            service.get_str("rag.pipeline", ctx)
+        with pytest.raises(TypeError, match="expected str"):
+            service.get_str("limits.max_file_size_mb", ctx)

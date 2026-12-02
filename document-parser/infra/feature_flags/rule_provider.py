@@ -283,7 +283,7 @@ def _matches_rollout(
 
 
 def env_defaults_from_settings(settings: Settings) -> dict[str, FlagValue]:
-    """Map legacy `Settings` fields onto canonical feature-flag keys."""
+    """Map `Settings` bootstrap fields onto all 24 canonical feature-flag keys."""
     return {
         "studio.mode": settings.studio_mode_enabled,
         "rag.pipeline": settings.rag_pipeline_enabled,
@@ -291,9 +291,28 @@ def env_defaults_from_settings(settings: Settings) -> dict[str, FlagValue]:
         "rag.linked": settings.linked_mode_enabled,
         "analysis.editor": settings.analysis_editor_enabled,
         "ask.surface": settings.ask_mode == "visible",
+        "ask.reasoning": True,
         "mcp.server": settings.mcp_enabled,
         "mcp.apps": settings.mcp_apps_enabled,
         "mcp.citation_card": settings.mcp_citation_card,
+        "chunking.enabled": settings.chunking_enabled,
+        "ingestion.enabled": settings.ingestion_enabled,
+        "graph.view": settings.graph_view_enabled,
+        "analyses.json_import": settings.analysis_import_enabled,
+        "documents.paste_image": settings.paste_image_enabled,
+        "admin.config_write": (
+            settings.admin_config_write_enabled and settings.deployment_mode != "huggingface"
+        ),
+        "ui.disclaimer_banner": (
+            settings.disclaimer_banner_enabled or settings.deployment_mode == "huggingface"
+        ),
+        "limits.max_file_size_mb": settings.max_file_size_mb,
+        "limits.max_page_count": settings.max_page_count,
+        "limits.max_paste_image_mb": settings.max_paste_image_size_mb,
+        "limits.rate_limit_rpm": settings.rate_limit_rpm,
+        "conversion.default_table_mode": settings.default_table_mode,
+        "conversion.batch_page_size": settings.batch_page_size,
+        "ask.max_iterations": settings.reasoning_max_iterations,
     }
 
 

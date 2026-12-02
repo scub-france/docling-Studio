@@ -72,6 +72,40 @@ class FeatureFlagService:
         """Return truthiness of the resolved flag value."""
         return bool(self.evaluate_flag(key, ctx).value)
 
+    def is_policy_enabled(self, key: str, ctx: FlagEvaluationContext) -> bool:
+        """Return True when enabled by policy or blocked solely by unwired infrastructure.
+
+        Route guards use this to return 404 when a flag or ancestor precondition
+        is disabled by policy for an org/user, while letting unwired runtime
+        capabilities reach the service/dependency layer and raise their 503.
+        """
+        res = self.evaluate_flag(key, ctx)
+        return bool(res.value) or res.reason == "CAPABILITY_UNAVAILABLE"
+
+    def get_int(self, key: str, ctx: FlagEvaluationContext) -> int:
+        """Evaluate `key` and return its integer value.
+
+        Raises:
+            KeyError: If `key` is not registered in the catalog.
+            TypeError: If the resolved value is `bool` or non-`int`.
+        """
+        res = self.evaluate_flag(key, ctx)
+        if isinstance(res.value, bool) or not isinstance(res.value, int):
+            raise TypeError(f"Flag '{key}' resolved to {type(res.value).__name__}, expected int")
+        return int(res.value)
+
+    def get_str(self, key: str, ctx: FlagEvaluationContext) -> str:
+        """Evaluate `key` and return its string value.
+
+        Raises:
+            KeyError: If `key` is not registered in the catalog.
+            TypeError: If the resolved value is not a `str`.
+        """
+        res = self.evaluate_flag(key, ctx)
+        if not isinstance(res.value, str):
+            raise TypeError(f"Flag '{key}' resolved to {type(res.value).__name__}, expected str")
+        return str(res.value)
+
     def _get_capabilities(self, cache: list[Mapping[str, bool]]) -> Mapping[str, bool]:
         if not cache:
             cache.append(self._capabilities_probe() if self._capabilities_probe is not None else {})
@@ -90,21 +124,6 @@ class FeatureFlagService:
             return cached
 
         spec = self._catalog[key]
-
-        if spec.required_capability is not None and not self._get_capabilities(
-            capabilities_cache
-        ).get(spec.required_capability, False):
-            value, variant = _blocked_fallback(spec)
-            resolution = FlagResolution(
-                key=spec.key,
-                value=value,
-                reason="CAPABILITY_UNAVAILABLE",
-                variant=variant,
-                blocked_by=spec.required_capability,
-                metadata={"blockedBy": spec.required_capability},
-            )
-            memo[key] = resolution
-            return resolution
 
         for pre in spec.preconditions:
             parent_res = self._resolve(
@@ -126,6 +145,39 @@ class FeatureFlagService:
                 memo[key] = resolution
                 return resolution
 
+        if not isinstance(spec.default, bool):
+            if spec.required_capability is not None and not self._get_capabilities(
+                capabilities_cache
+            ).get(spec.required_capability, False):
+                value, variant = _blocked_fallback(spec)
+                resolution = FlagResolution(
+                    key=spec.key,
+                    value=value,
+                    reason="CAPABILITY_UNAVAILABLE",
+                    variant=variant,
+                    blocked_by=spec.required_capability,
+                    metadata={"blockedBy": spec.required_capability},
+                )
+                memo[key] = resolution
+                return resolution
+            resolution = self._evaluator.evaluate(spec, ctx)
+            memo[key] = resolution
+            return resolution
+
         resolution = self._evaluator.evaluate(spec, ctx)
+        if (
+            bool(resolution.value)
+            and spec.required_capability is not None
+            and not self._get_capabilities(capabilities_cache).get(spec.required_capability, False)
+        ):
+            value, variant = _blocked_fallback(spec)
+            resolution = FlagResolution(
+                key=spec.key,
+                value=value,
+                reason="CAPABILITY_UNAVAILABLE",
+                variant=variant,
+                blocked_by=spec.required_capability,
+                metadata={"blockedBy": spec.required_capability},
+            )
         memo[key] = resolution
         return resolution
