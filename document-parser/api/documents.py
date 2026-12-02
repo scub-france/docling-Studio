@@ -9,7 +9,9 @@ from fastapi.responses import FileResponse, Response
 
 from api import deps
 from api.errors import to_http_error
+from api.google_drive import build_drive_pdf_response
 from api.schemas import DocStoreLinkResponse, DocumentResponse, PageSizeResponse
+from domain.google_drive import DriveError
 from services.errors import ServiceError
 from services.export_service import ExportFormat, build_content_disposition
 
@@ -166,6 +168,26 @@ async def export_document(
         principal = await deps.get_current_principal(request, state)
         flag_ctx = deps.get_flag_context(principal, state)
         deps.ensure_analysis_editor_enabled(state, flag_ctx)
+
+    if format is ExportFormat.PDF and not edited and state.google_drive_service is not None:
+        gdrive_doc = await state.google_drive_service.find_gdrive_document(doc_id)
+        if gdrive_doc is not None:
+            principal = await deps.get_current_principal(request, state)
+            flag_ctx = deps.get_flag_context(principal, state)
+            deps.ensure_google_drive_enabled(state, flag_ctx)
+            try:
+                (
+                    byte_slice,
+                    is_partial,
+                ) = await state.google_drive_service.stream_linked_document_pdf(
+                    principal,
+                    gdrive_doc,
+                    range_header=request.headers.get("range"),
+                )
+            except (ServiceError, DriveError) as exc:
+                raise to_http_error(exc) from exc
+            return build_drive_pdf_response(byte_slice, is_partial=is_partial)
+
     try:
         export = (
             await service.export_edited(doc_id, format, analysis_id)

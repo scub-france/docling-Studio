@@ -1,7 +1,7 @@
 """Domain feature-flag model, canonical catalog, and precondition DAG validator.
 
 Defines pure-stdlib flag specifications, evaluation contexts, resolutions, and
-the 24 canonical Docling Studio flags. OpenFeature SDK bindings live in `infra/`
+the 25 canonical Docling Studio flags. OpenFeature SDK bindings live in `infra/`
 behind `domain.ports.RawFlagEvaluator`; hierarchical precondition gating and
 capability checks run in the service layer in the topological order returned by
 `validate_flag_catalog`.
@@ -237,6 +237,14 @@ FLAG_CATALOG: dict[str, FlagSpec] = {
         default=5,
         description="Maximum agentic RAG reasoning loop iterations per Ask query.",
         legacy_env_var="REASONING_MAX_ITERATIONS",
+    ),
+    "integrations.google_drive": FlagSpec(
+        key="integrations.google_drive",
+        default=False,
+        description="Google Drive folder tree browsing, sister .docling.json pairing, and zero-copy analysis view",
+        preconditions=(FlagPrecondition("rag.pipeline", True),),
+        required_capability="google_drive",
+        legacy_env_var="GOOGLE_DRIVE_ENABLED",
     ),
 }
 

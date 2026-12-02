@@ -365,3 +365,19 @@ class TestFilesGoThroughTheStore:
             max_page_count=0,
         )
         assert doc.page_count == 15
+
+    async def test_delete_gdrive_virtual_document_skips_file_store(self):
+        service, store = self._service(pages=None)
+        doc = Document(
+            id="doc-drive",
+            filename="drive.pdf",
+            storage_path="gdrive://org-1/user-1/file-1",
+        )
+        service._document_repo.find_by_id = AsyncMock(return_value=doc)
+        service._document_repo.delete = AsyncMock(return_value=True)
+
+        assert await service.delete("doc-drive") is True
+
+        service._analysis_repo.delete_by_document.assert_awaited_once_with("doc-drive")
+        store.delete.assert_not_called()
+        service._document_repo.delete.assert_awaited_once_with("doc-drive")

@@ -46,6 +46,11 @@ if TYPE_CHECKING:
     # Only the `from_*` constructors name these — no model field does, so
     # Pydantic never resolves them.
     from domain.feature_flags import FlagResolution
+    from domain.google_drive import (
+        DriveConnection,
+        DriveFolderListing,
+        DriveSisterFile,
+    )
     from domain.identity import Principal
     from domain.mcp_config import McpRuntimeConfigView, McpServerStatus
 
@@ -1180,3 +1185,179 @@ class OfrepBulkEvaluationResponse(_CamelModel):
     """Bulk evaluation response returned by `POST /api/ofrep/v1/evaluate/flags`."""
 
     flags: list[OfrepFlagEvaluationResponse] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Google Drive Integration (`/api/drive/*`)
+# ---------------------------------------------------------------------------
+
+
+class DriveConnectionStatusResponse(_CamelModel):
+    """Per-`(org_id, user_id)` Google Drive connection state (`GET /api/drive/connection`)."""
+
+    connected: bool
+    mode: str
+    account_email: str | None = None
+    account_name: str | None = None
+    scopes: list[str] = Field(default_factory=list)
+    updated_at: str | None = None
+
+    @classmethod
+    def from_connection(
+        cls,
+        conn: DriveConnection | None,
+        *,
+        mode: str,
+    ) -> DriveConnectionStatusResponse:
+        if conn is None:
+            return cls(
+                connected=False,
+                mode=mode,
+                account_email=None,
+                account_name=None,
+                scopes=[],
+                updated_at=None,
+            )
+        return cls(
+            connected=True,
+            mode=mode,
+            account_email=conn.account_email,
+            account_name=conn.account_name,
+            scopes=list(conn.scopes),
+            updated_at=conn.updated_at or None,
+        )
+
+
+class DriveAuthorizeUrlRequest(_CamelModel):
+    """Body for `POST /api/drive/oauth/authorize-url`."""
+
+    redirect_uri: str
+    code_challenge: str | None = None
+
+
+class DriveAuthorizeUrlResponse(_CamelModel):
+    """Response for `POST /api/drive/oauth/authorize-url`."""
+
+    authorization_url: str
+    state: str
+
+
+class DriveOAuthExchangeRequest(_CamelModel):
+    """Body for `POST /api/drive/oauth/exchange`."""
+
+    code: str
+    redirect_uri: str | None = None
+    state: str | None = None
+    code_verifier: str | None = None
+
+
+class DriveConnectFakeRequest(_CamelModel):
+    """Optional body for `POST /api/drive/connect-fake` in `GOOGLE_DRIVE_MODE=fake`."""
+
+    code: str | None = None
+    email: str | None = None
+    display_name: str | None = None
+
+
+class DriveSisterFileResponse(_CamelModel):
+    """Metadata of a paired `.docling.json` sister file sitting beside a Drive PDF."""
+
+    id: str
+    name: str
+    size_bytes: int | None = None
+    modified_time: str | None = None
+    md5_checksum: str | None = None
+
+    @classmethod
+    def from_domain(cls, sister: DriveSisterFile) -> DriveSisterFileResponse:
+        return cls(
+            id=sister.id,
+            name=sister.name,
+            size_bytes=sister.size_bytes,
+            modified_time=sister.modified_time,
+            md5_checksum=sister.md5_checksum,
+        )
+
+
+class DriveFolderItemResponse(_CamelModel):
+    """Child folder item in a Google Drive folder listing."""
+
+    id: str
+    name: str
+    parent_id: str
+    modified_time: str | None = None
+
+
+class DrivePdfItemResponse(_CamelModel):
+    """PDF item in a Drive folder listing with sister `.docling.json` pairing metadata."""
+
+    id: str
+    name: str
+    parent_id: str
+    size_bytes: int | None = None
+    modified_time: str | None = None
+    md5_checksum: str | None = None
+    has_docling_sister: bool
+    sister_file: DriveSisterFileResponse | None = None
+    opened_document_id: str | None = None
+    opened_analysis_id: str | None = None
+
+
+class DriveFolderListingResponse(_CamelModel):
+    """Paginated folder contents returned by `GET /api/drive/nodes`."""
+
+    folder_id: str
+    folders: list[DriveFolderItemResponse] = Field(default_factory=list)
+    pdfs: list[DrivePdfItemResponse] = Field(default_factory=list)
+    next_page_token: str | None = None
+
+    @classmethod
+    def from_listing(cls, listing: DriveFolderListing) -> DriveFolderListingResponse:
+        return cls(
+            folder_id=listing.folder_id,
+            folders=[
+                DriveFolderItemResponse(
+                    id=folder.id,
+                    name=folder.name,
+                    parent_id=folder.parent_id,
+                    modified_time=folder.modified_time,
+                )
+                for folder in listing.folders
+            ],
+            pdfs=[
+                DrivePdfItemResponse(
+                    id=pdf.id,
+                    name=pdf.name,
+                    parent_id=pdf.parent_id,
+                    size_bytes=pdf.size_bytes,
+                    modified_time=pdf.modified_time,
+                    md5_checksum=pdf.md5_checksum,
+                    has_docling_sister=pdf.has_docling_sister,
+                    sister_file=(
+                        DriveSisterFileResponse.from_domain(pdf.sister_file)
+                        if pdf.sister_file is not None
+                        else None
+                    ),
+                    opened_document_id=pdf.opened_document_id,
+                    opened_analysis_id=pdf.opened_analysis_id,
+                )
+                for pdf in listing.pdfs
+            ],
+            next_page_token=listing.next_page_token,
+        )
+
+
+class OpenDriveAnalysisRequest(_CamelModel):
+    """Optional body for `POST /api/drive/files/{file_id}/open-analysis`."""
+
+    sister_file_id: str | None = None
+
+
+class OpenDriveAnalysisResponse(_CamelModel):
+    """Response for `POST /api/drive/files/{file_id}/open-analysis`."""
+
+    document_id: str
+    analysis_id: str
+    filename: str
+    page_count: int | None = None
+    reused: bool

@@ -415,3 +415,56 @@ class TestAuthAndFeatureFlagSettings:
         assert s.paste_image_enabled is False
         assert s.admin_config_write_enabled is False
         assert s.disclaimer_banner_enabled is True
+
+
+class TestGoogleDriveSettings:
+    def test_defaults(self):
+        s = Settings()
+        assert s.google_drive_mode == "disabled"
+        assert s.google_drive_enabled is False
+        assert s.google_drive_client_id == ""
+        assert s.google_drive_client_secret == ""
+        assert s.google_drive_scopes == [
+            "https://www.googleapis.com/auth/drive.readonly",
+            "openid",
+            "email",
+            "profile",
+        ]
+
+    def test_from_env_parses_google_drive_settings(self, monkeypatch):
+        monkeypatch.setenv("GOOGLE_DRIVE_MODE", " Google ")
+        monkeypatch.setenv("GOOGLE_DRIVE_ENABLED", "true")
+        monkeypatch.setenv("GOOGLE_DRIVE_CLIENT_ID", " client-123 ")
+        monkeypatch.setenv("GOOGLE_DRIVE_CLIENT_SECRET", " secret-456 ")
+        monkeypatch.setenv(
+            "GOOGLE_DRIVE_SCOPES",
+            "https://www.googleapis.com/auth/drive.readonly, openid",
+        )
+
+        s = Settings.from_env()
+        assert s.google_drive_mode == "google"
+        assert s.google_drive_enabled is True
+        assert s.google_drive_client_id == "client-123"
+        assert s.google_drive_client_secret == "secret-456"
+        assert s.google_drive_scopes == [
+            "https://www.googleapis.com/auth/drive.readonly",
+            "openid",
+        ]
+
+    def test_invalid_google_drive_mode_rejected(self):
+        import pytest
+
+        with pytest.raises(ValueError, match="google_drive_mode must be"):
+            Settings(google_drive_mode="dropbox")
+
+    def test_google_mode_requires_client_id_and_secret(self):
+        import pytest
+
+        with pytest.raises(ValueError, match="google_drive_client_id must not be empty"):
+            Settings(google_drive_mode="google", google_drive_client_secret="secret")
+
+        with pytest.raises(ValueError, match="google_drive_client_secret must not be empty"):
+            Settings(google_drive_mode="google", google_drive_client_id="client")
+
+        fake = Settings(google_drive_mode="fake")
+        assert fake.google_drive_mode == "fake"

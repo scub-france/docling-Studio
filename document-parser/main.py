@@ -30,6 +30,7 @@ from api.document_chunks import router as document_chunks_router
 from api.document_versions import router as document_versions_router
 from api.documents import router as documents_router
 from api.flags import router as flags_router
+from api.google_drive import router as google_drive_router
 from api.graph import router as graph_router
 from api.ingestion import router as ingestion_router
 from api.mcp import router as mcp_router
@@ -154,7 +155,13 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
         allow_origins=boot_settings.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "Authorization"],
+        allow_headers=["Content-Type", "Authorization", "Range"],
+        expose_headers=[
+            "Accept-Ranges",
+            "Content-Range",
+            "Content-Length",
+            "Content-Disposition",
+        ],
     )
     if boot_settings.rate_limit_rpm > 0:
         target_app.add_middleware(
@@ -179,6 +186,7 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
             create_fake_oidc_router(fake_oidc_provider),
             prefix="/api/fake-oidc",
         )
+    target_app.include_router(google_drive_router)
     target_app.include_router(documents_router)
     target_app.include_router(document_chunks_router)
     target_app.include_router(analyses_router)

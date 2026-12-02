@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from domain.analysis_editing import AnalysisEditUnavailableError
+from domain.google_drive import is_gdrive_uri
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
@@ -114,6 +115,8 @@ class ExportService:
         )
 
     def _export_source_pdf(self, doc: Document) -> ExportResult:
+        if is_gdrive_uri(doc.storage_path):
+            raise ExportNotFoundError("Google Drive integration is disabled")
         # Resolved as the preview does: a path stored by another runtime
         # (Docker, read from the host) still finds the uploaded file.
         path = self._file_store.resolve(doc.storage_path)

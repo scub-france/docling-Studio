@@ -9,6 +9,7 @@ conditionals. Split out of a single `bootstrap.py` to hold the project's
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -28,6 +29,7 @@ from services.citation_service import CitationService
 from services.document_service import DocumentConfig, DocumentService
 from services.document_tools import DocumentTools
 from services.feature_flag_service import FeatureFlagService
+from services.google_drive_service import GoogleDriveService
 from services.ingestion_service import IngestionConfig, IngestionService
 from services.navigation_config import NavigationConfig
 from services.navigation_service import NavigationService
@@ -560,4 +562,51 @@ def build_feature_flag_service(
     return FeatureFlagService(
         evaluator=adapter,
         capabilities_probe=capabilities_probe,
+    )
+
+
+def build_google_drive_service(
+    repos: Repositories,
+    analysis_service: AnalysisService,
+    active_settings: Settings | None = None,
+) -> GoogleDriveService | None:
+    """Wire `GoogleDriveService` for `fake` or `google` mode, or `None` when disabled."""
+    s = active_settings if active_settings is not None else settings
+    if s.google_drive_mode == "disabled":
+        return None
+
+    from infra.google_drive import FakeGoogleDriveClient, GoogleDriveHttpClient
+    from infra.secrets import FernetBox, get_fernet_box
+    from persistence.drive_connection_repo import SqliteDriveConnectionRepository
+    from persistence.drive_document_link_repo import SqliteDriveDocumentLinkRepository
+
+    if s.google_drive_mode == "fake":
+        drive_client = FakeGoogleDriveClient(
+            scopes=s.google_drive_scopes,
+            client_id=s.google_drive_client_id or "fake-google-drive-client",
+        )
+        secret_box = FernetBox(s.store_secret_key or FernetBox.generate_key())
+    elif s.google_drive_mode == "google":
+        drive_client = GoogleDriveHttpClient(
+            client_id=s.google_drive_client_id,
+            client_secret=s.google_drive_client_secret,
+            scopes=s.google_drive_scopes,
+        )
+        secret_box = (
+            FernetBox(s.store_secret_key)
+            if s.store_secret_key and not os.environ.get("STORE_SECRET_KEY")
+            else get_fernet_box()
+        )
+    else:
+        raise ValueError(f"Unsupported google_drive_mode: {s.google_drive_mode!r}")
+
+    logger.info("Google Drive integration wired (mode=%s)", s.google_drive_mode)
+    return GoogleDriveService(
+        drive_client=drive_client,
+        connection_repo=SqliteDriveConnectionRepository(),
+        link_repo=SqliteDriveDocumentLinkRepository(),
+        document_repo=repos.document_repo,
+        analysis_repo=repos.analysis_repo,
+        analysis_importer=analysis_service,
+        secret_box=secret_box,
     )

@@ -170,6 +170,11 @@ services:
       OIDC_ORG_ID_CLAIM: ${OIDC_ORG_ID_CLAIM:-}
       OIDC_ROLES_CLAIM: ${OIDC_ROLES_CLAIM:-}
       FEATURE_FLAGS_RULES_PATH: ${FEATURE_FLAGS_RULES_PATH:-}
+      GOOGLE_DRIVE_MODE: ${GOOGLE_DRIVE_MODE:-disabled}
+      GOOGLE_DRIVE_ENABLED: ${GOOGLE_DRIVE_ENABLED:-false}
+      GOOGLE_DRIVE_CLIENT_ID: ${GOOGLE_DRIVE_CLIENT_ID:-}
+      GOOGLE_DRIVE_CLIENT_SECRET: ${GOOGLE_DRIVE_CLIENT_SECRET:-}
+      GOOGLE_DRIVE_SCOPES: ${GOOGLE_DRIVE_SCOPES:-}
     profiles: ["default", "graph", "ingestion", "remote"]
     command:
       ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

@@ -6,7 +6,7 @@ Infrastructure adapters (local Docling, Docling Serve, etc.) implement these.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -22,6 +22,13 @@ if TYPE_CHECKING:
     )
     from domain.app_config import LLMHostProbeResult
     from domain.feature_flags import FlagEvaluationContext, FlagResolution, FlagSpec
+    from domain.google_drive import (
+        DriveByteSlice,
+        DriveConnection,
+        DriveDocumentLink,
+        DriveOAuthTokens,
+        DriveRawEntry,
+    )
     from domain.identity import Principal
     from domain.models import (
         AnalysisJob,
@@ -864,3 +871,89 @@ class RawFlagEvaluator(Protocol):
     """
 
     def evaluate(self, spec: FlagSpec, ctx: FlagEvaluationContext) -> FlagResolution: ...
+
+
+@runtime_checkable
+class SecretBox(Protocol):
+    """Port for symmetric sealing and unsealing of sensitive credentials."""
+
+    def seal(self, plaintext: str) -> str: ...
+
+    def open(self, sealed: str) -> str: ...
+
+
+@runtime_checkable
+class GoogleDriveClient(Protocol):
+    """Port for Google Drive OAuth, folder browsing, sister JSON loading, and Range reads."""
+
+    def build_authorization_url(
+        self,
+        *,
+        state: str,
+        redirect_uri: str,
+        code_challenge: str | None = None,
+    ) -> str: ...
+
+    async def exchange_code(
+        self,
+        *,
+        code: str,
+        redirect_uri: str,
+        code_verifier: str | None = None,
+    ) -> DriveOAuthTokens: ...
+
+    async def refresh_access_token(self, refresh_token: str) -> DriveOAuthTokens: ...
+
+    async def list_folder_entries(
+        self,
+        access_token: str,
+        *,
+        folder_id: str = "root",
+        page_token: str | None = None,
+    ) -> tuple[list[DriveRawEntry], str | None]: ...
+
+    async def get_entry_metadata(self, access_token: str, file_id: str) -> DriveRawEntry: ...
+
+    async def read_json_object(self, access_token: str, file_id: str) -> dict[str, Any]: ...
+
+    async def read_byte_range(
+        self,
+        access_token: str,
+        file_id: str,
+        *,
+        start: int,
+        end: int | None = None,
+    ) -> DriveByteSlice: ...
+
+
+@runtime_checkable
+class DriveConnectionRepository(Protocol):
+    """Port for tenant- and user-scoped Google Drive OAuth connection persistence."""
+
+    async def get(self, org_id: str, user_id: str) -> DriveConnection | None: ...
+
+    async def upsert(self, connection: DriveConnection) -> None: ...
+
+    async def delete(self, org_id: str, user_id: str) -> bool: ...
+
+
+@runtime_checkable
+class DriveDocumentLinkRepository(Protocol):
+    """Port for linking Google Drive PDF + sister files to workspace documents and analyses."""
+
+    async def get(
+        self, org_id: str, user_id: str, drive_file_id: str
+    ) -> DriveDocumentLink | None: ...
+
+    async def list_for_files(
+        self,
+        org_id: str,
+        user_id: str,
+        drive_file_ids: Sequence[str],
+    ) -> dict[str, DriveDocumentLink]: ...
+
+    async def find_by_document_id(self, document_id: str) -> DriveDocumentLink | None: ...
+
+    async def upsert(self, link: DriveDocumentLink) -> None: ...
+
+    async def delete_by_document_id(self, document_id: str) -> bool: ...

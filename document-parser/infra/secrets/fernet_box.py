@@ -94,6 +94,11 @@ class FernetBox:
                 "or was sealed with a different STORE_SECRET_KEY."
             ) from exc
 
+    @staticmethod
+    def generate_key() -> str:
+        """Return a fresh URL-safe base64-encoded 32-byte Fernet key."""
+        return generate_key()
+
 
 def generate_key() -> str:
     """Return a fresh Fernet key (URL-safe base64, 44 chars).

@@ -267,6 +267,59 @@ CREATE TABLE IF NOT EXISTS edited_analysis_cache (
     result_hash TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- Per-(org, user) Google Drive OAuth connection with Fernet-sealed tokens.
+CREATE TABLE IF NOT EXISTS drive_connections (
+    org_id               TEXT NOT NULL,
+    user_id              TEXT NOT NULL,
+    account_email        TEXT,
+    account_name         TEXT,
+    scopes_json          TEXT NOT NULL DEFAULT '[]',
+    sealed_access_token  TEXT NOT NULL,
+    sealed_refresh_token TEXT,
+    token_expires_at     TEXT,
+    created_at           TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at           TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (org_id, user_id)
+);
+
+CREATE TRIGGER IF NOT EXISTS drive_connections_touch_updated_at
+AFTER UPDATE ON drive_connections FOR EACH ROW
+WHEN NEW.updated_at = OLD.updated_at
+BEGIN
+    UPDATE drive_connections
+    SET updated_at = datetime('now')
+    WHERE org_id = NEW.org_id AND user_id = NEW.user_id;
+END;
+
+-- Zero-copy Google Drive PDF + sister `.docling.json` pairing links into workspace rows.
+CREATE TABLE IF NOT EXISTS drive_document_links (
+    org_id          TEXT NOT NULL,
+    user_id         TEXT NOT NULL,
+    drive_file_id   TEXT NOT NULL,
+    pdf_name        TEXT NOT NULL,
+    pdf_size_bytes  INTEGER,
+    sister_file_id  TEXT NOT NULL,
+    sister_md5      TEXT,
+    document_id     TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    analysis_id     TEXT NOT NULL REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (org_id, user_id, drive_file_id)
+);
+CREATE INDEX IF NOT EXISTS idx_drive_document_links_document_id
+    ON drive_document_links(document_id);
+
+CREATE TRIGGER IF NOT EXISTS drive_document_links_touch_updated_at
+AFTER UPDATE ON drive_document_links FOR EACH ROW
+WHEN NEW.updated_at = OLD.updated_at
+BEGIN
+    UPDATE drive_document_links
+    SET updated_at = datetime('now')
+    WHERE org_id = NEW.org_id
+      AND user_id = NEW.user_id
+      AND drive_file_id = NEW.drive_file_id;
+END;
 """
 
 

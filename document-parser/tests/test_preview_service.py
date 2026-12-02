@@ -116,6 +116,45 @@ class TestPageSizes:
         with pytest.raises(PreviewDocumentNotFoundError):
             await _service(None).read_page_sizes("nope")
 
+    async def test_gdrive_document_reads_page_dimensions_from_analysis_pages_json(self):
+        from domain.models import AnalysisJob, AnalysisStatus
+
+        files = _files()
+        inspector = MagicMock()
+        analyses = MagicMock()
+        analyses.find_by_document = AsyncMock(
+            return_value=[
+                AnalysisJob(
+                    id="a1",
+                    document_id="d-drive",
+                    status=AnalysisStatus.COMPLETED,
+                    pages_json='[{"page_number": 1, "width": 595.0, "height": 842.0}]',
+                )
+            ]
+        )
+        documents = MagicMock()
+        documents.find_by_id = AsyncMock(
+            return_value=Document(
+                id="d-drive",
+                page_count=1,
+                storage_path="gdrive://org-1/user-1/file-1",
+            )
+        )
+        service = PreviewService(
+            documents=documents,
+            files=files,
+            rasterizer=MagicMock(),
+            inspector=inspector,
+            cache=PreviewCache(),
+            analyses=analyses,
+        )
+
+        pages = await service.read_page_sizes("d-drive")
+
+        assert [(p.page_number, p.width, p.height) for p in pages] == [(1, 595.0, 842.0)]
+        files.resolve.assert_not_called()
+        inspector.read_page_sizes.assert_not_called()
+
 
 def test_preview_errors_share_the_service_base():
     for family in (

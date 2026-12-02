@@ -88,7 +88,8 @@ in that test until they are migrated:
 | `/api/auth` | Public OIDC discovery settings (`GET /api/auth/config`) and caller identity (`GET /api/auth/me`) |
 | `/api/fake-oidc` | Local/CI RS256 OIDC provider (`.well-known/openid-configuration`, `/jwks`, `/authorize`, `/token`, `/userinfo`, `/logout`), mounted only when `AUTH_MODE=fake-oidc` |
 | `/api/ofrep/v1/evaluate` | OpenFeature Remote Evaluation Protocol (OFREP v1) flag evaluation (`POST …/flags`, `POST …/flags/{key}`) |
-| `/api/documents` | Documents, their PDF (`/export`, `/preview`, `/pages`), chunks, versions, graph (Neo4j, deprecated), Ask (`POST /api/documents/{id}/reasoning`), and the [analysis editor](analysis-editor.md#api) (`/analysis-editor`, `/analysis-edits/…`) |
+| `/api/drive` | Per-user Google Drive OAuth2 connection (`/connection`, `/oauth/authorize-url`, `/oauth/exchange`, `/connect-fake`), folder tree & `.docling.json` sister pairing (`/nodes`), direct-to-analysis import (`/files/{id}/open-analysis`), and RFC 9110 `Range` streaming (`/files/{id}/content`) |
+| `/api/documents` | Documents, their PDF (`/export` with zero-copy `Range` streaming for `gdrive://` virtual documents, `/preview`, `/pages`), chunks, versions, graph (Neo4j, deprecated), Ask (`POST /api/documents/{id}/reasoning`), and the [analysis editor](analysis-editor.md#api) (`/analysis-editor`, `/analysis-edits/…`) |
 | `/api/analyses` | Analyses: start, import, list (in full or as light `/summaries`), read, rechunk and edit its chunks, delete |
 | `/api/stores` | Ingestion targets (OpenSearch, Neo4j). Deprecated, removed in 0.8.0 |
 | `/api/ingestion` | Sending chunks to stores, when ingestion is on. Deprecated, removed in 0.8.0 |
@@ -138,11 +139,19 @@ An analysis waits in `PENDING` until one of the `MAX_CONCURRENT_ANALYSES` slots 
 
 ### Feature flags (OpenFeature & OFREP)
 
-`domain/feature_flags.py` defines `FlagEvaluationContext` (`targeting_key="org:<org_id>"`, `org_id`, `user_id`, `roles`, `deployment_mode`) and the declarative Precondition DAG in `FLAG_CATALOG` (`rag.pipeline` → `rag.inspect` → `analysis.editor`, `rag.pipeline` → `rag.linked`, `ask.surface` → `ask.reasoning`, `mcp.server` → `mcp.apps` → `mcp.citation_card`), validated for acyclicity and topological order at boot by `validate_flag_catalog`.
+`domain/feature_flags.py` defines `FlagEvaluationContext` (`targeting_key="org:<org_id>"`, `org_id`, `user_id`, `roles`, `deployment_mode`) and the declarative Precondition DAG in `FLAG_CATALOG` (`rag.pipeline` → `rag.inspect` → `analysis.editor`, `rag.pipeline` → `rag.linked`, `rag.pipeline` → `integrations.google_drive`, `ask.surface` → `ask.reasoning`, `mcp.server` → `mcp.apps` → `mcp.citation_card`), validated for acyclicity and topological order at boot by `validate_flag_catalog`.
 
-`services/feature_flag_service.py` (`FeatureFlagService`) evaluates flags in ancestor-first order, enforcing runtime capabilities (`CAPABILITY_UNAVAILABLE`) and parent preconditions (`PRECONDITION_FAILED` with `blockedBy` metadata) before delegating leaf resolution through `OpenFeatureAdapter` (`infra/feature_flags/openfeature_adapter.py`) to `EnvAndRuleProvider` (`infra/feature_flags/rule_provider.py`, combining `FEATURE_FLAGS_RULES_PATH` JSON targeting rules on `org_id`/`user_id`/`role`/`deployment_mode` with env defaults).
+`services/feature_flag_service.py` (`FeatureFlagService`) evaluates flags in ancestor-first order, enforcing runtime capabilities (`CAPABILITY_UNAVAILABLE`, e.g. `google_drive` when `GOOGLE_DRIVE_MODE=disabled`) and parent preconditions (`PRECONDITION_FAILED` with `blockedBy` metadata) before delegating leaf resolution through `OpenFeatureAdapter` (`infra/feature_flags/openfeature_adapter.py`) to `EnvAndRuleProvider` (`infra/feature_flags/rule_provider.py`, combining `FEATURE_FLAGS_RULES_PATH` JSON targeting rules on `org_id`/`user_id`/`role`/`deployment_mode` with env defaults).
 
-`api/flags.py` exposes OFREP v1 (`POST /api/ofrep/v1/evaluate/flags` and `/flags/{key}`). Identity attributes (`targetingKey`, `org_id`, `user_id`, `roles`, `deployment_mode`) are always derived from `CurrentPrincipalDep` and stripped from client JSON to prevent tenant spoofing; server-side route guards (such as `ensure_analysis_editor_enabled` in `api/deps.py`) enforce the same flag evaluation per request.
+`api/flags.py` exposes OFREP v1 (`POST /api/ofrep/v1/evaluate/flags` and `/flags/{key}`). Identity attributes (`targetingKey`, `org_id`, `user_id`, `roles`, `deployment_mode`) are always derived from `CurrentPrincipalDep` and stripped from client JSON to prevent tenant spoofing; server-side route guards (such as `ensure_analysis_editor_enabled` and `ensure_google_drive_enabled` in `api/deps.py`) enforce the same flag evaluation per request.
+
+### Google Drive integration & zero-copy `Range` streaming
+
+When `GOOGLE_DRIVE_MODE` is `"fake"` (`FakeGoogleDriveClient`, using an automatic ephemeral Fernet key if `STORE_SECRET_KEY` is unset) or `"google"` (`GoogleDriveHttpClient` + `STORE_SECRET_KEY`), `AppStateBuilder` wires `GoogleDriveService` (`services/google_drive_service.py`), gated behind `integrations.google_drive` (`rag.pipeline` precondition + `google_drive` capability):
+
+- **Per-user sealed OAuth2**: `drive_connections` keys grants by `(org_id, user_id)` and encrypts access/refresh tokens at rest via `SecretBox` (`FernetBox`).
+- **Sister `.docling.json` pairing & direct open**: `GET /api/drive/nodes` pairs PDFs with adjacent `<stem>.docling.json` / `<name>.docling.json` sidecars while hiding raw sidecar artifacts; `POST /api/drive/files/{id}/open-analysis` imports the sister JSON into `AnalysisJob` and records `Document.storage_path = "gdrive://<org_id>/<user_id>/<file_id>"` without downloading the PDF.
+- **Zero-copy PDF.js `Range` streaming**: `GET /api/documents/{id}/export?format=pdf` and `GET /api/drive/files/{id}/content` verify `(org_id, user_id)` ownership and stream RFC 9110 byte slices (`206 Partial Content` with `Accept-Ranges: bytes` and `Content-Range`) directly from Google Drive, while `/api/documents/{id}/pages` reads page dimensions from `AnalysisJob.pages_json` and `DELETE /api/documents/{id}` cleans up SQLite rows without touching `./uploads`.
 
 ## Frontend
 

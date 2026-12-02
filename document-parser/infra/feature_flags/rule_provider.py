@@ -283,7 +283,7 @@ def _matches_rollout(
 
 
 def env_defaults_from_settings(settings: Settings) -> dict[str, FlagValue]:
-    """Map `Settings` bootstrap fields onto all 24 canonical feature-flag keys."""
+    """Map `Settings` bootstrap fields onto all 25 canonical feature-flag keys."""
     return {
         "studio.mode": settings.studio_mode_enabled,
         "rag.pipeline": settings.rag_pipeline_enabled,
@@ -313,6 +313,7 @@ def env_defaults_from_settings(settings: Settings) -> dict[str, FlagValue]:
         "conversion.default_table_mode": settings.default_table_mode,
         "conversion.batch_page_size": settings.batch_page_size,
         "ask.max_iterations": settings.reasoning_max_iterations,
+        "integrations.google_drive": settings.google_drive_enabled,
     }
 
 
