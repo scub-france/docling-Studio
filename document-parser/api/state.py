@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from services.document_tools import DocumentTools
     from services.document_tree_service import DocumentTreeService
     from services.export_service import ExportService
+    from services.feature_flag_admin_service import FeatureFlagAdminService
     from services.feature_flag_service import FeatureFlagService
     from services.google_drive_service import GoogleDriveService
     from services.graph_service import GraphService
@@ -94,6 +95,7 @@ class AppState:
     deployment_mode: str = "self-hosted"
     token_verifier: TokenVerifier | None = None
     feature_flag_service: FeatureFlagService | None = None
+    feature_flag_admin_service: FeatureFlagAdminService | None = None
     auth_config: dict[str, Any] | None = None
 
     # Google Drive integration (`"disabled"`, `"fake"`, or `"google"`).

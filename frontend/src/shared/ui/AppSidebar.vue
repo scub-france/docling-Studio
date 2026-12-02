@@ -52,12 +52,14 @@ import { computed, h, onMounted, onBeforeUnmount, type Component } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
 
+import { useAuthStore } from '@/features/auth'
 import { useFeatureFlagStore } from '../../features/feature-flags/store'
 import { useIngestionStore } from '../../features/ingestion/store'
 import { useI18n } from '../i18n'
 import { ROUTES } from '../routing/names'
 import { matchesActive } from './navActive'
 
+const authStore = useAuthStore()
 const featureStore = useFeatureFlagStore()
 const ingestionStore = useIngestionStore()
 const ingestionEnabled = computed(() => featureStore.isEnabled('ingestion'))
@@ -114,16 +116,24 @@ const AnalysesIcon: Component = () =>
     }),
   ])
 
+const FeatureFlagsIcon: Component = () =>
+  h('svg', { viewBox: '0 0 20 20', fill: 'currentColor' }, [
+    h('path', {
+      d: 'M5 4a1 1 0 00-2 0v7.268a2 2 0 000 3.464V16a1 1 0 102 0v-1.268a2 2 0 000-3.464V4zM11 4a1 1 0 10-2 0v1.268a2 2 0 000 3.464V16a1 1 0 102 0V8.732a2 2 0 000-3.464V4zM16 3a1 1 0 011 1v7.268a2 2 0 010 3.464V16a1 1 0 11-2 0v-1.268a2 2 0 010-3.464V4a1 1 0 011-1z',
+    }),
+  ])
+
 type NavItem = {
   key: string
   to: RouteLocationRaw
   labelKey: string
   icon: Component
   primary?: boolean
+  adminOnly?: boolean
   matchPrefixes: readonly string[]
 }
 
-const items: NavItem[] = [
+const allItems: NavItem[] = [
   {
     key: 'home',
     to: { name: ROUTES.HOME },
@@ -160,7 +170,17 @@ const items: NavItem[] = [
     icon: SettingsIcon,
     matchPrefixes: ['/settings'],
   },
+  {
+    key: 'feature-flags',
+    to: { name: ROUTES.FEATURE_FLAGS },
+    labelKey: 'nav.featureFlags',
+    icon: FeatureFlagsIcon,
+    adminOnly: true,
+    matchPrefixes: ['/feature-flags'],
+  },
 ]
+
+const items = computed(() => allItems.filter((item) => !item.adminOnly || authStore.isAdmin))
 
 function isActive(item: NavItem): boolean {
   return matchesActive(route.path, item.matchPrefixes)

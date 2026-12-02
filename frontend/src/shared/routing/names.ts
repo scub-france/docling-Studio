@@ -19,6 +19,7 @@ export const ROUTES = {
   DOCUMENTS: 'documents',
   SEARCH: 'search',
   SETTINGS: 'settings',
+  FEATURE_FLAGS: 'feature-flags',
   NOT_FOUND: 'not-found',
 
   // 0.6.0 — Document-centric routes (#207).

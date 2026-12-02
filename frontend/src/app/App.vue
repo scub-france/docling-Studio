@@ -110,7 +110,9 @@ watch(
       return
     }
 
-    const redirectTarget = resolveGuardRedirect(current, flagStore)
+    const redirectTarget = resolveGuardRedirect(current, flagStore, {
+      isAdmin: authStore.isAdmin,
+    })
     if (redirectTarget !== null) {
       await router.replace(redirectTarget)
       return

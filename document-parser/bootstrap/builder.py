@@ -33,7 +33,7 @@ from bootstrap.factories import (
     build_document_tools,
     build_env_mcp_config,
     build_env_reasoning_config,
-    build_feature_flag_service,
+    build_feature_flag_components,
     build_google_drive_service,
     build_ingestion_service,
     build_parse_loader,
@@ -158,10 +158,14 @@ class AppStateBuilder:
         )
         self._fake_oidc_provider = auth.fake_oidc_provider
         self._auth_http_client = auth.http_client
-        feature_flag_service = build_feature_flag_service(
+        flag_components = build_feature_flag_components(
             s,
             capabilities_probe=self._probe_capabilities,
+            known_personas=auth.auth_config.get("personas", []),
         )
+        await flag_components.admin_service.apply_effective()
+        feature_flag_service = flag_components.service
+        feature_flag_admin_service = flag_components.admin_service
         repos = _build_repositories()
         graph_writer, graph_reader = await self._build_graph_adapters()
         ingestion_service = build_ingestion_service(graph_writer)
@@ -199,6 +203,7 @@ class AppStateBuilder:
             deployment_mode=s.deployment_mode,
             token_verifier=auth.token_verifier,
             feature_flag_service=feature_flag_service,
+            feature_flag_admin_service=feature_flag_admin_service,
             auth_config=auth.auth_config,
             google_drive_service=google_drive_service,
             google_drive_mode=s.google_drive_mode,

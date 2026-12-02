@@ -406,4 +406,39 @@ describe('router guards, /auth/callback & live tenant sync (margate-7tg.8)', () 
 
     wrapper.unmount()
   })
+
+  it('redirects non-admins away from /feature-flags and lets admins access it', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+
+    const authStore = useAuthStore()
+    const flagStore = useFeatureFlagStore()
+
+    authStore.mode = 'fake-oidc'
+    authStore.initialized = true
+    authStore.principal = {
+      userId: 'usr_bob',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+    }
+    flagStore.ragPipelineEnabled = true
+    flagStore.loaded = true
+    vi.spyOn(authStore, 'init').mockResolvedValue()
+    vi.spyOn(flagStore, 'load').mockResolvedValue()
+    vi.spyOn(flagStore, 'setIdentityContext').mockResolvedValue()
+
+    const router = buildGuardedStubRouter()
+    await router.push('/feature-flags')
+    await router.isReady()
+    expect(router.currentRoute.value.name).toBe(ROUTES.DOCS_LIBRARY)
+
+    // Elevate to admin -> /feature-flags is now permitted
+    authStore.principal = {
+      userId: 'usr_alice',
+      orgId: 'org-alpha',
+      roles: ['admin'],
+    }
+    await router.push('/feature-flags')
+    expect(router.currentRoute.value.name).toBe(ROUTES.FEATURE_FLAGS)
+  })
 })

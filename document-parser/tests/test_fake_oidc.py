@@ -95,6 +95,14 @@ class TestFakeOidcDiscoveryJwksAndPersonas:
                     "orgName": "Beta Labs",
                     "roles": ["admin"],
                 },
+                {
+                    "id": "dana",
+                    "email": "dana@platform.example",
+                    "displayName": "Dana Superadmin",
+                    "orgId": "org-platform",
+                    "orgName": "Platform Ops",
+                    "roles": ["superadmin", "admin"],
+                },
             ]
 
     async def test_explicit_issuer_url_overrides_request_base_url(self) -> None:

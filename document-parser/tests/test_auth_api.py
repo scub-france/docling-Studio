@@ -138,7 +138,7 @@ class TestFakeOidcEndToEnd:
             assert cfg["issuerUrl"] == "/api/fake-oidc"
             assert cfg["clientId"] == "docling-studio"
             assert cfg["scopes"] == ["openid", "profile", "email"]
-            assert [p["id"] for p in cfg["personas"]] == ["alice", "bob", "charlie"]
+            assert [p["id"] for p in cfg["personas"]] == ["alice", "bob", "charlie", "dana"]
 
             # Missing or non-Bearer credentials -> 401 with WWW-Authenticate: Bearer
             unauth = client.get("/api/auth/me")

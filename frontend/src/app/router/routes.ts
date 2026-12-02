@@ -73,6 +73,11 @@ export const routes: RouteRecordRaw[] = [
     name: ROUTES.SETTINGS,
     component: () => import('../../pages/SettingsPage.vue'),
   },
+  {
+    path: '/feature-flags',
+    name: ROUTES.FEATURE_FLAGS,
+    component: () => import('../../pages/FeatureFlagsPage.vue'),
+  },
 
   // ---------------------------------------------------------------------------
   // 0.6.0 — Document-centric routes (#207). Placeholder pages until E3/E4/E5

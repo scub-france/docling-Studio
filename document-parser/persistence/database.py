@@ -320,6 +320,23 @@ BEGIN
       AND user_id = NEW.user_id
       AND drive_file_id = NEW.drive_file_id;
 END;
+
+CREATE TABLE IF NOT EXISTS feature_flag_overrides (
+    scope_type  TEXT NOT NULL CHECK (scope_type IN ('global', 'org', 'user')),
+    org_id      TEXT NOT NULL DEFAULT '',
+    user_id     TEXT NOT NULL DEFAULT '',
+    flag_key    TEXT NOT NULL,
+    value_json  TEXT NOT NULL,
+    updated_by  TEXT NOT NULL DEFAULT '',
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK (
+        (scope_type = 'global' AND org_id = '' AND user_id = '')
+        OR (scope_type = 'org' AND org_id <> '' AND user_id = '')
+        OR (scope_type = 'user' AND org_id <> '' AND user_id <> '')
+    ),
+    PRIMARY KEY (scope_type, org_id, user_id, flag_key)
+);
+CREATE INDEX IF NOT EXISTS idx_ff_overrides_org ON feature_flag_overrides(org_id);
 """
 
 

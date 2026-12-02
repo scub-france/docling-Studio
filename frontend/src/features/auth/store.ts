@@ -83,6 +83,14 @@ export const useAuthStore = defineStore('auth', () => {
   let initPromise: Promise<void> | null = null
 
   const authenticated = computed(() => mode.value === 'disabled' || principal.value !== null)
+  const isSuperAdmin = computed(
+    () => mode.value === 'disabled' || (principal.value?.roles ?? []).includes('superadmin'),
+  )
+  const isAdmin = computed(
+    () =>
+      isSuperAdmin.value ||
+      (principal.value?.roles ?? []).some((role) => role === 'admin' || role === 'superadmin'),
+  )
 
   const activePersonaId = computed<string | null>(() => {
     if (mode.value !== 'fake-oidc') return null
@@ -334,6 +342,8 @@ export const useAuthStore = defineStore('auth', () => {
     loading,
     error,
     authenticated,
+    isAdmin,
+    isSuperAdmin,
     activePersonaId,
     getAccessToken,
     init,

@@ -47,6 +47,22 @@ class FeatureFlagService:
         """Return registered flag specifications in topological (ancestor-first) order."""
         return [self._catalog[key] for key in self._topological_order]
 
+    def get_spec(self, key: str) -> FlagSpec | None:
+        """Return the registered `FlagSpec` for `key`, or `None` if unknown."""
+        return self._catalog.get(key)
+
+    def evaluate_leaf(self, key: str, ctx: FlagEvaluationContext) -> FlagResolution:
+        """Evaluate `key` directly against the raw provider without DAG/capability gating."""
+        if key not in self._catalog:
+            raise KeyError(key)
+        return self._evaluator.evaluate(self._catalog[key], ctx)
+
+    def probe_capabilities(self) -> dict[str, bool]:
+        """Return a snapshot of runtime capabilities from the injected probe."""
+        if self._capabilities_probe is None:
+            return {}
+        return {k: bool(v) for k, v in self._capabilities_probe().items()}
+
     def evaluate_flag(self, key: str, ctx: FlagEvaluationContext) -> FlagResolution:
         """Evaluate a single flag (and any ancestor preconditions, memoized per call).
 
