@@ -1,6 +1,14 @@
-import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vue-router'
+import {
+  createMemoryHistory,
+  createRouter,
+  createWebHistory,
+  type RouteLocationNormalized,
+  type RouteLocationRaw,
+  type Router,
+} from 'vue-router'
 
-import { useFeatureFlagStore } from '../../features/feature-flags/store'
+import { useAuthStore, type PrincipalView } from '@/features/auth'
+import { useFeatureFlagStore } from '@/features/feature-flags'
 import { isDocMode, type DocMode } from '../../shared/routing/modes'
 import { ROUTES } from '../../shared/routing/names'
 import { resolveMode } from '../../shared/routing/resolveMode'
@@ -9,17 +17,122 @@ import { routes } from './routes'
 
 export { routes }
 
-export const router = createRouter({
-  history: createWebHistory(),
-  routes,
-})
+type PrincipalIdentity = Pick<PrincipalView, 'orgId' | 'userId' | 'roles'>
+
+interface IdentitySyncState {
+  syncedKey: string | null
+  inFlight: Promise<void> | null
+}
+
+const syncStateByStore = new WeakMap<object, IdentitySyncState>()
+
+function getSyncState(store: object): IdentitySyncState {
+  let state = syncStateByStore.get(store)
+  if (!state) {
+    state = { syncedKey: null, inFlight: null }
+    syncStateByStore.set(store, state)
+  }
+  return state
+}
+
+function formatPrincipalKey(principal: PrincipalIdentity | null | undefined): string | null {
+  if (!principal) return null
+  const roles = Array.isArray(principal.roles) ? principal.roles.join(',') : ''
+  return `${principal.orgId}::${principal.userId}::${roles}`
+}
+
+function matchesStoreIdentity(
+  storeIdentity: { orgId: string; userId: string; roles: string[] } | undefined,
+  principal: PrincipalIdentity,
+): boolean {
+  if (!storeIdentity) return false
+  const principalRoles = principal.roles ?? []
+  if (
+    storeIdentity.orgId !== principal.orgId ||
+    storeIdentity.userId !== principal.userId ||
+    storeIdentity.roles.length !== principalRoles.length
+  ) {
+    return false
+  }
+  return storeIdentity.roles.every((role, idx) => role === principalRoles[idx])
+}
+
+function tryResolveAuthStore(): ReturnType<typeof useAuthStore> | null {
+  try {
+    return useAuthStore()
+  } catch {
+    return null
+  }
+}
+
+export function markIdentitySynced(
+  flagStore: object,
+  principal: PrincipalIdentity | null | undefined,
+): void {
+  const state = getSyncState(flagStore)
+  state.syncedKey = formatPrincipalKey(principal)
+}
+
+/**
+ * Coordinates authentication initialization with OpenFeature identity context
+ * and `/api/health` capability loading. Shares a single in-flight promise per
+ * store instance so concurrent boot warm-up (`main.ts`) and `router.beforeEach`
+ * never race or duplicate requests.
+ */
+export async function bootstrapAuthAndFlags(): Promise<ReturnType<typeof useFeatureFlagStore>> {
+  const authStore = tryResolveAuthStore()
+  const flagStore = useFeatureFlagStore()
+  const state = getSyncState(flagStore as object)
+
+  if (state.inFlight) {
+    await state.inFlight
+    return flagStore
+  }
+
+  const run = (async () => {
+    if (authStore && !authStore.initialized && typeof authStore.init === 'function') {
+      await authStore.init()
+    }
+
+    const principal = authStore?.principal ?? null
+    const principalKey = formatPrincipalKey(principal)
+    const needsIdentitySync =
+      principal !== null &&
+      typeof flagStore.setIdentityContext === 'function' &&
+      state.syncedKey !== principalKey &&
+      !matchesStoreIdentity(flagStore.identityContext, principal)
+
+    await flagStore.load()
+
+    if (needsIdentitySync && principal) {
+      await flagStore.setIdentityContext(principal)
+      state.syncedKey = principalKey
+    } else if (principal && matchesStoreIdentity(flagStore.identityContext, principal)) {
+      state.syncedKey = principalKey
+    }
+  })()
+
+  state.inFlight = run
+  try {
+    await run
+  } finally {
+    if (state.inFlight === run) {
+      state.inFlight = null
+    }
+  }
+
+  return flagStore
+}
 
 /**
  * Mode gating for the doc workspace: `null` when the requested mode stands,
  * otherwise the redirect to the first enabled mode (or to the library when
  * none is).
  */
-function resolveModeRedirect(to: RouteLocationNormalized, flags: Record<DocMode, boolean>) {
+function resolveModeRedirect(
+  to: Pick<RouteLocationNormalized, 'path' | 'query' | 'hash'>,
+  flags: Record<DocMode, boolean>,
+): RouteLocationRaw | null {
   const requestedRaw = Array.isArray(to.query.mode) ? to.query.mode[0] : to.query.mode
   const requested = isDocMode(requestedRaw) ? requestedRaw : undefined
   const resolved = resolveMode(requested, flags)
@@ -32,47 +145,62 @@ function resolveModeRedirect(to: RouteLocationNormalized, flags: Record<DocMode,
   }
   if (resolved !== requested) {
     return {
-      ...to,
+      path: to.path,
       query: { ...to.query, mode: resolved },
+      hash: to.hash,
     }
   }
   return null
 }
 
 /**
- * Surface gating (#257) + mode gating (#210).
- *
- * Surface: two master flags select which UI surface is exposed. When a
- * route from a disabled surface is requested, redirect to the other
- * surface's landing page — or to `/` if both are off (defensive net;
- * backend refuses to start in that state).
- *
- * Mode: inside the doc workspace, the requested mode falls back to the
- * first enabled mode when the deep-linked one is off.
- *
- * Why the guard is async: this guard reads `studioModeEnabled` /
- * `ragPipelineEnabled` which come from `/api/health`. main.ts kicks off
- * `load()` eagerly so it's typically in flight (or done) by the time the
- * first navigation hits this guard, but on a cold cache the navigation
- * still needs to wait — otherwise the guard reads the store's defaults
- * (`studio=false, rag=true`) and the legacy `/studio` deep-link gets
- * silently redirected to `/docs` on first load. `load()` is idempotent
- * (single in-flight promise, no-op when already loaded) so awaiting it
- * here costs nothing after the first nav, and avoids a timing race
- * without a magic timeout.
+ * Pure surface + workspace mode redirect check used by both `router.beforeEach`
+ * and live tenant re-evaluation in `App.vue`.
  */
-router.beforeEach(async (to) => {
-  const flagStore = useFeatureFlagStore()
-  await flagStore.load()
+export function resolveGuardRedirect(
+  to: Pick<RouteLocationNormalized, 'name' | 'path' | 'query' | 'hash'>,
+  flagStore: Pick<
+    ReturnType<typeof useFeatureFlagStore>,
+    'studioModeEnabled' | 'ragPipelineEnabled' | 'getModeFlags'
+  >,
+): RouteLocationRaw | null {
   const name = String(to.name ?? '')
 
   const surfaceRedirect = resolveSurface(name, {
     studio: flagStore.studioModeEnabled,
     rag: flagStore.ragPipelineEnabled,
   })
-  if (surfaceRedirect !== null) return { name: surfaceRedirect }
+  if (surfaceRedirect !== null) {
+    return { name: surfaceRedirect }
+  }
 
-  if (to.name !== ROUTES.DOC_WORKSPACE) return true
+  if (to.name !== ROUTES.DOC_WORKSPACE) {
+    return null
+  }
 
-  return resolveModeRedirect(to, flagStore.getModeFlags()) ?? true
-})
+  return resolveModeRedirect(to, flagStore.getModeFlags())
+}
+
+/**
+ * Installs OIDC callback bypass, coordinated auth + flag bootstrap, surface
+ * gating (#257), and workspace mode gating (#210) onto a router instance.
+ */
+export function installRouterGuards(targetRouter: Router): Router {
+  targetRouter.beforeEach(async (to) => {
+    if (to.name === ROUTES.AUTH_CALLBACK) {
+      return true
+    }
+
+    const flagStore = await bootstrapAuthAndFlags()
+    return resolveGuardRedirect(to, flagStore) ?? true
+  })
+
+  return targetRouter
+}
+
+export const router = installRouterGuards(
+  createRouter({
+    history: typeof window !== 'undefined' ? createWebHistory() : createMemoryHistory(),
+    routes,
+  }),
+)

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { appLocale } from './appConfig'
-import { useI18n } from './i18n'
+import { getLocaleKeys, useI18n } from './i18n'
 
 describe('useI18n', () => {
   beforeEach(() => {
@@ -188,5 +188,31 @@ describe('useI18n', () => {
     expect(t('docs.analyzeSelected')).toBe('Analyze')
     expect(t('docs.batchFailed')).toBe('These analyses could not start:')
     expect(t('analyses.statusPercent', { percent: 40 })).toBe('40%')
+  })
+
+  it('maintains exact key parity between fr and en locales', () => {
+    expect(getLocaleKeys('en').sort()).toEqual(getLocaleKeys('fr').sort())
+  })
+
+  it('has OIDC auth callback keys in French and English (margate-7tg.8)', () => {
+    const { t } = useI18n()
+    expect(t('auth.callback.loadingTitle')).toBe('Connexion en cours…')
+    expect(t('auth.callback.loadingSubtitle')).toBe(
+      'Validation de votre session, veuillez patienter.',
+    )
+    expect(t('auth.callback.errorTitle')).toBe('Échec de la connexion')
+    expect(t('auth.callback.errorFallback')).toBe(
+      "Impossible de finaliser l'authentification. Veuillez réessayer.",
+    )
+    expect(t('auth.callback.backHome')).toBe("Retour à l'accueil")
+
+    appLocale.value = 'en'
+    expect(t('auth.callback.loadingTitle')).toBe('Signing you in…')
+    expect(t('auth.callback.loadingSubtitle')).toBe('Completing authentication, please wait.')
+    expect(t('auth.callback.errorTitle')).toBe('Sign-in failed')
+    expect(t('auth.callback.errorFallback')).toBe(
+      'Unable to complete authentication. Please try again.',
+    )
+    expect(t('auth.callback.backHome')).toBe('Back to home')
   })
 })
