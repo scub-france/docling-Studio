@@ -1,5 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
+import { OpenFeature } from '@openfeature/web-sdk'
+import { OPENFEATURE_FLAG_KEYS, registerAccessTokenProvider } from '@/shared/auth'
+import { resetOpenFeatureClient } from './openfeatureClient'
 import { useFeatureFlagStore } from './store'
 
 const mockApiFetch = vi.fn()
@@ -7,10 +10,26 @@ vi.mock('../../shared/api/http', () => ({
   apiFetch: (...args: unknown[]) => mockApiFetch(...args),
 }))
 
+function ofrepJsonResponse(flags: unknown[], status = 200): Response {
+  return new Response(JSON.stringify({ flags }), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
 describe('useFeatureFlagStore', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    vi.restoreAllMocks()
+    registerAccessTokenProvider(null)
+    await resetOpenFeatureClient()
     setActivePinia(createPinia())
     mockApiFetch.mockReset()
+  })
+
+  afterEach(async () => {
+    registerAccessTokenProvider(null)
+    await resetOpenFeatureClient()
+    vi.restoreAllMocks()
   })
 
   it('starts unloaded with flags disabled', () => {
@@ -366,5 +385,350 @@ describe('useFeatureFlagStore', () => {
     expect(mockApiFetch).toHaveBeenCalledTimes(1)
     await store.load()
     expect(mockApiFetch).toHaveBeenCalledTimes(1)
+  })
+
+  describe('OpenFeature + OFREP multi-tenant evaluation', () => {
+    it('evaluates flags via /api/ofrep/v1/evaluate/flags with Bearer token and overrides legacy health booleans', async () => {
+      registerAccessTokenProvider(async () => 'jwt-alice-acme')
+      mockApiFetch.mockResolvedValue({
+        status: 'ok',
+        version: '0.8.0',
+        engine: 'local',
+        deploymentMode: 'self-hosted',
+        maxPageCount: 250,
+        maxFileSizeMb: 50,
+        ingestionAvailable: true,
+        reasoningAvailable: true,
+        studioModeEnabled: false,
+        ragPipelineEnabled: true,
+        analysisEditorEnabled: false,
+        askMode: 'hidden',
+      })
+
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        ofrepJsonResponse([
+          { key: OPENFEATURE_FLAG_KEYS.studioMode, value: true, reason: 'TARGETING_MATCH' },
+          { key: OPENFEATURE_FLAG_KEYS.ragPipeline, value: true, reason: 'STATIC' },
+          { key: OPENFEATURE_FLAG_KEYS.inspectMode, value: true, reason: 'STATIC' },
+          { key: OPENFEATURE_FLAG_KEYS.linkedMode, value: false, reason: 'TARGETING_MATCH' },
+          { key: OPENFEATURE_FLAG_KEYS.analysisEditor, value: true, reason: 'TARGETING_MATCH' },
+          { key: OPENFEATURE_FLAG_KEYS.ask, value: true, reason: 'TARGETING_MATCH' },
+          { key: OPENFEATURE_FLAG_KEYS.reasoning, value: true, reason: 'STATIC' },
+        ]),
+      )
+
+      const store = useFeatureFlagStore()
+      await store.load()
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      const [url, init] = fetchSpy.mock.calls[0]
+      expect(url).toBe('/api/ofrep/v1/evaluate/flags')
+      expect(init?.method).toBe('POST')
+      expect((init?.headers as Record<string, string>)['Authorization']).toBe(
+        'Bearer jwt-alice-acme',
+      )
+
+      // Pod capabilities & limits still come from /api/health
+      expect(store.engine).toBe('local')
+      expect(store.maxPageCount).toBe(250)
+      expect(store.maxFileSizeMb).toBe(50)
+      expect(store.appVersion).toBe('0.8.0')
+      expect(store.isEnabled('chunking')).toBe(true)
+      expect(store.isEnabled('ingestion')).toBe(true)
+
+      // Flag states come from OpenFeature OFREP rather than legacy /api/health booleans
+      expect(store.studioModeEnabled).toBe(true)
+      expect(store.linkedModeEnabled).toBe(false)
+      expect(store.analysisEditorEnabled).toBe(true)
+      expect(store.askVisible).toBe(true)
+      expect(store.isEnabled('studioMode')).toBe(true)
+      expect(store.isEnabled('linkedMode')).toBe(false)
+      expect(store.isEnabled('analysisEditor')).toBe(true)
+      expect(store.isEnabled('ask')).toBe(true)
+      expect(store.isEnabled('reasoning')).toBe(true)
+      expect(store.error).toBeNull()
+    })
+
+    it('setIdentityContext updates OpenFeature EvaluationContext and flips reactive flag refs', async () => {
+      mockApiFetch.mockResolvedValue({
+        status: 'ok',
+        engine: 'local',
+        reasoningAvailable: true,
+      })
+
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}'))
+        const orgId = body?.context?.org_id
+        if (orgId === 'org-beta') {
+          return ofrepJsonResponse([
+            { key: OPENFEATURE_FLAG_KEYS.studioMode, value: true, reason: 'TARGETING_MATCH' },
+            { key: OPENFEATURE_FLAG_KEYS.ragPipeline, value: false, reason: 'TARGETING_MATCH' },
+            {
+              key: OPENFEATURE_FLAG_KEYS.inspectMode,
+              value: false,
+              reason: 'PRECONDITION_FAILED',
+              metadata: { blockedBy: 'rag.pipeline' },
+            },
+            {
+              key: OPENFEATURE_FLAG_KEYS.linkedMode,
+              value: false,
+              reason: 'PRECONDITION_FAILED',
+              metadata: { blockedBy: 'rag.pipeline' },
+            },
+            {
+              key: OPENFEATURE_FLAG_KEYS.analysisEditor,
+              value: false,
+              reason: 'PRECONDITION_FAILED',
+              metadata: { blockedBy: 'rag.inspect' },
+            },
+            { key: OPENFEATURE_FLAG_KEYS.ask, value: true, reason: 'TARGETING_MATCH' },
+            { key: OPENFEATURE_FLAG_KEYS.reasoning, value: true, reason: 'TARGETING_MATCH' },
+          ])
+        }
+
+        return ofrepJsonResponse([
+          { key: OPENFEATURE_FLAG_KEYS.studioMode, value: false, reason: 'DEFAULT' },
+          { key: OPENFEATURE_FLAG_KEYS.ragPipeline, value: true, reason: 'DEFAULT' },
+          { key: OPENFEATURE_FLAG_KEYS.inspectMode, value: true, reason: 'DEFAULT' },
+          { key: OPENFEATURE_FLAG_KEYS.linkedMode, value: true, reason: 'DEFAULT' },
+          { key: OPENFEATURE_FLAG_KEYS.analysisEditor, value: true, reason: 'DEFAULT' },
+          { key: OPENFEATURE_FLAG_KEYS.ask, value: false, reason: 'DEFAULT' },
+          {
+            key: OPENFEATURE_FLAG_KEYS.reasoning,
+            value: false,
+            reason: 'PRECONDITION_FAILED',
+            metadata: { blockedBy: 'ask.surface' },
+          },
+        ])
+      })
+
+      const store = useFeatureFlagStore()
+      await store.load()
+
+      expect(store.identityContext).toEqual({
+        orgId: 'default',
+        userId: 'system',
+        roles: [],
+      })
+      expect(store.ragPipelineEnabled).toBe(true)
+      expect(store.inspectModeEnabled).toBe(true)
+      expect(store.studioModeEnabled).toBe(false)
+      expect(store.getModeFlags()).toEqual({ parse: true })
+
+      registerAccessTokenProvider(() => 'jwt-charlie-beta')
+      await store.setIdentityContext({
+        orgId: 'org-beta',
+        userId: 'usr_charlie',
+        roles: ['admin'],
+      })
+
+      expect(store.identityContext).toEqual({
+        orgId: 'org-beta',
+        userId: 'usr_charlie',
+        roles: ['admin'],
+      })
+      expect(OpenFeature.getContext()).toEqual({
+        targetingKey: 'org:org-beta',
+        org_id: 'org-beta',
+        user_id: 'usr_charlie',
+        roles: ['admin'],
+      })
+
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+      const [secondUrl, secondInit] = fetchSpy.mock.calls[1]
+      expect(secondUrl).toBe('/api/ofrep/v1/evaluate/flags')
+      expect((secondInit?.headers as Record<string, string>)['Authorization']).toBe(
+        'Bearer jwt-charlie-beta',
+      )
+
+      expect(store.studioModeEnabled).toBe(true)
+      expect(store.ragPipelineEnabled).toBe(false)
+      expect(store.inspectModeEnabled).toBe(false)
+      expect(store.linkedModeEnabled).toBe(false)
+      expect(store.analysisEditorEnabled).toBe(false)
+      expect(store.askVisible).toBe(true)
+      expect(store.isEnabled('studioMode')).toBe(true)
+      expect(store.isEnabled('ragPipeline')).toBe(false)
+      expect(store.isEnabled('inspectMode')).toBe(false)
+      expect(store.isEnabled('reasoning')).toBe(true)
+      expect(store.getModeFlags()).toEqual({ parse: false })
+    })
+
+    it('surfaces PRECONDITION_FAILED and blockedBy metadata via getResolutionDetails()', async () => {
+      mockApiFetch.mockResolvedValue({
+        status: 'ok',
+        engine: 'local',
+        reasoningAvailable: true,
+      })
+
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        ofrepJsonResponse([
+          { key: OPENFEATURE_FLAG_KEYS.ragPipeline, value: true, reason: 'STATIC' },
+          { key: OPENFEATURE_FLAG_KEYS.inspectMode, value: false, reason: 'TARGETING_MATCH' },
+          {
+            key: OPENFEATURE_FLAG_KEYS.analysisEditor,
+            value: false,
+            reason: 'PRECONDITION_FAILED',
+            variant: 'precondition_blocked',
+            metadata: { blockedBy: 'rag.inspect' },
+          },
+          { key: OPENFEATURE_FLAG_KEYS.ask, value: false, reason: 'DEFAULT' },
+          {
+            key: OPENFEATURE_FLAG_KEYS.reasoning,
+            value: false,
+            reason: 'PRECONDITION_FAILED',
+            metadata: { blockedBy: 'ask.surface' },
+          },
+          { key: OPENFEATURE_FLAG_KEYS.mcpServer, value: true, reason: 'STATIC' },
+          { key: OPENFEATURE_FLAG_KEYS.mcpApps, value: false, reason: 'TARGETING_MATCH' },
+          {
+            key: OPENFEATURE_FLAG_KEYS.mcpCitationCard,
+            value: false,
+            reason: 'PRECONDITION_FAILED',
+            metadata: { blockedBy: 'mcp.apps' },
+          },
+        ]),
+      )
+
+      const store = useFeatureFlagStore()
+      expect(store.getResolutionDetails('analysisEditor')).toEqual({
+        value: false,
+        reason: 'DEFAULT',
+      })
+
+      await store.load()
+
+      expect(store.getResolutionDetails('ragPipeline')).toEqual({
+        value: true,
+        reason: 'STATIC',
+      })
+      expect(store.getResolutionDetails('inspectMode')).toEqual({
+        value: false,
+        reason: 'TARGETING_MATCH',
+      })
+      expect(store.getResolutionDetails('analysisEditor')).toEqual({
+        value: false,
+        reason: 'PRECONDITION_FAILED',
+        blockedBy: 'rag.inspect',
+      })
+      expect(store.getResolutionDetails('reasoning')).toEqual({
+        value: false,
+        reason: 'PRECONDITION_FAILED',
+        blockedBy: 'ask.surface',
+      })
+      expect(store.getResolutionDetails('mcpCitationCard')).toEqual({
+        value: false,
+        reason: 'PRECONDITION_FAILED',
+        blockedBy: 'mcp.apps',
+      })
+    })
+
+    it('keeps reasoning gated by reasoningAvailable or server CAPABILITY_UNAVAILABLE', async () => {
+      mockApiFetch.mockResolvedValue({
+        status: 'ok',
+        engine: 'local',
+        reasoningAvailable: false,
+      })
+
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        ofrepJsonResponse([
+          { key: OPENFEATURE_FLAG_KEYS.ask, value: true, reason: 'TARGETING_MATCH' },
+          { key: OPENFEATURE_FLAG_KEYS.reasoning, value: true, reason: 'STATIC' },
+        ]),
+      )
+
+      const store = useFeatureFlagStore()
+      await store.load()
+
+      expect(store.isEnabled('ask')).toBe(true)
+      expect(store.isEnabled('reasoning')).toBe(false)
+      expect(store.getResolutionDetails('reasoning')).toEqual({
+        value: false,
+        reason: 'CAPABILITY_UNAVAILABLE',
+        blockedBy: 'capability:reasoning_runner',
+      })
+
+      // Now pod reports reasoningAvailable=true, while server OFREP reports CAPABILITY_UNAVAILABLE
+      mockApiFetch.mockResolvedValue({
+        status: 'ok',
+        engine: 'local',
+        reasoningAvailable: true,
+      })
+      fetchSpy.mockImplementation(async () =>
+        ofrepJsonResponse([
+          { key: OPENFEATURE_FLAG_KEYS.ask, value: true, reason: 'TARGETING_MATCH' },
+          {
+            key: OPENFEATURE_FLAG_KEYS.reasoning,
+            value: false,
+            reason: 'CAPABILITY_UNAVAILABLE',
+            metadata: { blockedBy: 'capability:reasoning_runner' },
+          },
+        ]),
+      )
+
+      await store.reload()
+      expect(store.isEnabled('reasoning')).toBe(false)
+      expect(store.getResolutionDetails('reasoning')).toEqual({
+        value: false,
+        reason: 'CAPABILITY_UNAVAILABLE',
+        blockedBy: 'capability:reasoning_runner',
+      })
+    })
+
+    it('falls back seamlessly to /api/health when OFREP returns 404 or fails, and recovers on login', async () => {
+      mockApiFetch.mockResolvedValue({
+        status: 'ok',
+        engine: 'local',
+        studioModeEnabled: false,
+        ragPipelineEnabled: true,
+        analysisEditorEnabled: false,
+      })
+
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(new Response('Not Found', { status: 404 }))
+        .mockImplementationOnce(async () =>
+          ofrepJsonResponse([
+            { key: OPENFEATURE_FLAG_KEYS.studioMode, value: true, reason: 'TARGETING_MATCH' },
+            { key: OPENFEATURE_FLAG_KEYS.analysisEditor, value: true, reason: 'TARGETING_MATCH' },
+          ]),
+        )
+        .mockResolvedValueOnce(new Response('Unauthorized', { status: 401 }))
+
+      const store = useFeatureFlagStore()
+      await store.load()
+
+      // Fallback to /api/health without fatal store error
+      expect(store.loaded).toBe(true)
+      expect(store.error).toBeNull()
+      expect(store.studioModeEnabled).toBe(false)
+      expect(store.analysisEditorEnabled).toBe(false)
+      expect(store.getResolutionDetails('studioMode')).toEqual({
+        value: false,
+        reason: 'FALLBACK',
+      })
+
+      // Subsequent login + setIdentityContext initializes OFREP and activates tenant flags
+      registerAccessTokenProvider(() => 'jwt-login')
+      await store.setIdentityContext({
+        orgId: 'org-beta',
+        userId: 'usr_charlie',
+        roles: ['admin'],
+      })
+      expect(store.studioModeEnabled).toBe(true)
+      expect(store.analysisEditorEnabled).toBe(true)
+
+      // Logout clears token; when OFREP returns 401, store reverts to safe /api/health fallbacks
+      registerAccessTokenProvider(null)
+      await store.setIdentityContext(null)
+      expect(store.identityContext).toEqual({
+        orgId: 'default',
+        userId: 'system',
+        roles: [],
+      })
+      expect(store.studioModeEnabled).toBe(false)
+      expect(store.analysisEditorEnabled).toBe(false)
+      expect(fetchSpy).toHaveBeenCalledTimes(3)
+    })
   })
 })

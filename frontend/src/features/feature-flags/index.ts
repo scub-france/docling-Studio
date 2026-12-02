@@ -1,2 +1,15 @@
-export { useFeatureFlagStore, type FeatureFlag } from './store'
-export { useFeatureFlag } from './useFeatureFlag'
+export { useFeatureFlagStore, type FeatureFlag, type FeatureFlagResolutionDetails } from './store'
+export { useFeatureFlag, useFeatureFlagDetails } from './useFeatureFlag'
+export {
+  DEFAULT_IDENTITY_CONTEXT,
+  evaluateOpenFeatureFlags,
+  resetOpenFeatureClient,
+  resolveOfrepBaseUrl,
+  toEvaluationContext,
+  updateOpenFeatureIdentity,
+  type IdentityContext,
+  type IdentityContextInput,
+  type OpenFeatureEvaluationSnapshot,
+  type OpenFeatureFlagKeyName,
+  type OpenFeatureFlagResolution,
+} from './openfeatureClient'

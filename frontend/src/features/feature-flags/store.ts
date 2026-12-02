@@ -1,7 +1,21 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { apiFetch } from '@/shared/api/http'
+import { OPENFEATURE_FLAG_KEYS, type PrincipalView } from '@/shared/auth'
 import { appMaxFileSizeMb, appMaxPageCount } from '../../shared/appConfig'
+import {
+  DEFAULT_IDENTITY_CONTEXT,
+  evaluateOpenFeatureFlags,
+  hasReadyOpenFeatureProvider,
+  normalizeIdentityContext,
+  readOpenFeatureSnapshot,
+  updateOpenFeatureIdentity,
+  type IdentityContext,
+  type IdentityContextInput,
+  type OpenFeatureEvaluationSnapshot,
+  type OpenFeatureFlagKeyName,
+  type OpenFeatureFlagResolution,
+} from './openfeatureClient'
 
 type ConversionEngine = 'local' | 'remote'
 type DeploymentMode = 'self-hosted' | 'huggingface'
@@ -40,6 +54,15 @@ export type FeatureFlag =
   | 'inspectMode'
   | 'linkedMode'
   | 'analysisEditor'
+  | 'mcpServer'
+  | 'mcpApps'
+  | 'mcpCitationCard'
+
+export interface FeatureFlagResolutionDetails {
+  value: boolean
+  reason: string
+  blockedBy?: string
+}
 
 interface FeatureFlagDef {
   description: string
@@ -52,11 +75,28 @@ interface FeatureFlagContext {
   ingestionAvailable: boolean
   reasoningAvailable: boolean
   askVisible: boolean
+  askReasoningEnabled: boolean
   studioModeEnabled: boolean
   ragPipelineEnabled: boolean
   inspectModeEnabled: boolean
   linkedModeEnabled: boolean
   analysisEditorEnabled: boolean
+  mcpServerEnabled: boolean
+  mcpAppsEnabled: boolean
+  mcpCitationCardEnabled: boolean
+}
+
+const DEFAULT_FALLBACK_FLAGS: Record<OpenFeatureFlagKeyName, boolean> = {
+  studioMode: false,
+  ragPipeline: true,
+  inspectMode: true,
+  linkedMode: true,
+  analysisEditor: false,
+  ask: false,
+  reasoning: true,
+  mcpServer: true,
+  mcpApps: true,
+  mcpCitationCard: false,
 }
 
 const featureRegistry: Record<FeatureFlag, FeatureFlagDef> = {
@@ -75,14 +115,12 @@ const featureRegistry: Record<FeatureFlag, FeatureFlagDef> = {
   reasoning: {
     // Backend-gated: `reasoningAvailable` is true on `/api/health` only when
     // `REASONING_ENABLED=true` AND docling-agent + mellea are importable.
-    // Hides the Ask tab when the runner isn't wired, instead of letting the
-    // user click through to a 503, and whenever ASK_MODE hides Ask.
+    // Also gated by OpenFeature `ask.surface` + `ask.reasoning`.
     description: 'Ask tab and its reasoning trace (docling-agent runner wired)',
-    isEnabled: (ctx) => ctx.askVisible && ctx.reasoningAvailable,
+    isEnabled: (ctx) => ctx.askVisible && ctx.askReasoningEnabled && ctx.reasoningAvailable,
   },
   ask: {
-    // ASK_MODE=visible on the backend. Gates every Ask surface, including
-    // Settings › Reasoning, where reasoning would otherwise be turned on.
+    // ASK_MODE=visible on legacy backend or `ask.surface` via OpenFeature.
     description: 'Ask shown in the UI at all (ASK_MODE, hidden by default)',
     isEnabled: (ctx) => ctx.askVisible,
   },
@@ -112,6 +150,22 @@ const featureRegistry: Record<FeatureFlag, FeatureFlagDef> = {
     description: 'Editing converted analysis results',
     isEnabled: (ctx) => ctx.analysisEditorEnabled,
   },
+  mcpServer: {
+    description: 'MCP document server endpoint',
+    isEnabled: (ctx) => ctx.mcpServerEnabled,
+  },
+  mcpApps: {
+    description: 'MCP interactive apps support',
+    isEnabled: (ctx) => ctx.mcpServerEnabled && ctx.mcpAppsEnabled,
+  },
+  mcpCitationCard: {
+    description: 'MCP citation card UI resource',
+    isEnabled: (ctx) => ctx.mcpServerEnabled && ctx.mcpAppsEnabled && ctx.mcpCitationCardEnabled,
+  },
+}
+
+function isOpenFeatureFlagName(flag: FeatureFlag): flag is OpenFeatureFlagKeyName {
+  return Object.prototype.hasOwnProperty.call(OPENFEATURE_FLAG_KEYS, flag)
 }
 
 export const useFeatureFlagStore = defineStore('feature-flags', () => {
@@ -122,6 +176,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   const ingestionAvailable = ref(false)
   const reasoningAvailable = ref(false)
   const askVisible = ref(false)
+  const askReasoningEnabled = ref(true)
   // 0.6.1 — Surface master flags (#257). Defaults match production target:
   // legacy Studio off, new RAG pipeline on.
   const studioModeEnabled = ref(false)
@@ -133,9 +188,27 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   // Fail closed when health is unavailable or comes from an older backend
   // that does not advertise the editor API.
   const analysisEditorEnabled = ref(false)
+  const mcpServerEnabled = ref(true)
+  const mcpAppsEnabled = ref(true)
+  const mcpCitationCardEnabled = ref(false)
   const appVersion = ref<string>(__APP_VERSION__)
   const loaded = ref(false)
   const error = ref<string | null>(null)
+
+  const identityContext = ref<IdentityContext>({
+    orgId: DEFAULT_IDENTITY_CONTEXT.orgId,
+    userId: DEFAULT_IDENTITY_CONTEXT.userId,
+    roles: [...DEFAULT_IDENTITY_CONTEXT.roles],
+  })
+
+  const ofrepActive = ref(false)
+  const ofrepResolutions = ref<Partial<Record<OpenFeatureFlagKeyName, OpenFeatureFlagResolution>>>(
+    {},
+  )
+  let healthLoaded = false
+  let lastHealthFallbacks: Record<OpenFeatureFlagKeyName, boolean> = {
+    ...DEFAULT_FALLBACK_FLAGS,
+  }
 
   const context = computed<FeatureFlagContext>(() => ({
     engine: engine.value,
@@ -143,11 +216,15 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     ingestionAvailable: ingestionAvailable.value,
     reasoningAvailable: reasoningAvailable.value,
     askVisible: askVisible.value,
+    askReasoningEnabled: askReasoningEnabled.value,
     studioModeEnabled: studioModeEnabled.value,
     ragPipelineEnabled: ragPipelineEnabled.value,
     inspectModeEnabled: inspectModeEnabled.value,
     linkedModeEnabled: linkedModeEnabled.value,
     analysisEditorEnabled: analysisEditorEnabled.value,
+    mcpServerEnabled: mcpServerEnabled.value,
+    mcpAppsEnabled: mcpAppsEnabled.value,
+    mcpCitationCardEnabled: mcpCitationCardEnabled.value,
   }))
 
   function isEnabled(flag: FeatureFlag): boolean {
@@ -156,45 +233,191 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     return def.isEnabled(context.value)
   }
 
+  function getResolutionDetails(flag: FeatureFlag): FeatureFlagResolutionDetails {
+    if (!loaded.value) {
+      return { value: false, reason: 'DEFAULT' }
+    }
+
+    const enabled = isEnabled(flag)
+
+    if (flag === 'chunking' || flag === 'disclaimer') {
+      return { value: enabled, reason: 'STATIC' }
+    }
+
+    if (flag === 'ingestion') {
+      return {
+        value: enabled,
+        reason: enabled ? 'STATIC' : 'CAPABILITY_UNAVAILABLE',
+      }
+    }
+
+    const ofrepResolution =
+      ofrepActive.value && isOpenFeatureFlagName(flag) ? ofrepResolutions.value[flag] : undefined
+
+    if (flag === 'reasoning') {
+      if (ofrepResolution && ofrepResolution.inPayload && !ofrepResolution.value) {
+        return {
+          value: false,
+          reason: ofrepResolution.reason,
+          ...(ofrepResolution.blockedBy ? { blockedBy: ofrepResolution.blockedBy } : {}),
+        }
+      }
+      if (!askVisible.value) {
+        return {
+          value: false,
+          reason: ofrepActive.value ? 'PRECONDITION_FAILED' : 'FALLBACK',
+          blockedBy: OPENFEATURE_FLAG_KEYS.ask,
+        }
+      }
+      if (!reasoningAvailable.value) {
+        return {
+          value: false,
+          reason: 'CAPABILITY_UNAVAILABLE',
+          blockedBy: 'capability:reasoning_runner',
+        }
+      }
+      if (!askReasoningEnabled.value) {
+        return {
+          value: false,
+          reason: ofrepResolution?.reason ?? 'DISABLED',
+          ...(ofrepResolution?.blockedBy ? { blockedBy: ofrepResolution.blockedBy } : {}),
+        }
+      }
+      return {
+        value: true,
+        reason: ofrepResolution?.inPayload
+          ? ofrepResolution.reason
+          : ofrepActive.value
+            ? 'DEFAULT'
+            : 'FALLBACK',
+      }
+    }
+
+    if (ofrepResolution && ofrepResolution.inPayload) {
+      if (!enabled && ofrepResolution.value) {
+        if ((flag === 'inspectMode' || flag === 'linkedMode') && !ragPipelineEnabled.value) {
+          return {
+            value: false,
+            reason: 'PRECONDITION_FAILED',
+            blockedBy: OPENFEATURE_FLAG_KEYS.ragPipeline,
+          }
+        }
+      }
+      return {
+        value: enabled,
+        reason: ofrepResolution.reason,
+        ...(ofrepResolution.blockedBy ? { blockedBy: ofrepResolution.blockedBy } : {}),
+      }
+    }
+
+    if (!enabled) {
+      if ((flag === 'inspectMode' || flag === 'linkedMode') && !ragPipelineEnabled.value) {
+        return {
+          value: false,
+          reason: ofrepActive.value ? 'PRECONDITION_FAILED' : 'FALLBACK',
+          blockedBy: OPENFEATURE_FLAG_KEYS.ragPipeline,
+        }
+      }
+    }
+
+    return {
+      value: enabled,
+      reason: ofrepActive.value ? 'DEFAULT' : 'FALLBACK',
+    }
+  }
+
   // Single in-flight promise so concurrent callers (main.ts boot kick-off
   // + the router beforeEach guard's await) share one HTTP request instead
   // of racing duplicate `/api/health` calls. Cleared on settle so a future
   // explicit reload can re-fetch.
   let loadPromise: Promise<void> | null = null
 
-  function applyHealth(data: HealthResponse): void {
+  function extractHealthFallbacks(data: HealthResponse): Record<OpenFeatureFlagKeyName, boolean> {
+    return {
+      studioMode: data.studioModeEnabled ?? false,
+      ragPipeline: data.ragPipelineEnabled ?? true,
+      inspectMode: data.inspectModeEnabled ?? true,
+      linkedMode: data.linkedModeEnabled ?? true,
+      analysisEditor: data.analysisEditorEnabled ?? false,
+      ask: (data.askMode ?? 'visible') === 'visible',
+      reasoning: true,
+      mcpServer: true,
+      mcpApps: true,
+      mcpCitationCard: false,
+    }
+  }
+
+  function applyHealthCapabilities(data: HealthResponse): void {
     engine.value = data.engine
     deploymentMode.value = data.deploymentMode ?? 'self-hosted'
     maxPageCount.value = data.maxPageCount ?? 0
     maxFileSizeMb.value = data.maxFileSizeMb ?? 0
     ingestionAvailable.value = data.ingestionAvailable ?? false
     reasoningAvailable.value = data.reasoningAvailable ?? false
-    askVisible.value = (data.askMode ?? 'visible') === 'visible'
-    // 0.6.1 — surface flags. Backward compat: missing studio → false
-    // (production target), missing rag pipeline → true (legacy behaviour).
-    studioModeEnabled.value = data.studioModeEnabled ?? false
-    ragPipelineEnabled.value = data.ragPipelineEnabled ?? true
-    // Sub-flags: fall back to true so an older backend keeps every mode
-    // visible.
-    inspectModeEnabled.value = data.inspectModeEnabled ?? true
-    linkedModeEnabled.value = data.linkedModeEnabled ?? true
-    analysisEditorEnabled.value = data.analysisEditorEnabled ?? false
     appMaxFileSizeMb.value = maxFileSizeMb.value
     appMaxPageCount.value = maxPageCount.value
     if (data.version) appVersion.value = data.version
   }
 
+  function applyFallbackFlags(fallbacks: Record<OpenFeatureFlagKeyName, boolean>): void {
+    ofrepActive.value = false
+    ofrepResolutions.value = {}
+    studioModeEnabled.value = fallbacks.studioMode
+    ragPipelineEnabled.value = fallbacks.ragPipeline
+    inspectModeEnabled.value = fallbacks.inspectMode
+    linkedModeEnabled.value = fallbacks.linkedMode
+    analysisEditorEnabled.value = fallbacks.analysisEditor
+    askVisible.value = fallbacks.ask
+    askReasoningEnabled.value = fallbacks.reasoning
+    mcpServerEnabled.value = fallbacks.mcpServer
+    mcpAppsEnabled.value = fallbacks.mcpApps
+    mcpCitationCardEnabled.value = fallbacks.mcpCitationCard
+  }
+
+  function applyOpenFeatureSnapshot(
+    snapshot: Extract<OpenFeatureEvaluationSnapshot, { available: true }>,
+  ): void {
+    ofrepActive.value = true
+    ofrepResolutions.value = snapshot.flags
+    studioModeEnabled.value = snapshot.flags.studioMode.value
+    ragPipelineEnabled.value = snapshot.flags.ragPipeline.value
+    inspectModeEnabled.value = snapshot.flags.inspectMode.value
+    linkedModeEnabled.value = snapshot.flags.linkedMode.value
+    analysisEditorEnabled.value = snapshot.flags.analysisEditor.value
+    askVisible.value = snapshot.flags.ask.value
+    askReasoningEnabled.value = snapshot.flags.reasoning.value
+    mcpServerEnabled.value = snapshot.flags.mcpServer.value
+    mcpAppsEnabled.value = snapshot.flags.mcpApps.value
+    mcpCitationCardEnabled.value = snapshot.flags.mcpCitationCard.value
+  }
+
   function load(): Promise<void> {
-    if (loaded.value) return Promise.resolve()
+    if (loaded.value && healthLoaded) return Promise.resolve()
     if (loadPromise) return loadPromise
     loadPromise = (async () => {
       try {
         const data = await apiFetch<HealthResponse>('/api/health')
-        applyHealth(data)
+        applyHealthCapabilities(data)
+        const fallbacks = extractHealthFallbacks(data)
+        lastHealthFallbacks = fallbacks
+
+        const snapshot = await evaluateOpenFeatureFlags({
+          refresh: true,
+          fallbackDefaults: fallbacks,
+        })
+
+        if (snapshot.available) {
+          applyOpenFeatureSnapshot(snapshot)
+        } else {
+          applyFallbackFlags(fallbacks)
+        }
+
+        healthLoaded = true
         loaded.value = true
         error.value = null
       } catch (e) {
         error.value = e instanceof Error ? e.message : 'Failed to load feature flags'
+        healthLoaded = true
         loaded.value = true
       } finally {
         loadPromise = null
@@ -204,29 +427,55 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   }
 
   /**
-   * Force a fresh `/api/health` fetch (#317). Called after a runtime-config
-   * write so `reasoningAvailable` (and every surface gated on it) follows
-   * without a page reload. Awaits any in-flight load first so the re-fetch
-   * cannot resolve against a stale response.
+   * Force a fresh `/api/health` + OpenFeature OFREP fetch (#317). Called after
+   * a runtime-config write so `reasoningAvailable` and server-resolved flags
+   * follow without a page reload. Awaits any in-flight load first so the
+   * re-fetch cannot resolve against a stale response.
    */
   async function reload(): Promise<void> {
     if (loadPromise) await loadPromise
     loaded.value = false
+    healthLoaded = false
     await load()
   }
 
   /**
-   * Convenience accessor for `resolveMode` — returns the three doc
-   * workspace mode flags as a `Record<DocMode, boolean>` so the routing
-   * guard does not need to know about the FeatureFlag union.
+   * Updates the active tenant/user evaluation context (`targetingKey: org:<orgId>`,
+   * `org_id`, `user_id`, `roles`) and refreshes OpenFeature flag evaluations.
    */
+  async function setIdentityContext(
+    principal: Pick<PrincipalView, 'orgId' | 'userId' | 'roles'> | null,
+  ): Promise<void> {
+    if (loadPromise) {
+      await loadPromise
+    }
+
+    identityContext.value = normalizeIdentityContext(principal as IdentityContextInput | null)
+    const hadReadyProvider = hasReadyOpenFeatureProvider()
+    await updateOpenFeatureIdentity(principal)
+
+    const snapshot = hadReadyProvider
+      ? readOpenFeatureSnapshot(lastHealthFallbacks)
+      : await evaluateOpenFeatureFlags({
+          refresh: true,
+          fallbackDefaults: lastHealthFallbacks,
+        })
+
+    if (snapshot.available) {
+      applyOpenFeatureSnapshot(snapshot)
+      loaded.value = true
+    } else if (healthLoaded) {
+      applyFallbackFlags(lastHealthFallbacks)
+    }
+  }
+
   /**
    * Workspace mode-flag map consumed by `resolveMode` (#210 / #263 / #264 / #225).
    *
-   * `inspect_mode_enabled` gates Parse.
+   * `inspect_mode_enabled` (`rag.inspect`) gates Parse.
    *
    * `ingestionAvailable` from `/api/health` is still exposed via the
-   * `ingestion` registry entry below — components that drive the
+   * `ingestion` registry entry — components that drive the
    * actual push action consult that flag, not `getModeFlags()`.
    */
   function getModeFlags(): { parse: boolean } {
@@ -248,11 +497,17 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     inspectModeEnabled,
     linkedModeEnabled,
     analysisEditorEnabled,
+    mcpServerEnabled,
+    mcpAppsEnabled,
+    mcpCitationCardEnabled,
     appVersion,
     loaded,
     error,
+    identityContext,
     isEnabled,
+    getResolutionDetails,
     getModeFlags,
+    setIdentityContext,
     load,
     reload,
   }
