@@ -16,6 +16,10 @@ from pydantic import (
     ConfigDict,
     Field,
     RootModel,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
     field_validator,
 )
 
@@ -27,6 +31,7 @@ from domain.app_config import (
     LLMHostProbeResult,
     ReasoningConfigView,
 )
+from domain.identity import AuthMode
 from domain.value_objects import (
     ReasoningStep,
     ReasoningStepKind,
@@ -35,8 +40,13 @@ from domain.value_objects import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from typing import Any
+
     # Only the `from_*` constructors name these — no model field does, so
     # Pydantic never resolves them.
+    from domain.feature_flags import FlagResolution
+    from domain.identity import Principal
     from domain.mcp_config import McpRuntimeConfigView, McpServerStatus
 
 # Document lifecycle status — currently single-state (uploaded). Kept as a
@@ -1085,3 +1095,88 @@ class McpServerResponse(_CamelModel):
             ],
             prompts=list(status.prompts),
         )
+
+
+# ---------------------------------------------------------------------------
+# Multi-tenant OIDC Authentication & OFREP v1 Feature Flags
+# ---------------------------------------------------------------------------
+
+StrictFlagValue = StrictBool | StrictInt | StrictFloat | StrictStr
+
+
+class DevPersonaResponse(_CamelModel):
+    """Pre-seeded developer persona surfaced when `AUTH_MODE=fake-oidc`."""
+
+    id: str
+    email: str
+    display_name: str
+    org_id: str
+    org_name: str
+    roles: list[str] = Field(default_factory=list)
+
+
+class AuthConfigResponse(_CamelModel):
+    """Public authentication discovery payload for `GET /api/auth/config`."""
+
+    mode: AuthMode = "disabled"
+    issuer_url: str | None = None
+    client_id: str | None = None
+    scopes: list[str] = Field(default_factory=list)
+    personas: list[DevPersonaResponse] = Field(default_factory=list)
+
+    @classmethod
+    def from_mapping(cls, raw: Mapping[str, Any] | None) -> AuthConfigResponse:
+        if raw is None:
+            return cls()
+        return cls.model_validate(raw)
+
+
+class PrincipalResponse(_CamelModel):
+    """Authenticated caller identity returned by `GET /api/auth/me`."""
+
+    user_id: str
+    org_id: str
+    roles: list[str] = Field(default_factory=list)
+    email: str | None = None
+    display_name: str | None = None
+    issuer: str | None = None
+
+    @classmethod
+    def from_principal(cls, principal: Principal) -> PrincipalResponse:
+        return cls(
+            user_id=principal.user_id,
+            org_id=principal.org_id,
+            roles=sorted(principal.roles),
+            email=principal.email,
+            display_name=principal.display_name,
+            issuer=principal.issuer,
+        )
+
+
+class OfrepFlagEvaluationResponse(_CamelModel):
+    """Single evaluated flag payload conforming to OFREP v1."""
+
+    key: str
+    value: StrictFlagValue
+    reason: str
+    variant: str | None = None
+    metadata: dict[str, StrictFlagValue] = Field(default_factory=dict)
+
+    @classmethod
+    def from_resolution(cls, resolution: FlagResolution) -> OfrepFlagEvaluationResponse:
+        meta: dict[str, StrictFlagValue] = dict(resolution.metadata)
+        if resolution.blocked_by is not None and "blockedBy" not in meta:
+            meta["blockedBy"] = resolution.blocked_by
+        return cls(
+            key=resolution.key,
+            value=resolution.value,
+            reason=resolution.reason,
+            variant=resolution.variant,
+            metadata=meta,
+        )
+
+
+class OfrepBulkEvaluationResponse(_CamelModel):
+    """Bulk evaluation response returned by `POST /api/ofrep/v1/evaluate/flags`."""
+
+    flags: list[OfrepFlagEvaluationResponse] = Field(default_factory=list)

@@ -22,12 +22,12 @@ rebind. In-flight requests keep the container they resolved and finish on it.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
 
 if TYPE_CHECKING:
-    from domain.ports import CurrentAnalysisReader, ReasoningRunner
+    from domain.ports import CurrentAnalysisReader, ReasoningRunner, TokenVerifier
     from services.analysis_edit_service import AnalysisEditService
     from services.analysis_service import AnalysisService
     from services.app_config_service import AppConfigService
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from services.document_tools import DocumentTools
     from services.document_tree_service import DocumentTreeService
     from services.export_service import ExportService
+    from services.feature_flag_service import FeatureFlagService
     from services.graph_service import GraphService
     from services.ingestion_service import IngestionService
     from services.mcp_config_service import McpConfigService
@@ -87,6 +88,12 @@ class AppState:
     # Reasoning runner — read by `/api/health` and swapped by the runtime
     # config service (#317); kept beside the service it backs.
     reasoning_runner: ReasoningRunner | None = None
+
+    # Multi-tenant OIDC authentication and OpenFeature evaluation.
+    deployment_mode: str = "self-hosted"
+    token_verifier: TokenVerifier | None = None
+    feature_flag_service: FeatureFlagService | None = None
+    auth_config: dict[str, Any] | None = None
 
 
 def get_app_state(request: Request) -> AppState:
