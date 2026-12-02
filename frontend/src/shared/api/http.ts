@@ -1,12 +1,33 @@
-interface FetchOptions extends RequestInit {
+import { resolveAccessToken } from '../auth/tokenProvider'
+
+export interface FetchOptions extends RequestInit {
   skipContentType?: boolean
+  skipAuth?: boolean
+}
+
+function toHeaderRecord(raw?: HeadersInit): Record<string, string> {
+  if (!raw) return {}
+  if (raw instanceof Headers) {
+    return Object.fromEntries(raw.entries())
+  }
+  if (Array.isArray(raw)) {
+    return Object.fromEntries(raw)
+  }
+  return { ...raw }
 }
 
 export async function apiFetch<T = unknown>(url: string, options: FetchOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { ...(options.headers as Record<string, string>) }
+  const headers = toHeaderRecord(options.headers)
 
   if (!options.skipContentType) {
     headers['Content-Type'] = 'application/json'
+  }
+
+  if (!options.skipAuth && !headers['Authorization'] && !headers['authorization']) {
+    const token = await resolveAccessToken()
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`
+    }
   }
 
   const response = await fetch(url, {
