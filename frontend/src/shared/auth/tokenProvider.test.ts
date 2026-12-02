@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { OPENFEATURE_FLAG_KEYS, registerAccessTokenProvider, resolveAccessToken } from './index'
+import {
+  OPENFEATURE_FLAG_KEYS,
+  OPENFEATURE_QUOTA_KEYS,
+  registerAccessTokenProvider,
+  resolveAccessToken,
+} from './index'
 
 describe('tokenProvider', () => {
   beforeEach(() => {
@@ -46,7 +51,7 @@ describe('tokenProvider', () => {
     await expect(resolveAccessToken()).resolves.toBeNull()
   })
 
-  it('re-exports canonical OpenFeature flag keys from the shared auth barrel', () => {
+  it('re-exports canonical OpenFeature flag and quota keys from the shared auth barrel', () => {
     expect(OPENFEATURE_FLAG_KEYS).toEqual({
       studioMode: 'studio.mode',
       ragPipeline: 'rag.pipeline',
@@ -58,6 +63,23 @@ describe('tokenProvider', () => {
       mcpServer: 'mcp.server',
       mcpApps: 'mcp.apps',
       mcpCitationCard: 'mcp.citation_card',
+      chunking: 'chunking.enabled',
+      ingestion: 'ingestion.enabled',
+      graphView: 'graph.view',
+      analysisJsonImport: 'analyses.json_import',
+      pasteImage: 'documents.paste_image',
+      adminConfigWrite: 'admin.config_write',
+      disclaimer: 'ui.disclaimer_banner',
+    })
+
+    expect(OPENFEATURE_QUOTA_KEYS).toEqual({
+      maxFileSizeMb: 'limits.max_file_size_mb',
+      maxPageCount: 'limits.max_page_count',
+      maxPasteImageMb: 'limits.max_paste_image_mb',
+      rateLimitRpm: 'limits.rate_limit_rpm',
+      defaultTableMode: 'conversion.default_table_mode',
+      batchPageSize: 'conversion.batch_page_size',
+      askMaxIterations: 'ask.max_iterations',
     })
   })
 })

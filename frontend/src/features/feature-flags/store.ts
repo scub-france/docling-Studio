@@ -2,7 +2,13 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { apiFetch } from '@/shared/api/http'
 import { OPENFEATURE_FLAG_KEYS, type PrincipalView } from '@/shared/auth'
-import { appMaxFileSizeMb, appMaxPageCount } from '../../shared/appConfig'
+import {
+  appDefaultTableMode,
+  appMaxFileSizeMb,
+  appMaxPageCount,
+  appMaxPasteImageMb,
+  type DefaultTableMode,
+} from '../../shared/appConfig'
 import {
   DEFAULT_IDENTITY_CONTEXT,
   evaluateOpenFeatureFlags,
@@ -15,6 +21,8 @@ import {
   type OpenFeatureEvaluationSnapshot,
   type OpenFeatureFlagKeyName,
   type OpenFeatureFlagResolution,
+  type OpenFeatureQuotaResolutions,
+  type OpenFeatureQuotaValueMap,
 } from './openfeatureClient'
 
 type ConversionEngine = 'local' | 'remote'
@@ -27,6 +35,11 @@ interface HealthResponse {
   deploymentMode?: DeploymentMode
   maxPageCount?: number
   maxFileSizeMb?: number
+  maxPasteImageSizeMb?: number
+  rateLimitRpm?: number
+  defaultTableMode?: DefaultTableMode
+  batchPageSize?: number
+  askMaxIterations?: number
   ingestionAvailable?: boolean
   reasoningAvailable?: boolean
   // ASK_MODE. Missing on an older backend, which always showed Ask: read as
@@ -41,6 +54,12 @@ interface HealthResponse {
   inspectModeEnabled?: boolean
   linkedModeEnabled?: boolean
   analysisEditorEnabled?: boolean
+  chunkingEnabled?: boolean
+  graphViewEnabled?: boolean
+  analysisJsonImportEnabled?: boolean
+  pasteImageEnabled?: boolean
+  adminConfigWriteEnabled?: boolean
+  disclaimerEnabled?: boolean
 }
 
 export type FeatureFlag =
@@ -54,6 +73,10 @@ export type FeatureFlag =
   | 'inspectMode'
   | 'linkedMode'
   | 'analysisEditor'
+  | 'graphView'
+  | 'analysisJsonImport'
+  | 'pasteImage'
+  | 'adminConfigWrite'
   | 'mcpServer'
   | 'mcpApps'
   | 'mcpCitationCard'
@@ -72,7 +95,12 @@ interface FeatureFlagDef {
 interface FeatureFlagContext {
   engine: ConversionEngine | null
   deploymentMode: DeploymentMode | null
+  chunkingEnabled: boolean
+  disclaimerEnabled: boolean
+  ofrepDisclaimerProvided: boolean
   ingestionAvailable: boolean
+  ingestionEnabled: boolean
+  ofrepIngestionProvided: boolean
   reasoningAvailable: boolean
   askVisible: boolean
   askReasoningEnabled: boolean
@@ -81,6 +109,10 @@ interface FeatureFlagContext {
   inspectModeEnabled: boolean
   linkedModeEnabled: boolean
   analysisEditorEnabled: boolean
+  graphViewEnabled: boolean
+  analysisJsonImportEnabled: boolean
+  pasteImageEnabled: boolean
+  adminConfigWriteEnabled: boolean
   mcpServerEnabled: boolean
   mcpAppsEnabled: boolean
   mcpCitationCardEnabled: boolean
@@ -97,20 +129,39 @@ const DEFAULT_FALLBACK_FLAGS: Record<OpenFeatureFlagKeyName, boolean> = {
   mcpServer: true,
   mcpApps: true,
   mcpCitationCard: false,
+  chunking: true,
+  ingestion: false,
+  graphView: true,
+  analysisJsonImport: true,
+  pasteImage: true,
+  adminConfigWrite: true,
+  disclaimer: false,
+}
+
+const DEFAULT_FALLBACK_QUOTAS: OpenFeatureQuotaValueMap = {
+  maxFileSizeMb: 0,
+  maxPageCount: 0,
+  maxPasteImageMb: 10,
+  rateLimitRpm: 100,
+  defaultTableMode: 'accurate',
+  batchPageSize: 0,
+  askMaxIterations: 5,
 }
 
 const featureRegistry: Record<FeatureFlag, FeatureFlagDef> = {
   chunking: {
     description: 'Document chunking for RAG preparation',
-    isEnabled: (ctx) => ctx.engine !== null,
+    isEnabled: (ctx) => ctx.engine !== null && ctx.chunkingEnabled,
   },
   disclaimer: {
     description: 'Show shared-instance disclaimer banner',
-    isEnabled: (ctx) => ctx.deploymentMode === 'huggingface',
+    isEnabled: (ctx) =>
+      ctx.ofrepDisclaimerProvided ? ctx.disclaimerEnabled : ctx.deploymentMode === 'huggingface',
   },
   ingestion: {
     description: 'OpenSearch ingestion pipeline (embedding + vector indexing)',
-    isEnabled: (ctx) => ctx.ingestionAvailable,
+    isEnabled: (ctx) =>
+      ctx.ofrepIngestionProvided ? ctx.ingestionEnabled : ctx.ingestionAvailable,
   },
   reasoning: {
     // Backend-gated: `reasoningAvailable` is true on `/api/health` only when
@@ -150,6 +201,22 @@ const featureRegistry: Record<FeatureFlag, FeatureFlagDef> = {
     description: 'Editing converted analysis results',
     isEnabled: (ctx) => ctx.analysisEditorEnabled,
   },
+  graphView: {
+    description: 'Document extraction graph visualization',
+    isEnabled: (ctx) => ctx.graphViewEnabled,
+  },
+  analysisJsonImport: {
+    description: 'Import pre-computed DoclingDocument JSON into analyses',
+    isEnabled: (ctx) => ctx.analysisJsonImportEnabled,
+  },
+  pasteImage: {
+    description: 'Paste clipboard images as documents',
+    isEnabled: (ctx) => ctx.pasteImageEnabled,
+  },
+  adminConfigWrite: {
+    description: 'Write runtime admin configuration settings',
+    isEnabled: (ctx) => ctx.adminConfigWriteEnabled,
+  },
   mcpServer: {
     description: 'MCP document server endpoint',
     isEnabled: (ctx) => ctx.mcpServerEnabled,
@@ -173,7 +240,15 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   const deploymentMode = ref<DeploymentMode | null>(null)
   const maxPageCount = ref<number>(0)
   const maxFileSizeMb = ref<number>(0)
+  const maxPasteImageMb = ref<number>(10)
+  const rateLimitRpm = ref<number>(100)
+  const defaultTableMode = ref<DefaultTableMode>('accurate')
+  const batchPageSize = ref<number>(0)
+  const askMaxIterations = ref<number>(5)
+  const chunkingEnabled = ref(true)
+  const disclaimerEnabled = ref(false)
   const ingestionAvailable = ref(false)
+  const ingestionEnabled = ref(false)
   const reasoningAvailable = ref(false)
   const askVisible = ref(false)
   const askReasoningEnabled = ref(true)
@@ -188,6 +263,10 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   // Fail closed when health is unavailable or comes from an older backend
   // that does not advertise the editor API.
   const analysisEditorEnabled = ref(false)
+  const graphViewEnabled = ref(true)
+  const analysisJsonImportEnabled = ref(true)
+  const pasteImageEnabled = ref(true)
+  const adminConfigWriteEnabled = ref(true)
   const mcpServerEnabled = ref(true)
   const mcpAppsEnabled = ref(true)
   const mcpCitationCardEnabled = ref(false)
@@ -205,15 +284,26 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   const ofrepResolutions = ref<Partial<Record<OpenFeatureFlagKeyName, OpenFeatureFlagResolution>>>(
     {},
   )
+  const ofrepQuotaResolutions = ref<Partial<OpenFeatureQuotaResolutions>>({})
   let healthLoaded = false
   let lastHealthFallbacks: Record<OpenFeatureFlagKeyName, boolean> = {
     ...DEFAULT_FALLBACK_FLAGS,
+  }
+  let lastHealthQuotas: OpenFeatureQuotaValueMap = {
+    ...DEFAULT_FALLBACK_QUOTAS,
   }
 
   const context = computed<FeatureFlagContext>(() => ({
     engine: engine.value,
     deploymentMode: deploymentMode.value,
+    chunkingEnabled: chunkingEnabled.value,
+    disclaimerEnabled: disclaimerEnabled.value,
+    ofrepDisclaimerProvided:
+      ofrepActive.value && Boolean(ofrepResolutions.value.disclaimer?.inPayload),
     ingestionAvailable: ingestionAvailable.value,
+    ingestionEnabled: ingestionEnabled.value,
+    ofrepIngestionProvided:
+      ofrepActive.value && Boolean(ofrepResolutions.value.ingestion?.inPayload),
     reasoningAvailable: reasoningAvailable.value,
     askVisible: askVisible.value,
     askReasoningEnabled: askReasoningEnabled.value,
@@ -222,6 +312,10 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     inspectModeEnabled: inspectModeEnabled.value,
     linkedModeEnabled: linkedModeEnabled.value,
     analysisEditorEnabled: analysisEditorEnabled.value,
+    graphViewEnabled: graphViewEnabled.value,
+    analysisJsonImportEnabled: analysisJsonImportEnabled.value,
+    pasteImageEnabled: pasteImageEnabled.value,
+    adminConfigWriteEnabled: adminConfigWriteEnabled.value,
     mcpServerEnabled: mcpServerEnabled.value,
     mcpAppsEnabled: mcpAppsEnabled.value,
     mcpCitationCardEnabled: mcpCitationCardEnabled.value,
@@ -239,20 +333,51 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     }
 
     const enabled = isEnabled(flag)
+    const ofrepResolution =
+      ofrepActive.value && isOpenFeatureFlagName(flag) ? ofrepResolutions.value[flag] : undefined
 
-    if (flag === 'chunking' || flag === 'disclaimer') {
-      return { value: enabled, reason: 'STATIC' }
+    if (flag === 'chunking') {
+      if (ofrepResolution && ofrepResolution.inPayload) {
+        if (engine.value === null && ofrepResolution.value) {
+          return {
+            value: false,
+            reason: 'CAPABILITY_UNAVAILABLE',
+            blockedBy: 'capability:conversion_engine',
+          }
+        }
+        return {
+          value: enabled,
+          reason: ofrepResolution.reason,
+          ...(ofrepResolution.blockedBy ? { blockedBy: ofrepResolution.blockedBy } : {}),
+        }
+      }
+      return { value: enabled, reason: ofrepActive.value ? 'DEFAULT' : 'STATIC' }
+    }
+
+    if (flag === 'disclaimer') {
+      if (ofrepResolution && ofrepResolution.inPayload) {
+        return {
+          value: enabled,
+          reason: ofrepResolution.reason,
+          ...(ofrepResolution.blockedBy ? { blockedBy: ofrepResolution.blockedBy } : {}),
+        }
+      }
+      return { value: enabled, reason: ofrepActive.value ? 'DEFAULT' : 'STATIC' }
     }
 
     if (flag === 'ingestion') {
+      if (ofrepResolution && ofrepResolution.inPayload) {
+        return {
+          value: enabled,
+          reason: ofrepResolution.reason,
+          ...(ofrepResolution.blockedBy ? { blockedBy: ofrepResolution.blockedBy } : {}),
+        }
+      }
       return {
         value: enabled,
-        reason: enabled ? 'STATIC' : 'CAPABILITY_UNAVAILABLE',
+        reason: enabled ? (ofrepActive.value ? 'DEFAULT' : 'STATIC') : 'CAPABILITY_UNAVAILABLE',
       }
     }
-
-    const ofrepResolution =
-      ofrepActive.value && isOpenFeatureFlagName(flag) ? ofrepResolutions.value[flag] : undefined
 
     if (flag === 'reasoning') {
       if (ofrepResolution && ofrepResolution.inPayload && !ofrepResolution.value) {
@@ -332,6 +457,13 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   // explicit reload can re-fetch.
   let loadPromise: Promise<void> | null = null
 
+  function syncSharedAppConfig(): void {
+    appMaxFileSizeMb.value = maxFileSizeMb.value
+    appMaxPageCount.value = maxPageCount.value
+    appMaxPasteImageMb.value = maxPasteImageMb.value
+    appDefaultTableMode.value = defaultTableMode.value
+  }
+
   function extractHealthFallbacks(data: HealthResponse): Record<OpenFeatureFlagKeyName, boolean> {
     return {
       studioMode: data.studioModeEnabled ?? false,
@@ -344,6 +476,26 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
       mcpServer: true,
       mcpApps: true,
       mcpCitationCard: false,
+      chunking: data.chunkingEnabled ?? true,
+      ingestion: data.ingestionAvailable ?? false,
+      graphView: data.graphViewEnabled ?? true,
+      analysisJsonImport: data.analysisJsonImportEnabled ?? true,
+      pasteImage: data.pasteImageEnabled ?? true,
+      adminConfigWrite: data.adminConfigWriteEnabled ?? true,
+      disclaimer:
+        data.disclaimerEnabled ?? (data.deploymentMode ?? 'self-hosted') === 'huggingface',
+    }
+  }
+
+  function extractHealthQuotas(data: HealthResponse): OpenFeatureQuotaValueMap {
+    return {
+      maxFileSizeMb: data.maxFileSizeMb ?? 0,
+      maxPageCount: data.maxPageCount ?? 0,
+      maxPasteImageMb: data.maxPasteImageSizeMb ?? 10,
+      rateLimitRpm: data.rateLimitRpm ?? 100,
+      defaultTableMode: data.defaultTableMode === 'fast' ? 'fast' : 'accurate',
+      batchPageSize: data.batchPageSize ?? 0,
+      askMaxIterations: data.askMaxIterations ?? 5,
     }
   }
 
@@ -352,16 +504,24 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     deploymentMode.value = data.deploymentMode ?? 'self-hosted'
     maxPageCount.value = data.maxPageCount ?? 0
     maxFileSizeMb.value = data.maxFileSizeMb ?? 0
+    maxPasteImageMb.value = data.maxPasteImageSizeMb ?? 10
+    rateLimitRpm.value = data.rateLimitRpm ?? 100
+    defaultTableMode.value = data.defaultTableMode === 'fast' ? 'fast' : 'accurate'
+    batchPageSize.value = data.batchPageSize ?? 0
+    askMaxIterations.value = data.askMaxIterations ?? 5
     ingestionAvailable.value = data.ingestionAvailable ?? false
     reasoningAvailable.value = data.reasoningAvailable ?? false
-    appMaxFileSizeMb.value = maxFileSizeMb.value
-    appMaxPageCount.value = maxPageCount.value
+    syncSharedAppConfig()
     if (data.version) appVersion.value = data.version
   }
 
-  function applyFallbackFlags(fallbacks: Record<OpenFeatureFlagKeyName, boolean>): void {
+  function applyFallbackFlags(
+    fallbacks: Record<OpenFeatureFlagKeyName, boolean>,
+    quotas: OpenFeatureQuotaValueMap,
+  ): void {
     ofrepActive.value = false
     ofrepResolutions.value = {}
+    ofrepQuotaResolutions.value = {}
     studioModeEnabled.value = fallbacks.studioMode
     ragPipelineEnabled.value = fallbacks.ragPipeline
     inspectModeEnabled.value = fallbacks.inspectMode
@@ -372,6 +532,22 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     mcpServerEnabled.value = fallbacks.mcpServer
     mcpAppsEnabled.value = fallbacks.mcpApps
     mcpCitationCardEnabled.value = fallbacks.mcpCitationCard
+    chunkingEnabled.value = fallbacks.chunking
+    ingestionEnabled.value = fallbacks.ingestion
+    disclaimerEnabled.value = fallbacks.disclaimer
+    graphViewEnabled.value = fallbacks.graphView
+    analysisJsonImportEnabled.value = fallbacks.analysisJsonImport
+    pasteImageEnabled.value = fallbacks.pasteImage
+    adminConfigWriteEnabled.value = fallbacks.adminConfigWrite
+
+    maxFileSizeMb.value = quotas.maxFileSizeMb
+    maxPageCount.value = quotas.maxPageCount
+    maxPasteImageMb.value = quotas.maxPasteImageMb
+    rateLimitRpm.value = quotas.rateLimitRpm
+    defaultTableMode.value = quotas.defaultTableMode
+    batchPageSize.value = quotas.batchPageSize
+    askMaxIterations.value = quotas.askMaxIterations
+    syncSharedAppConfig()
   }
 
   function applyOpenFeatureSnapshot(
@@ -379,6 +555,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   ): void {
     ofrepActive.value = true
     ofrepResolutions.value = snapshot.flags
+    ofrepQuotaResolutions.value = snapshot.quotas
     studioModeEnabled.value = snapshot.flags.studioMode.value
     ragPipelineEnabled.value = snapshot.flags.ragPipeline.value
     inspectModeEnabled.value = snapshot.flags.inspectMode.value
@@ -389,6 +566,22 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     mcpServerEnabled.value = snapshot.flags.mcpServer.value
     mcpAppsEnabled.value = snapshot.flags.mcpApps.value
     mcpCitationCardEnabled.value = snapshot.flags.mcpCitationCard.value
+    chunkingEnabled.value = snapshot.flags.chunking.value
+    ingestionEnabled.value = snapshot.flags.ingestion.value
+    disclaimerEnabled.value = snapshot.flags.disclaimer.value
+    graphViewEnabled.value = snapshot.flags.graphView.value
+    analysisJsonImportEnabled.value = snapshot.flags.analysisJsonImport.value
+    pasteImageEnabled.value = snapshot.flags.pasteImage.value
+    adminConfigWriteEnabled.value = snapshot.flags.adminConfigWrite.value
+
+    maxFileSizeMb.value = snapshot.quotas.maxFileSizeMb.value
+    maxPageCount.value = snapshot.quotas.maxPageCount.value
+    maxPasteImageMb.value = snapshot.quotas.maxPasteImageMb.value
+    rateLimitRpm.value = snapshot.quotas.rateLimitRpm.value
+    defaultTableMode.value = snapshot.quotas.defaultTableMode.value
+    batchPageSize.value = snapshot.quotas.batchPageSize.value
+    askMaxIterations.value = snapshot.quotas.askMaxIterations.value
+    syncSharedAppConfig()
   }
 
   function load(): Promise<void> {
@@ -399,17 +592,20 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
         const data = await apiFetch<HealthResponse>('/api/health')
         applyHealthCapabilities(data)
         const fallbacks = extractHealthFallbacks(data)
+        const quotas = extractHealthQuotas(data)
         lastHealthFallbacks = fallbacks
+        lastHealthQuotas = quotas
 
         const snapshot = await evaluateOpenFeatureFlags({
           refresh: true,
           fallbackDefaults: fallbacks,
+          fallbackQuotas: quotas,
         })
 
         if (snapshot.available) {
           applyOpenFeatureSnapshot(snapshot)
         } else {
-          applyFallbackFlags(fallbacks)
+          applyFallbackFlags(fallbacks, quotas)
         }
 
         healthLoaded = true
@@ -455,17 +651,18 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     await updateOpenFeatureIdentity(principal)
 
     const snapshot = hadReadyProvider
-      ? readOpenFeatureSnapshot(lastHealthFallbacks)
+      ? readOpenFeatureSnapshot(lastHealthFallbacks, lastHealthQuotas)
       : await evaluateOpenFeatureFlags({
           refresh: true,
           fallbackDefaults: lastHealthFallbacks,
+          fallbackQuotas: lastHealthQuotas,
         })
 
     if (snapshot.available) {
       applyOpenFeatureSnapshot(snapshot)
       loaded.value = true
     } else if (healthLoaded) {
-      applyFallbackFlags(lastHealthFallbacks)
+      applyFallbackFlags(lastHealthFallbacks, lastHealthQuotas)
     }
   }
 
@@ -489,7 +686,15 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     deploymentMode,
     maxPageCount,
     maxFileSizeMb,
+    maxPasteImageMb,
+    rateLimitRpm,
+    defaultTableMode,
+    batchPageSize,
+    askMaxIterations,
+    chunkingEnabled,
+    disclaimerEnabled,
     ingestionAvailable,
+    ingestionEnabled,
     reasoningAvailable,
     askVisible,
     studioModeEnabled,
@@ -497,6 +702,10 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     inspectModeEnabled,
     linkedModeEnabled,
     analysisEditorEnabled,
+    graphViewEnabled,
+    analysisJsonImportEnabled,
+    pasteImageEnabled,
+    adminConfigWriteEnabled,
     mcpServerEnabled,
     mcpAppsEnabled,
     mcpCitationCardEnabled,

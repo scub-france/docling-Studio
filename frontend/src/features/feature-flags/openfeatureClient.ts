@@ -5,10 +5,13 @@ import {
   type EvaluationContext,
   type Logger,
 } from '@openfeature/web-sdk'
+import type { DefaultTableMode } from '@/shared/appConfig'
 import {
   OPENFEATURE_FLAG_KEYS,
+  OPENFEATURE_QUOTA_KEYS,
   resolveAccessToken,
   type OpenFeatureFlagKey,
+  type OpenFeatureQuotaKey,
   type PrincipalView,
 } from '@/shared/auth'
 
@@ -27,6 +30,17 @@ export const DEFAULT_IDENTITY_CONTEXT: IdentityContext = {
 }
 
 export type OpenFeatureFlagKeyName = keyof typeof OPENFEATURE_FLAG_KEYS
+export type OpenFeatureQuotaKeyName = keyof typeof OPENFEATURE_QUOTA_KEYS
+
+export interface OpenFeatureQuotaValueMap {
+  maxFileSizeMb: number
+  maxPageCount: number
+  maxPasteImageMb: number
+  rateLimitRpm: number
+  defaultTableMode: DefaultTableMode
+  batchPageSize: number
+  askMaxIterations: number
+}
 
 export interface OpenFeatureFlagResolution {
   key: OpenFeatureFlagKey
@@ -37,10 +51,24 @@ export interface OpenFeatureFlagResolution {
   inPayload: boolean
 }
 
+export interface OpenFeatureQuotaResolution<T extends number | string = number | string> {
+  key: OpenFeatureQuotaKey
+  value: T
+  reason: string
+  variant?: string
+  blockedBy?: string
+  inPayload: boolean
+}
+
+export type OpenFeatureQuotaResolutions = {
+  [K in OpenFeatureQuotaKeyName]: OpenFeatureQuotaResolution<OpenFeatureQuotaValueMap[K]>
+}
+
 export type OpenFeatureEvaluationSnapshot =
   | {
       available: true
       flags: Record<OpenFeatureFlagKeyName, OpenFeatureFlagResolution>
+      quotas: OpenFeatureQuotaResolutions
     }
   | {
       available: false
@@ -57,7 +85,33 @@ const CATALOG_DEFAULT_VALUES: Record<OpenFeatureFlagKeyName, boolean> = {
   mcpServer: true,
   mcpApps: true,
   mcpCitationCard: false,
+  chunking: true,
+  ingestion: false,
+  graphView: true,
+  analysisJsonImport: true,
+  pasteImage: true,
+  adminConfigWrite: true,
+  disclaimer: false,
 }
+
+const CATALOG_DEFAULT_QUOTAS: OpenFeatureQuotaValueMap = {
+  maxFileSizeMb: 50,
+  maxPageCount: 0,
+  maxPasteImageMb: 10,
+  rateLimitRpm: 100,
+  defaultTableMode: 'accurate',
+  batchPageSize: 0,
+  askMaxIterations: 5,
+}
+
+const NUMERIC_QUOTA_NAMES = [
+  'maxFileSizeMb',
+  'maxPageCount',
+  'maxPasteImageMb',
+  'rateLimitRpm',
+  'batchPageSize',
+  'askMaxIterations',
+] as const
 
 const silentLogger: Logger = {
   error: () => {},
@@ -194,8 +248,16 @@ export function hasReadyOpenFeatureProvider(): boolean {
   return activeProvider !== null && lastFetchSucceeded
 }
 
+function extractBlockedBy(
+  flagMetadata?: Record<string, string | number | boolean>,
+): string | undefined {
+  const rawBlockedBy = flagMetadata?.blockedBy ?? flagMetadata?.blocked_by
+  return typeof rawBlockedBy === 'string' && rawBlockedBy.length > 0 ? rawBlockedBy : undefined
+}
+
 export function readOpenFeatureSnapshot(
   fallbackDefaults: Partial<Record<OpenFeatureFlagKeyName, boolean>> = {},
+  fallbackQuotas: Partial<OpenFeatureQuotaValueMap> = {},
 ): OpenFeatureEvaluationSnapshot {
   if (!activeProvider || !lastFetchSucceeded) {
     return { available: false }
@@ -213,11 +275,7 @@ export function readOpenFeatureSnapshot(
     const defaultValue = fallbackDefaults[flagName] ?? CATALOG_DEFAULT_VALUES[flagName]
     const inPayload = Object.prototype.hasOwnProperty.call(rawCache, flagKey)
     const details = client.getBooleanDetails(flagKey, defaultValue)
-
-    const rawBlockedBy = details.flagMetadata?.blockedBy ?? details.flagMetadata?.blocked_by
-    const blockedBy =
-      typeof rawBlockedBy === 'string' && rawBlockedBy.length > 0 ? rawBlockedBy : undefined
-
+    const blockedBy = extractBlockedBy(details.flagMetadata)
     const reason = inPayload ? (details.reason ?? 'STATIC') : 'DEFAULT'
 
     flags[flagName] = {
@@ -230,21 +288,63 @@ export function readOpenFeatureSnapshot(
     }
   }
 
+  const quotas = {} as OpenFeatureQuotaResolutions
+
+  for (const quotaName of NUMERIC_QUOTA_NAMES) {
+    const quotaKey = OPENFEATURE_QUOTA_KEYS[quotaName]
+    const defaultValue = fallbackQuotas[quotaName] ?? CATALOG_DEFAULT_QUOTAS[quotaName]
+    const inPayload = Object.prototype.hasOwnProperty.call(rawCache, quotaKey)
+    const details = client.getNumberDetails(quotaKey, defaultValue)
+    const blockedBy = extractBlockedBy(details.flagMetadata)
+    const reason = inPayload ? (details.reason ?? 'STATIC') : 'DEFAULT'
+
+    quotas[quotaName] = {
+      key: quotaKey,
+      value: details.value,
+      reason,
+      ...(details.variant ? { variant: details.variant } : {}),
+      ...(blockedBy ? { blockedBy } : {}),
+      inPayload,
+    }
+  }
+
+  {
+    const quotaKey = OPENFEATURE_QUOTA_KEYS.defaultTableMode
+    const defaultValue = fallbackQuotas.defaultTableMode ?? CATALOG_DEFAULT_QUOTAS.defaultTableMode
+    const inPayload = Object.prototype.hasOwnProperty.call(rawCache, quotaKey)
+    const details = client.getStringDetails(quotaKey, defaultValue)
+    const blockedBy = extractBlockedBy(details.flagMetadata)
+    const reason = inPayload ? (details.reason ?? 'STATIC') : 'DEFAULT'
+    const normalizedMode: DefaultTableMode =
+      details.value === 'fast' ? 'fast' : details.value === 'accurate' ? 'accurate' : defaultValue
+
+    quotas.defaultTableMode = {
+      key: quotaKey,
+      value: normalizedMode,
+      reason,
+      ...(details.variant ? { variant: details.variant } : {}),
+      ...(blockedBy ? { blockedBy } : {}),
+      inPayload,
+    }
+  }
+
   return {
     available: true,
     flags,
+    quotas,
   }
 }
 
 export async function evaluateOpenFeatureFlags(options?: {
   refresh?: boolean
   fallbackDefaults?: Partial<Record<OpenFeatureFlagKeyName, boolean>>
+  fallbackQuotas?: Partial<OpenFeatureQuotaValueMap>
 }): Promise<OpenFeatureEvaluationSnapshot> {
   ensureQuietOpenFeatureLogger()
   const shouldRefresh = options?.refresh ?? true
 
   if (!shouldRefresh && activeProvider && lastFetchSucceeded) {
-    return readOpenFeatureSnapshot(options?.fallbackDefaults)
+    return readOpenFeatureSnapshot(options?.fallbackDefaults, options?.fallbackQuotas)
   }
 
   const existingContext = OpenFeature.getContext()
@@ -263,7 +363,7 @@ export async function evaluateOpenFeatureFlags(options?: {
       await teardownProvider()
       return { available: false }
     }
-    return readOpenFeatureSnapshot(options?.fallbackDefaults)
+    return readOpenFeatureSnapshot(options?.fallbackDefaults, options?.fallbackQuotas)
   } catch {
     await teardownProvider()
     return { available: false }

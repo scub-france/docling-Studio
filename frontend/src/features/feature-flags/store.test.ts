@@ -1,7 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { OpenFeature } from '@openfeature/web-sdk'
-import { OPENFEATURE_FLAG_KEYS, registerAccessTokenProvider } from '@/shared/auth'
+import {
+  OPENFEATURE_FLAG_KEYS,
+  OPENFEATURE_QUOTA_KEYS,
+  registerAccessTokenProvider,
+} from '@/shared/auth'
+import {
+  appDefaultTableMode,
+  appMaxFileSizeMb,
+  appMaxPageCount,
+  appMaxPasteImageMb,
+} from '../../shared/appConfig'
 import { resetOpenFeatureClient } from './openfeatureClient'
 import { useFeatureFlagStore } from './store'
 
@@ -23,6 +33,10 @@ describe('useFeatureFlagStore', () => {
     registerAccessTokenProvider(null)
     await resetOpenFeatureClient()
     setActivePinia(createPinia())
+    appMaxFileSizeMb.value = 0
+    appMaxPageCount.value = 0
+    appMaxPasteImageMb.value = 10
+    appDefaultTableMode.value = 'accurate'
     mockApiFetch.mockReset()
   })
 
@@ -729,6 +743,216 @@ describe('useFeatureFlagStore', () => {
       expect(store.studioModeEnabled).toBe(false)
       expect(store.analysisEditorEnabled).toBe(false)
       expect(fetchSpy).toHaveBeenCalledTimes(3)
+    })
+
+    it('drives all 7 new boolean switches via OpenFeature while preserving engine/capability intersections and /api/health fallback', async () => {
+      mockApiFetch.mockResolvedValue({
+        status: 'ok',
+        engine: 'local',
+        deploymentMode: 'self-hosted',
+        ingestionAvailable: true,
+        maxPasteImageSizeMb: 15,
+      })
+
+      // First load: OFREP unavailable (404) -> legacy /api/health fallback
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(new Response('Not Found', { status: 404 }))
+        .mockImplementationOnce(async () =>
+          ofrepJsonResponse([
+            { key: OPENFEATURE_FLAG_KEYS.chunking, value: false, reason: 'TARGETING_MATCH' },
+            { key: OPENFEATURE_FLAG_KEYS.ingestion, value: false, reason: 'TARGETING_MATCH' },
+            { key: OPENFEATURE_FLAG_KEYS.disclaimer, value: true, reason: 'TARGETING_MATCH' },
+            { key: OPENFEATURE_FLAG_KEYS.graphView, value: false, reason: 'TARGETING_MATCH' },
+            {
+              key: OPENFEATURE_FLAG_KEYS.analysisJsonImport,
+              value: false,
+              reason: 'TARGETING_MATCH',
+            },
+            { key: OPENFEATURE_FLAG_KEYS.pasteImage, value: false, reason: 'TARGETING_MATCH' },
+            {
+              key: OPENFEATURE_FLAG_KEYS.adminConfigWrite,
+              value: false,
+              reason: 'TARGETING_MATCH',
+            },
+          ]),
+        )
+        .mockImplementationOnce(async () =>
+          ofrepJsonResponse([
+            { key: OPENFEATURE_FLAG_KEYS.chunking, value: true, reason: 'STATIC' },
+            { key: OPENFEATURE_FLAG_KEYS.ingestion, value: true, reason: 'TARGETING_MATCH' },
+            { key: OPENFEATURE_FLAG_KEYS.disclaimer, value: false, reason: 'STATIC' },
+            { key: OPENFEATURE_FLAG_KEYS.graphView, value: true, reason: 'TARGETING_MATCH' },
+            {
+              key: OPENFEATURE_FLAG_KEYS.analysisJsonImport,
+              value: true,
+              reason: 'TARGETING_MATCH',
+            },
+            { key: OPENFEATURE_FLAG_KEYS.pasteImage, value: true, reason: 'TARGETING_MATCH' },
+            {
+              key: OPENFEATURE_FLAG_KEYS.adminConfigWrite,
+              value: true,
+              reason: 'TARGETING_MATCH',
+            },
+          ]),
+        )
+
+      const store = useFeatureFlagStore()
+      await store.load()
+
+      // Fallback values when OFREP is absent
+      expect(store.isEnabled('chunking')).toBe(true)
+      expect(store.isEnabled('ingestion')).toBe(true)
+      expect(store.isEnabled('disclaimer')).toBe(false)
+      expect(store.isEnabled('graphView')).toBe(true)
+      expect(store.isEnabled('analysisJsonImport')).toBe(true)
+      expect(store.isEnabled('pasteImage')).toBe(true)
+      expect(store.isEnabled('adminConfigWrite')).toBe(true)
+      expect(store.maxPasteImageMb).toBe(15)
+      expect(store.rateLimitRpm).toBe(100)
+      expect(store.defaultTableMode).toBe('accurate')
+      expect(store.batchPageSize).toBe(0)
+      expect(store.askMaxIterations).toBe(5)
+
+      // Restricted tenant: OFREP disables chunking, ingestion, graphView, jsonImport, pasteImage, adminConfigWrite and enables disclaimer
+      await store.setIdentityContext({
+        orgId: 'org-restricted',
+        userId: 'usr_viewer',
+        roles: ['viewer'],
+      })
+
+      expect(store.isEnabled('chunking')).toBe(false)
+      expect(store.isEnabled('ingestion')).toBe(false)
+      expect(store.isEnabled('disclaimer')).toBe(true)
+      expect(store.isEnabled('graphView')).toBe(false)
+      expect(store.isEnabled('analysisJsonImport')).toBe(false)
+      expect(store.isEnabled('pasteImage')).toBe(false)
+      expect(store.isEnabled('adminConfigWrite')).toBe(false)
+      expect(store.getResolutionDetails('adminConfigWrite')).toEqual({
+        value: false,
+        reason: 'TARGETING_MATCH',
+      })
+
+      // Admin tenant: OFREP enables all switches; verify chunking still intersects with engine !== null
+      await store.setIdentityContext({
+        orgId: 'org-admin',
+        userId: 'usr_admin',
+        roles: ['admin'],
+      })
+
+      expect(store.isEnabled('chunking')).toBe(true)
+      expect(store.isEnabled('ingestion')).toBe(true)
+      expect(store.isEnabled('disclaimer')).toBe(false)
+      expect(store.isEnabled('graphView')).toBe(true)
+      expect(store.isEnabled('analysisJsonImport')).toBe(true)
+      expect(store.isEnabled('pasteImage')).toBe(true)
+      expect(store.isEnabled('adminConfigWrite')).toBe(true)
+
+      store.engine = null
+      expect(store.isEnabled('chunking')).toBe(false)
+      expect(store.getResolutionDetails('chunking')).toEqual({
+        value: false,
+        reason: 'CAPABILITY_UNAVAILABLE',
+        blockedBy: 'capability:conversion_engine',
+      })
+      expect(fetchSpy).toHaveBeenCalledTimes(3)
+    })
+
+    it('live-updates per-tenant quotas and shared appConfig refs when setIdentityContext switches orgs', async () => {
+      mockApiFetch.mockResolvedValue({
+        status: 'ok',
+        engine: 'local',
+        maxFileSizeMb: 50,
+        maxPageCount: 0,
+        maxPasteImageSizeMb: 10,
+      })
+
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}'))
+        const orgId = body?.context?.org_id
+        if (orgId === 'org-enterprise') {
+          return ofrepJsonResponse([
+            {
+              key: OPENFEATURE_QUOTA_KEYS.maxFileSizeMb,
+              value: 200,
+              reason: 'TARGETING_MATCH',
+            },
+            {
+              key: OPENFEATURE_QUOTA_KEYS.maxPageCount,
+              value: 20,
+              reason: 'TARGETING_MATCH',
+            },
+            {
+              key: OPENFEATURE_QUOTA_KEYS.maxPasteImageMb,
+              value: 30,
+              reason: 'TARGETING_MATCH',
+            },
+            {
+              key: OPENFEATURE_QUOTA_KEYS.rateLimitRpm,
+              value: 500,
+              reason: 'TARGETING_MATCH',
+            },
+            {
+              key: OPENFEATURE_QUOTA_KEYS.defaultTableMode,
+              value: 'fast',
+              reason: 'TARGETING_MATCH',
+            },
+            {
+              key: OPENFEATURE_QUOTA_KEYS.batchPageSize,
+              value: 25,
+              reason: 'TARGETING_MATCH',
+            },
+            {
+              key: OPENFEATURE_QUOTA_KEYS.askMaxIterations,
+              value: 10,
+              reason: 'TARGETING_MATCH',
+            },
+          ])
+        }
+
+        return ofrepJsonResponse([
+          { key: OPENFEATURE_QUOTA_KEYS.maxFileSizeMb, value: 50, reason: 'DEFAULT' },
+          { key: OPENFEATURE_QUOTA_KEYS.maxPageCount, value: 0, reason: 'DEFAULT' },
+          { key: OPENFEATURE_QUOTA_KEYS.maxPasteImageMb, value: 10, reason: 'DEFAULT' },
+          { key: OPENFEATURE_QUOTA_KEYS.rateLimitRpm, value: 100, reason: 'DEFAULT' },
+          { key: OPENFEATURE_QUOTA_KEYS.defaultTableMode, value: 'accurate', reason: 'DEFAULT' },
+          { key: OPENFEATURE_QUOTA_KEYS.batchPageSize, value: 0, reason: 'DEFAULT' },
+          { key: OPENFEATURE_QUOTA_KEYS.askMaxIterations, value: 5, reason: 'DEFAULT' },
+        ])
+      })
+
+      const store = useFeatureFlagStore()
+      await store.load()
+
+      expect(store.maxFileSizeMb).toBe(50)
+      expect(appMaxFileSizeMb.value).toBe(50)
+      expect(store.maxPageCount).toBe(0)
+      expect(appMaxPageCount.value).toBe(0)
+      expect(store.maxPasteImageMb).toBe(10)
+      expect(appMaxPasteImageMb.value).toBe(10)
+      expect(store.rateLimitRpm).toBe(100)
+      expect(store.defaultTableMode).toBe('accurate')
+      expect(appDefaultTableMode.value).toBe('accurate')
+      expect(store.batchPageSize).toBe(0)
+      expect(store.askMaxIterations).toBe(5)
+
+      await store.setIdentityContext({
+        orgId: 'org-enterprise',
+        userId: 'usr_alice',
+        roles: ['admin'],
+      })
+
+      expect(store.maxFileSizeMb).toBe(200)
+      expect(appMaxFileSizeMb.value).toBe(200)
+      expect(store.maxPageCount).toBe(20)
+      expect(appMaxPageCount.value).toBe(20)
+      expect(store.maxPasteImageMb).toBe(30)
+      expect(appMaxPasteImageMb.value).toBe(30)
+      expect(store.rateLimitRpm).toBe(500)
+      expect(store.defaultTableMode).toBe('fast')
+      expect(appDefaultTableMode.value).toBe('fast')
+      expect(store.batchPageSize).toBe(25)
+      expect(store.askMaxIterations).toBe(10)
     })
   })
 })

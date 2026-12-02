@@ -1,6 +1,10 @@
 import { OpenFeature } from '@openfeature/web-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { OPENFEATURE_FLAG_KEYS, registerAccessTokenProvider } from '@/shared/auth'
+import {
+  OPENFEATURE_FLAG_KEYS,
+  OPENFEATURE_QUOTA_KEYS,
+  registerAccessTokenProvider,
+} from '@/shared/auth'
 import {
   evaluateOpenFeatureFlags,
   hasReadyOpenFeatureProvider,
@@ -219,5 +223,144 @@ describe('openfeatureClient', () => {
       expect(hasReadyOpenFeatureProvider()).toBe(false)
     }
     expect(fetchSpy).toHaveBeenCalledTimes(4)
+  })
+
+  it('evaluates all 7 new boolean switches and 7 typed quota/variant flags across identity updates', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}'))
+      const isEnterprise = body?.context?.org_id === 'org-enterprise'
+      return jsonResponse({
+        flags: [
+          {
+            key: OPENFEATURE_FLAG_KEYS.chunking,
+            value: !isEnterprise,
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+          },
+          {
+            key: OPENFEATURE_FLAG_KEYS.ingestion,
+            value: isEnterprise,
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'CAPABILITY_UNAVAILABLE',
+            ...(isEnterprise ? {} : { metadata: { blockedBy: 'capability:ingestion' } }),
+          },
+          {
+            key: OPENFEATURE_FLAG_KEYS.graphView,
+            value: isEnterprise,
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+          },
+          {
+            key: OPENFEATURE_FLAG_KEYS.analysisJsonImport,
+            value: isEnterprise,
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+          },
+          {
+            key: OPENFEATURE_FLAG_KEYS.pasteImage,
+            value: !isEnterprise,
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+          },
+          {
+            key: OPENFEATURE_FLAG_KEYS.adminConfigWrite,
+            value: isEnterprise,
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+          },
+          {
+            key: OPENFEATURE_FLAG_KEYS.disclaimer,
+            value: !isEnterprise,
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'STATIC',
+          },
+          {
+            key: OPENFEATURE_QUOTA_KEYS.maxFileSizeMb,
+            value: isEnterprise ? 200 : 50,
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+          },
+          {
+            key: OPENFEATURE_QUOTA_KEYS.maxPageCount,
+            value: isEnterprise ? 20 : 0,
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+          },
+          {
+            key: OPENFEATURE_QUOTA_KEYS.maxPasteImageMb,
+            value: isEnterprise ? 25 : 10,
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+          },
+          {
+            key: OPENFEATURE_QUOTA_KEYS.rateLimitRpm,
+            value: isEnterprise ? 600 : 100,
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+          },
+          {
+            key: OPENFEATURE_QUOTA_KEYS.defaultTableMode,
+            value: isEnterprise ? 'fast' : 'accurate',
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+          },
+          {
+            key: OPENFEATURE_QUOTA_KEYS.batchPageSize,
+            value: isEnterprise ? 50 : 0,
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+          },
+          {
+            key: OPENFEATURE_QUOTA_KEYS.askMaxIterations,
+            value: isEnterprise ? 12 : 5,
+            reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+          },
+        ],
+      })
+    })
+
+    const initial = await evaluateOpenFeatureFlags()
+    expect(initial.available).toBe(true)
+    if (initial.available) {
+      expect(initial.flags.chunking.value).toBe(true)
+      expect(initial.flags.ingestion).toMatchObject({
+        key: 'ingestion.enabled',
+        value: false,
+        reason: 'CAPABILITY_UNAVAILABLE',
+        blockedBy: 'capability:ingestion',
+        inPayload: true,
+      })
+      expect(initial.flags.graphView.value).toBe(false)
+      expect(initial.flags.analysisJsonImport.value).toBe(false)
+      expect(initial.flags.pasteImage.value).toBe(true)
+      expect(initial.flags.adminConfigWrite.value).toBe(false)
+      expect(initial.flags.disclaimer.value).toBe(true)
+
+      expect(initial.quotas.maxFileSizeMb.value).toBe(50)
+      expect(initial.quotas.maxPageCount.value).toBe(0)
+      expect(initial.quotas.maxPasteImageMb.value).toBe(10)
+      expect(initial.quotas.rateLimitRpm.value).toBe(100)
+      expect(initial.quotas.defaultTableMode.value).toBe('accurate')
+      expect(initial.quotas.batchPageSize.value).toBe(0)
+      expect(initial.quotas.askMaxIterations.value).toBe(5)
+    }
+
+    await updateOpenFeatureIdentity({
+      orgId: 'org-enterprise',
+      userId: 'usr_dana',
+      roles: ['admin'],
+    })
+
+    const updated = readOpenFeatureSnapshot()
+    expect(updated.available).toBe(true)
+    if (updated.available) {
+      expect(updated.flags.chunking.value).toBe(false)
+      expect(updated.flags.ingestion.value).toBe(true)
+      expect(updated.flags.graphView.value).toBe(true)
+      expect(updated.flags.analysisJsonImport.value).toBe(true)
+      expect(updated.flags.pasteImage.value).toBe(false)
+      expect(updated.flags.adminConfigWrite.value).toBe(true)
+      expect(updated.flags.disclaimer.value).toBe(false)
+
+      expect(updated.quotas.maxFileSizeMb).toMatchObject({
+        key: 'limits.max_file_size_mb',
+        value: 200,
+        reason: 'TARGETING_MATCH',
+        inPayload: true,
+      })
+      expect(updated.quotas.maxPageCount.value).toBe(20)
+      expect(updated.quotas.maxPasteImageMb.value).toBe(25)
+      expect(updated.quotas.rateLimitRpm.value).toBe(600)
+      expect(updated.quotas.defaultTableMode.value).toBe('fast')
+      expect(updated.quotas.batchPageSize.value).toBe(50)
+      expect(updated.quotas.askMaxIterations.value).toBe(12)
+    }
   })
 })
