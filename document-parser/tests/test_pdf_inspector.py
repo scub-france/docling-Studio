@@ -118,6 +118,17 @@ class TestCountPagesInBytes:
         with patch("infra.pdf_inspector.pdfinfo_from_bytes", side_effect=RuntimeError("boom")):
             assert PdfiumInspector().count_pages_in_bytes(b"pdf") is None
 
+    def test_falls_back_to_pdfium_when_poppler_cli_is_absent(self):
+        from pdf2image.exceptions import PDFInfoNotInstalledError
+
+        two_pages = pdf_with_pages((612, 792), (612, 792))
+        with patch(
+            "infra.pdf_inspector.pdfinfo_from_bytes",
+            side_effect=PDFInfoNotInstalledError("pdfinfo not installed"),
+        ):
+            assert PdfiumInspector().count_pages_in_bytes(two_pages) == 2
+            assert PdfiumInspector().count_pages_in_bytes(b"%PDF-1.4 truncated") is None
+
 
 class TestPageSizesStayLight:
     def test_reads_sizes_without_loading_any_page(self, tmp_path):

@@ -88,17 +88,18 @@ def build_chunker():
     return LocalChunker()
 
 
-def build_env_reasoning_config() -> ReasoningConfig:
+def build_env_reasoning_config(active_settings: Settings | None = None) -> ReasoningConfig:
     """Bootstrap defaults for the runtime-configurable reasoning knobs (#317).
 
     Env vars seed the config; `app_settings` rows override them at runtime via
     `AppConfigService`.
     """
+    s = active_settings if active_settings is not None else settings
     return ReasoningConfig(
-        enabled=settings.reasoning_enabled,
-        ollama_host=settings.ollama_host,
-        model_id=settings.reasoning_model_id,
-        max_iterations=settings.reasoning_max_iterations,
+        enabled=s.reasoning_enabled,
+        ollama_host=s.ollama_host,
+        model_id=s.reasoning_model_id,
+        max_iterations=s.reasoning_max_iterations,
     )
 
 
@@ -245,11 +246,12 @@ def build_analysis_service(
     )
 
 
-def build_document_file_store():
+def build_document_file_store(active_settings: Settings | None = None):
     """The store of uploaded document files, rooted at the configured upload dir."""
     from infra.document_file_store import LocalDocumentFileStore
 
-    return LocalDocumentFileStore(upload_dir=settings.upload_dir)
+    s = active_settings if active_settings is not None else settings
+    return LocalDocumentFileStore(upload_dir=s.upload_dir)
 
 
 @dataclass(frozen=True)
@@ -264,13 +266,19 @@ class Repositories:
     chunk_repo: SqliteChunkRepository
 
 
-def build_document_service(repos: Repositories, *, file_store) -> DocumentService:
+def build_document_service(
+    repos: Repositories,
+    *,
+    file_store,
+    active_settings: Settings | None = None,
+) -> DocumentService:
+    s = active_settings if active_settings is not None else settings
     return DocumentService(
         document_repo=repos.document_repo,
         analysis_repo=repos.analysis_repo,
         config=DocumentConfig(
-            max_file_size_mb=settings.max_file_size_mb,
-            max_page_count=settings.max_page_count,
+            max_file_size_mb=s.max_file_size_mb,
+            max_page_count=s.max_page_count,
         ),
         link_repo=repos.link_repo,
         store_repo=repos.store_repo,
@@ -279,17 +287,18 @@ def build_document_service(repos: Repositories, *, file_store) -> DocumentServic
     )
 
 
-def build_env_mcp_config() -> McpRuntimeConfig:
+def build_env_mcp_config(active_settings: Settings | None = None) -> McpRuntimeConfig:
     """Bootstrap defaults for the runtime-configurable MCP knobs (#364).
 
     Env vars seed the config; `app_settings` rows override them at runtime via
     `McpConfigService`.
     """
+    s = active_settings if active_settings is not None else settings
     return McpRuntimeConfig(
-        max_rounds=settings.mcp_max_rounds,
-        max_read_tokens=settings.mcp_max_read_tokens,
-        studio_base_url=settings.mcp_studio_base_url,
-        enabled=settings.mcp_enabled,
+        max_rounds=s.mcp_max_rounds,
+        max_read_tokens=s.mcp_max_read_tokens,
+        studio_base_url=s.mcp_studio_base_url,
+        enabled=s.mcp_enabled,
     )
 
 

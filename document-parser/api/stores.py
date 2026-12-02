@@ -6,7 +6,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Response
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.errors import to_http_error
 from api.schemas import (
     StoreCreateRequest,
@@ -90,7 +90,10 @@ async def list_stores(service: deps.StoreServiceDep) -> list[StoreInfoResponse]:
 async def create_store(
     payload: StoreCreateRequest,
     service: deps.StoreServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> StoreResponse:
+    deps.ensure_flag_enabled(state, flag_ctx, "ingestion.enabled", detail="Ingestion is disabled")
     kind = _parse_kind(payload.kind)
     try:
         store = await service.create_store(
@@ -125,7 +128,10 @@ async def update_store(
     slug: str,
     payload: StoreUpdateRequest,
     service: deps.StoreServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> StoreResponse:
+    deps.ensure_flag_enabled(state, flag_ctx, "ingestion.enabled", detail="Ingestion is disabled")
     kind = _parse_kind(payload.kind) if payload.kind is not None else None
     try:
         store = await service.update_store(
@@ -151,6 +157,8 @@ async def update_store(
 async def test_store_connection(
     slug: str,
     service: deps.StoreServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> StoreTestConnectionResponse:
     """Probe the store's backend (#279).
 
@@ -161,6 +169,7 @@ async def test_store_connection(
     here (that would imply a server-side error, not a connection
     failure).
     """
+    deps.ensure_flag_enabled(state, flag_ctx, "ingestion.enabled", detail="Ingestion is disabled")
     try:
         # Surface 404 if the slug is unknown — keeps parity with the
         # other store endpoints.
@@ -172,7 +181,13 @@ async def test_store_connection(
 
 
 @router.delete("/{slug}", status_code=204)
-async def delete_store(slug: str, service: deps.StoreServiceDep) -> Response:
+async def delete_store(
+    slug: str,
+    service: deps.StoreServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
+) -> Response:
+    deps.ensure_flag_enabled(state, flag_ctx, "ingestion.enabled", detail="Ingestion is disabled")
     try:
         await service.delete_store(slug)
     except StoreServiceError as exc:
@@ -197,7 +212,10 @@ async def remove_store_document(
     slug: str,
     doc_id: str,
     service: deps.StoreServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> Response:
+    deps.ensure_flag_enabled(state, flag_ctx, "ingestion.enabled", detail="Ingestion is disabled")
     try:
         await service.remove_document(slug, doc_id)
     except StoreServiceError as exc:

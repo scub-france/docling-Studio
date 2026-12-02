@@ -6,7 +6,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException, Query
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.errors import to_http_error
 from api.schemas import (
     AnalysisResponse,
@@ -46,25 +46,47 @@ def _to_response(job) -> AnalysisResponse:
 
 @router.post("", response_model=AnalysisResponse)
 async def create_analysis(
-    body: CreateAnalysisRequest, service: deps.AnalysisServiceDep
+    body: CreateAnalysisRequest,
+    service: deps.AnalysisServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> AnalysisResponse:
     """Create a new analysis job for a document."""
     if not body.documentId or not body.documentId.strip():
         raise HTTPException(status_code=400, detail="documentId is required")
 
-    pipeline_opts = None
-    if body.pipelineOptions:
-        pipeline_opts = body.pipelineOptions.model_dump()
+    if body.chunkingOptions is not None:
+        deps.ensure_flag_enabled(state, flag_ctx, "chunking.enabled", detail="Chunking is disabled")
 
-    chunking_opts = None
-    if body.chunkingOptions:
-        chunking_opts = body.chunkingOptions.model_dump()
+    pipeline_opts = body.pipelineOptions.model_dump() if body.pipelineOptions else None
+    create_kwargs: dict[str, object] = {}
+    if state.feature_flag_service is not None:
+        explicit_table_mode = (
+            body.pipelineOptions is not None
+            and "table_mode" in body.pipelineOptions.model_fields_set
+        )
+        if not explicit_table_mode:
+            default_table_mode = state.feature_flag_service.get_str(
+                "conversion.default_table_mode", flag_ctx
+            )
+            if default_table_mode in ("accurate", "fast"):
+                if pipeline_opts is None:
+                    pipeline_opts = {"table_mode": default_table_mode}
+                else:
+                    pipeline_opts["table_mode"] = default_table_mode
+
+        create_kwargs["batch_page_size"] = max(
+            0, state.feature_flag_service.get_int("conversion.batch_page_size", flag_ctx)
+        )
+
+    chunking_opts = body.chunkingOptions.model_dump() if body.chunkingOptions else None
 
     try:
         job = await service.create(
             body.documentId,
             pipeline_options=pipeline_opts,
             chunking_options=chunking_opts,
+            **create_kwargs,  # type: ignore[arg-type]
         )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
@@ -74,9 +96,15 @@ async def create_analysis(
 
 @router.post("/import", response_model=AnalysisResponse)
 async def import_analysis(
-    body: ImportAnalysisRequest, service: deps.AnalysisServiceDep
+    body: ImportAnalysisRequest,
+    service: deps.AnalysisServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> AnalysisResponse:
     """Import a completed analysis from a serialized DoclingDocument."""
+    deps.ensure_flag_enabled(
+        state, flag_ctx, "analyses.json_import", detail="Analysis JSON import is disabled"
+    )
     if not body.documentId or not body.documentId.strip():
         raise HTTPException(status_code=400, detail="documentId is required")
 
@@ -149,9 +177,14 @@ async def get_analysis(analysis_id: str, service: deps.AnalysisServiceDep) -> An
 
 @router.post("/{analysis_id}/rechunk", response_model=list[ChunkResponse])
 async def rechunk_analysis(
-    analysis_id: str, body: RechunkRequest, service: deps.AnalysisServiceDep
+    analysis_id: str,
+    body: RechunkRequest,
+    service: deps.AnalysisServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> list[ChunkResponse]:
     """Re-chunk a completed analysis with new chunking options."""
+    deps.ensure_flag_enabled(state, flag_ctx, "chunking.enabled", detail="Chunking is disabled")
     try:
         chunks = await service.rechunk(analysis_id, body.chunkingOptions.model_dump())
     except ValueError as e:
@@ -174,8 +207,11 @@ async def update_chunk_text(
     chunk_index: int,
     body: UpdateChunkTextRequest,
     service: deps.AnalysisServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> list[ChunkResponse]:
     """Update the text of a single chunk by index."""
+    deps.ensure_flag_enabled(state, flag_ctx, "chunking.enabled", detail="Chunking is disabled")
     try:
         chunks = await service.update_chunk_text(analysis_id, chunk_index, body.text)
     except ValueError as e:
@@ -196,9 +232,14 @@ async def update_chunk_text(
 
 @router.delete("/{analysis_id}/chunks/{chunk_index}", response_model=list[ChunkResponse])
 async def delete_chunk(
-    analysis_id: str, chunk_index: int, service: deps.AnalysisServiceDep
+    analysis_id: str,
+    chunk_index: int,
+    service: deps.AnalysisServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> list[ChunkResponse]:
     """Soft-delete a chunk by index (marks it as deleted)."""
+    deps.ensure_flag_enabled(state, flag_ctx, "chunking.enabled", detail="Chunking is disabled")
     try:
         chunks = await service.delete_chunk(analysis_id, chunk_index)
     except ValueError as e:

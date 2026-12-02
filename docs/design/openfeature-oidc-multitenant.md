@@ -1,9 +1,9 @@
 # Design: OpenFeature Precondition Flag DAG, OIDC Auth & Multi-Tenant Isolation
 
-- **Epic:** `margate-7tg`
-- **Status:** In Progress
+- **Epic:** `margate-7tg` / `margate-sio`
+- **Status:** Implemented
 - **Impacted layers:**
-  - **Backend:** `domain/identity.py` · `domain/feature_flags.py` · `domain/ports.py` · `infra/auth/` · `infra/feature_flags/` · `services/feature_flag_service.py` · `persistence/` · `api/auth.py` · `api/fake_oidc.py` · `api/ofrep.py` · `bootstrap/`
+  - **Backend:** `domain/identity.py` · `domain/feature_flags.py` · `domain/ports.py` · `infra/auth/` · `infra/feature_flags/` · `services/feature_flag_service.py` · `services/document_service.py` · `services/analysis_service.py` · `services/graph_service.py` · `persistence/` · `api/auth.py` · `api/flags.py` · `api/deps.py` · `api/documents.py` · `api/analyses.py` · `api/document_chunks.py` · `api/ingestion.py` · `api/stores.py` · `api/graph.py` · `api/reasoning.py` · `api/config.py` · `bootstrap/`
   - **Frontend:** `shared/auth/` · `features/auth/` · `features/feature-flags/` · `app/router/`
 - **Audit dimensions touched:** Hexagonal Architecture · Security (Multi-Tenant Isolation) · Clean Code · Tests · Documentation
 
@@ -15,7 +15,7 @@ Docling Studio is evolving from single-tenant, boot-time environment booleans on
 
 1. **Multi-tenant OIDC authentication** supporting three operator-selectable modes (`disabled`, `fake-oidc`, `oidc`) and standard or Zitadel JWT claim presets (`standard`, `zitadel`).
 2. **Tenant-isolated persistence & execution**, scoping documents, analyses, chunks, stores, and runtime settings by `Principal.org_id` (defaulting to `org_id="default", user_id="system"` when `AUTH_MODE=disabled`).
-3. **OpenFeature + OFREP v1 flag evaluation** backed by a declarative 10-flag catalog (`FLAG_CATALOG`) with an acyclic precondition DAG (`validate_flag_catalog`) and runtime capability gating (e.g. `reasoning_runner`).
+3. **OpenFeature + OFREP v1 flag & quota evaluation** backed by a declarative 24-flag catalog (`FLAG_CATALOG`: 17 boolean switches, 6 `int` quotas/budgets, and 1 `str` conversion default) with an acyclic precondition DAG (`validate_flag_catalog`), live runtime capability gating (`reasoning_runner`, `ingestion`, `graph`), and server-side route guards + per-tenant upload/conversion enforcement.
 
 All third-party protocol libraries (`pyjwt`, `openfeature-sdk`) are strictly confined to `infra/` behind domain ports (`TokenVerifier`, `RawFlagEvaluator`), enforced by AST checks in `tests/test_architecture.py`.
 
@@ -49,7 +49,7 @@ Pure Python stdlib value objects and errors:
 | `FlagResolution` | `@dataclass(frozen=True)` | Resolved value + provenance (`key`, `value`, `reason`, `variant`, `blocked_by`, `error_code`, `metadata`). |
 | `validate_flag_catalog(specs)` | `(Mapping[str, FlagSpec]) -> tuple[str, ...]` | Verifies key consistency, parent existence, exact `type(a) is type(b)` compatibility, and acyclicity; returns topological order (ancestors before descendants). |
 
-### 2.3 Canonical Flag Catalog & Precondition DAG
+### 2.3 Canonical 24-Flag Catalog & Precondition DAG
 
 ```mermaid
 flowchart TD
@@ -58,6 +58,9 @@ flowchart TD
     inspect["rag.inspect (default: true)"]
     linked["rag.linked (default: true)"]
     editor["analysis.editor (default: true)"]
+    chunking["chunking.enabled (default: true)"]
+    ingestion["ingestion.enabled (default: true, capability: ingestion)"]
+    graph["graph.view (default: true, capability: graph)"]
     ask["ask.surface (default: false)"]
     reasoning["ask.reasoning (default: true, capability: reasoning_runner)"]
     mcp["mcp.server (default: true)"]
@@ -66,30 +69,47 @@ flowchart TD
 
     rag -->|"== true"| inspect
     rag -->|"== true"| linked
+    rag -->|"== true"| chunking
+    rag -->|"== true"| graph
     inspect -->|"== true"| editor
+    chunking -->|"== true"| ingestion
     ask -->|"== true"| reasoning
     mcp -->|"== true"| apps
     apps -->|"== true"| citation
 ```
 
-| Key | Default | Preconditions | Required Capability | Legacy Env Var |
+| Key | Type & Default | Preconditions | Required Capability | Legacy Env Var |
 |---|---|---|---|---|
-| `studio.mode` | `false` | — | — | `STUDIO_MODE_ENABLED` |
-| `rag.pipeline` | `true` | — | — | `RAG_PIPELINE_ENABLED` |
-| `rag.inspect` | `true` | `rag.pipeline == true` | — | `INSPECT_MODE_ENABLED` |
-| `rag.linked` | `true` | `rag.pipeline == true` | — | `LINKED_MODE_ENABLED` |
-| `analysis.editor` | `true` | `rag.inspect == true` | — | `ANALYSIS_EDITOR_ENABLED` |
-| `ask.surface` | `false` | — | — | `ASK_MODE` |
-| `ask.reasoning` | `true` | `ask.surface == true` | `reasoning_runner` | — |
-| `mcp.server` | `true` | — | — | `MCP_ENABLED` |
-| `mcp.apps` | `true` | `mcp.server == true` | — | `MCP_APPS_ENABLED` |
-| `mcp.citation_card` | `false` | `mcp.apps == true` | — | `MCP_CITATION_CARD` |
+| `studio.mode` | `bool` (`false`) | — | — | `STUDIO_MODE_ENABLED` |
+| `rag.pipeline` | `bool` (`true`) | — | — | `RAG_PIPELINE_ENABLED` |
+| `rag.inspect` | `bool` (`true`) | `rag.pipeline == true` | — | `INSPECT_MODE_ENABLED` |
+| `rag.linked` | `bool` (`true`) | `rag.pipeline == true` | — | `LINKED_MODE_ENABLED` |
+| `analysis.editor` | `bool` (`true`) | `rag.inspect == true` | — | `ANALYSIS_EDITOR_ENABLED` |
+| `ask.surface` | `bool` (`false`) | — | — | `ASK_MODE` |
+| `ask.reasoning` | `bool` (`true`) | `ask.surface == true` | `reasoning_runner` | — |
+| `mcp.server` | `bool` (`true`) | — | — | `MCP_ENABLED` |
+| `mcp.apps` | `bool` (`true`) | `mcp.server == true` | — | `MCP_APPS_ENABLED` |
+| `mcp.citation_card` | `bool` (`false`) | `mcp.apps == true` | — | `MCP_CITATION_CARD` |
+| `chunking.enabled` | `bool` (`true`) | `rag.pipeline == true` | — | `CHUNKING_ENABLED` |
+| `ingestion.enabled` | `bool` (`true`) | `chunking.enabled == true` | `ingestion` | `INGESTION_ENABLED` |
+| `graph.view` | `bool` (`true`) | `rag.pipeline == true` | `graph` | `GRAPH_VIEW_ENABLED` |
+| `analyses.json_import` | `bool` (`true`) | — | — | `ANALYSIS_IMPORT_ENABLED` |
+| `documents.paste_image` | `bool` (`true`) | — | — | `PASTE_IMAGE_ENABLED` |
+| `admin.config_write` | `bool` (`true`; `false` on `huggingface`) | — | — | `ADMIN_CONFIG_WRITE_ENABLED` |
+| `ui.disclaimer_banner` | `bool` (`false`; `true` on `huggingface`) | — | — | `DISCLAIMER_BANNER_ENABLED` |
+| `limits.max_file_size_mb` | `int` (`50`) | — | — | `MAX_FILE_SIZE_MB` |
+| `limits.max_page_count` | `int` (`0`) | — | — | `MAX_PAGE_COUNT` |
+| `limits.max_paste_image_mb` | `int` (`10`) | — | — | `MAX_PASTE_IMAGE_SIZE_MB` |
+| `limits.rate_limit_rpm` | `int` (`100`) | — | — | `RATE_LIMIT_RPM` |
+| `conversion.default_table_mode` | `str` (`"accurate"`) | — | — | `DEFAULT_TABLE_MODE` |
+| `conversion.batch_page_size` | `int` (`0`) | — | — | `BATCH_PAGE_SIZE` |
+| `ask.max_iterations` | `int` (`5`) | — | — | `REASONING_MAX_ITERATIONS` |
 
 **Evaluation semantics (topological pass):**
 1. Flags are evaluated in the ancestor-first order returned by `validate_flag_catalog(FLAG_CATALOG)`.
-2. Before calling `RawFlagEvaluator.evaluate(spec, ctx)`, each `pre` in `spec.preconditions` is checked against the already-resolved ancestor value (`type(actual) is type(pre.equals) and actual == pre.equals`). If any precondition is unmet, the flag short-circuits to its disabled fallback (`False` for booleans, else `spec.default`) with `reason="DISABLED"`, `variant="precondition_blocked"`, and `blocked_by=pre.flag` (mirrored in `metadata={"blockedBy": pre.flag}`).
-3. If `spec.required_capability` is set and that runtime capability is unavailable (e.g. `reasoning_runner` unwired), the flag short-circuits to `False` with `reason="DISABLED"`, `variant="capability_unavailable"`, and `blocked_by=f"capability:{spec.required_capability}"`.
-4. Otherwise, `RawFlagEvaluator.evaluate(spec, ctx)` delegates to the OpenFeature provider (seeded from legacy env vars + per-org overrides).
+2. Before calling `RawFlagEvaluator.evaluate(spec, ctx)`, each `pre` in `spec.preconditions` is checked against the already-resolved ancestor value (`type(actual) is type(pre.equals) and actual == pre.equals`). If any precondition is unmet, the flag short-circuits to its disabled fallback (`False` for booleans, else `spec.default`) with `reason="PRECONDITION_FAILED"` and `blocked_by=pre.flag` (mirrored in `metadata={"blockedBy": pre.flag}`).
+3. If `spec.required_capability` is set (`reasoning_runner`, `ingestion`, or `graph`) and the live `AppStateBuilder._probe_capabilities()` reports it unavailable, an otherwise-enabled flag resolves to its fallback with `reason="CAPABILITY_UNAVAILABLE"` and `blocked_by=spec.required_capability`.
+4. Otherwise, `RawFlagEvaluator.evaluate(spec, ctx)` delegates to `EnvAndRuleProvider` (seeded from all 24 `Settings`-derived bootstrap defaults via `env_defaults_from_settings(settings)` plus JSON targeting/rollout rules).
 
 ### 2.4 Hexagonal Ports (`document-parser/domain/ports.py`)
 
@@ -256,3 +276,22 @@ Authenticated with the same `TokenVerifier` dependency as `/api/*`:
 **Error Responses (both endpoints):**
 - `401 Unauthorized` / `403 Forbidden` on authentication or missing-organization failure (matching `/api/auth/me`).
 - `400 Bad Request` with `{"errorCode": "PARSE_ERROR", "errorDetails": "..."}` on malformed context payload.
+
+---
+
+## 4. Server-Side Route Guards & Per-Tenant Quotas (`api/deps.py` & Routers)
+
+All server-side enforcement resolves `FlagEvaluationContext` from the verified `Principal` and falls back to existing service/state defaults whenever `AppState.feature_flag_service is None` (preserving standalone router unit tests):
+
+- **Policy vs. Capability Guards (`ensure_flag_enabled` / `FeatureFlagService.is_policy_enabled`):**
+  - When a flag or ancestor precondition is disabled by policy (`reason != "CAPABILITY_UNAVAILABLE"`), routes fail fast with `404` (or `403` for `admin.config_write`).
+  - When a capability-backed flag (`graph.view`, `ingestion.enabled`, `ask.reasoning`) resolves to `False` solely because runtime infrastructure (Neo4j, OpenSearch/Embedding, or Ollama runner) is unwired (`reason == "CAPABILITY_UNAVAILABLE"`), `is_policy_enabled` returns `True` so the underlying service raises its documented `503 Service Unavailable`.
+- **Guarded Surfaces & Quotas:**
+  - `POST /api/documents/upload`: evaluates `limits.max_file_size_mb` (`413` streaming byte-limit check) and `limits.max_page_count` (`400` page-count check via `DocumentService.upload`).
+  - `POST /api/analyses`: populates default `table_mode` from `conversion.default_table_mode` when the caller omits `tableMode`, forwards per-tenant `conversion.batch_page_size`, and gates `chunkingOptions` on `chunking.enabled`.
+  - `POST /api/analyses/import`: gated by `analyses.json_import` (`404`).
+  - `POST /api/analyses/{id}/rechunk`, `PATCH|DELETE /api/analyses/{id}/chunks/{idx}`, and mutating `/api/documents/{id}/chunks*` / `/rechunk`: gated by `chunking.enabled` (`404`).
+  - `POST /api/documents/{id}/chunks/push`, `POST|DELETE /api/ingestion/*`, and mutating `POST|PATCH|DELETE /api/stores*`: gated by `ingestion.enabled` (`404`, including transitive `PRECONDITION_FAILED` when `chunking.enabled == false`).
+  - `GET /api/documents/{id}/graph`: gated by `graph.view` (`404` when policy-disabled; `503` when Neo4j is unwired).
+  - `POST /api/documents/{id}/reasoning`: gated by `ensure_reasoning_enabled` / `is_reasoning_policy_enabled`, preserving `ASK_MODE=hidden` (`STATIC` default) while returning `404` when `ask.surface` or `ask.reasoning` is targeted off.
+  - `PUT|DELETE /api/config/reasoning`, `POST /api/config/reasoning/test`, and `PUT|DELETE /api/config/mcp`: gated by `admin.config_write` (`403`), with `GET /api/config/*` surfacing `readOnly: true` for principals without write access.

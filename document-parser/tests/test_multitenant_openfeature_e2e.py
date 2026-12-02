@@ -23,6 +23,7 @@ from docling_core.types.doc import DocItemLabel, DoclingDocument
 from fastapi.testclient import TestClient
 
 import persistence.database as db_module
+from domain.feature_flags import FLAG_CATALOG
 from domain.models import AnalysisJob, AnalysisStatus, Document
 from infra.auth import (
     DEV_PERSONA_GRANT_TYPE,
@@ -34,6 +35,7 @@ from main import create_app
 from persistence.analysis_repo import SqliteAnalysisRepository
 from persistence.document_repo import SqliteDocumentRepository
 from tests.analysis_state_helpers import set_selection
+from tests.test_document_service import pdf_with_pages
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -457,3 +459,261 @@ class TestMultitenantTargetingPreconditionDagAndGuards:
                 )
                 assert still_blocked.status_code == 404
                 assert still_blocked.json() == {"detail": "Analysis editor is disabled"}
+
+
+class TestMultitenantQuotasAndRouteGuardsE2E:
+    def test_24_flag_ofrep_per_tenant_upload_quotas_admin_config_and_boolean_route_guards(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        rules_file = tmp_path / "quotas_and_guards_rules.json"
+        rules_file.write_text(
+            json.dumps(
+                {
+                    "flags": {
+                        "limits.max_page_count": {
+                            "default": 0,
+                            "rules": [
+                                {"when": {"org_id": "org-beta"}, "value": 1},
+                            ],
+                        },
+                        "limits.max_file_size_mb": {
+                            "default": 50,
+                            "rules": [
+                                {"when": {"user_id": "usr_bob"}, "value": 1},
+                            ],
+                        },
+                        "admin.config_write": {
+                            "default": False,
+                            "rules": [
+                                {"when": {"role": "admin"}, "value": True},
+                            ],
+                        },
+                        "analyses.json_import": {
+                            "default": True,
+                            "rules": [
+                                {"when": {"org_id": "org-beta"}, "value": False},
+                            ],
+                        },
+                        "chunking.enabled": {
+                            "default": True,
+                            "rules": [
+                                {"when": {"org_id": "org-beta"}, "value": False},
+                            ],
+                        },
+                        "graph.view": {
+                            "default": True,
+                            "rules": [
+                                {"when": {"org_id": "org-beta"}, "value": False},
+                            ],
+                        },
+                        "conversion.default_table_mode": {
+                            "default": "accurate",
+                            "rules": [
+                                {"when": {"org_id": "org-beta"}, "value": "fast"},
+                            ],
+                        },
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        upload_dir = tmp_path / "uploads"
+        upload_dir.mkdir()
+        app = create_app(
+            _e2e_settings(
+                mcp_enabled=True,
+                upload_dir=str(upload_dir),
+                feature_flags_rules_path=str(rules_file),
+            )
+        )
+
+        with TestClient(app, base_url="http://localhost") as client:
+            alice_token = _exchange_pkce_token(client, "alice")
+            bob_token = _exchange_pkce_token(client, "bob")
+            charlie_token = _exchange_dev_persona_token(client, "charlie")
+
+            alice_headers = {"Authorization": f"Bearer {alice_token}"}
+            bob_headers = {"Authorization": f"Bearer {bob_token}"}
+            charlie_headers = {"Authorization": f"Bearer {charlie_token}"}
+
+            # --- 1. OFREP returns all 24 flags (bool + int + str) ---
+            alice_flags = _evaluate_bulk_flags(client, alice_token)
+            bob_flags = _evaluate_bulk_flags(client, bob_token)
+            charlie_flags = _evaluate_bulk_flags(client, charlie_token)
+
+            assert set(alice_flags) == set(FLAG_CATALOG)
+            assert len(alice_flags) == 24
+            assert alice_flags["limits.max_page_count"]["value"] == 0
+            assert charlie_flags["limits.max_page_count"]["value"] == 1
+            assert bob_flags["limits.max_file_size_mb"]["value"] == 1
+            assert alice_flags["conversion.default_table_mode"]["value"] == "accurate"
+            assert charlie_flags["conversion.default_table_mode"]["value"] == "fast"
+            assert alice_flags["admin.config_write"]["value"] is True
+            assert bob_flags["admin.config_write"]["value"] is False
+            assert charlie_flags["chunking.enabled"]["value"] is False
+            # Transitive precondition: chunking.enabled=False -> ingestion.enabled PRECONDITION_FAILED
+            assert charlie_flags["ingestion.enabled"]["value"] is False
+            assert charlie_flags["ingestion.enabled"]["reason"] == "PRECONDITION_FAILED"
+            assert charlie_flags["ingestion.enabled"]["metadata"] == {
+                "blockedBy": "chunking.enabled"
+            }
+            # Graph capability unwired for org-alpha vs policy-disabled for org-beta
+            assert alice_flags["graph.view"]["value"] is False
+            assert alice_flags["graph.view"]["reason"] == "CAPABILITY_UNAVAILABLE"
+            assert alice_flags["graph.view"]["metadata"] == {"blockedBy": "graph"}
+            assert charlie_flags["graph.view"]["value"] is False
+            assert charlie_flags["graph.view"]["reason"] == "TARGETING_MATCH"
+
+            # --- 2. Per-tenant upload quotas (`limits.max_page_count` & `limits.max_file_size_mb`) ---
+            two_page_pdf = pdf_with_pages((612, 792), (612, 792))
+
+            charlie_upload = client.post(
+                "/api/documents/upload",
+                files={"file": ("two-pages.pdf", two_page_pdf, "application/pdf")},
+                headers=charlie_headers,
+            )
+            assert charlie_upload.status_code == 400
+            assert charlie_upload.json() == {"detail": "Too many pages (2). Maximum allowed: 1"}
+
+            alice_upload = client.post(
+                "/api/documents/upload",
+                files={"file": ("two-pages.pdf", two_page_pdf, "application/pdf")},
+                headers=alice_headers,
+            )
+            assert alice_upload.status_code == 200
+            uploaded_doc_id = alice_upload.json()["id"]
+            assert alice_upload.json()["pageCount"] == 2
+
+            oversized_for_bob = b"%PDF-1.4\n" + (b"0" * (1024 * 1024 + 64))
+            bob_oversized = client.post(
+                "/api/documents/upload",
+                files={"file": ("oversized.pdf", oversized_for_bob, "application/pdf")},
+                headers=bob_headers,
+            )
+            assert bob_oversized.status_code == 413
+            assert bob_oversized.json() == {"detail": "File too large (max 1 MB)"}
+
+            # --- 3. Per-user admin config guard (`admin.config_write`) ---
+            mcp_update_body = {
+                "maxRounds": 6,
+                "maxReadTokens": 2500,
+                "studioBaseUrl": "http://localhost:3000",
+                "enabled": True,
+            }
+            bob_get_mcp = client.get("/api/config/mcp", headers=bob_headers)
+            assert bob_get_mcp.status_code == 200
+            assert bob_get_mcp.json()["readOnly"] is True
+
+            bob_put_mcp = client.put(
+                "/api/config/mcp",
+                json=mcp_update_body,
+                headers=bob_headers,
+            )
+            assert bob_put_mcp.status_code == 403
+            assert bob_put_mcp.json() == {
+                "detail": "Runtime configuration is read-only for this principal"
+            }
+            assert client.delete("/api/config/mcp", headers=bob_headers).status_code == 403
+            assert client.delete("/api/config/reasoning", headers=bob_headers).status_code == 403
+
+            alice_get_mcp = client.get("/api/config/mcp", headers=alice_headers)
+            assert alice_get_mcp.status_code == 200
+            assert alice_get_mcp.json()["readOnly"] is False
+
+            alice_put_mcp = client.put(
+                "/api/config/mcp",
+                json=mcp_update_body,
+                headers=alice_headers,
+            )
+            assert alice_put_mcp.status_code == 200
+            assert alice_put_mcp.json()["maxReadTokens"] == 2500
+
+            # --- 4. Boolean route guards (`analyses.json_import`, `chunking.enabled`, `ingestion.enabled`, `graph.view`) ---
+            imported_doc = DoclingDocument(name="imported-e2e")
+            imported_doc.add_heading(text="Imported Heading", level=1)
+            imported_doc.add_text(label=DocItemLabel.TEXT, text="Imported body text")
+            import_payload = {
+                "documentId": uploaded_doc_id,
+                "document": imported_doc.model_dump(mode="json"),
+            }
+
+            charlie_import = client.post(
+                "/api/analyses/import",
+                json=import_payload,
+                headers=charlie_headers,
+            )
+            assert charlie_import.status_code == 404
+            assert charlie_import.json() == {"detail": "Analysis JSON import is disabled"}
+
+            alice_import = client.post(
+                "/api/analyses/import",
+                json=import_payload,
+                headers=alice_headers,
+            )
+            assert alice_import.status_code == 200
+            imported_analysis_id = alice_import.json()["id"]
+
+            # Chunking & transitive ingestion guards for org-beta vs org-alpha
+            charlie_add_chunk = client.post(
+                f"/api/documents/{uploaded_doc_id}/chunks",
+                json={"text": "Blocked chunk"},
+                headers=charlie_headers,
+            )
+            assert charlie_add_chunk.status_code == 404
+            assert charlie_add_chunk.json() == {"detail": "Chunking is disabled"}
+
+            charlie_rechunk = client.post(
+                f"/api/analyses/{imported_analysis_id}/rechunk",
+                json={"chunkingOptions": {"chunkerType": "hybrid", "maxTokens": 256}},
+                headers=charlie_headers,
+            )
+            assert charlie_rechunk.status_code == 404
+            assert charlie_rechunk.json() == {"detail": "Chunking is disabled"}
+
+            # Transitive ingestion guard (`chunking.enabled=False` -> `ingestion.enabled` PRECONDITION_FAILED)
+            charlie_push = client.post(
+                f"/api/documents/{uploaded_doc_id}/chunks/push",
+                json={"store": "default"},
+                headers=charlie_headers,
+            )
+            assert charlie_push.status_code == 404
+            assert charlie_push.json() == {"detail": "Ingestion is disabled"}
+
+            charlie_create_store = client.post(
+                "/api/stores",
+                json={
+                    "name": "beta-store",
+                    "slug": "beta-store",
+                    "kind": "opensearch",
+                    "embedder": "bge-m3",
+                    "config": {"indexName": "beta"},
+                },
+                headers=charlie_headers,
+            )
+            assert charlie_create_store.status_code == 404
+            assert charlie_create_store.json() == {"detail": "Ingestion is disabled"}
+
+            alice_add_chunk = client.post(
+                f"/api/documents/{uploaded_doc_id}/chunks",
+                json={"text": "Alice allowed chunk"},
+                headers=alice_headers,
+            )
+            assert alice_add_chunk.status_code == 201
+            assert alice_add_chunk.json()["text"] == "Alice allowed chunk"
+
+            # Graph guard: 404 for org-beta (policy-disabled) vs 503 for org-alpha (Neo4j unwired)
+            charlie_graph = client.get(
+                f"/api/documents/{uploaded_doc_id}/graph",
+                headers=charlie_headers,
+            )
+            assert charlie_graph.status_code == 404
+            assert charlie_graph.json() == {"detail": "Graph view is disabled"}
+
+            alice_graph = client.get(
+                f"/api/documents/{uploaded_doc_id}/graph",
+                headers=alice_headers,
+            )
+            assert alice_graph.status_code == 503
+            assert alice_graph.json() == {"detail": "Graph store is not configured"}

@@ -77,6 +77,7 @@ class AnalysisRun:
     filename: str
     pipeline_options: dict | None = None
     chunking_options: dict | None = None
+    batch_page_size: int | None = None
 
 
 @dataclass(frozen=True)
@@ -150,6 +151,7 @@ class AnalysisService:
         *,
         pipeline_options: dict | None = None,
         chunking_options: dict | None = None,
+        batch_page_size: int | None = None,
     ) -> AnalysisJob:
         """Create a new analysis job and launch background processing."""
         doc = await self._document_repo.find_by_id(document_id)
@@ -168,6 +170,7 @@ class AnalysisService:
                     doc.filename,
                     pipeline_options,
                     chunking_options,
+                    batch_page_size,
                 )
             )
         )
@@ -458,6 +461,8 @@ class AnalysisService:
         job_id: str,
         file_path: str,
         options: ConversionOptions,
+        *,
+        batch_page_size: int | None = None,
     ) -> ConversionResult | None:
         """Run batched or single conversion. Returns None if the job was deleted mid-batch.
 
@@ -467,7 +472,7 @@ class AnalysisService:
         mode the Serve instance manages its own resources.
         """
         total_pages = await self._count_pages(file_path)
-        batch_size = self._config.batch_page_size
+        batch_size = self._config.batch_page_size if batch_page_size is None else batch_page_size
         if batch_size > 0 and total_pages > batch_size and self._converter.supports_page_batching:
             return await self._run_batched_conversion(
                 job_id, file_path, options, PageBatching(total_pages, batch_size)
@@ -603,7 +608,12 @@ class AnalysisService:
             logger.info("Analysis started: %s (file: %s)", job_id, run.filename)
 
             options = self._build_conversion_options(run.pipeline_options)
-            result = await self._run_conversion(job_id, run.file_path, options)
+            result = await self._run_conversion(
+                job_id,
+                run.file_path,
+                options,
+                batch_page_size=run.batch_page_size,
+            )
             if result is None:
                 return  # job was deleted mid-batch
 

@@ -16,7 +16,7 @@ import logging
 
 from fastapi import APIRouter, HTTPException
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.errors import to_http_error
 from api.schemas import ReasoningRunRequest, ReasoningTraceResponse
 from domain.ports import ReasoningParseError
@@ -28,8 +28,13 @@ router = APIRouter(prefix="/api/documents", tags=["reasoning"])
 
 @router.post("/{doc_id}/reasoning", response_model=ReasoningTraceResponse)
 async def run_reasoning(
-    doc_id: str, body: ReasoningRunRequest, service: deps.ReasoningServiceDep
+    doc_id: str,
+    body: ReasoningRunRequest,
+    service: deps.ReasoningServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> ReasoningTraceResponse:
+    deps.ensure_reasoning_enabled(state, flag_ctx)
     try:
         trace = await service.run(doc_id, body.query, body.model_id)
     except ReasoningServiceError as exc:

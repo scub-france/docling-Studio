@@ -10,9 +10,11 @@ Zero imports from infra / persistence.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from fastapi import APIRouter
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.errors import to_http_error
 from api.schemas import (
     McpConfigResponse,
@@ -28,16 +30,41 @@ from services.app_config_service import AppConfigError
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 
+_CONFIG_READ_ONLY_DETAIL = "Runtime configuration is read-only for this principal"
+
+
+def _is_config_read_only(state: deps.AppState, flag_ctx: deps.FlagEvaluationContext) -> bool:
+    if state.feature_flag_service is None:
+        return False
+    return not state.feature_flag_service.is_policy_enabled("admin.config_write", flag_ctx)
+
 
 @router.get("/reasoning", response_model=ReasoningConfigResponse)
-async def get_reasoning_config(service: deps.AppConfigServiceDep) -> ReasoningConfigResponse:
-    return ReasoningConfigResponse.from_view(await service.get_reasoning())
+async def get_reasoning_config(
+    service: deps.AppConfigServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
+) -> ReasoningConfigResponse:
+    view = await service.get_reasoning()
+    if _is_config_read_only(state, flag_ctx) and not view.read_only:
+        view = replace(view, read_only=True)
+    return ReasoningConfigResponse.from_view(view)
 
 
 @router.put("/reasoning", response_model=ReasoningConfigResponse)
 async def put_reasoning_config(
-    body: ReasoningConfigUpdateRequest, service: deps.AppConfigServiceDep
+    body: ReasoningConfigUpdateRequest,
+    service: deps.AppConfigServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> ReasoningConfigResponse:
+    deps.ensure_flag_enabled(
+        state,
+        flag_ctx,
+        "admin.config_write",
+        detail=_CONFIG_READ_ONLY_DETAIL,
+        status_code=403,
+    )
     config = ReasoningConfig(
         enabled=body.enabled,
         ollama_host=body.ollama_host,
@@ -54,7 +81,18 @@ async def put_reasoning_config(
 
 
 @router.delete("/reasoning", response_model=ReasoningConfigResponse)
-async def reset_reasoning_config(service: deps.AppConfigServiceDep) -> ReasoningConfigResponse:
+async def reset_reasoning_config(
+    service: deps.AppConfigServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
+) -> ReasoningConfigResponse:
+    deps.ensure_flag_enabled(
+        state,
+        flag_ctx,
+        "admin.config_write",
+        detail=_CONFIG_READ_ONLY_DETAIL,
+        status_code=403,
+    )
     try:
         view = await service.reset_reasoning()
     except AppConfigError as exc:
@@ -64,8 +102,18 @@ async def reset_reasoning_config(service: deps.AppConfigServiceDep) -> Reasoning
 
 @router.post("/reasoning/test", response_model=ReasoningProbeResponse)
 async def test_reasoning_connection(
-    body: ReasoningProbeRequest, service: deps.AppConfigServiceDep
+    body: ReasoningProbeRequest,
+    service: deps.AppConfigServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> ReasoningProbeResponse:
+    deps.ensure_flag_enabled(
+        state,
+        flag_ctx,
+        "admin.config_write",
+        detail=_CONFIG_READ_ONLY_DETAIL,
+        status_code=403,
+    )
     try:
         result = await service.test_connection(body.host)
     except AppConfigError as exc:
@@ -74,14 +122,31 @@ async def test_reasoning_connection(
 
 
 @router.get("/mcp", response_model=McpConfigResponse)
-async def get_mcp_config(service: deps.McpConfigServiceDep) -> McpConfigResponse:
-    return McpConfigResponse.from_view(await service.get_config())
+async def get_mcp_config(
+    service: deps.McpConfigServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
+) -> McpConfigResponse:
+    view = await service.get_config()
+    if _is_config_read_only(state, flag_ctx) and not view.read_only:
+        view = replace(view, read_only=True)
+    return McpConfigResponse.from_view(view)
 
 
 @router.put("/mcp", response_model=McpConfigResponse)
 async def put_mcp_config(
-    body: McpConfigUpdateRequest, service: deps.McpConfigServiceDep
+    body: McpConfigUpdateRequest,
+    service: deps.McpConfigServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
 ) -> McpConfigResponse:
+    deps.ensure_flag_enabled(
+        state,
+        flag_ctx,
+        "admin.config_write",
+        detail=_CONFIG_READ_ONLY_DETAIL,
+        status_code=403,
+    )
     config = McpRuntimeConfig(
         max_rounds=body.max_rounds,
         max_read_tokens=body.max_read_tokens,
@@ -96,7 +161,18 @@ async def put_mcp_config(
 
 
 @router.delete("/mcp", response_model=McpConfigResponse)
-async def reset_mcp_config(service: deps.McpConfigServiceDep) -> McpConfigResponse:
+async def reset_mcp_config(
+    service: deps.McpConfigServiceDep,
+    state: deps.AppStateDep,
+    flag_ctx: deps.FlagContextDep,
+) -> McpConfigResponse:
+    deps.ensure_flag_enabled(
+        state,
+        flag_ctx,
+        "admin.config_write",
+        detail=_CONFIG_READ_ONLY_DETAIL,
+        status_code=403,
+    )
     try:
         view = await service.reset_config()
     except AppConfigError as exc:

@@ -50,14 +50,34 @@ def _to_response(
 
 
 @router.post("/upload", response_model=DocumentResponse, status_code=200)
-async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> DocumentResponse:
+async def upload(
+    request: Request,
+    file: UploadFile,
+    service: deps.DocumentServiceDep,
+    state: deps.AppStateDep,
+) -> DocumentResponse:
     """Upload a PDF document."""
+    max_mb_override: int | None = None
+    max_pages_override: int | None = None
+    if state.feature_flag_service is not None:
+        principal = await deps.get_current_principal(request, state)
+        flag_ctx = deps.get_flag_context(principal, state)
+        max_mb_override = max(
+            0, state.feature_flag_service.get_int("limits.max_file_size_mb", flag_ctx)
+        )
+        max_pages_override = max(
+            0, state.feature_flag_service.get_int("limits.max_page_count", flag_ctx)
+        )
+        _max = max_mb_override * 1024 * 1024 if max_mb_override > 0 else 0
+        _detail = f"File too large (max {max_mb_override} MB)"
+    else:
+        _max = service.max_file_size
+        _detail = f"File too large (max {service.max_file_size_mb} MB)"
+
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
 
     # Reject early if Content-Length exceeds limit (before reading body)
-    _max = service.max_file_size
-    _detail = f"File too large (max {service.max_file_size_mb} MB)"
     if _max > 0 and file.size and file.size > _max:
         raise HTTPException(status_code=413, detail=_detail)
 
@@ -71,11 +91,18 @@ async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> Document
         chunks.append(chunk)
     content = b"".join(chunks)
 
+    upload_kwargs: dict[str, int] = {}
+    if max_mb_override is not None:
+        upload_kwargs["max_file_size_mb"] = max_mb_override
+    if max_pages_override is not None:
+        upload_kwargs["max_page_count"] = max_pages_override
+
     try:
         doc = await service.upload(
             filename=file.filename,
             content_type=file.content_type or "application/pdf",
             file_content=content,
+            **upload_kwargs,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

@@ -82,6 +82,28 @@ class FeatureFlagService:
         res = self.evaluate_flag(key, ctx)
         return bool(res.value) or res.reason == "CAPABILITY_UNAVAILABLE"
 
+    def is_reasoning_policy_enabled(self, ctx: FlagEvaluationContext) -> bool:
+        """Return True when `/api/documents/{id}/reasoning` is allowed by flag policy.
+
+        Preserves legacy `ASK_MODE=hidden` semantics (`ask.surface` static/default
+        `False` hides the UI tab without disabling the API route), while rejecting
+        callers when either `ask.surface` is targeted/split off for the caller or
+        `ask.reasoning` itself resolves to `False` by policy/rule (excluding
+        `CAPABILITY_UNAVAILABLE`, which falls through to the runner's 503).
+        """
+        res = self.evaluate_flag("ask.reasoning", ctx)
+        if bool(res.value) or res.reason == "CAPABILITY_UNAVAILABLE":
+            return True
+        if res.reason != "PRECONDITION_FAILED":
+            return False
+
+        surface_res = self.evaluate_flag("ask.surface", ctx)
+        if surface_res.reason not in ("STATIC", "DEFAULT"):
+            return False
+
+        leaf_res = self._evaluator.evaluate(self._catalog["ask.reasoning"], ctx)
+        return bool(leaf_res.value)
+
     def get_int(self, key: str, ctx: FlagEvaluationContext) -> int:
         """Evaluate `key` and return its integer value.
 
