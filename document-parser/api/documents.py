@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import APIRouter, HTTPException, Query, UploadFile
+from fastapi import APIRouter, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from api import deps
@@ -118,6 +118,7 @@ async def delete_document(doc_id: str, service: deps.DocumentServiceDep) -> None
 @router.get("/{doc_id}/export")
 async def export_document(
     doc_id: str,
+    request: Request,
     service: deps.ExportServiceDep,
     state: deps.AppStateDep,
     format: ExportFormat = Query(ExportFormat.PDF, description="Format to export"),
@@ -135,7 +136,9 @@ async def export_document(
     # the body, not by a dependency: a dependency would answer 404 before
     # FastAPI rejects an invalid `format` with its 422.
     if edited:
-        deps.ensure_analysis_editor_enabled(state)
+        principal = await deps.get_current_principal(request, state)
+        flag_ctx = deps.get_flag_context(principal, state)
+        deps.ensure_analysis_editor_enabled(state, flag_ctx)
     try:
         export = (
             await service.export_edited(doc_id, format, analysis_id)
