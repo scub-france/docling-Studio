@@ -21,7 +21,13 @@ if TYPE_CHECKING:
         StoredEditCommand,
     )
     from domain.app_config import LLMHostProbeResult
-    from domain.feature_flags import FlagEvaluationContext, FlagResolution, FlagSpec
+    from domain.feature_flags import (
+        FlagEvaluationContext,
+        FlagOverride,
+        FlagOverrideScope,
+        FlagResolution,
+        FlagSpec,
+    )
     from domain.google_drive import (
         DriveByteSlice,
         DriveConnection,
@@ -957,3 +963,29 @@ class DriveDocumentLinkRepository(Protocol):
     async def upsert(self, link: DriveDocumentLink) -> None: ...
 
     async def delete_by_document_id(self, document_id: str) -> bool: ...
+
+
+@runtime_checkable
+class FeatureFlagOverrideRepository(Protocol):
+    """Port for persisted runtime feature-flag overrides (`global`, `org`, `user`)."""
+
+    async def list_all(self) -> list[FlagOverride]: ...
+
+    async def upsert(self, override: FlagOverride) -> FlagOverride: ...
+
+    async def delete_one(
+        self,
+        *,
+        scope_type: FlagOverrideScope,
+        org_id: str,
+        user_id: str,
+        flag_key: str,
+    ) -> bool: ...
+
+    async def delete_scope(
+        self,
+        *,
+        scope_type: FlagOverrideScope,
+        org_id: str = "",
+        user_id: str = "",
+    ) -> int: ...

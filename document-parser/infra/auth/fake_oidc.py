@@ -99,6 +99,15 @@ DEFAULT_DEV_PERSONAS: tuple[DevPersona, ...] = (
         org_name="Beta Labs",
         roles=("admin",),
     ),
+    DevPersona(
+        id="dana",
+        user_id="usr_dana",
+        email="dana@platform.example",
+        display_name="Dana Superadmin",
+        org_id="org-platform",
+        org_name="Platform Ops",
+        roles=("superadmin", "admin"),
+    ),
 )
 
 

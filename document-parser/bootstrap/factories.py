@@ -28,6 +28,7 @@ from services.citation_image_service import CitationImageService
 from services.citation_service import CitationService
 from services.document_service import DocumentConfig, DocumentService
 from services.document_tools import DocumentTools
+from services.feature_flag_admin_service import FeatureFlagAdminService
 from services.feature_flag_service import FeatureFlagService
 from services.google_drive_service import GoogleDriveService
 from services.ingestion_service import IngestionConfig, IngestionService
@@ -42,9 +43,10 @@ if TYPE_CHECKING:
 
     import httpx
 
-    from domain.identity import ClaimPreset
+    from domain.identity import AuthMode, ClaimPreset
     from domain.ports import TokenVerifier
     from infra.auth import FakeOidcProvider
+    from infra.feature_flags import EnvAndRuleProvider
     from persistence.analysis_repo import SqliteAnalysisRepository
     from persistence.chunk_repo import SqliteChunkRepository
     from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
@@ -538,12 +540,22 @@ def build_auth_components(
     )
 
 
-def build_feature_flag_service(
+@dataclass(frozen=True)
+class FeatureFlagComponents:
+    """Wired `FeatureFlagService`, runtime-reloadable provider, and `FeatureFlagAdminService`."""
+
+    service: FeatureFlagService
+    admin_service: FeatureFlagAdminService
+    provider: EnvAndRuleProvider
+
+
+def build_feature_flag_components(
     active_settings: Settings | None = None,
     *,
     capabilities_probe: Callable[[], Mapping[str, bool]] | None = None,
-) -> FeatureFlagService:
-    """Seed `EnvAndRuleProvider` from `settings`, register OpenFeature, and wire `FeatureFlagService`."""
+    known_personas: list[dict[str, Any]] | None = None,
+) -> FeatureFlagComponents:
+    """Seed `EnvAndRuleProvider`, register OpenFeature, and wire read + admin flag services."""
     import openfeature.api
 
     from infra.feature_flags import (
@@ -551,18 +563,47 @@ def build_feature_flag_service(
         OpenFeatureAdapter,
         env_defaults_from_settings,
     )
+    from persistence.feature_flag_override_repo import SqliteFeatureFlagOverrideRepository
 
     s = active_settings if active_settings is not None else settings
+    env_defaults = env_defaults_from_settings(s)
     provider = EnvAndRuleProvider(
-        env_defaults=env_defaults_from_settings(s),
+        env_defaults=env_defaults,
         rules_path=s.feature_flags_rules_path or None,
     )
     openfeature.api.set_provider(provider)
     adapter = OpenFeatureAdapter()
-    return FeatureFlagService(
+    flag_service = FeatureFlagService(
         evaluator=adapter,
         capabilities_probe=capabilities_probe,
     )
+    admin_service = FeatureFlagAdminService(
+        repo=SqliteFeatureFlagOverrideRepository(),
+        flag_service=flag_service,
+        env_defaults=env_defaults,
+        apply_overrides=provider.set_runtime_overrides,
+        auth_mode=cast("AuthMode", s.auth_mode),
+        deployment_mode=s.deployment_mode,
+        read_only=s.deployment_mode == "huggingface" or not s.admin_config_write_enabled,
+        known_personas=known_personas or (),
+    )
+    return FeatureFlagComponents(
+        service=flag_service,
+        admin_service=admin_service,
+        provider=provider,
+    )
+
+
+def build_feature_flag_service(
+    active_settings: Settings | None = None,
+    *,
+    capabilities_probe: Callable[[], Mapping[str, bool]] | None = None,
+) -> FeatureFlagService:
+    """Seed `EnvAndRuleProvider` from `settings`, register OpenFeature, and wire `FeatureFlagService`."""
+    return build_feature_flag_components(
+        active_settings,
+        capabilities_probe=capabilities_probe,
+    ).service
 
 
 def build_google_drive_service(

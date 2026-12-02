@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 
     # Only the `from_*` constructors name these — no model field does, so
     # Pydantic never resolves them.
-    from domain.feature_flags import FlagResolution
+    from domain.feature_flags import FlagOverride, FlagResolution
     from domain.google_drive import (
         DriveConnection,
         DriveFolderListing,
@@ -53,6 +53,10 @@ if TYPE_CHECKING:
     )
     from domain.identity import Principal
     from domain.mcp_config import McpRuntimeConfigView, McpServerStatus
+    from services.feature_flag_admin_service import (
+        FeatureFlagAdminView,
+        FlagAdminEntryView,
+    )
 
 # Document lifecycle status — currently single-state (uploaded). Kept as a
 # constant so future statuses (e.g. "archived", "deleted") can extend the
@@ -1361,3 +1365,151 @@ class OpenDriveAnalysisResponse(_CamelModel):
     filename: str
     page_count: int | None = None
     reused: bool
+
+
+# ---------------------------------------------------------------------------
+# Feature Flag Admin Dashboard (`/api/config/feature-flags`)
+# ---------------------------------------------------------------------------
+
+
+class FlagPreconditionResponse(_CamelModel):
+    """Prerequisite value an ancestor flag must resolve to before a child flag applies."""
+
+    flag: str
+    equals: StrictFlagValue
+
+
+class FlagOverrideCountsResponse(_CamelModel):
+    """Visible DB override counts per scope for one feature flag."""
+
+    global_count: int = Field(alias="global")
+    org_count: int = Field(alias="org")
+    user_count: int = Field(alias="user")
+
+
+class FlagOverrideResponse(_CamelModel):
+    """One persisted runtime feature-flag override row."""
+
+    scope_type: Literal["global", "org", "user"]
+    org_id: str
+    user_id: str
+    flag_key: str
+    value: StrictFlagValue
+    updated_by: str
+    updated_at: str
+
+    @classmethod
+    def from_override(cls, ov: FlagOverride) -> FlagOverrideResponse:
+        return cls(
+            scope_type=ov.scope_type,
+            org_id=ov.org_id,
+            user_id=ov.user_id,
+            flag_key=ov.flag_key,
+            value=ov.value,
+            updated_by=ov.updated_by,
+            updated_at=ov.updated_at,
+        )
+
+
+class FlagTargetScopeResponse(_CamelModel):
+    """Active scope targeted by an admin feature-flags view."""
+
+    scope_type: Literal["global", "org", "user"]
+    org_id: str = ""
+    user_id: str = ""
+
+
+class FlagAdminEntryResponse(_CamelModel):
+    """Catalog metadata, policy value, effective outcome, and override state for one flag."""
+
+    key: str
+    value_type: Literal["boolean", "integer", "string", "float"]
+    default_value: StrictFlagValue
+    env_default_value: StrictFlagValue
+    description: str
+    legacy_env_var: str | None = None
+    preconditions: list[FlagPreconditionResponse] = Field(default_factory=list)
+    required_capability: str | None = None
+    allowed_values: list[str] | None = None
+    min_value: int | float | None = None
+    max_value: int | float | None = None
+    configured_value: StrictFlagValue
+    configured_source: Literal["user_db", "org_db", "rule", "global_db", "env", "default"]
+    effective_value: StrictFlagValue
+    effective_reason: str
+    blocked_by: str | None = None
+    scope_override_value: StrictFlagValue | None = None
+    override_counts: FlagOverrideCountsResponse
+
+    @classmethod
+    def from_entry(cls, entry: FlagAdminEntryView) -> FlagAdminEntryResponse:
+        return cls(
+            key=entry.key,
+            value_type=entry.value_type,
+            default_value=entry.default_value,
+            env_default_value=entry.env_default_value,
+            description=entry.description,
+            legacy_env_var=entry.legacy_env_var,
+            preconditions=[
+                FlagPreconditionResponse(flag=p.flag, equals=p.equals) for p in entry.preconditions
+            ],
+            required_capability=entry.required_capability,
+            allowed_values=list(entry.allowed_values) if entry.allowed_values is not None else None,
+            min_value=entry.min_value,
+            max_value=entry.max_value,
+            configured_value=entry.configured_value,
+            configured_source=entry.configured_source,
+            effective_value=entry.effective_value,
+            effective_reason=entry.effective_reason,
+            blocked_by=entry.blocked_by,
+            scope_override_value=entry.scope_override_value,
+            override_counts=FlagOverrideCountsResponse(
+                **{
+                    "global": entry.override_counts.global_count,
+                    "org": entry.override_counts.org_count,
+                    "user": entry.override_counts.user_count,
+                }
+            ),
+        )
+
+
+class FeatureFlagAdminViewResponse(_CamelModel):
+    """Admin dashboard snapshot scoped to the authenticated admin's permissions."""
+
+    read_only: bool
+    can_edit_global: bool
+    allowed_org_id: str | None = None
+    known_orgs: list[str] = Field(default_factory=list)
+    known_users: list[str] = Field(default_factory=list)
+    capabilities: dict[str, bool] = Field(default_factory=dict)
+    target: FlagTargetScopeResponse
+    flags: list[FlagAdminEntryResponse] = Field(default_factory=list)
+    overrides: list[FlagOverrideResponse] = Field(default_factory=list)
+
+    @classmethod
+    def from_view(cls, view: FeatureFlagAdminView) -> FeatureFlagAdminViewResponse:
+        return cls(
+            read_only=view.read_only,
+            can_edit_global=view.can_edit_global,
+            allowed_org_id=view.allowed_org_id,
+            known_orgs=list(view.known_orgs),
+            known_users=list(view.known_users),
+            capabilities=dict(view.capabilities),
+            target=FlagTargetScopeResponse(
+                scope_type=view.target.scope_type,
+                org_id=view.target.org_id,
+                user_id=view.target.user_id,
+            ),
+            flags=[FlagAdminEntryResponse.from_entry(entry) for entry in view.flags],
+            overrides=[FlagOverrideResponse.from_override(ov) for ov in view.overrides],
+        )
+
+
+class FeatureFlagOverrideUpsertRequest(_CamelModel):
+    """Body for `PUT /api/config/feature-flags/overrides`."""
+
+    scope_type: Literal["global", "org", "user"]
+    org_id: str = ""
+    user_id: str = ""
+    flag_key: str
+    value: StrictFlagValue

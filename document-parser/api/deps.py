@@ -23,6 +23,7 @@ from services.chunk_service import ChunkService
 from services.document_service import DocumentService
 from services.document_tree_service import DocumentTreeService
 from services.export_service import ExportService
+from services.feature_flag_admin_service import FeatureFlagAdminService
 from services.feature_flag_service import FeatureFlagService
 from services.google_drive_service import GoogleDriveService
 from services.graph_service import GraphService
@@ -309,3 +310,15 @@ def get_google_drive_service(
 
 
 GoogleDriveServiceDep = Annotated[GoogleDriveService, Depends(get_google_drive_service)]
+
+
+def get_feature_flag_admin_service(state: AppStateDep) -> FeatureFlagAdminService:
+    return require(
+        state.feature_flag_admin_service,
+        detail="Feature flag admin service not available",
+    )
+
+
+FeatureFlagAdminServiceDep = Annotated[
+    FeatureFlagAdminService, Depends(get_feature_flag_admin_service)
+]

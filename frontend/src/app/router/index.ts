@@ -154,8 +154,8 @@ function resolveModeRedirect(
 }
 
 /**
- * Pure surface + workspace mode redirect check used by both `router.beforeEach`
- * and live tenant re-evaluation in `App.vue`.
+ * Pure surface + admin access + workspace mode redirect check used by both
+ * `router.beforeEach` and live tenant re-evaluation in `App.vue`.
  */
 export function resolveGuardRedirect(
   to: Pick<RouteLocationNormalized, 'name' | 'path' | 'query' | 'hash'>,
@@ -163,8 +163,15 @@ export function resolveGuardRedirect(
     ReturnType<typeof useFeatureFlagStore>,
     'studioModeEnabled' | 'ragPipelineEnabled' | 'getModeFlags'
   >,
+  options?: { isAdmin?: boolean },
 ): RouteLocationRaw | null {
   const name = String(to.name ?? '')
+
+  if (name === ROUTES.FEATURE_FLAGS && options?.isAdmin === false) {
+    if (flagStore.ragPipelineEnabled) return { name: ROUTES.DOCS_LIBRARY }
+    if (flagStore.studioModeEnabled) return { name: ROUTES.STUDIO }
+    return { name: ROUTES.HOME }
+  }
 
   const surfaceRedirect = resolveSurface(name, {
     studio: flagStore.studioModeEnabled,
@@ -183,7 +190,8 @@ export function resolveGuardRedirect(
 
 /**
  * Installs OIDC callback bypass, coordinated auth + flag bootstrap, surface
- * gating (#257), and workspace mode gating (#210) onto a router instance.
+ * gating (#257), admin route gating, and workspace mode gating (#210) onto a
+ * router instance.
  */
 export function installRouterGuards(targetRouter: Router): Router {
   targetRouter.beforeEach(async (to) => {
@@ -192,7 +200,12 @@ export function installRouterGuards(targetRouter: Router): Router {
     }
 
     const flagStore = await bootstrapAuthAndFlags()
-    return resolveGuardRedirect(to, flagStore) ?? true
+    const authStore = tryResolveAuthStore()
+    return (
+      resolveGuardRedirect(to, flagStore, {
+        isAdmin: authStore ? authStore.isAdmin : true,
+      }) ?? true
+    )
   })
 
   return targetRouter

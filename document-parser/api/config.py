@@ -12,11 +12,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from api import deps
 from api.errors import to_http_error
 from api.schemas import (
+    FeatureFlagAdminViewResponse,
+    FeatureFlagOverrideUpsertRequest,
     McpConfigResponse,
     McpConfigUpdateRequest,
     ReasoningConfigResponse,
@@ -178,3 +180,68 @@ async def reset_mcp_config(
     except AppConfigError as exc:
         raise to_http_error(exc) from exc
     return McpConfigResponse.from_view(view)
+
+
+@router.get("/feature-flags", response_model=FeatureFlagAdminViewResponse)
+async def get_feature_flags_admin(
+    principal: deps.CurrentPrincipalDep,
+    service: deps.FeatureFlagAdminServiceDep,
+    scope_type: str | None = Query(default=None, alias="scopeType"),
+    org_id: str | None = Query(default=None, alias="orgId"),
+    user_id: str | None = Query(default=None, alias="userId"),
+) -> FeatureFlagAdminViewResponse:
+    """Inspect all catalog flags, preconditions, capabilities, and visible runtime overrides."""
+    try:
+        view = await service.get_view(
+            principal,
+            scope_type=scope_type,
+            org_id=org_id,
+            user_id=user_id,
+        )
+    except AppConfigError as exc:
+        raise to_http_error(exc) from exc
+    return FeatureFlagAdminViewResponse.from_view(view)
+
+
+@router.put("/feature-flags/overrides", response_model=FeatureFlagAdminViewResponse)
+async def put_feature_flag_override(
+    body: FeatureFlagOverrideUpsertRequest,
+    principal: deps.CurrentPrincipalDep,
+    service: deps.FeatureFlagAdminServiceDep,
+) -> FeatureFlagAdminViewResponse:
+    """Create or update a persisted runtime feature-flag override and hot-reload OpenFeature."""
+    try:
+        view = await service.upsert_override(
+            principal,
+            scope_type=body.scope_type,
+            org_id=body.org_id,
+            user_id=body.user_id,
+            flag_key=body.flag_key,
+            value=body.value,
+        )
+    except AppConfigError as exc:
+        raise to_http_error(exc) from exc
+    return FeatureFlagAdminViewResponse.from_view(view)
+
+
+@router.delete("/feature-flags/overrides", response_model=FeatureFlagAdminViewResponse)
+async def delete_feature_flag_overrides(
+    principal: deps.CurrentPrincipalDep,
+    service: deps.FeatureFlagAdminServiceDep,
+    scope_type: str = Query(alias="scopeType"),
+    org_id: str = Query(default="", alias="orgId"),
+    user_id: str = Query(default="", alias="userId"),
+    flag_key: str | None = Query(default=None, alias="flagKey"),
+) -> FeatureFlagAdminViewResponse:
+    """Delete one flag override or reset every override in the selected scope."""
+    try:
+        view = await service.delete_overrides(
+            principal,
+            scope_type=scope_type,
+            org_id=org_id,
+            user_id=user_id,
+            flag_key=flag_key,
+        )
+    except AppConfigError as exc:
+        raise to_http_error(exc) from exc
+    return FeatureFlagAdminViewResponse.from_view(view)

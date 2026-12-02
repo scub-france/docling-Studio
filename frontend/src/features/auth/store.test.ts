@@ -356,4 +356,26 @@ describe('useAuthStore', () => {
     const path = await store.handleCallback()
     expect(path).toBe('/')
   })
+
+  it('derives isAdmin and isSuperAdmin across disabled, viewer, admin, and superadmin', () => {
+    const store = useAuthStore()
+
+    store.mode = 'disabled'
+    store.principal = { userId: 'system', orgId: 'default', roles: [] }
+    expect(store.isAdmin).toBe(true)
+    expect(store.isSuperAdmin).toBe(true)
+
+    store.mode = 'fake-oidc'
+    store.principal = { userId: 'usr_bob', orgId: 'org-alpha', roles: ['viewer'] }
+    expect(store.isAdmin).toBe(false)
+    expect(store.isSuperAdmin).toBe(false)
+
+    store.principal = { userId: 'usr_alice', orgId: 'org-alpha', roles: ['admin', 'editor'] }
+    expect(store.isAdmin).toBe(true)
+    expect(store.isSuperAdmin).toBe(false)
+
+    store.principal = { userId: 'usr_dana', orgId: 'org-platform', roles: ['superadmin', 'admin'] }
+    expect(store.isAdmin).toBe(true)
+    expect(store.isSuperAdmin).toBe(true)
+  })
 })

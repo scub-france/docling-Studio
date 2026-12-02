@@ -11,12 +11,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
+
+from domain.app_config import MAX_ITERATIONS_MAX, MAX_ITERATIONS_MIN
 
 if TYPE_CHECKING:
     from domain.identity import Principal
 
 FlagValue = bool | str | int | float
+FlagOverrideScope = Literal["global", "org", "user"]
+FlagValueTypeName = Literal["boolean", "integer", "string", "float"]
 
 
 @dataclass(frozen=True)
@@ -298,3 +302,102 @@ def validate_flag_catalog(specs: Mapping[str, FlagSpec]) -> tuple[str, ...]:
             _visit(flag_key)
 
     return tuple(ordered)
+
+
+@dataclass(frozen=True)
+class FlagOverride:
+    """Persisted runtime feature-flag override scoped to global, org, or org+user."""
+
+    scope_type: FlagOverrideScope
+    org_id: str
+    user_id: str
+    flag_key: str
+    value: FlagValue
+    updated_by: str = ""
+    updated_at: str = ""
+
+    def __post_init__(self) -> None:
+        if self.scope_type == "global":
+            if self.org_id or self.user_id:
+                raise ValueError("Global flag override must have empty org_id and user_id")
+        elif self.scope_type == "org":
+            if not self.org_id or self.user_id:
+                raise ValueError("Org flag override requires org_id and empty user_id")
+        elif self.scope_type == "user":
+            if not self.org_id or not self.user_id:
+                raise ValueError("User flag override requires both org_id and user_id")
+        else:
+            raise ValueError(f"Unsupported scope_type '{self.scope_type}'")
+
+
+@dataclass(frozen=True)
+class FlagValueConstraints:
+    """Optional domain bounds or enum options for typed non-boolean flags."""
+
+    allowed_values: tuple[str, ...] | None = None
+    min_value: int | float | None = None
+    max_value: int | float | None = None
+
+
+_FLAG_CONSTRAINTS: dict[str, FlagValueConstraints] = {
+    "conversion.default_table_mode": FlagValueConstraints(allowed_values=("accurate", "fast")),
+    "ask.max_iterations": FlagValueConstraints(
+        min_value=MAX_ITERATIONS_MIN,
+        max_value=MAX_ITERATIONS_MAX,
+    ),
+    "limits.max_file_size_mb": FlagValueConstraints(min_value=0),
+    "limits.max_page_count": FlagValueConstraints(min_value=0),
+    "limits.max_paste_image_mb": FlagValueConstraints(min_value=0),
+    "limits.rate_limit_rpm": FlagValueConstraints(min_value=0),
+    "conversion.batch_page_size": FlagValueConstraints(min_value=0),
+}
+
+
+def flag_value_type_name(value: FlagValue) -> FlagValueTypeName:
+    """Return the canonical wire type name for a `FlagValue` scalar."""
+    if type(value) is bool:
+        return "boolean"
+    if type(value) is int:
+        return "integer"
+    if type(value) is str:
+        return "string"
+    if type(value) is float:
+        return "float"
+    raise TypeError(f"Unsupported FlagValue type: {type(value).__name__}")
+
+
+def get_flag_constraints(spec: FlagSpec) -> FlagValueConstraints:
+    """Return value constraints registered for `spec`, if any."""
+    return _FLAG_CONSTRAINTS.get(spec.key, FlagValueConstraints())
+
+
+def validate_flag_override_value(spec: FlagSpec, value: object) -> FlagValue:
+    """Validate that `value` strictly matches `spec.default` type and domain bounds."""
+    if type(value) is not type(spec.default):
+        raise ValueError(
+            f"Flag '{spec.key}' expects {flag_value_type_name(spec.default)}, "
+            f"got {type(value).__name__}"
+        )
+
+    constraints = get_flag_constraints(spec)
+    if type(value) is str:
+        if constraints.allowed_values is not None and value not in constraints.allowed_values:
+            allowed = ", ".join(repr(v) for v in constraints.allowed_values)
+            raise ValueError(f"Flag '{spec.key}' must be one of {allowed} (got {value!r})")
+        return value
+
+    if type(value) in (int, float):
+        numeric = value
+        assert isinstance(numeric, (int, float)) and not isinstance(numeric, bool)
+        if constraints.min_value is not None and numeric < constraints.min_value:
+            raise ValueError(
+                f"Flag '{spec.key}' must be >= {constraints.min_value} (got {numeric})"
+            )
+        if constraints.max_value is not None and numeric > constraints.max_value:
+            raise ValueError(
+                f"Flag '{spec.key}' must be <= {constraints.max_value} (got {numeric})"
+            )
+        return numeric
+
+    assert isinstance(value, bool)
+    return value

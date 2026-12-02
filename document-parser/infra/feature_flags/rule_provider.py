@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from openfeature.evaluation_context import EvaluationContext
     from openfeature.flag_evaluation import FlagMetadata, FlagValueType
 
-    from domain.feature_flags import FlagValue
+    from domain.feature_flags import FlagOverride, FlagValue
     from infra.settings import Settings
 
 _T = TypeVar("_T", bool, str, int, float)
@@ -346,7 +346,64 @@ class EnvAndRuleProvider(AbstractProvider):
         else:
             raw_payload = {"flags": {}}
 
-        self._flags: dict[str, _CompiledFlagConfig] = _compile_rules_payload(raw_payload)
+        self._base_flags: dict[str, _CompiledFlagConfig] = _compile_rules_payload(raw_payload)
+        self._flags: dict[str, _CompiledFlagConfig] = dict(self._base_flags)
+
+    def set_runtime_overrides(self, overrides: Sequence[FlagOverride]) -> None:
+        """Atomically layer persisted DB overrides (`user` > `org` > static rules > `global`) over base rules."""
+        by_flag_user: dict[str, list[_CompiledRule]] = {}
+        by_flag_org: dict[str, list[_CompiledRule]] = {}
+        by_flag_global: dict[str, FlagValue] = {}
+
+        for ov in sorted(
+            overrides,
+            key=lambda item: (item.flag_key, item.org_id, item.user_id),
+        ):
+            if not _is_flag_scalar(ov.value):
+                continue
+            if ov.scope_type == "user":
+                by_flag_user.setdefault(ov.flag_key, []).append(
+                    _CompiledRule(
+                        value=ov.value,
+                        when={"org_id": ov.org_id, "user_id": ov.user_id},
+                        variant=_default_variant(ov.value),
+                    )
+                )
+            elif ov.scope_type == "org":
+                by_flag_org.setdefault(ov.flag_key, []).append(
+                    _CompiledRule(
+                        value=ov.value,
+                        when={"org_id": ov.org_id},
+                        variant=_default_variant(ov.value),
+                    )
+                )
+            elif ov.scope_type == "global":
+                by_flag_global[ov.flag_key] = ov.value
+
+        all_keys = (
+            set(self._base_flags) | set(by_flag_user) | set(by_flag_org) | set(by_flag_global)
+        )
+        merged: dict[str, _CompiledFlagConfig] = {}
+        for flag_key in all_keys:
+            base = self._base_flags.get(flag_key, _CompiledFlagConfig())
+            rules = (
+                *by_flag_user.get(flag_key, ()),
+                *by_flag_org.get(flag_key, ()),
+                *base.rules,
+            )
+            if flag_key in by_flag_global:
+                has_default = True
+                default_val: FlagValue | None = by_flag_global[flag_key]
+            else:
+                has_default = base.has_default
+                default_val = base.default
+            merged[flag_key] = _CompiledFlagConfig(
+                has_default=has_default,
+                default=default_val,
+                rules=rules,
+            )
+
+        self._flags = merged
 
     def get_metadata(self) -> Metadata:
         return Metadata(name="EnvAndRuleProvider")
