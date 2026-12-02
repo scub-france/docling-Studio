@@ -1,8 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { OPENFEATURE_FLAG_KEYS, registerAccessTokenProvider } from '@/shared/auth'
+import {
+  OPENFEATURE_FLAG_KEYS,
+  OPENFEATURE_QUOTA_KEYS,
+  registerAccessTokenProvider,
+} from '@/shared/auth'
 import { resetOpenFeatureClient } from './openfeatureClient'
-import { useFeatureFlag, useFeatureFlagDetails } from './useFeatureFlag'
+import { useFeatureFlag, useFeatureFlagDetails, useFeatureQuota } from './useFeatureFlag'
 import { useFeatureFlagStore } from './store'
 
 const mockApiFetch = vi.fn()
@@ -101,5 +105,113 @@ describe('useFeatureFlag', () => {
       value: true,
       reason: 'TARGETING_MATCH',
     })
+  })
+
+  it('reacts to all 7 new boolean switches and typed tenant quotas across setIdentityContext', async () => {
+    mockApiFetch.mockResolvedValue({
+      status: 'ok',
+      engine: 'local',
+      maxFileSizeMb: 50,
+      maxPageCount: 0,
+    })
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}'))
+      const isEnterprise = body?.context?.org_id === 'org-enterprise'
+      return new Response(
+        JSON.stringify({
+          flags: [
+            {
+              key: OPENFEATURE_FLAG_KEYS.chunking,
+              value: !isEnterprise,
+              reason: 'TARGETING_MATCH',
+            },
+            {
+              key: OPENFEATURE_FLAG_KEYS.ingestion,
+              value: isEnterprise,
+              reason: 'TARGETING_MATCH',
+            },
+            { key: OPENFEATURE_FLAG_KEYS.disclaimer, value: !isEnterprise, reason: 'STATIC' },
+            {
+              key: OPENFEATURE_FLAG_KEYS.graphView,
+              value: isEnterprise,
+              reason: 'TARGETING_MATCH',
+            },
+            {
+              key: OPENFEATURE_FLAG_KEYS.analysisJsonImport,
+              value: isEnterprise,
+              reason: 'TARGETING_MATCH',
+            },
+            {
+              key: OPENFEATURE_FLAG_KEYS.pasteImage,
+              value: !isEnterprise,
+              reason: 'TARGETING_MATCH',
+            },
+            {
+              key: OPENFEATURE_FLAG_KEYS.adminConfigWrite,
+              value: isEnterprise,
+              reason: 'TARGETING_MATCH',
+            },
+            {
+              key: OPENFEATURE_QUOTA_KEYS.maxFileSizeMb,
+              value: isEnterprise ? 200 : 50,
+              reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+            },
+            {
+              key: OPENFEATURE_QUOTA_KEYS.maxPageCount,
+              value: isEnterprise ? 20 : 0,
+              reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+            },
+            {
+              key: OPENFEATURE_QUOTA_KEYS.defaultTableMode,
+              value: isEnterprise ? 'fast' : 'accurate',
+              reason: isEnterprise ? 'TARGETING_MATCH' : 'DEFAULT',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+
+    const store = useFeatureFlagStore()
+    const chunking = useFeatureFlag('chunking')
+    const ingestion = useFeatureFlag('ingestion')
+    const disclaimer = useFeatureFlag('disclaimer')
+    const graphView = useFeatureFlag('graphView')
+    const analysisJsonImport = useFeatureFlag('analysisJsonImport')
+    const pasteImage = useFeatureFlag('pasteImage')
+    const adminConfigWrite = useFeatureFlag('adminConfigWrite')
+
+    const maxFileSizeMb = useFeatureQuota('maxFileSizeMb')
+    const maxPageCount = useFeatureQuota('maxPageCount')
+    const defaultTableMode = useFeatureQuota('defaultTableMode')
+
+    await store.load()
+    expect(chunking.value).toBe(true)
+    expect(ingestion.value).toBe(false)
+    expect(disclaimer.value).toBe(true)
+    expect(graphView.value).toBe(false)
+    expect(analysisJsonImport.value).toBe(false)
+    expect(pasteImage.value).toBe(true)
+    expect(adminConfigWrite.value).toBe(false)
+    expect(maxFileSizeMb.value).toBe(50)
+    expect(maxPageCount.value).toBe(0)
+    expect(defaultTableMode.value).toBe('accurate')
+
+    await store.setIdentityContext({
+      orgId: 'org-enterprise',
+      userId: 'usr_alice',
+      roles: ['admin'],
+    })
+    expect(chunking.value).toBe(false)
+    expect(ingestion.value).toBe(true)
+    expect(disclaimer.value).toBe(false)
+    expect(graphView.value).toBe(true)
+    expect(analysisJsonImport.value).toBe(true)
+    expect(pasteImage.value).toBe(false)
+    expect(adminConfigWrite.value).toBe(true)
+    expect(maxFileSizeMb.value).toBe(200)
+    expect(maxPageCount.value).toBe(20)
+    expect(defaultTableMode.value).toBe('fast')
   })
 })

@@ -1,4 +1,5 @@
 import { computed, type ComputedRef } from 'vue'
+import type { OpenFeatureQuotaKeyName, OpenFeatureQuotaValueMap } from './openfeatureClient'
 import { useFeatureFlagStore, type FeatureFlag, type FeatureFlagResolutionDetails } from './store'
 
 export function useFeatureFlag(flag: FeatureFlag): ComputedRef<boolean> {
@@ -11,4 +12,11 @@ export function useFeatureFlagDetails(
 ): ComputedRef<FeatureFlagResolutionDetails> {
   const store = useFeatureFlagStore()
   return computed(() => store.getResolutionDetails(flag))
+}
+
+export function useFeatureQuota<K extends OpenFeatureQuotaKeyName>(
+  quota: K,
+): ComputedRef<OpenFeatureQuotaValueMap[K]> {
+  const store = useFeatureFlagStore()
+  return computed(() => store[quota])
 }
