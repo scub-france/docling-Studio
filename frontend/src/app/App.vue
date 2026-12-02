@@ -24,6 +24,7 @@
         {{ getRouteLabel(route) }}
       </div>
       <div class="topbar-spacer" />
+      <AuthStatusControl />
     </header>
 
     <div v-if="showDisclaimer" class="disclaimer-banner" role="alert">
@@ -44,22 +45,26 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { RouterView, useRoute } from 'vue-router'
+import { ref, computed, watch } from 'vue'
+import { RouterView, useRoute, useRouter } from 'vue-router'
+import { AuthStatusControl, useAuthStore } from '@/features/auth'
+import { useFeatureFlag, useFeatureFlagStore } from '@/features/feature-flags'
+import { useSettingsStore } from '@/features/settings'
 import { AppSidebar } from '@/shared/ui'
 import AppBreadcrumb from '../shared/breadcrumb/AppBreadcrumb.vue'
 import { useBreadcrumbStore } from '../shared/breadcrumb/store'
-import { useSettingsStore } from '../features/settings/store'
-import { useFeatureFlag } from '../features/feature-flags'
-import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useI18n } from '../shared/i18n'
+import { ROUTES } from '../shared/routing/names'
 import { getRouteLabel } from '../shared/routing/routeLabel'
+import { markIdentitySynced, resolveGuardRedirect } from './router'
 
 useSettingsStore()
+const authStore = useAuthStore()
 const flagStore = useFeatureFlagStore()
 const breadcrumbStore = useBreadcrumbStore()
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const isDev = import.meta.env.DEV
 
 const sidebarOpen = ref(true)
@@ -70,6 +75,55 @@ const showDisclaimer = computed(() => disclaimerEnabled.value && !disclaimerDism
 function dismissDisclaimer() {
   disclaimerDismissed.value = true
 }
+
+function getPrincipalIdentityKey(
+  principal: { orgId: string; userId: string } | null | undefined,
+): string | null {
+  return principal ? `${principal.orgId}::${principal.userId}` : null
+}
+
+watch(
+  () => ({
+    principal: authStore.principal,
+    initialized: authStore.initialized,
+  }),
+  async (next, prev) => {
+    const newKey = getPrincipalIdentityKey(next.principal)
+    const oldKey = getPrincipalIdentityKey(prev?.principal)
+    if (newKey === oldKey) return
+
+    // Initial boot (`initialized: false, principal: null` -> settled) is handled by
+    // `bootstrapAuthAndFlags` + `router.beforeEach`; `/auth/callback` is handled by
+    // `AuthCallbackPage.vue`.
+    if (!prev?.initialized && oldKey === null) {
+      return
+    }
+    if (router.currentRoute.value.name === ROUTES.AUTH_CALLBACK) {
+      return
+    }
+
+    await flagStore.setIdentityContext(next.principal)
+    markIdentitySynced(flagStore, next.principal)
+
+    const current = router.currentRoute.value
+    if (current.name === ROUTES.AUTH_CALLBACK) {
+      return
+    }
+
+    const redirectTarget = resolveGuardRedirect(current, flagStore)
+    if (redirectTarget !== null) {
+      await router.replace(redirectTarget)
+      return
+    }
+
+    await router.replace({
+      path: current.path,
+      query: current.query,
+      hash: current.hash,
+      force: true,
+    })
+  },
+)
 </script>
 
 <style>
