@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from services.document_tree_service import DocumentTreeService
     from services.export_service import ExportService
     from services.feature_flag_service import FeatureFlagService
+    from services.google_drive_service import GoogleDriveService
     from services.graph_service import GraphService
     from services.ingestion_service import IngestionService
     from services.mcp_config_service import McpConfigService
@@ -94,6 +95,10 @@ class AppState:
     token_verifier: TokenVerifier | None = None
     feature_flag_service: FeatureFlagService | None = None
     auth_config: dict[str, Any] | None = None
+
+    # Google Drive integration (`"disabled"`, `"fake"`, or `"google"`).
+    google_drive_service: GoogleDriveService | None = None
+    google_drive_mode: str = "disabled"
 
 
 def get_app_state(request: Request) -> AppState:

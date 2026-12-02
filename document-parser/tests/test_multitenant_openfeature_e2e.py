@@ -538,13 +538,13 @@ class TestMultitenantQuotasAndRouteGuardsE2E:
             bob_headers = {"Authorization": f"Bearer {bob_token}"}
             charlie_headers = {"Authorization": f"Bearer {charlie_token}"}
 
-            # --- 1. OFREP returns all 24 flags (bool + int + str) ---
+            # --- 1. OFREP returns all 25 flags (bool + int + str) ---
             alice_flags = _evaluate_bulk_flags(client, alice_token)
             bob_flags = _evaluate_bulk_flags(client, bob_token)
             charlie_flags = _evaluate_bulk_flags(client, charlie_token)
 
             assert set(alice_flags) == set(FLAG_CATALOG)
-            assert len(alice_flags) == 24
+            assert len(alice_flags) == 25
             assert alice_flags["limits.max_page_count"]["value"] == 0
             assert charlie_flags["limits.max_page_count"]["value"] == 1
             assert bob_flags["limits.max_file_size_mb"]["value"] == 1

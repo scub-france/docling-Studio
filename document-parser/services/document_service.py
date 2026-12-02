@@ -7,6 +7,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from domain.google_drive import is_gdrive_uri
 from domain.models import Document
 
 if TYPE_CHECKING:
@@ -192,8 +193,9 @@ class DocumentService:
         # Delete associated analyses first (cascade)
         await self._analysis_repo.delete_by_document(doc_id)
 
-        # Delete file from disk (the store only deletes inside the upload dir)
-        self._file_store.delete(doc.storage_path)
+        # Virtual `gdrive://` documents never write local files to UPLOAD_DIR
+        if not is_gdrive_uri(doc.storage_path):
+            self._file_store.delete(doc.storage_path)
 
         return await self._document_repo.delete(doc_id)
 

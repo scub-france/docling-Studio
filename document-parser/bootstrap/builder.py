@@ -34,6 +34,7 @@ from bootstrap.factories import (
     build_env_mcp_config,
     build_env_reasoning_config,
     build_feature_flag_service,
+    build_google_drive_service,
     build_ingestion_service,
     build_parse_loader,
     build_reasoning_runner,
@@ -114,6 +115,7 @@ class AppStateBuilder:
         self._state = AppState(
             analysis_editor_enabled=self._settings.analysis_editor_enabled,
             deployment_mode=self._settings.deployment_mode,
+            google_drive_mode=self._settings.google_drive_mode,
         )
 
     @property
@@ -137,6 +139,7 @@ class AppStateBuilder:
             "reasoning_runner": runner is not None and bool(runner.is_available),
             "ingestion": self._state.ingestion_service is not None,
             "graph": graph is not None and bool(graph.is_available),
+            "google_drive": self._state.google_drive_service is not None,
         }
 
     def _update(self, **changes) -> AppState:
@@ -165,9 +168,19 @@ class AppStateBuilder:
         backend_resolver = build_backend_resolver(repos.store_repo)
         current_analysis = _build_current_analysis(repos)
         core = _build_analysis_services(repos, current_analysis, graph_writer, active_settings=s)
-        files = _build_file_services(repos, core.analysis_edit_service, active_settings=s)
+        files = _build_file_services(
+            repos,
+            core.analysis_edit_service,
+            current_analysis=current_analysis,
+            active_settings=s,
+        )
         stores = _build_store_services(repos, backend_resolver, ingestion_service)
         structure = _build_structure_services(repos, core.analysis_edit_service, graph_reader)
+        google_drive_service = build_google_drive_service(
+            repos,
+            core.analysis_service,
+            active_settings=s,
+        )
         self._update(
             current_analysis=current_analysis,
             document_service=files.document_service,
@@ -187,6 +200,8 @@ class AppStateBuilder:
             token_verifier=auth.token_verifier,
             feature_flag_service=feature_flag_service,
             auth_config=auth.auth_config,
+            google_drive_service=google_drive_service,
+            google_drive_mode=s.google_drive_mode,
         )
         await self._wire_reasoning(current_analysis)
         await self._wire_mcp(repos.document_repo, repos.analysis_repo, current_analysis)
@@ -407,6 +422,7 @@ def _build_file_services(
     repos: Repositories,
     active_result_service: AnalysisEditService,
     *,
+    current_analysis: CurrentAnalysisResolver | None = None,
     active_settings: Settings | None = None,
 ) -> _FileServices:
     # One file store for every service that touches an uploaded file.
@@ -423,6 +439,8 @@ def _build_file_services(
             rasterizer=PdfPageRasterizer(),
             inspector=PdfiumInspector(),
             cache=PreviewCache(),
+            analyses=repos.analysis_repo,
+            current_analysis=current_analysis,
         ),
         export_service=ExportService(
             document_repo=repos.document_repo,

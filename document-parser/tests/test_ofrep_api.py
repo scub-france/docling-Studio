@@ -94,12 +94,12 @@ class TestOfrepBulkAndSingleEvaluation:
         )
 
         with TestClient(app, base_url="http://localhost") as client:
-            # Empty body POST works cleanly and returns all 24 flags (bool + int + str)
+            # Empty body POST works cleanly and returns all 25 flags (bool + int + str)
             bulk_resp = client.post("/api/ofrep/v1/evaluate/flags")
             assert bulk_resp.status_code == 200
             payload = bulk_resp.json()
             assert "flags" in payload
-            assert len(payload["flags"]) == 24
+            assert len(payload["flags"]) == 25
             by_key = {item["key"]: item for item in payload["flags"]}
             assert set(by_key) == set(FLAG_CATALOG)
 
@@ -199,6 +199,7 @@ class TestOfrepBulkAndSingleEvaluation:
                 "reasoning_runner": False,
                 "ingestion": False,
                 "graph": False,
+                "google_drive": False,
             }
 
             app = FastAPI()
@@ -221,11 +222,13 @@ class TestOfrepBulkAndSingleEvaluation:
                     reasoning_runner=live_runner,
                     ingestion_service=MagicMock(),
                     graph_service=GraphService(graph_reader=MagicMock()),
+                    google_drive_service=MagicMock(),
                 )
                 assert builder._probe_capabilities() == {
                     "reasoning_runner": True,
                     "ingestion": True,
                     "graph": True,
+                    "google_drive": True,
                 }
 
                 after = client.post("/api/ofrep/v1/evaluate/flags/ask.reasoning").json()

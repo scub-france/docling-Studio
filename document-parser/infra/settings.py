@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -10,6 +11,13 @@ from domain.app_config import MAX_ITERATIONS_MAX as _MAX_ITERATIONS_MAX
 from domain.app_config import MAX_ITERATIONS_MIN as _MAX_ITERATIONS_MIN
 from domain.mcp_config import MAX_ROUNDS_MAX as _MCP_ROUNDS_MAX
 from domain.mcp_config import MAX_ROUNDS_MIN as _MCP_ROUNDS_MIN
+
+_DEFAULT_GOOGLE_DRIVE_SCOPES: tuple[str, ...] = (
+    "https://www.googleapis.com/auth/drive.readonly",
+    "openid",
+    "email",
+    "profile",
+)
 
 
 @dataclass(frozen=True)
@@ -146,6 +154,14 @@ class Settings:
     oidc_org_id_claim: str = ""
     oidc_roles_claim: str = ""
     feature_flags_rules_path: str = ""
+    # Google Drive integration — OAuth2, sister .docling.json pairing, Range streaming.
+    google_drive_mode: str = "disabled"  # "disabled", "fake", or "google"
+    google_drive_enabled: bool = False
+    google_drive_client_id: str = ""
+    google_drive_client_secret: str = ""
+    google_drive_scopes: list[str] = field(
+        default_factory=lambda: list(_DEFAULT_GOOGLE_DRIVE_SCOPES)
+    )
 
     def __post_init__(self) -> None:
         errors = [
@@ -154,6 +170,7 @@ class Settings:
             *self._check_embedding_and_mcp(),
             *self._check_modes(),
             *self._check_auth(),
+            *self._check_google_drive(),
             *self._check_timeout_cascade(),
         ]
         if errors:
@@ -239,6 +256,24 @@ class Settings:
             )
         return errors
 
+    def _check_google_drive(self) -> list[str]:
+        errors: list[str] = []
+        if self.google_drive_mode not in ("disabled", "fake", "google"):
+            errors.append(
+                "google_drive_mode must be 'disabled', 'fake', or 'google' "
+                f"(got '{self.google_drive_mode}')"
+            )
+        if self.google_drive_mode == "google":
+            if not self.google_drive_client_id.strip():
+                errors.append(
+                    "google_drive_client_id must not be empty when google_drive_mode is 'google'"
+                )
+            if not self.google_drive_client_secret.strip():
+                errors.append(
+                    "google_drive_client_secret must not be empty when google_drive_mode is 'google'"
+                )
+        return errors
+
     def _check_timeout_cascade(self) -> list[str]:
         # Timeout cascade: document_timeout < lock_timeout < conversion_timeout
         errors: list[str] = []
@@ -268,6 +303,7 @@ class Settings:
             **_read_surface_flags_env(),
             **_read_mcp_env(),
             **_read_auth_and_flags_env(),
+            **_read_google_drive_env(),
         )
 
 
@@ -387,6 +423,22 @@ def _read_auth_and_flags_env() -> dict[str, Any]:
         "oidc_org_id_claim": os.environ.get("OIDC_ORG_ID_CLAIM", "").strip(),
         "oidc_roles_claim": os.environ.get("OIDC_ROLES_CLAIM", "").strip(),
         "feature_flags_rules_path": os.environ.get("FEATURE_FLAGS_RULES_PATH", "").strip(),
+    }
+
+
+def _read_google_drive_env() -> dict[str, Any]:
+    raw_scopes = (os.environ.get("GOOGLE_DRIVE_SCOPES") or "").strip()
+    scopes = (
+        [item for item in re.split(r"[,\s]+", raw_scopes) if item]
+        if raw_scopes
+        else list(_DEFAULT_GOOGLE_DRIVE_SCOPES)
+    )
+    return {
+        "google_drive_mode": (os.environ.get("GOOGLE_DRIVE_MODE") or "disabled").strip().lower(),
+        "google_drive_enabled": _read_flag("GOOGLE_DRIVE_ENABLED", "false"),
+        "google_drive_client_id": os.environ.get("GOOGLE_DRIVE_CLIENT_ID", "").strip(),
+        "google_drive_client_secret": os.environ.get("GOOGLE_DRIVE_CLIENT_SECRET", "").strip(),
+        "google_drive_scopes": scopes,
     }
 
 

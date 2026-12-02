@@ -24,6 +24,7 @@ from services.document_service import DocumentService
 from services.document_tree_service import DocumentTreeService
 from services.export_service import ExportService
 from services.feature_flag_service import FeatureFlagService
+from services.google_drive_service import GoogleDriveService
 from services.graph_service import GraphService
 from services.ingestion_service import IngestionService
 from services.mcp_config_service import McpConfigService
@@ -275,3 +276,36 @@ def get_mcp_config_service(state: AppStateDep) -> McpConfigService:
 
 
 McpConfigServiceDep = Annotated[McpConfigService, Depends(get_mcp_config_service)]
+
+
+def ensure_google_drive_enabled(
+    state: AppState,
+    flag_ctx: FlagEvaluationContext | None = None,
+) -> None:
+    """Enforce OpenFeature `integrations.google_drive` (and its preconditions/capabilities)."""
+    if state.feature_flag_service is not None:
+        resolved_ctx = (
+            flag_ctx
+            if flag_ctx is not None
+            else FlagEvaluationContext.from_principal(
+                Principal.system_default(),
+                deployment_mode=state.deployment_mode,
+            )
+        )
+        if not state.feature_flag_service.is_enabled("integrations.google_drive", resolved_ctx):
+            raise HTTPException(status_code=404, detail="Google Drive integration is disabled")
+
+
+def get_google_drive_service(
+    state: AppStateDep,
+    flag_ctx: FlagContextDep,
+) -> GoogleDriveService:
+    ensure_google_drive_enabled(state, flag_ctx)
+    return require(
+        state.google_drive_service,
+        detail="Google Drive service not available",
+        status_code=503,
+    )
+
+
+GoogleDriveServiceDep = Annotated[GoogleDriveService, Depends(get_google_drive_service)]

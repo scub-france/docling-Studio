@@ -1,7 +1,7 @@
 # Design: Google Drive Integration, Sister `.docling.json` Pairing & Zero-Copy Range Streaming
 
 - **Feature Flag:** `integrations.google_drive` (`legacy_env_var="GOOGLE_DRIVE_ENABLED"`, `required_capability="google_drive"`, precondition `rag.pipeline == true`)
-- **Status:** In Progress
+- **Status:** Implemented
 - **Impacted layers:**
   - **Domain:** `domain/google_drive.py` · `domain/feature_flags.py` · `domain/ports.py`
   - **Persistence:** `persistence/database.py` · `persistence/drive_connection_repo.py` · `persistence/drive_document_link_repo.py`
@@ -157,10 +157,12 @@ All endpoints require an authenticated `Principal` and `integrations.google_driv
 
 | Method & Path | Description | Success Status | Error Statuses |
 |---|---|---|---|
-| `GET /api/integrations/google-drive/status` | Connection state (`connected`, `accountEmail`, `accountName`, `scopes`, `mode`). | `200 OK` | `401`, `403`, `404` (when flag disabled) |
-| `POST /api/integrations/google-drive/oauth/start` | Mint signed/bound OAuth `state` and return Google/Fake authorization URL. | `200 OK` | `400`, `401`, `403` |
-| `GET /api/integrations/google-drive/oauth/callback` | Validate `state`, exchange authorization `code`, seal tokens, upsert `DriveConnection`. | `200 OK` / `302` | `400` (`DriveOAuthError`), `401` |
-| `DELETE /api/integrations/google-drive/connection` | Remove caller's `(org_id, user_id)` `DriveConnection` row. | `204 No Content` / `200 OK` | `401` |
-| `GET /api/integrations/google-drive/folders/{folder_id}` | List child folders and PDFs with `hasDoclingSister`, `sisterFile`, and `openedDocumentId`. | `200 OK` | `401` (`DriveNotConnectedError`), `404` (`DriveFileNotFoundError`) |
-| `POST /api/integrations/google-drive/files/{file_id}/open` | Import paired `.docling.json` sister and link zero-copy `gdrive://` `Document` + `AnalysisJob`. | `200 OK` | `401`, `404`, `409` (`DriveSisterNotFoundError`) |
-| `GET /api/documents/{doc_id}/file` | Stream local file or proxy `gdrive://` byte slice with RFC 9110 `Range` support. | `200 OK` / `206 Partial Content` | `401`, `404`, `416` (`InvalidByteRangeError`) |
+| `GET /api/drive/connection` | Connection state (`connected`, `mode`, `accountEmail`, `accountName`, `scopes`, `updatedAt`). | `200 OK` | `401`, `403`, `404` (when flag disabled) |
+| `POST /api/drive/oauth/authorize-url` | Mint sealed anti-CSRF OAuth `state` and return Google/Fake authorization URL. | `200 OK` | `400`, `401`, `404` |
+| `POST /api/drive/oauth/exchange` | Validate optional `state`, exchange authorization `code`, seal tokens, upsert `DriveConnection`. | `200 OK` | `400` (`DriveOAuthError`), `401`, `404` |
+| `POST /api/drive/connect-fake` | One-call local/E2E connection helper available only when `GOOGLE_DRIVE_MODE=fake`. | `200 OK` | `401`, `404` |
+| `DELETE /api/drive/connection` | Remove caller's `(org_id, user_id)` `DriveConnection` row. | `204 No Content` | `401`, `404` |
+| `GET /api/drive/nodes` | List child folders and PDFs in `folderId` with `hasDoclingSister`, `sisterFile`, and `openedDocumentId`. | `200 OK` | `401` (`DriveNotConnectedError`), `404` (`DriveFileNotFoundError`) |
+| `POST /api/drive/files/{file_id}/open-analysis` | Import paired `.docling.json` sister and link zero-copy `gdrive://` `Document` + `AnalysisJob`. | `200 OK` | `401`, `404`, `409` (`DriveSisterNotFoundError`) |
+| `GET /api/drive/files/{file_id}/content` | Proxy a Drive PDF byte slice with RFC 9110 `Range` support (`Accept-Ranges: bytes`). | `200 OK` / `206 Partial Content` | `401`, `404`, `416` (`InvalidByteRangeError`) |
+| `GET /api/documents/{doc_id}/export?format=pdf` | Serve local PDF or stream caller-owned `gdrive://` byte slice (`206 Partial Content` for PDF.js). | `200 OK` / `206 Partial Content` | `401`, `404`, `416` (`InvalidByteRangeError`) |

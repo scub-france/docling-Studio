@@ -33,6 +33,7 @@ from domain.google_drive import (
     InvalidByteRangeError,
     build_gdrive_uri,
     is_docling_sister_filename,
+    is_gdrive_uri,
     parse_gdrive_uri,
     parse_http_range_header,
     sister_docling_candidates,
@@ -90,6 +91,18 @@ class GoogleDriveService:
         self._secret_box = secret_box
         self._state_ttl_seconds = state_ttl_seconds
         self._clock = clock
+
+    @property
+    def drive_client(self) -> GoogleDriveClient:
+        """Expose the underlying `GoogleDriveClient` port handle."""
+        return self._drive_client
+
+    async def find_gdrive_document(self, doc_id: str) -> Document | None:
+        """Return `doc_id` when it exists and uses a `gdrive://` virtual storage URI."""
+        doc = await self._document_repo.find_by_id(doc_id)
+        if doc is None or not is_gdrive_uri(doc.storage_path):
+            return None
+        return doc
 
     # ------------------------------------------------------------------
     # 1. Per-User OAuth2 Lifecycle
