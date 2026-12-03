@@ -126,7 +126,7 @@ class TestFlagCatalogAndDagValidation:
         "chunking.enabled",
         "ingestion.enabled",
         "graph.view",
-        "analyses.json_import",
+        "analysis.json_import",
         "documents.paste_image",
         "admin.config_write",
         "ui.disclaimer_banner",
@@ -211,9 +211,27 @@ class TestFlagCatalogAndDagValidation:
         assert FLAG_CATALOG["graph.view"].required_capability == "graph"
         assert FLAG_CATALOG["graph.view"].preconditions == (FlagPrecondition("rag.pipeline", True),)
 
-        assert FLAG_CATALOG["analyses.json_import"].default is True
-        assert FLAG_CATALOG["analyses.json_import"].legacy_env_var == "ANALYSIS_IMPORT_ENABLED"
-        assert FLAG_CATALOG["analyses.json_import"].preconditions == ()
+        assert FLAG_CATALOG["analysis.json_import"].default is True
+        assert FLAG_CATALOG["analysis.json_import"].legacy_env_var == "ANALYSIS_IMPORT_ENABLED"
+        assert FLAG_CATALOG["analysis.json_import"].preconditions == ()
+        assert FLAG_CATALOG["analysis.json_import"].lifecycle == "permanent"
+        assert FLAG_CATALOG["analysis.json_import"].remove_by is None
+
+        # Deprecated & migration lifecycle tags (1.0.0 removal targets)
+        for deprecated_key in (
+            "studio.mode",
+            "rag.pipeline",
+            "rag.inspect",
+            "rag.linked",
+            "documents.paste_image",
+        ):
+            assert FLAG_CATALOG[deprecated_key].lifecycle == "deprecated"
+            assert FLAG_CATALOG[deprecated_key].remove_by == "1.0.0"
+            assert FLAG_CATALOG[deprecated_key].lifecycle_note
+
+        assert FLAG_CATALOG["ui.docs_strategy"].lifecycle == "migration"
+        assert FLAG_CATALOG["ui.docs_strategy"].remove_by == "1.0.0"
+        assert FLAG_CATALOG["ui.docs_strategy"].lifecycle_note
 
         assert FLAG_CATALOG["documents.paste_image"].default is True
         assert FLAG_CATALOG["documents.paste_image"].legacy_env_var == "PASTE_IMAGE_ENABLED"

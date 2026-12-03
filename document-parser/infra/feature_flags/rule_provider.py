@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from openfeature.flag_evaluation import ErrorCode, Reason
 from openfeature.provider import AbstractProvider, FlagResolutionDetails, Metadata
 
-from domain.feature_flags import FLAG_CATALOG
+from domain.feature_flags import FLAG_CATALOG, canonical_flag_key
 
 if TYPE_CHECKING:
     from openfeature.evaluation_context import EvaluationContext
@@ -125,7 +125,7 @@ def _parse_requires(flag_key: str, raw_requires: Any) -> tuple[_RuleRequirement,
             raise ValueError(
                 f"Flag '{flag_key}' rule 'requires' on '{target_flag}' missing scalar 'equals'"
             )
-        reqs.append(_RuleRequirement(flag=target_flag, equals=item["equals"]))
+        reqs.append(_RuleRequirement(flag=canonical_flag_key(target_flag), equals=item["equals"]))
     return tuple(reqs)
 
 
@@ -163,42 +163,48 @@ def _compile_rules_payload(payload: Mapping[str, Any]) -> dict[str, _CompiledFla
         raise ValueError("Rules payload 'flags' must be a mapping")
 
     compiled: dict[str, _CompiledFlagConfig] = {}
-    for flag_key, entry in raw_flags.items():
-        if not isinstance(flag_key, str) or not flag_key:
+    # Process legacy alias keys before canonical keys so explicit canonical entries win.
+    ordered_items = sorted(
+        raw_flags.items(),
+        key=lambda item: (isinstance(item[0], str) and canonical_flag_key(item[0]) == item[0],),
+    )
+    for raw_flag_key, entry in ordered_items:
+        if not isinstance(raw_flag_key, str) or not raw_flag_key:
             raise ValueError("Flag keys in rules must be non-empty strings")
+        flag_key = canonical_flag_key(raw_flag_key)
         if not isinstance(entry, Mapping):
-            raise ValueError(f"Configuration for flag '{flag_key}' must be a mapping")
+            raise ValueError(f"Configuration for flag '{raw_flag_key}' must be a mapping")
 
         has_default = "default" in entry and entry["default"] is not None
         default_val: FlagValue | None = None
         if has_default:
             raw_default = entry["default"]
             if not _is_flag_scalar(raw_default):
-                raise ValueError(f"Static default for flag '{flag_key}' must be a scalar value")
+                raise ValueError(f"Static default for flag '{raw_flag_key}' must be a scalar value")
             default_val = raw_default
 
         raw_rules = entry.get("rules", [])
         if not isinstance(raw_rules, Sequence) or isinstance(raw_rules, (str, bytes)):
-            raise ValueError(f"Flag '{flag_key}' 'rules' must be a list")
+            raise ValueError(f"Flag '{raw_flag_key}' 'rules' must be a list")
 
         rules: list[_CompiledRule] = []
         for raw_rule in raw_rules:
             if not isinstance(raw_rule, Mapping):
-                raise ValueError(f"Each rule for flag '{flag_key}' must be a mapping")
+                raise ValueError(f"Each rule for flag '{raw_flag_key}' must be a mapping")
             if "value" not in raw_rule or not _is_flag_scalar(raw_rule["value"]):
-                raise ValueError(f"Rule for flag '{flag_key}' must define a scalar 'value'")
+                raise ValueError(f"Rule for flag '{raw_flag_key}' must define a scalar 'value'")
             variant = raw_rule.get("variant")
             if variant is not None and not isinstance(variant, str):
-                raise ValueError(f"Rule 'variant' for flag '{flag_key}' must be a string")
+                raise ValueError(f"Rule 'variant' for flag '{raw_flag_key}' must be a string")
 
             rules.append(
                 _CompiledRule(
                     value=raw_rule["value"],
-                    when=_parse_when(flag_key, raw_rule.get("when")),
-                    requires=_parse_requires(flag_key, raw_rule.get("requires")),
-                    rollout_percent=_parse_rollout(flag_key, raw_rule.get("rollout_percent")),
+                    when=_parse_when(raw_flag_key, raw_rule.get("when")),
+                    requires=_parse_requires(raw_flag_key, raw_rule.get("requires")),
+                    rollout_percent=_parse_rollout(raw_flag_key, raw_rule.get("rollout_percent")),
                     variant=variant,
-                    metadata=_parse_metadata(flag_key, raw_rule.get("metadata")),
+                    metadata=_parse_metadata(raw_flag_key, raw_rule.get("metadata")),
                 )
             )
 
@@ -298,7 +304,7 @@ def env_defaults_from_settings(settings: Settings) -> dict[str, FlagValue]:
         "chunking.enabled": settings.chunking_enabled,
         "ingestion.enabled": settings.ingestion_enabled,
         "graph.view": settings.graph_view_enabled,
-        "analyses.json_import": settings.analysis_import_enabled,
+        "analysis.json_import": settings.analysis_import_enabled,
         "documents.paste_image": settings.paste_image_enabled,
         "admin.config_write": (
             settings.admin_config_write_enabled and settings.deployment_mode != "huggingface"
@@ -333,7 +339,7 @@ class EnvAndRuleProvider(AbstractProvider):
             for key, val in env_defaults.items():
                 if not _is_flag_scalar(val):
                     raise ValueError(f"env_defaults['{key}'] must be a scalar FlagValue")
-                self._env_defaults[key] = val
+                self._env_defaults[canonical_flag_key(key)] = val
 
         has_rules_path = rules_path is not None and str(rules_path).strip() != ""
         if rules is not None and has_rules_path:
@@ -358,12 +364,13 @@ class EnvAndRuleProvider(AbstractProvider):
 
         for ov in sorted(
             overrides,
-            key=lambda item: (item.flag_key, item.org_id, item.user_id),
+            key=lambda item: (canonical_flag_key(item.flag_key), item.org_id, item.user_id),
         ):
             if not _is_flag_scalar(ov.value):
                 continue
+            ov_key = canonical_flag_key(ov.flag_key)
             if ov.scope_type == "user":
-                by_flag_user.setdefault(ov.flag_key, []).append(
+                by_flag_user.setdefault(ov_key, []).append(
                     _CompiledRule(
                         value=ov.value,
                         when={"org_id": ov.org_id, "user_id": ov.user_id},
@@ -371,7 +378,7 @@ class EnvAndRuleProvider(AbstractProvider):
                     )
                 )
             elif ov.scope_type == "org":
-                by_flag_org.setdefault(ov.flag_key, []).append(
+                by_flag_org.setdefault(ov_key, []).append(
                     _CompiledRule(
                         value=ov.value,
                         when={"org_id": ov.org_id},
@@ -379,7 +386,7 @@ class EnvAndRuleProvider(AbstractProvider):
                     )
                 )
             elif ov.scope_type == "global":
-                by_flag_global[ov.flag_key] = ov.value
+                by_flag_global[ov_key] = ov.value
 
         all_keys = (
             set(self._base_flags) | set(by_flag_user) | set(by_flag_org) | set(by_flag_global)
@@ -495,6 +502,7 @@ class EnvAndRuleProvider(AbstractProvider):
         evaluation_context: EvaluationContext | None,
         memo: dict[str, _RawMatch],
     ) -> _RawMatch:
+        flag_key = canonical_flag_key(flag_key)
         cached = memo.get(flag_key)
         if cached is not None:
             return cached

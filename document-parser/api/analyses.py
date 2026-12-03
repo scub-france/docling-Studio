@@ -103,7 +103,7 @@ async def import_analysis(
 ) -> AnalysisResponse:
     """Import a completed analysis from a serialized DoclingDocument."""
     deps.ensure_flag_enabled(
-        state, flag_ctx, "analyses.json_import", detail="Analysis JSON import is disabled"
+        state, flag_ctx, "analysis.json_import", detail="Analysis JSON import is disabled"
     )
     if not body.documentId or not body.documentId.strip():
         raise HTTPException(status_code=400, detail="documentId is required")

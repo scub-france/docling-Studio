@@ -42,6 +42,7 @@ interface HealthResponse {
   askMaxIterations?: number
   ingestionAvailable?: boolean
   reasoningAvailable?: boolean
+  // REMOVE BY 1.0.0: 0.6 `/api/health` legacy flag fields (superseded by OpenFeature OFREP)
   // ASK_MODE. Missing on an older backend, which always showed Ask: read as
   // 'visible'.
   askMode?: 'hidden' | 'visible'
@@ -475,6 +476,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     appDefaultTableMode.value = defaultTableMode.value
   }
 
+  // REMOVE BY 1.0.0: 0.6 `/api/health` fallback flag mapper (retired when OFREP is sole source)
   function extractHealthFallbacks(data: HealthResponse): Record<OpenFeatureFlagKeyName, boolean> {
     return {
       studioMode: data.studioModeEnabled ?? false,
@@ -499,6 +501,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     }
   }
 
+  // REMOVE BY 1.0.0: 0.6 `/api/health` fallback quota mapper (retired when OFREP is sole source)
   function extractHealthQuotas(data: HealthResponse): OpenFeatureQuotaValueMap {
     return {
       maxFileSizeMb: data.maxFileSizeMb ?? 0,
@@ -686,7 +689,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   /**
    * Workspace mode-flag map consumed by `resolveMode` (#210 / #263 / #264 / #225).
    *
-   * `inspect_mode_enabled` (`rag.inspect`) gates Parse.
+   * // REMOVE BY 1.0.0: `inspect_mode_enabled` (`rag.inspect`) gates Parse.
    *
    * `ingestionAvailable` from `/api/health` is still exposed via the
    * `ingestion` registry entry — components that drive the

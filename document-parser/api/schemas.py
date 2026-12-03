@@ -1419,6 +1419,15 @@ class FlagTargetScopeResponse(_CamelModel):
     user_id: str = ""
 
 
+class FlagBlastRadiusResponse(_CamelModel):
+    """Static blast-radius counts and runtime consumer paths for a feature flag."""
+
+    consumer_count: int = 0
+    plumbing_count: int = 0
+    test_count: int = 0
+    consumer_files: list[str] = Field(default_factory=list)
+
+
 class FlagAdminEntryResponse(_CamelModel):
     """Catalog metadata, policy value, effective outcome, and override state for one flag."""
 
@@ -1440,6 +1449,10 @@ class FlagAdminEntryResponse(_CamelModel):
     blocked_by: str | None = None
     scope_override_value: StrictFlagValue | None = None
     override_counts: FlagOverrideCountsResponse
+    lifecycle: Literal["permanent", "migration", "deprecated"] = "permanent"
+    remove_by: str | None = None
+    lifecycle_note: str = ""
+    blast_radius: FlagBlastRadiusResponse = Field(default_factory=FlagBlastRadiusResponse)
 
     @classmethod
     def from_entry(cls, entry: FlagAdminEntryView) -> FlagAdminEntryResponse:
@@ -1469,6 +1482,15 @@ class FlagAdminEntryResponse(_CamelModel):
                     "org": entry.override_counts.org_count,
                     "user": entry.override_counts.user_count,
                 }
+            ),
+            lifecycle=entry.lifecycle,
+            remove_by=entry.remove_by,
+            lifecycle_note=entry.lifecycle_note,
+            blast_radius=FlagBlastRadiusResponse(
+                consumer_count=entry.blast_radius.consumer_count,
+                plumbing_count=entry.blast_radius.plumbing_count,
+                test_count=entry.blast_radius.test_count,
+                consumer_files=list(entry.blast_radius.consumer_files),
             ),
         )
 

@@ -2,6 +2,14 @@ export type FlagOverrideScope = 'global' | 'org' | 'user'
 export type FlagValueScalar = boolean | number | string
 export type FlagValueType = 'boolean' | 'integer' | 'string' | 'float'
 export type FlagConfiguredSource = 'user_db' | 'org_db' | 'rule' | 'global_db' | 'env' | 'default'
+export type FlagLifecycle = 'permanent' | 'migration' | 'deprecated'
+
+export interface FlagBlastRadius {
+  consumerCount: number
+  plumbingCount: number
+  testCount: number
+  consumerFiles: string[]
+}
 
 export interface FlagPreconditionView {
   flag: string
@@ -49,6 +57,10 @@ export interface FlagAdminEntry {
   blockedBy: string | null
   scopeOverrideValue: FlagValueScalar | null
   overrideCounts: FlagOverrideCounts
+  lifecycle?: FlagLifecycle
+  removeBy?: string | null
+  lifecycleNote?: string
+  blastRadius?: FlagBlastRadius
 }
 
 export interface FeatureFlagAdminView {

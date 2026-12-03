@@ -342,10 +342,10 @@ import { STORAGE_KEYS } from '@/shared/storage/keys'
 import { createAccordion } from '@/shared/ui'
 import { groupFlagsByCategory, isFlagBlocked, type FlagCategoryGroup } from '../categories'
 import { useFeatureFlagsAdminStore } from '../store'
-import type { FlagCategoryId, FlagOverrideScope, FlagValueScalar } from '../types'
+import type { FlagAdminEntry, FlagCategoryId, FlagOverrideScope, FlagValueScalar } from '../types'
 import FeatureFlagRow from './FeatureFlagRow.vue'
 
-type FilterId = 'all' | 'overridden' | 'blocked' | 'boolean' | 'quotas'
+type FilterId = 'all' | 'overridden' | 'blocked' | 'deprecated' | 'boolean' | 'quotas'
 
 const store = useFeatureFlagsAdminStore()
 const { t } = useI18n()
@@ -377,16 +377,22 @@ const capabilityEntries = computed(() => Object.entries(store.view?.capabilities
 
 const allFlags = computed(() => store.view?.flags ?? [])
 
+function isFlagDeprecatedOrMigration(entry: FlagAdminEntry): boolean {
+  return entry.lifecycle === 'deprecated' || entry.lifecycle === 'migration'
+}
+
 const filterPills = computed<Array<{ id: FilterId; label: string }>>(() => {
   const flags = allFlags.value
   const overridden = flags.filter((f) => f.scopeOverrideValue !== null).length
   const blocked = flags.filter(isFlagBlocked).length
+  const deprecated = flags.filter(isFlagDeprecatedOrMigration).length
   const booleans = flags.filter((f) => f.valueType === 'boolean').length
   const quotas = flags.filter((f) => f.valueType !== 'boolean').length
   return [
     { id: 'all', label: t('flagAdmin.filterAll', { n: flags.length }) },
     { id: 'overridden', label: t('flagAdmin.filterOverridden', { n: overridden }) },
     { id: 'blocked', label: t('flagAdmin.filterBlocked', { n: blocked }) },
+    { id: 'deprecated', label: t('flagAdmin.filterDeprecated', { n: deprecated }) },
     { id: 'boolean', label: t('flagAdmin.filterBoolean', { n: booleans }) },
     { id: 'quotas', label: t('flagAdmin.filterQuotas', { n: quotas }) },
   ]
@@ -397,13 +403,15 @@ const filteredFlags = computed(() => {
   return allFlags.value.filter((entry) => {
     if (activeFilter.value === 'overridden' && entry.scopeOverrideValue === null) return false
     if (activeFilter.value === 'blocked' && !isFlagBlocked(entry)) return false
+    if (activeFilter.value === 'deprecated' && !isFlagDeprecatedOrMigration(entry)) return false
     if (activeFilter.value === 'boolean' && entry.valueType !== 'boolean') return false
     if (activeFilter.value === 'quotas' && entry.valueType === 'boolean') return false
     if (!q) return true
     return (
       entry.key.toLowerCase().includes(q) ||
       entry.description.toLowerCase().includes(q) ||
-      (entry.legacyEnvVar?.toLowerCase().includes(q) ?? false)
+      (entry.legacyEnvVar?.toLowerCase().includes(q) ?? false) ||
+      (entry.lifecycleNote?.toLowerCase().includes(q) ?? false)
     )
   })
 })
@@ -896,7 +904,6 @@ onMounted(() => {
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  overflow: hidden;
 }
 
 .group-heading {
@@ -912,11 +919,16 @@ onMounted(() => {
   padding: 10px 16px;
   background: var(--bg-elevated);
   border: none;
+  border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
   transition: background var(--transition);
+}
+
+.flag-group--collapsed .group-header {
+  border-radius: calc(var(--radius) - 1px);
 }
 
 .group-header:hover {

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 FlagValue = bool | str | int | float
 FlagOverrideScope = Literal["global", "org", "user"]
 FlagValueTypeName = Literal["boolean", "integer", "string", "float"]
+FlagLifecycle = Literal["permanent", "migration", "deprecated"]
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,30 @@ class FlagSpec:
     preconditions: tuple[FlagPrecondition, ...] = ()
     required_capability: str | None = None
     legacy_env_var: str | None = None
+    lifecycle: FlagLifecycle = "permanent"
+    remove_by: str | None = None
+    lifecycle_note: str = ""
+
+
+@dataclass(frozen=True)
+class FlagBlastRadius:
+    """Repository scan results classifying references to one feature flag."""
+
+    consumer_files: tuple[str, ...] = ()
+    plumbing_files: tuple[str, ...] = ()
+    test_files: tuple[str, ...] = ()
+
+    @property
+    def consumer_count(self) -> int:
+        return len(self.consumer_files)
+
+    @property
+    def plumbing_count(self) -> int:
+        return len(self.plumbing_files)
+
+    @property
+    def test_count(self) -> int:
+        return len(self.test_files)
 
 
 @dataclass(frozen=True)
@@ -88,32 +113,58 @@ class FlagResolution:
 
 DOCS_UI_STRATEGIES: tuple[str, ...] = ("unified", "separated")
 
+LEGACY_FLAG_KEY_ALIASES: Mapping[str, str] = {
+    "analyses.json_import": "analysis.json_import",
+}
+
+
+def canonical_flag_key(key: str) -> str:
+    """Normalize legacy flag key aliases onto the canonical `FLAG_CATALOG` key."""
+    return LEGACY_FLAG_KEY_ALIASES.get(key, key)
+
+
 FLAG_CATALOG: dict[str, FlagSpec] = {
+    # REMOVE BY 1.0.0: legacy OCR-debug Studio workspace surface flag
     "studio.mode": FlagSpec(
         key="studio.mode",
         default=False,
         description="Expose the legacy OCR-debug Studio workspace surface.",
         legacy_env_var="STUDIO_MODE_ENABLED",
+        lifecycle="deprecated",
+        remove_by="1.0.0",
+        lifecycle_note="Legacy 0.5.x OCR-debug Studio surface; scheduled for removal in 1.0.0.",
     ),
+    # REMOVE BY 1.0.0: 0.6.x surface transition toggle; RAG pipeline becomes unconditional
     "rag.pipeline": FlagSpec(
         key="rag.pipeline",
         default=True,
         description="Expose the document-centric RAG ingestion and workspace surface.",
         legacy_env_var="RAG_PIPELINE_ENABLED",
+        lifecycle="deprecated",
+        remove_by="1.0.0",
+        lifecycle_note="0.6.x surface transition toggle; RAG pipeline becomes unconditional in 1.0.0.",
     ),
+    # REMOVE BY 1.0.0: legacy Inspect mode toggle (0 runtime consumers outside plumbing)
     "rag.inspect": FlagSpec(
         key="rag.inspect",
         default=True,
         description="Enable the Inspect mode inside the document workspace.",
         preconditions=(FlagPrecondition("rag.pipeline", True),),
         legacy_env_var="INSPECT_MODE_ENABLED",
+        lifecycle="deprecated",
+        remove_by="1.0.0",
+        lifecycle_note="Legacy 0.6.0 mode toggle with 0 runtime consumers; remove in 1.0.0.",
     ),
+    # REMOVE BY 1.0.0: legacy Linked mode toggle (0 runtime consumers outside plumbing)
     "rag.linked": FlagSpec(
         key="rag.linked",
         default=True,
         description="Enable the Linked chunks and preview mode inside the document workspace.",
         preconditions=(FlagPrecondition("rag.pipeline", True),),
         legacy_env_var="LINKED_MODE_ENABLED",
+        lifecycle="deprecated",
+        remove_by="1.0.0",
+        lifecycle_note="Legacy 0.6.0 mode toggle with 0 runtime consumers; remove in 1.0.0.",
     ),
     "analysis.editor": FlagSpec(
         key="analysis.editor",
@@ -178,17 +229,21 @@ FLAG_CATALOG: dict[str, FlagSpec] = {
         required_capability="graph",
         legacy_env_var="GRAPH_VIEW_ENABLED",
     ),
-    "analyses.json_import": FlagSpec(
-        key="analyses.json_import",
+    "analysis.json_import": FlagSpec(
+        key="analysis.json_import",
         default=True,
         description="Allow importing pre-computed Docling JSON analyses via POST /api/analyses/import.",
         legacy_env_var="ANALYSIS_IMPORT_ENABLED",
     ),
+    # REMOVE BY 1.0.0: legacy clipboard paste switch (0 runtime consumers outside plumbing)
     "documents.paste_image": FlagSpec(
         key="documents.paste_image",
         default=True,
         description="Allow clipboard image paste uploads in the workspace.",
         legacy_env_var="PASTE_IMAGE_ENABLED",
+        lifecycle="deprecated",
+        remove_by="1.0.0",
+        lifecycle_note="Unwired legacy upload toggle with 0 runtime consumers; remove in 1.0.0.",
     ),
     "admin.config_write": FlagSpec(
         key="admin.config_write",
@@ -252,12 +307,16 @@ FLAG_CATALOG: dict[str, FlagSpec] = {
         required_capability="google_drive",
         legacy_env_var="GOOGLE_DRIVE_ENABLED",
     ),
+    # REMOVE BY 1.0.0: temporary 0.7.3 separated vs 0.7.4 unified transition bridge
     "ui.docs_strategy": FlagSpec(
         key="ui.docs_strategy",
         default="unified",
         description=("Active Documents/Analyses UI layout strategy ('unified' or 'separated')."),
         preconditions=(FlagPrecondition("rag.pipeline", True),),
         legacy_env_var="DOCS_UI_STRATEGY",
+        lifecycle="migration",
+        remove_by="1.0.0",
+        lifecycle_note="Transition bridge between 0.7.3 separated and 0.7.4 unified layouts; remove in 1.0.0.",
     ),
 }
 
