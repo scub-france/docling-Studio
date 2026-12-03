@@ -53,7 +53,13 @@ extra_css:
   - stylesheets/extra.css
 
 extra_javascript:
+  - path: javascripts/scene3d.js
+    defer: true
   - path: javascripts/page3d.js
+    defer: true
+  - path: javascripts/drawer3d.js
+    defer: true
+  - path: javascripts/shot.js
     defer: true
 
 # Kept in the repo for maintainers and tooling, not published on the site.

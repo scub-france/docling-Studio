@@ -67,7 +67,7 @@
   }
 }
 
-/* Home page (docs/index.md). The 3D page is drawn by javascripts/page3d.js. */
+/* Home page (docs/index.md). */
 .home .headerlink {
   display: none;
 }
@@ -82,6 +82,27 @@
   align-items: center;
 }
 
+.home-split {
+  display: grid;
+  grid-template-columns: 6fr 5fr;
+  align-items: center;
+  gap: 2rem;
+  margin-top: 4rem;
+}
+
+.md-typeset .home-split h2 {
+  margin: 0 0 0.8rem;
+  font-size: clamp(1.6rem, 4vw, 2.3rem);
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.md-content__inner > .scene3d {
+  max-width: 24rem;
+}
+
+.home-split > *,
 .home-hero > * {
   min-width: 0;
 }
@@ -98,7 +119,8 @@
   font-size: 1rem;
 }
 
-#page3d {
+/* Drawn by javascripts/scene3d.js. */
+.scene3d {
   display: block;
   width: 100%;
   aspect-ratio: 7 / 6;
@@ -107,7 +129,7 @@
   touch-action: pan-y;
 }
 
-#page3d:active {
+.scene3d:active {
   cursor: grabbing;
 }
 
@@ -157,23 +179,123 @@
   color: var(--md-typeset-a-color);
 }
 
-.md-typeset .home-shot {
+/* The captures: small old-school windows, opened by javascripts/shot.js. */
+.home-windows {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2.4rem 4rem;
+  margin: 4rem 0;
+}
+
+.md-typeset .home-windows p {
+  width: min(100%, 17rem);
+  margin: 0;
+}
+
+.home-windows p:last-child .home-window:not(:hover, :focus-visible) {
+  transform: rotate(2deg);
+}
+
+.md-typeset .home-window {
+  display: block;
+  border: 2px solid #141414;
+  background: #fffdf8;
+  box-shadow: 0.3rem 0.3rem 0 #141414;
+  color: #141414;
+  font-weight: 600;
+  text-align: center;
+  line-height: 2.4;
+  transform: rotate(-2deg);
+  transition: transform 0.15s;
+}
+
+[data-md-color-scheme="slate"] .home-window {
+  box-shadow: 0.3rem 0.3rem 0 #f97316;
+}
+
+.md-typeset .home-window:is(:hover, :focus-visible) {
+  color: #141414;
+  transform: scale(1.04);
+}
+
+/* Title bar. */
+.home-window::before {
+  content: "";
+  display: block;
+  height: 0.9rem;
+  border-bottom: 2px solid #141414;
+  background: repeating-linear-gradient(#141414 0 1px, transparent 1px 4px) center / 92% 0.5rem no-repeat;
+}
+
+/* Cropped to the middle of the capture, to stay legible. */
+.md-typeset .home-window img {
   display: block;
   width: 100%;
   height: auto;
-  border: 1px solid var(--md-default-fg-color--lightest);
-  border-radius: 0.4rem;
+  aspect-ratio: 4 / 3;
+  border-bottom: 2px solid #141414;
+  object-fit: cover;
+  object-position: 48% 50%;
+}
+
+.shot {
+  width: min(96vw, 110rem);
+  max-width: none;
+  max-height: 96dvh;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid #141414;
+  background: #fffdf8;
+  cursor: zoom-out;
+}
+
+.shot[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.shot::backdrop {
+  background: rgb(0 0 0 / 70%);
+}
+
+.shot button {
+  align-self: flex-end;
+  padding: 0.4rem 0.8rem;
+  color: #141414;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Wider than a phone: scroll sideways instead of shrinking the text. */
+.shot div {
+  overflow: auto;
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  min-width: 50rem;
+  height: auto;
+}
+
+.shot--tall {
+  width: min(96vw, 40rem, 82dvh); /* whole, without scrolling */
+}
+
+.shot--tall img {
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-typeset .home-window {
+    transition: none;
+  }
 }
 
 @media screen and (max-width: 44.9375em) {
-  .home-hero {
+  .home-hero,
+  .home-split {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* Crop the wide capture to the page and its boxes, to keep it legible. */
-  .md-typeset .home-shot {
-    aspect-ratio: 1;
-    object-fit: cover;
-    object-position: 53% 50%;
   }
 }

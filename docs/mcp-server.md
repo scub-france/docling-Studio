@@ -1,5 +1,7 @@
 # MCP document server
 
+<canvas id="drawer3d" class="scene3d" role="img" aria-label="An archive drawer labeled MCP. Asked about growth, an agent goes through twelve pages, takes out pages 4 and 9 with a passage highlighted, and answers +42%, citing both pages."></canvas>
+
 Docling Studio exposes its parsed documents to AI agents (Claude Code, Claude
 Desktop, any [MCP](https://modelcontextprotocol.io) client) for **Chunkless
 RAG**: no chunks, no embeddings, no vector store. An agent can:
