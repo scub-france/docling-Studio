@@ -124,7 +124,7 @@ There is no undo.
 
 These features are in the code but no default screen reaches them:
 
-- chunking (splitting the text into pieces for a RAG pipeline),
+- chunking (splitting the text into pieces for a RAG pipeline; deprecated, removed in 0.8.0),
 - sending chunks to OpenSearch or Neo4j (deprecated, removed in 0.8.0),
 - searching the chunks you sent (deprecated, removed in 0.8.0).
 

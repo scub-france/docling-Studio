@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Deprecated
 
+- **Chunking** (#422): deprecated, removed in 0.8.0, like the ingestion it feeds. This covers splitting an analysis into chunks, the chunk, rechunk and diff routes of `/api/documents` and `/api/analyses`, the chunk snapshots of document versions, the linked chunk in the Parse view and the stale chunks warning of the analysis editor. The document tree (`GET /api/documents/{id}/tree`), the analysis editor, Ask and the MCP server stay. Nothing changes in this release.
 - **`LLM_PROVIDER_TYPE`**: Ollama is the only provider Ask can use, so the variable no longer selects anything. It is still read: a value other than `ollama` keeps Ask off with a warning, as before. It will be removed in a later release.
 
 ### Removed
