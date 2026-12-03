@@ -209,9 +209,13 @@ needed) tells Studio where the roles are, as for the web API.
 Behind your own proxy, route `/mcp`, `/.well-known/oauth-protected-resource`
 (and everything under it) and `/.well-known/oauth-authorization-server` to
 Studio, without an authentication layer in front of them: the bundled nginx
-does. The public host must also be in `MCP_ALLOWED_HOSTS`
-(`studio.example.com`, or `studio.example.com:*`), or `/mcp` answers `421`
-after the token check. claude.ai only connects to port 443.
+does. The public host must also be in `MCP_ALLOWED_HOSTS` as the exact bare
+name, `studio.example.com`, or `/mcp` answers `421` after the token check.
+A `name:*` entry only matches a `Host` header that carries a port, so
+`studio.example.com:*` alone refuses clients on the default port 443, whose
+`Host` has none. Add it next to the bare name only if clients also use a
+non-default port: `MCP_ALLOWED_HOSTS=studio.example.com,studio.example.com:*`.
+claude.ai only connects to port 443.
 
 ### Zitadel
 
