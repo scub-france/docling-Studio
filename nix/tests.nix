@@ -1,0 +1,289 @@
+# Evaluation tests for the kubenix module and the pure lib, run by
+# `nix flake check`. Each case is { expr; expected; } (lib.runTests); the
+# check derivation fails evaluation with the list of mismatches.
+{ lib, pkgs, dsLib, kubenixModule, evalKubenix }:
+
+let
+  inherit (lib) filter head hasInfix any;
+
+  examples = import ./examples.nix;
+
+  render = config: (evalKubenix {
+    module = { kubenix, ... }: {
+      imports = [ kubenix.modules.k8s kubenixModule ];
+      kubenix.project = "docling-studio-example";
+      docling-studio = config;
+    };
+  }).config;
+
+  objects = config: (render config).kubernetes.generated.items;
+  ofKind = kind: config: filter (o: o.kind == kind) (objects config);
+  deployment = config: head (ofKind "Deployment" config);
+  container = config: head (deployment config).spec.template.spec.containers;
+  envMap = config: builtins.listToAttrs (map
+    (e: { inherit (e) name; value = e.value or e.valueFrom; })
+    (container config).env);
+
+  # True when evaluating `x` deeply fails (assertion throw or type error).
+  fails = x: !(builtins.tryEval (builtins.deepSeq x x)).success;
+
+  # Failed assertion messages of one instance, through the pure lib.
+  failedFor = settings: (dsLib.evalInstance { name = "t"; inherit settings; }).outputs.failedAssertions;
+  rejects = needle: settings: any (hasInfix needle) (failedFor settings);
+  warningsFor = settings: (dsLib.evalInstance { name = "t"; inherit settings; }).outputs.warnings;
+
+  remote = { conversion.doclingServeUrl = "http://docling-serve:5001"; };
+  mcpOidc = remote // {
+    auth.issuer = "https://auth.example.com";
+    mcp.allowedHosts = [ "studio.example.com" ];
+    mcp.auth = { mode = "oidc"; resourceUrl = "https://studio.example.com/mcp"; };
+  };
+
+  inherit (examples) minimal oidc limits;
+  oidcInst = (render oidc).docling-studio.instances.main;
+
+  cases = {
+    # --- minimal -----------------------------------------------------------
+    testMinimalKinds = {
+      expr = map (o: o.kind) (objects minimal);
+      expected = [ "Namespace" "Deployment" "PersistentVolumeClaim" "Service" ];
+    };
+    testMinimalNames = {
+      expr = map (o: "${o.metadata.namespace or ""}/${o.metadata.name}") (objects minimal);
+      expected = [ "/docling-studio" "docling-studio/docling-main" "docling-studio/docling-main-data" "docling-studio/docling-main" ];
+    };
+    testMinimalImage = {
+      expr = (container minimal).image;
+      expected = "ghcr.io/scub-france/docling-studio:latest-remote";
+    };
+    testMinimalLimitsEnv = {
+      expr = with envMap minimal; [ MAX_FILE_SIZE_MB NGINX_MAX_BODY_SIZE CONVERSION_TIMEOUT MCP_ENABLED MCP_ALLOWED_HOSTS ];
+      expected = [ "50" "60M" "900" "true" "127.0.0.1:*,localhost:*,[::1]:*" ];
+    };
+    testMinimalNoAuthEnv = {
+      expr = builtins.filter (n: hasInfix "AUTH" n || hasInfix "OIDC" n) (builtins.attrNames (envMap minimal));
+      expected = [ ];
+    };
+    testMinimalProbes = {
+      expr = with container minimal; [ readinessProbe.httpGet.path livenessProbe.httpGet.port startupProbe.httpGet.path ];
+      expected = [ "/api/health" "http" "/api/health" ];
+    };
+    testMinimalService = {
+      expr = with (head (ofKind "Service" minimal)).spec; [ type (head ports).port (head ports).targetPort selector.app ];
+      expected = [ "ClusterIP" 80 "http" "docling-main" ];
+    };
+    testMinimalSecurityContext = {
+      expr = with (container minimal).securityContext; [ allowPrivilegeEscalation capabilities.drop ];
+      expected = [ false [ "ALL" ] ];
+    };
+    testMinimalOutputs = {
+      expr = with (render minimal).docling-studio.instances.main.outputs;
+        [ serviceName serviceHost servicePort maxUploadBytes requestBodyLimitBytes selfAuthenticatedPaths ];
+      expected = [ "docling-main" "docling-main.docling-studio.svc.cluster.local" 80 52428800 62914560 [ ] ];
+    };
+
+    # --- oidc + MCP auth --------------------------------------------------
+    testOidcEnv = {
+      expr = with envMap oidc; [
+        AUTH_MODE
+        OIDC_ISSUER_URL
+        OIDC_CLAIM_PRESET
+        MCP_AUTH_MODE
+        MCP_RESOURCE_URL
+        MCP_OIDC_ISSUER_URL
+        MCP_OIDC_AUDIENCE
+        MCP_REQUIRED_ROLE
+        MCP_ALLOWED_HOSTS
+        MCP_STUDIO_BASE_URL
+        DOCLING_SERVE_API_KEY
+      ];
+      expected = [
+        "oidc"
+        "https://auth.example.com"
+        "zitadel"
+        "oidc"
+        "https://studio.example.com/mcp"
+        "https://auth.example.com"
+        { secretKeyRef = { name = "docling-studio"; key = "mcp-audience"; }; }
+        "mcp"
+        "studio.example.com,127.0.0.1:*,localhost:*,[::1]:*"
+        "https://studio.example.com"
+        { secretKeyRef = { name = "docling-studio"; key = "docling-serve-api-key"; }; }
+      ];
+    };
+    testOidcBypassPaths = {
+      expr = oidcInst.outputs.selfAuthenticatedPaths;
+      expected = [ "/mcp" "/.well-known/oauth-protected-resource" "/.well-known/oauth-authorization-server" ];
+    };
+    testOidcNoWarnings = {
+      expr = (render oidc).docling-studio.warnings;
+      expected = [ ];
+    };
+
+    # --- limits -------------------------------------------------------------
+    testLimitsEnv = {
+      expr = with envMap limits; [
+        MAX_FILE_SIZE_MB
+        NGINX_MAX_BODY_SIZE
+        MAX_PAGE_COUNT
+        RATE_LIMIT_RPM
+        CONVERSION_TIMEOUT
+        LOCK_TIMEOUT
+        DOCUMENT_TIMEOUT
+        MAX_CONCURRENT_ANALYSES
+        BATCH_PAGE_SIZE
+        MCP_MAX_READ_TOKENS
+        MCP_MAX_ROUNDS
+        CONVERSION_ENGINE
+      ];
+      expected = [ "200" "220M" "500" "0" "1800" "600" "300" "1" "10" "8000" "8" "local" ];
+    };
+    testLimitsBytes = {
+      expr = with (render limits).docling-studio.instances.big.outputs; [ requestBodyLimitBytes proxyTimeoutSeconds ];
+      expected = [ (220 * 1048576) 1800 ];
+    };
+    testLimitsResources = {
+      expr = (container limits).resources.limits.memory;
+      expected = "8Gi";
+    };
+    testLimitsImageFollowsEngine = {
+      expr = (container limits).image;
+      expected = "ghcr.io/scub-france/docling-studio:latest-local";
+    };
+    testUnlimitedUpload = {
+      expr = with (dsLib.evalInstance { settings = remote // { limits.maxUploadMb = 0; }; }).outputs;
+        [ nginxMaxBodySize requestBodyLimitBytes failedAssertions ];
+      expected = [ "0" 0 [ ] ];
+    };
+
+    # --- pure lib -----------------------------------------------------------
+    testEnvAttrsFor = {
+      expr = with dsLib.envAttrsFor { settings = lib.recursiveUpdate remote { conversion.apiKeySecretRef = { name = "s"; key = "k"; }; }; };
+        [ plain.NGINX_MAX_BODY_SIZE plain.DOCLING_SERVE_URL secrets.DOCLING_SERVE_API_KEY ];
+      expected = [ "60M" "http://docling-serve:5001" { name = "s"; key = "k"; } ];
+    };
+    testEnvForMatchesKubenix = {
+      expr = dsLib.envFor { name = "main"; settings = minimal.instances.main; };
+      expected = (container minimal).env;
+    };
+
+    # --- the consumer can extend the instance submodule -------------------
+    testConsumerExtension = {
+      expr = (evalKubenix {
+        module = { kubenix, lib, ... }: {
+          imports = [ kubenix.modules.k8s kubenixModule ];
+          options.docling-studio.instances = lib.mkOption {
+            type = lib.types.attrsOf (lib.types.submodule {
+              options.publicHost = lib.mkOption { type = lib.types.str; };
+            });
+          };
+          config.docling-studio = lib.recursiveUpdate minimal { instances.main.publicHost = "studio.example.com"; };
+        };
+      }).config.docling-studio.instances.main.publicHost;
+      expected = "studio.example.com";
+    };
+
+    # --- invalid combinations fail evaluation -----------------------------
+    testRendersFailOnAssertion = {
+      expr = fails (objects { enable = true; instances.main = { }; });
+      expected = true;
+    };
+    testRejectsRemoteWithoutUrl = { expr = rejects "requires conversion.doclingServeUrl" { }; expected = true; };
+    testRejectsBodyBelowUpload = {
+      expr = rejects "is below limits.maxUploadMb" (remote // { limits = { maxUploadMb = 100; requestBodyLimitMb = 50; }; });
+      expected = true;
+    };
+    testRejectsFiniteBodyWithUnlimitedUpload = {
+      expr = rejects "nginx would be the real limit" (remote // { limits = { maxUploadMb = 0; requestBodyLimitMb = 50; }; });
+      expected = true;
+    };
+    testRejectsTimeoutCascade = {
+      expr = rejects "timeouts must satisfy" (remote // { limits.conversionTimeoutSeconds = 300; });
+      expected = true;
+    };
+    testRejectsOidcWithoutIssuer = { expr = rejects "auth.mode = \"oidc\" requires auth.issuer" (remote // { auth.mode = "oidc"; }); expected = true; };
+    testRejectsFakeOidc = { expr = rejects "development only" (remote // { auth.mode = "fake-oidc"; }); expected = true; };
+    testAllowsFakeOidcWithFlag = { expr = failedFor (remote // { auth = { mode = "fake-oidc"; allowFakeOidc = true; }; }); expected = [ ]; };
+    testRejectsMcpOidcWithoutResource = {
+      expr = rejects "requires mcp.auth.resourceUrl" (remote // { auth.issuer = "https://auth.example.com"; mcp.auth.mode = "oidc"; });
+      expected = true;
+    };
+    testRejectsMcpOidcHttpResource = {
+      expr = rejects "requires mcp.auth.resourceUrl" (lib.recursiveUpdate mcpOidc { mcp.auth.resourceUrl = "http://studio.example.com/mcp"; });
+      expected = true;
+    };
+    testAcceptsMcpOidcLoopbackHttp = {
+      expr = failedFor (lib.recursiveUpdate mcpOidc { mcp.allowedHosts = [ "localhost:*" ]; mcp.auth.resourceUrl = "http://localhost:3000/mcp"; });
+      expected = [ ];
+    };
+    testRejectsMcpOidcWithoutIssuer = {
+      expr = rejects "requires an issuer" (lib.recursiveUpdate mcpOidc { auth.issuer = null; });
+      expected = true;
+    };
+    testMcpIssuerOverride = {
+      expr = (dsLib.envAttrsFor { settings = lib.recursiveUpdate mcpOidc { auth.issuer = null; mcp.auth.issuer = "https://idp.example.org"; }; }).plain.MCP_OIDC_ISSUER_URL;
+      expected = "https://idp.example.org";
+    };
+    testRejectsResourceHostNotAllowed = {
+      expr = rejects "would answer 421" (lib.recursiveUpdate mcpOidc { mcp.allowedHosts = [ "studio.example.com:*" ]; });
+      expected = true;
+    };
+    testAcceptsResourceHostWithPortWildcard = {
+      expr = failedFor (lib.recursiveUpdate mcpOidc { mcp.allowedHosts = [ "studio.example.com:*" ]; mcp.auth.resourceUrl = "https://studio.example.com:8443/mcp"; });
+      expected = [ ];
+    };
+    testRejectsBothAudiences = {
+      expr = rejects "not both" (lib.recursiveUpdate mcpOidc { mcp.auth = { audience = "a"; audienceSecretRef = { name = "s"; key = "k"; }; }; });
+      expected = true;
+    };
+    testRejectsShadowedEnv = {
+      expr = rejects "typed options manage" (remote // { extraEnv = [{ name = "MAX_FILE_SIZE_MB"; value = "1"; }]; });
+      expected = true;
+    };
+    testRejectsLiteralSecret = {
+      expr = rejects "plain text" (remote // { extraEnv = [{ name = "STORE_SECRET_KEY"; value = "x"; }]; });
+      expected = true;
+    };
+    testRejectsNoSurface = {
+      expr = rejects "at least one of" (remote // { features.ragPipeline = false; });
+      expected = true;
+    };
+    testRejectsBadEnum = {
+      expr = fails (dsLib.evalInstance { settings = lib.recursiveUpdate remote { conversion.engine = "cloud"; }; }).conversion.engine;
+      expected = true;
+    };
+
+    # --- warnings -----------------------------------------------------------
+    testWarnsUnauthenticatedPublicMcp = {
+      expr = map (hasInfix "/mcp is unauthenticated") (warningsFor (remote // { mcp.allowedHosts = [ "studio.example.com" "localhost:*" ]; }));
+      expected = [ true ];
+    };
+    testWarnsWildcardMcp = {
+      expr = builtins.length (warningsFor (remote // { mcp.allowedHosts = [ "*" ]; }));
+      expected = 1;
+    };
+    testNoWarningLoopbackOnly = { expr = warningsFor remote; expected = [ ]; };
+  };
+
+  failures = lib.runTests cases;
+in
+{
+  check =
+    if failures != [ ]
+    then throw "docling-studio nix tests failed:\n${lib.generators.toPretty { } failures}"
+    else
+      pkgs.runCommand "docling-studio-nix-tests"
+        {
+          manifests = builtins.toJSON (map objects [ minimal oidc limits ]);
+          passAsFile = [ "manifests" ];
+        } ''
+        mkdir $out
+        cp $manifestsPath $out/manifests.json
+        echo "${toString (builtins.length (builtins.attrNames cases))} nix tests passed" > $out/result
+      '';
+
+  # main (oidc) in docling-studio, big (limits) in docling-big.
+  examplesYAML = (render (oidc // {
+    instances = oidc.instances // { big = limits.instances.big // { namespace = "docling-big"; }; };
+  })).kubernetes.resultYAML;
+}

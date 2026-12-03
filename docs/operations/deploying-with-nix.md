@@ -1,0 +1,241 @@
+# Deploying with Nix and kubenix
+
+The repository is a Nix flake. It ships the part of a Kubernetes deployment
+that only depends on Docling Studio: which environment variables exist, sane
+limits that agree with each other, probes, storage and security context.
+What depends on your cluster stays in your configuration: the ingress, TLS,
+an authenticating proxy, network policies.
+
+| Output | What it is |
+|--------|------------|
+| `kubenixModules.default` (alias `kubenixModules.docling-studio`) | A [kubenix](https://github.com/hall/kubenix) module: options under `docling-studio`, which render a Namespace (optional), a PersistentVolumeClaim, a Deployment and a ClusterIP Service per instance. |
+| `lib.envFor`, `lib.envAttrsFor`, `lib.evalInstance` | The same instance options as a pure function, for NixOS `oci-containers`, Compose generation or anything else that is not kubenix. Needs only nixpkgs `lib`. |
+| `packages.<system>.example-manifests` | The rendered YAML of the examples below. |
+| `checks.<system>.nix-module` | Evaluation tests of the module: rendered env, limits, and the configurations it must refuse. |
+
+The module renders the single image built by the root `Dockerfile`: nginx on
+port 3000 serves the UI and proxies `/api`, `/mcp` and the OAuth discovery
+paths to the backend in the same container.
+
+!!! note "Option path"
+    The options live at the top level, `docling-studio.*`, not under
+    `services.`: kubenix configurations have no `services` namespace, and
+    existing configurations already use this path.
+
+## Add the flake input
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    kubenix.url = "github:hall/kubenix";
+    docling-studio = {
+      url = "github:scub-france/Docling-Studio";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.kubenix.follows = "kubenix";
+    };
+  };
+}
+```
+
+Pin a release tag (`github:scub-france/Docling-Studio/v0.8.0`) so the module
+and the image you deploy describe the same environment variables.
+
+## Minimal example
+
+```nix
+kubenix.evalModules.${system} {
+  module = { kubenix, ... }: {
+    imports = [
+      kubenix.modules.k8s
+      inputs.docling-studio.kubenixModules.default
+    ];
+
+    docling-studio = {
+      enable = true;
+      namespace = "docling-studio";
+      instances.main = {
+        image = "ghcr.io/scub-france/docling-studio:0.8.0-remote";
+        conversion.doclingServeUrl = "http://docling-serve.docling-serve.svc.cluster.local:5001";
+      };
+    };
+  };
+}
+```
+
+This renders `Namespace/docling-studio`, `PersistentVolumeClaim/docling-main-data`,
+`Deployment/docling-main` and `Service/docling-main` (port 80 → container
+port 3000). The Deployment runs one replica with the `Recreate` strategy (SQLite
+on a ReadWriteOnce volume), an `init-storage` container that prepares the
+volume's `data`, `uploads` and `cache` subpaths, startup, readiness and
+liveness probes on `/api/health`, and drops every capability except the four
+the entrypoint needs to start nginx as root and switch to `appuser`.
+
+More examples, used by the tests: [`nix/examples.nix`](https://github.com/scub-france/Docling-Studio/blob/main/nix/examples.nix)
+(OIDC with an OAuth-protected `/mcp`, raised limits on the local engine).
+
+## Options
+
+Every option renders one environment variable from
+[Configuration](../configuration.md). Options left at `null` render nothing,
+so the backend default applies; the limits and paths are always rendered,
+because they are the contract.
+
+| Option (under `docling-studio.instances.<name>`) | Variable | Default |
+|------|------|------|
+| `appVersion` | `APP_VERSION` | the image's |
+| `deploymentMode` | `DEPLOYMENT_MODE` | `self-hosted` |
+| `conversion.engine` | `CONVERSION_ENGINE` | `remote` (also picks the image tag `latest-remote` / `latest-local`) |
+| `conversion.doclingServeUrl` | `DOCLING_SERVE_URL` | required with `remote` |
+| `conversion.apiKeySecretRef` | `DOCLING_SERVE_API_KEY` (secret) | none |
+| `conversion.tableMode` | `DEFAULT_TABLE_MODE` | `accurate` |
+| `limits.maxUploadMb` | `MAX_FILE_SIZE_MB` | `50` |
+| `limits.requestBodyHeadroomMb`, `limits.requestBodyLimitMb` | `NGINX_MAX_BODY_SIZE` | upload + `10` MiB |
+| `limits.maxPageCount` | `MAX_PAGE_COUNT` | `0` (unlimited) |
+| `limits.rateLimitRpm` | `RATE_LIMIT_RPM` | `100` |
+| `limits.conversionTimeoutSeconds` | `CONVERSION_TIMEOUT` | `900` |
+| `limits.lockTimeoutSeconds` | `LOCK_TIMEOUT` | `300` |
+| `limits.documentTimeoutSeconds` | `DOCUMENT_TIMEOUT` | `120` |
+| `limits.maxConcurrentAnalyses` | `MAX_CONCURRENT_ANALYSES` | `3` |
+| `limits.batchPageSize` | `BATCH_PAGE_SIZE` | `0` |
+| `limits.mcp.maxReadTokens` | `MCP_MAX_READ_TOKENS` | `4000` |
+| `limits.mcp.maxRounds` | `MCP_MAX_ROUNDS` | `5` |
+| `limits.resources` | container `resources` | 50m / 256Mi requested, 1 CPU / 2Gi limit |
+| `auth.mode` | `AUTH_MODE` | `disabled` |
+| `auth.issuer` | `OIDC_ISSUER_URL` | required with `oidc` |
+| `auth.clientId` | `OIDC_CLIENT_ID` | backend default |
+| `auth.audience` | `OIDC_AUDIENCE` | none |
+| `auth.claimPreset` | `OIDC_CLAIM_PRESET` | `standard` |
+| `auth.orgIdClaim`, `auth.rolesClaim` | `OIDC_ORG_ID_CLAIM`, `OIDC_ROLES_CLAIM` | none |
+| `mcp.enable` | `MCP_ENABLED` | `true` |
+| `mcp.allowedHosts` | `MCP_ALLOWED_HOSTS` | loopback only |
+| `mcp.studioBaseUrl` | `MCP_STUDIO_BASE_URL` | none |
+| `mcp.appsEnabled`, `mcp.citationCard` | `MCP_APPS_ENABLED`, `MCP_CITATION_CARD` | `true`, `false` |
+| `mcp.auth.mode` | `MCP_AUTH_MODE` | `none` |
+| `mcp.auth.resourceUrl` | `MCP_RESOURCE_URL` | required with `oidc` |
+| `mcp.auth.issuer` | `MCP_OIDC_ISSUER_URL` | `auth.issuer` |
+| `mcp.auth.audience` or `mcp.auth.audienceSecretRef` | `MCP_OIDC_AUDIENCE` | none |
+| `mcp.auth.requiredRole` | `MCP_REQUIRED_ROLE` | none |
+| `askMode` | `ASK_MODE` | `hidden` |
+| `reasoning.enable`, `reasoning.ollamaHost`, `reasoning.modelId` | `REASONING_ENABLED`, `OLLAMA_HOST`, `REASONING_MODEL_ID` | off |
+| `analysisEditor` | `ANALYSIS_EDITOR_ENABLED` | `true` |
+| `features.ragPipeline`, `features.studioMode` | `RAG_PIPELINE_ENABLED`, `STUDIO_MODE_ENABLED` | `true`, `false` |
+| `apiAllowedHosts` | `API_ALLOWED_HOSTS` | none (no check) |
+| `corsOrigins` | `CORS_ORIGINS` | backend default |
+| — | `UPLOAD_DIR`, `DB_PATH` | `/app/uploads`, `/app/data/docling_studio.db` on the PVC |
+
+Other options: `image`, `imagePullPolicy`, `fullname` (default `docling-<name>`;
+the PVC is `<fullname>-data`), `namespace`, `servicePort` (80),
+`storage.size` (10Gi), `storage.storageClass`, `securityContext`,
+`podSecurityContext`, `extraPodSpec` (node selectors, tolerations) and
+`extraEnv`.
+
+Secrets are only accepted as references (`{ name; key; }`, rendered as
+`valueFrom.secretKeyRef`). `extraEnv` takes any other variable, but evaluation
+fails when it sets a variable a typed option manages, or puts a
+password, secret, key or token in plain `value`.
+
+## Checks at evaluation time
+
+Evaluation fails, with the instance and the option named, when:
+
+- the request body limit is below `limits.maxUploadMb`, or finite while the upload size is unlimited;
+- the timeouts break `documentTimeoutSeconds < lockTimeoutSeconds < conversionTimeoutSeconds` (the backend would refuse to start);
+- `conversion.engine = "remote"` has no `doclingServeUrl`;
+- `auth.mode = "oidc"` has no issuer; `auth.mode = "fake-oidc"` is set without `auth.allowFakeOidc = true` (development only);
+- `mcp.auth.mode = "oidc"` has no `resourceUrl` (absolute `https`, `http` only on localhost, no query or fragment), or no issuer (`mcp.auth.issuer` or `auth.issuer`);
+- with `mcp.auth.mode = "oidc"`, `mcp.allowedHosts` does not contain the `resourceUrl` host exactly: `/mcp` would answer `421` to every valid token. `studio.example.com:*` only matches requests that carry a port, so it does not cover port 443;
+- both `mcp.auth.audience` and `mcp.auth.audienceSecretRef` are set;
+- neither `features.ragPipeline` nor `features.studioMode` is on.
+
+It warns (Nix `trace` warnings, and the `docling-studio.warnings` list) when
+`/mcp` is unauthenticated (`mcp.auth.mode = "none"`) while `mcp.allowedHosts`
+accepts a host other than loopback: anyone who reaches it reads every
+document. kubenix has no `assertions` option, so the module throws on its own;
+`docling-studio.assertions` and `docling-studio.warnings` hold the same
+checks for a NixOS configuration that wants to forward them.
+
+## What each instance exports
+
+`config.docling-studio.instances.<name>.outputs` is read-only and is what your
+ingress layer should derive from instead of repeating values:
+
+| Output | Example | Use |
+|--------|---------|-----|
+| `serviceName`, `namespace`, `servicePort`, `serviceHost`, `serviceUrl` | `docling-main`, …, `80`, `docling-main.docling-studio.svc.cluster.local` | Ingress backend, auth proxy upstream. |
+| `labels`, `selectorLabels`, `pvcName`, `containerPort`, `healthPath` | | Network policies, monitors, backups. |
+| `maxUploadBytes` | `52428800` | |
+| `requestBodyLimitBytes`, `requestBodyLimitMb`, `nginxMaxBodySize` | `62914560`, `60`, `"60M"` | Ingress body limits (`0` = unlimited). |
+| `proxyTimeoutSeconds` | `900` | Read timeouts of the layers in front (uploads, MCP streams). |
+| `streamingPaths` | `[ "/mcp" ]` | Paths to serve without response buffering. |
+| `selfAuthenticatedPaths` | `[ "/mcp" "/.well-known/oauth-protected-resource" "/.well-known/oauth-authorization-server" ]` with `mcp.auth.mode = "oidc"`, else `[ ]` | Paths an authenticating proxy must let through: Studio checks the tokens itself. |
+| `env`, `assertions`, `warnings`, `failedAssertions` | | Debugging, other runtimes. |
+
+## What you add
+
+- **Ingress and TLS** to `outputs.serviceName:outputs.servicePort`. Do not
+  buffer `outputs.streamingPaths`, and give the routes a timeout of at least
+  `outputs.proxyTimeoutSeconds`. claude.ai only connects to MCP servers on
+  port 443.
+- **Authentication for the UI.** With `auth.mode = "disabled"`, Studio's
+  routes are open: put an authenticating proxy (oauth2-proxy, your ingress's
+  forward auth) in front, and route `outputs.selfAuthenticatedPaths` around it
+  straight to the Service. Match each of those paths exactly and as a prefix
+  of `<path>/`, so `/mcp` does not also match `/mcpfoo`.
+- **The public host in `mcp.allowedHosts`** (and in `apiAllowedHosts` if you
+  turn that check on), and `mcp.studioBaseUrl` for citation links.
+- **The Secrets** that `conversion.apiKeySecretRef` and `mcp.auth.audienceSecretRef` point to.
+- **Docling Serve** for the remote engine.
+
+## Request size, from the edge to the backend
+
+An upload crosses every layer in front of the backend, and the smallest limit
+wins with an error that does not say which layer refused it.
+
+```mermaid
+flowchart LR
+    Client --> Edge("Edge proxy / CDN") --> Ingress --> Proxy("Auth proxy (optional)") --> Nginx("nginx in the pod<br/>NGINX_MAX_BODY_SIZE") --> Backend("Backend<br/>MAX_FILE_SIZE_MB")
+```
+
+| Layer | Limit | Set from |
+|-------|-------|----------|
+| Backend | `MAX_FILE_SIZE_MB` (MiB, per file; `413` with "File too large") | `limits.maxUploadMb` |
+| nginx in the pod | `client_max_body_size` on `/api/` | `NGINX_MAX_BODY_SIZE` = `outputs.nginxMaxBodySize` (upload + headroom for the multipart envelope) |
+| Auth proxy | its own body or buffer limit, and an upstream timeout (oauth2-proxy: `--upstream-timeout`, 30s by default) | `outputs.requestBodyLimitBytes`, `outputs.proxyTimeoutSeconds` |
+| Ingress | body limit or request buffering (e.g. a buffering middleware's `maxRequestBodyBytes`) | `outputs.requestBodyLimitBytes` |
+| Edge proxy / CDN | the plan's maximum request size | check that it is ≥ `outputs.requestBodyLimitBytes` |
+
+Each layer in front of nginx should allow at least `requestBodyLimitBytes`, so
+that the backend, which gives a clear message, is the one that refuses a file
+that is too big.
+
+## Without kubenix
+
+`lib.envFor` evaluates the same options and checks, then returns the
+Kubernetes env list; `lib.envAttrsFor` splits it into plain values and secret
+references for runtimes without `valueFrom`:
+
+```nix
+let
+  env = inputs.docling-studio.lib.envAttrsFor {
+    name = "main";
+    settings = {
+      conversion.doclingServeUrl = "http://127.0.0.1:5001";
+      limits.maxUploadMb = 100;
+    };
+  };
+in {
+  virtualisation.oci-containers.containers.docling-studio = {
+    image = "ghcr.io/scub-france/docling-studio:0.8.0-remote";
+    environment = env.plain;   # NGINX_MAX_BODY_SIZE = "110M", ...
+    # env.secrets: { DOCLING_SERVE_API_KEY = { name; key; }; } to map onto environmentFiles
+  };
+}
+```
+
+## Check and render
+
+```bash
+nix flake check                        # evaluation tests
+nix build .#example-manifests && cat result
+```
