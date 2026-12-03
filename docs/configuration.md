@@ -118,6 +118,8 @@ These compose settings are for a laptop: OpenSearch runs without security and Ne
 
 ## Deployment
 
+On Kubernetes with Nix, the kubenix module sets these variables from typed options and checks that they agree: see [Deploying with Nix and kubenix](operations/deploying-with-nix.md).
+
 | Variable | Default | What it does |
 |----------|---------|--------------|
 | `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes **Settings** › **Reasoning** read-only. |
