@@ -118,37 +118,6 @@ class TestConcurrentFirstUse:
         assert len(fake_async_opensearch) == 1
 
 
-class TestEviction:
-    async def test_evict_closes_and_drops_entry(
-        self, fake_async_opensearch: list[dict[str, Any]]
-    ) -> None:
-        pool = OpenSearchClientPool()
-        client = await pool.get("http://x:9200")
-        evicted = await pool.evict("http://x:9200")
-        assert evicted is True
-        client._client.close.assert_awaited_once()
-        # Re-acquiring rebuilds.
-        again = await pool.get("http://x:9200")
-        assert again is not client
-
-    async def test_evict_drops_every_password_of_the_connection(
-        self, fake_async_opensearch: list[dict[str, Any]]
-    ) -> None:
-        pool = OpenSearchClientPool()
-        old = await pool.get("http://x:9200", username="u", password="old")
-        new = await pool.get("http://x:9200", username="u", password="new")
-        assert await pool.evict("http://x:9200", "u") is True
-        old._client.close.assert_awaited_once()
-        new._client.close.assert_awaited_once()
-        assert pool.list_keys() == []
-
-    async def test_evict_returns_false_for_unknown_key(
-        self, fake_async_opensearch: list[dict[str, Any]]
-    ) -> None:
-        pool = OpenSearchClientPool()
-        assert await pool.evict("http://nope:9200") is False
-
-
 class TestCloseAll:
     async def test_drains_every_client(self, fake_async_opensearch: list[dict[str, Any]]) -> None:
         pool = OpenSearchClientPool()

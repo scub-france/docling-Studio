@@ -3,7 +3,7 @@
 The live-Neo4j integration tests in `tests/neo4j/` cover the
 end-to-end "open a driver, verify connectivity, talk Cypher" path
 through the shim `get_driver()`. These tests exercise the **pool**'s
-behaviour — keying, concurrent first-use, eviction, draining — with
+behaviour — keying, concurrent first-use, draining — with
 the real driver factory mocked out so they run without a Neo4j
 container.
 """
@@ -159,38 +159,6 @@ class TestConcurrentFirstUse:
             pool.get("bolt://b:7687", "u2", "p"),
         )
         assert len(fake_async_graph_database) == 2
-
-
-class TestEviction:
-    async def test_evict_closes_driver_and_drops_key(
-        self, fake_async_graph_database: list[dict[str, Any]]
-    ) -> None:
-        pool = Neo4jDriverPool()
-        neo = await pool.get("bolt://x:7687", "neo4j", "pwd")
-        evicted = await pool.evict("bolt://x:7687", "neo4j")
-        assert evicted is True
-        neo.driver.close.assert_awaited_once()
-        # A subsequent `get` rebuilds — eviction was real.
-        again = await pool.get("bolt://x:7687", "neo4j", "pwd")
-        assert again is not neo
-        assert len(fake_async_graph_database) == 2
-
-    async def test_evict_drops_every_password_of_the_connection(
-        self, fake_async_graph_database: list[dict[str, Any]]
-    ) -> None:
-        pool = Neo4jDriverPool()
-        old = await pool.get("bolt://x:7687", "neo4j", "old")
-        new = await pool.get("bolt://x:7687", "neo4j", "new")
-        assert await pool.evict("bolt://x:7687", "neo4j") is True
-        old.driver.close.assert_awaited_once()
-        new.driver.close.assert_awaited_once()
-        assert pool.list_keys() == []
-
-    async def test_evict_returns_false_for_unknown_key(
-        self, fake_async_graph_database: list[dict[str, Any]]
-    ) -> None:
-        pool = Neo4jDriverPool()
-        assert await pool.evict("bolt://nope:7687", "ghost") is False
 
 
 class TestCloseAll:

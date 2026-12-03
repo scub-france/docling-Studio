@@ -51,10 +51,8 @@ logger = logging.getLogger(__name__)
 class Neo4jDriverPool:
     """Process-wide pool of `Neo4jDriver` instances.
 
-    The class is intentionally small — no driver-lifecycle policy
-    (idle eviction, rotating credentials, etc.). For 0.6.1 the pool
-    grows monotonically and is drained at shutdown via `close_all()`.
-    Eviction lands when stores can be deleted at runtime (post-#279).
+    The class is intentionally small — no driver-lifecycle policy. The pool
+    only grows, and is drained at shutdown via `close_all()`.
     """
 
     def __init__(self) -> None:
@@ -120,24 +118,6 @@ class Neo4jDriverPool:
                 lock = asyncio.Lock()
                 self._entry_locks[key] = lock
             return lock
-
-    async def evict(self, uri: str, user: str) -> bool:
-        """Close + drop the drivers for `(uri, user)`, whatever their password.
-
-        Closing breaks whoever still holds one of them. Returns True if a
-        driver was evicted, False when there was none.
-        """
-        async with self._pool_lock:
-            keys = [key for key in self._drivers if key[:2] == (uri, user)]
-            evicted = [self._drivers.pop(key) for key in keys]
-            for key in keys:
-                self._entry_locks.pop(key, None)
-        if not evicted:
-            return False
-        for neo in evicted:
-            await neo.driver.close()
-        logger.info("Neo4j pool: evicted driver for %s@%s", user, uri)
-        return True
 
     async def close_all(self) -> None:
         """Drain the pool — called from the FastAPI lifespan shutdown.

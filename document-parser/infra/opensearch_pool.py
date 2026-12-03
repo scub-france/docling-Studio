@@ -83,25 +83,6 @@ class OpenSearchClientPool:
                 self._entry_locks[key] = lock
             return lock
 
-    async def evict(self, url: str, username: str | None = None) -> bool:
-        """Close + drop the clients for `(url, username)`, whatever their
-        password. Returns True when one was evicted, False when there was none."""
-        async with self._pool_lock:
-            keys = [key for key in self._clients if key[:2] == (url, username)]
-            evicted = [self._clients.pop(key) for key in keys]
-            for key in keys:
-                self._entry_locks.pop(key, None)
-        if not evicted:
-            return False
-        for client in evicted:
-            await client.close()
-        logger.info(
-            "OpenSearch pool: evicted client for %s (auth=%s)",
-            url,
-            "basic" if username else "none",
-        )
-        return True
-
     async def close_all(self) -> None:
         """Drain the pool. Idempotent; best-effort if a close raises."""
         async with self._pool_lock:
