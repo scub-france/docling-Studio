@@ -71,7 +71,6 @@ describe('tokenProvider', () => {
       adminConfigWrite: 'admin.config_write',
       disclaimer: 'ui.disclaimer_banner',
       googleDrive: 'integrations.google_drive',
-      unifiedDocsView: 'ui.unified_docs_view',
     })
 
     expect(OPENFEATURE_QUOTA_KEYS).toEqual({
@@ -82,6 +81,7 @@ describe('tokenProvider', () => {
       defaultTableMode: 'conversion.default_table_mode',
       batchPageSize: 'conversion.batch_page_size',
       askMaxIterations: 'ask.max_iterations',
+      docsStrategy: 'ui.docs_strategy',
     })
   })
 })

@@ -10,7 +10,7 @@
 
 ## 1. Context & Problem
 
-As Docling Studio transitions from the **`0.7.3` separated layout** (distinct `Documents` and `Analyses` sidebar tabs, per-row launch/import icons on `/docs`) to the **`0.7.4` unified layout** (single `Documents` entry point, `Google Drive` directly below it, and an integrated analysis selector/launcher inside `/docs/:id`), operators and tenants need to switch cleanly between both generations at runtime via OpenFeature (`ui.unified_docs_view`).
+As Docling Studio transitions from the **`0.7.3` separated layout** (distinct `Documents` and `Analyses` sidebar tabs, per-row launch/import icons on `/docs`) to the **`0.7.4` unified layout** (single `Documents` entry point, `Google Drive` directly below it, and an integrated analysis selector/launcher inside `/docs/:id`), operators and tenants need an extensible way to select active UI layout strategies at runtime via a multi-variant OpenFeature string flag (`ui.docs_strategy = "unified" | "separated" | ...`).
 
 Scattering raw flag checks (`v-if="!flagStore.isEnabled('unifiedDocsView') && flagStore.isEnabled('analysisJsonImport')"`) across `.vue` templates creates three maintenance hazards:
 
@@ -90,17 +90,19 @@ classDiagram
 flowchart LR
     subgraph Backend["Backend OpenFeature Catalog & Precondition DAG"]
         RP["rag.pipeline (root)"]
-        UD["ui.unified_docs_view (default: true)"]
+        UD["ui.docs_strategy ('unified' | 'separated')"]
         JI["analyses.json_import (default: true)"]
         GD["integrations.google_drive"]
         RP --> UD
         RP --> GD
     end
 
-    subgraph FrontendStore["Frontend OpenFeature Layer"]
+    subgraph FrontendStore["Frontend OpenFeature + Strategy Registry"]
         OFREP["POST /api/ofrep/v1/evaluate/flags"]
-        FFS["useFeatureFlagStore (Pinia)"]
+        FFS["useFeatureFlagStore (docsStrategy)"]
+        REG["registerDocsUiStrategy() Registry"]
         RES["resolveDocsUiStrategy() / useDocsUiStrategy()"]
+        REG --> RES
     end
 
     subgraph Views["Decoupled Vue Components (Zero Raw Flag Checks)"]
@@ -142,13 +144,13 @@ flowchart LR
 
 ## 5. Why This Plays Nicely with OpenFeature Feature Flags
 
-1. **Anti-Corruption Layer Against Flag Evolution:**
-   Vue components depend on *semantic UI intent* (`uiStrategy.showWorkspaceAnalysisToolbar`, `uiStrategy.resolveAnalysisBackLink(analysis)`), never on wire flag names. If `ui.unified_docs_view` (boolean) later evolves into a multi-variant OpenFeature string flag (`ui.docs_layout = "separated" | "unified" | "compact"`), **only `resolveDocsUiStrategy()` changes** — zero `.vue` templates are touched.
+1. **Multi-Variant Strategy Selection (`ui.docs_strategy` + `registerDocsUiStrategy()`):**
+   Instead of a binary boolean toggle that can only ever represent two layouts, `ui.docs_strategy` is a **typed OpenFeature string variant flag** (`allowed_values = ("unified", "separated")` in `FLAG_CATALOG`, rendered automatically as a segmented strategy picker in `/feature-flags` under **Surfaces**). Adding a 3rd layout (`"compact"`, `"v0.8"`) only registers a new subclass via `registerDocsUiStrategy('compact', () => new CompactDocsUiStrategy())` and appends `"compact"` to `DOCS_UI_STRATEGIES` — **zero `.vue` templates change**.
 2. **Synergy with the Backend Precondition DAG:**
-   On the backend, `ui.unified_docs_view` declares `FlagPrecondition("rag.pipeline", True)` in `FLAG_CATALOG`. When `rag.pipeline` is disabled for an organization, OFREP automatically short-circuits `ui.unified_docs_view` to `False` with `reason = "PRECONDITION_FAILED"`, guaranteeing `useDocsUiStrategy()` never receives inconsistent flag states.
+   On the backend, `ui.docs_strategy` declares `FlagPrecondition("rag.pipeline", True)` in `FLAG_CATALOG`. When `rag.pipeline` is disabled for an organization, OFREP automatically short-circuits `ui.docs_strategy` with `reason = "PRECONDITION_FAILED"`, guaranteeing `useDocsUiStrategy()` never receives inconsistent flag states.
 3. **Additive ($M + K$) Instead of Multiplicative ($M \times 2^K$) Complexity:**
-   Product/version evolution (`0.7.3` → `0.7.4` → `0.8.0`) scales along the **Strategy subclass** axis ($M$), while per-tenant feature/quota entitlements (`analyses.json_import`, read-only locks, etc.) stack along the **Decorator** axis ($K$). Each flag has a single locus of responsibility.
+   Product/version evolution (`separated` → `unified` → `v0.8`) scales along the **Strategy subclass & Registry** axis ($M$), while per-tenant feature/quota entitlements (`analyses.json_import`, read-only locks, etc.) stack along the **Decorator** axis ($K$). Each flag has a single locus of responsibility.
 4. **Zero-Reload Live Switching in `/feature-flags`:**
-   Because `useFeatureFlagsAdminStore` triggers `featureFlagStore.reload()` after every SQLite override write and `useDocsUiStrategy()` is a reactive `computed`, toggling `ui.unified_docs_view` in `/feature-flags` swaps the strategy instance in-memory — instantaneously updating the sidebar, `/docs` rows, `/docs/:id` toolbar, and `/analyses/:id` back-links without reloading the browser.
+   Because `useFeatureFlagsAdminStore` triggers `featureFlagStore.reload()` after every SQLite override write and `useDocsUiStrategy()` is a reactive `computed`, picking `"separated"` or `"unified"` in `/feature-flags` swaps the strategy instance in-memory — instantaneously updating the sidebar, `/docs` rows, `/docs/:id` toolbar, and `/analyses/:id` back-links without reloading the browser.
 5. **Trivial Unit Testing Without Mocking OFREP:**
    Component and strategy tests instantiate `new SeparatedDocsUiStrategy()`, `new UnifiedDocsUiStrategy()`, or `resolveDocsUiStrategy({ unifiedDocsView, canImportAnalysisJson })` directly as plain TypeScript objects, keeping unit tests fast and deterministic.

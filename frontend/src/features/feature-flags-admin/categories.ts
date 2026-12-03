@@ -29,7 +29,7 @@ const FLAG_CATEGORY_MAP: Record<string, FlagCategoryId> = {
   'rag.linked': 'surfaces',
   'analysis.editor': 'surfaces',
   'ui.disclaimer_banner': 'surfaces',
-  'ui.unified_docs_view': 'surfaces',
+  'ui.docs_strategy': 'surfaces',
   'chunking.enabled': 'pipeline',
   'ingestion.enabled': 'pipeline',
   'graph.view': 'pipeline',

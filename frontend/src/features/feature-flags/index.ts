@@ -5,12 +5,16 @@ export {
   DocsUiStrategyDecorator,
   SeparatedDocsUiStrategy,
   UnifiedDocsUiStrategy,
+  listRegisteredDocsUiStrategies,
+  registerDocsUiStrategy,
   resolveDocsUiStrategy,
   useDocsUiStrategy,
   type AnalysisBackLink,
   type AnalysisBackTargetInput,
+  type BuiltinDocsUiStrategyKey,
   type DocsUiStrategy,
-  type DocsUiVersionId,
+  type DocsUiStrategyFactory,
+  type DocsUiStrategyKey,
   type ResolveDocsUiStrategyOptions,
 } from './docsUiStrategy'
 export {

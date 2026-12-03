@@ -138,7 +138,7 @@ class TestFlagCatalogAndDagValidation:
         "conversion.batch_page_size",
         "ask.max_iterations",
         "integrations.google_drive",
-        "ui.unified_docs_view",
+        "ui.docs_strategy",
     )
 
     def test_canonical_flag_catalog_contents(self) -> None:
@@ -263,9 +263,10 @@ class TestFlagCatalogAndDagValidation:
             FlagPrecondition("rag.pipeline", True),
         )
 
-        assert FLAG_CATALOG["ui.unified_docs_view"].default is True
-        assert FLAG_CATALOG["ui.unified_docs_view"].legacy_env_var == "UNIFIED_DOCS_VIEW_ENABLED"
-        assert FLAG_CATALOG["ui.unified_docs_view"].preconditions == (
+        assert type(FLAG_CATALOG["ui.docs_strategy"].default) is str
+        assert FLAG_CATALOG["ui.docs_strategy"].default == "unified"
+        assert FLAG_CATALOG["ui.docs_strategy"].legacy_env_var == "DOCS_UI_STRATEGY"
+        assert FLAG_CATALOG["ui.docs_strategy"].preconditions == (
             FlagPrecondition("rag.pipeline", True),
         )
 

@@ -32,8 +32,7 @@ describe('DocsLibraryPage', () => {
     const docStore = useDocumentStore()
     const flagStore = useFeatureFlagStore()
     flagStore.loaded = true
-    flagStore.ragPipelineEnabled = true
-    flagStore.unifiedDocsViewEnabled = true
+    flagStore.docsStrategy = 'unified'
 
     docStore.documents = [
       { id: 'doc-1', filename: 'one.pdf', fileSize: 100, createdAt: '2026-12-01T10:00:00Z' },
@@ -56,12 +55,11 @@ describe('DocsLibraryPage', () => {
     expect(router.currentRoute.value.fullPath).toBe('/docs/doc-1')
   })
 
-  it('restores per-row analysis launch icons when unifiedDocsView is disabled', async () => {
+  it('restores per-row analysis launch icons when docsStrategy is separated', async () => {
     const docStore = useDocumentStore()
     const flagStore = useFeatureFlagStore()
     flagStore.loaded = true
-    flagStore.ragPipelineEnabled = true
-    flagStore.unifiedDocsViewEnabled = false
+    flagStore.docsStrategy = 'separated'
 
     docStore.documents = [
       { id: 'doc-1', filename: 'one.pdf', fileSize: 100, createdAt: '2026-12-01T10:00:00Z' },

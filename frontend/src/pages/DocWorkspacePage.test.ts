@@ -32,8 +32,7 @@ describe('DocWorkspacePage', () => {
     vi.restoreAllMocks()
     const flagStore = useFeatureFlagStore()
     flagStore.loaded = true
-    flagStore.ragPipelineEnabled = true
-    flagStore.unifiedDocsViewEnabled = true
+    flagStore.docsStrategy = 'unified'
     vi.spyOn(documentApi, 'fetchDocument').mockResolvedValue({
       id: 'doc-1',
       filename: 'paper.pdf',
@@ -130,9 +129,9 @@ describe('DocWorkspacePage', () => {
     expect(router.currentRoute.value.fullPath).toBe('/analyses/an-old')
   })
 
-  it('hides unified workspace analysis toolbar when unifiedDocsView is disabled', async () => {
+  it('hides unified workspace analysis toolbar when docsStrategy is separated', async () => {
     const flagStore = useFeatureFlagStore()
-    flagStore.unifiedDocsViewEnabled = false
+    flagStore.docsStrategy = 'separated'
     vi.spyOn(analysisApi, 'fetchDocumentAnalysisSummaries').mockResolvedValue([])
 
     const router = buildRouter()

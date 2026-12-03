@@ -3,7 +3,8 @@ import type { RouteLocationRaw } from 'vue-router'
 import { ROUTES } from '@/shared/routing/names'
 import { useFeatureFlagStore } from './store'
 
-export type DocsUiVersionId = 'separated-0.7.3' | 'unified-0.7.4'
+export type BuiltinDocsUiStrategyKey = 'separated' | 'unified'
+export type DocsUiStrategyKey = BuiltinDocsUiStrategyKey | (string & {})
 
 export interface AnalysisBackLink {
   to: RouteLocationRaw
@@ -21,7 +22,7 @@ export interface AnalysisBackTargetInput {
  * UI generations so Vue components never branch on raw feature-flag keys.
  */
 export interface DocsUiStrategy {
-  readonly id: DocsUiVersionId
+  readonly id: DocsUiStrategyKey
   readonly showSidebarAnalysesTab: boolean
   readonly showLibraryRowAnalysisActions: boolean
   readonly showLibraryRowImportAction: boolean
@@ -31,11 +32,12 @@ export interface DocsUiStrategy {
 }
 
 /**
- * Baseline 0.7.3 strategy: separate `Documents` and `Analyses` sidebar tabs,
- * inline analysis launch/import actions on `/docs` rows, minimal `/docs/:id` header.
+ * Baseline 0.7.3 strategy (`"separated"`): separate `Documents` and `Analyses`
+ * sidebar tabs, inline analysis launch/import actions on `/docs` rows, and
+ * minimal `/docs/:id` header.
  */
 export class SeparatedDocsUiStrategy implements DocsUiStrategy {
-  readonly id: DocsUiVersionId = 'separated-0.7.3'
+  readonly id: DocsUiStrategyKey = 'separated'
   readonly showSidebarAnalysesTab: boolean = true
   readonly showLibraryRowAnalysisActions: boolean = true
   readonly showLibraryRowImportAction: boolean = true
@@ -51,16 +53,17 @@ export class SeparatedDocsUiStrategy implements DocsUiStrategy {
 }
 
 /**
- * 0.7.4 Unified strategy: inherits baseline defaults from `SeparatedDocsUiStrategy`
- * and overrides only the delta that consolidates analyses into `/docs/:id`.
+ * 0.7.4 Unified strategy (`"unified"`): inherits baseline defaults from
+ * `SeparatedDocsUiStrategy` and overrides only the delta that consolidates
+ * analyses into `/docs/:id`.
  */
 export class UnifiedDocsUiStrategy extends SeparatedDocsUiStrategy {
-  override readonly id: DocsUiVersionId = 'unified-0.7.4'
-  override readonly showSidebarAnalysesTab = false
-  override readonly showLibraryRowAnalysisActions = false
-  override readonly showLibraryRowImportAction = false
-  override readonly showWorkspaceAnalysisToolbar = true
-  override readonly showWorkspaceImportAction = true
+  override readonly id: DocsUiStrategyKey = 'unified'
+  override readonly showSidebarAnalysesTab: boolean = false
+  override readonly showLibraryRowAnalysisActions: boolean = false
+  override readonly showLibraryRowImportAction: boolean = false
+  override readonly showWorkspaceAnalysisToolbar: boolean = true
+  override readonly showWorkspaceImportAction: boolean = true
 
   override resolveAnalysisBackLink(analysis: AnalysisBackTargetInput): AnalysisBackLink {
     return {
@@ -78,7 +81,7 @@ export class UnifiedDocsUiStrategy extends SeparatedDocsUiStrategy {
 export abstract class DocsUiStrategyDecorator implements DocsUiStrategy {
   constructor(protected readonly inner: DocsUiStrategy) {}
 
-  get id(): DocsUiVersionId {
+  get id(): DocsUiStrategyKey {
     return this.inner.id
   }
 
@@ -128,15 +131,43 @@ export class CapabilityDocsUiDecorator extends DocsUiStrategyDecorator {
   }
 }
 
+export type DocsUiStrategyFactory = () => DocsUiStrategy
+
+const strategyRegistry = new Map<string, DocsUiStrategyFactory>([
+  ['separated', () => new SeparatedDocsUiStrategy()],
+  ['unified', () => new UnifiedDocsUiStrategy()],
+])
+
+/**
+ * Register a new UI strategy variant (e.g. `'compact'`, `'v0.8'`) so OpenFeature
+ * `ui.docs_strategy` can select it without modifying existing strategies or Vue pages.
+ */
+export function registerDocsUiStrategy(
+  key: DocsUiStrategyKey,
+  factory: DocsUiStrategyFactory,
+): () => void {
+  const normalized = key.trim()
+  if (!normalized) {
+    throw new Error('DocsUiStrategy key must not be empty')
+  }
+  strategyRegistry.set(normalized, factory)
+  return () => {
+    strategyRegistry.delete(normalized)
+  }
+}
+
+export function listRegisteredDocsUiStrategies(): string[] {
+  return [...strategyRegistry.keys()]
+}
+
 export interface ResolveDocsUiStrategyOptions {
-  unifiedDocsView: boolean
+  strategyKey: DocsUiStrategyKey
   canImportAnalysisJson?: boolean
 }
 
 export function resolveDocsUiStrategy(options: ResolveDocsUiStrategyOptions): DocsUiStrategy {
-  const base: DocsUiStrategy = options.unifiedDocsView
-    ? new UnifiedDocsUiStrategy()
-    : new SeparatedDocsUiStrategy()
+  const factory = strategyRegistry.get(options.strategyKey.trim())
+  const base: DocsUiStrategy = factory ? factory() : new UnifiedDocsUiStrategy()
 
   return new CapabilityDocsUiDecorator(base, {
     canImportAnalysisJson: options.canImportAnalysisJson ?? true,
@@ -144,14 +175,15 @@ export function resolveDocsUiStrategy(options: ResolveDocsUiStrategyOptions): Do
 }
 
 /**
- * Reactive composable returning the active `DocsUiStrategy` for the current
- * tenant/user OpenFeature evaluation context.
+ * Reactive composable returning the active `DocsUiStrategy` selected by OpenFeature
+ * `ui.docs_strategy` (`useFeatureFlagStore().docsStrategy`) and decorated with
+ * tenant capability rules.
  */
 export function useDocsUiStrategy(): ComputedRef<DocsUiStrategy> {
   const flagStore = useFeatureFlagStore()
   return computed(() =>
     resolveDocsUiStrategy({
-      unifiedDocsView: flagStore.isEnabled('unifiedDocsView'),
+      strategyKey: flagStore.docsStrategy,
       canImportAnalysisJson: flagStore.loaded ? flagStore.isEnabled('analysisJsonImport') : true,
     }),
   )

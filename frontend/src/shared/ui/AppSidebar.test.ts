@@ -30,7 +30,7 @@ describe('AppSidebar', () => {
     appLocale.value = 'en'
   })
 
-  it('switches between separated 0.7.3 tabs (Google Drive below Analyses) and unified 0.7.4 tabs via unifiedDocsView', async () => {
+  it('switches between separated 0.7.3 tabs (Google Drive below Analyses) and unified 0.7.4 tabs via docsStrategy', async () => {
     const authStore = useAuthStore()
     authStore.principal = { userId: 'alice', orgId: 'org-alpha', roles: ['admin'] }
 
@@ -38,7 +38,7 @@ describe('AppSidebar', () => {
     flagStore.loaded = true
     flagStore.ragPipelineEnabled = true
     flagStore.googleDriveEnabled = true
-    flagStore.unifiedDocsViewEnabled = true
+    flagStore.docsStrategy = 'unified'
 
     const router = buildRouter()
     await router.push('/docs')
@@ -52,7 +52,7 @@ describe('AppSidebar', () => {
     expect(keysUnified).not.toContain('nav-analyses')
     expect(keysUnified.indexOf('nav-docs')).toBeLessThan(keysUnified.indexOf('nav-google-drive'))
 
-    flagStore.unifiedDocsViewEnabled = false
+    flagStore.docsStrategy = 'separated'
     await wrapper.vm.$nextTick()
 
     const keysSeparated = wrapper

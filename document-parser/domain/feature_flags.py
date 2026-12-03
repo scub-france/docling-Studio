@@ -86,6 +86,8 @@ class FlagResolution:
     metadata: Mapping[str, FlagValue] = field(default_factory=dict)
 
 
+DOCS_UI_STRATEGIES: tuple[str, ...] = ("unified", "separated")
+
 FLAG_CATALOG: dict[str, FlagSpec] = {
     "studio.mode": FlagSpec(
         key="studio.mode",
@@ -250,14 +252,12 @@ FLAG_CATALOG: dict[str, FlagSpec] = {
         required_capability="google_drive",
         legacy_env_var="GOOGLE_DRIVE_ENABLED",
     ),
-    "ui.unified_docs_view": FlagSpec(
-        key="ui.unified_docs_view",
-        default=True,
-        description=(
-            "Unify Analyses inside the Document viewer and hide the separate Analyses sidebar tab."
-        ),
+    "ui.docs_strategy": FlagSpec(
+        key="ui.docs_strategy",
+        default="unified",
+        description=("Active Documents/Analyses UI layout strategy ('unified' or 'separated')."),
         preconditions=(FlagPrecondition("rag.pipeline", True),),
-        legacy_env_var="UNIFIED_DOCS_VIEW_ENABLED",
+        legacy_env_var="DOCS_UI_STRATEGY",
     ),
 }
 
@@ -350,6 +350,7 @@ class FlagValueConstraints:
 
 _FLAG_CONSTRAINTS: dict[str, FlagValueConstraints] = {
     "conversion.default_table_mode": FlagValueConstraints(allowed_values=("accurate", "fast")),
+    "ui.docs_strategy": FlagValueConstraints(allowed_values=DOCS_UI_STRATEGIES),
     "ask.max_iterations": FlagValueConstraints(
         min_value=MAX_ITERATIONS_MIN,
         max_value=MAX_ITERATIONS_MAX,

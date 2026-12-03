@@ -45,7 +45,6 @@ export const OPENFEATURE_FLAG_KEYS = {
   adminConfigWrite: 'admin.config_write',
   disclaimer: 'ui.disclaimer_banner',
   googleDrive: 'integrations.google_drive',
-  unifiedDocsView: 'ui.unified_docs_view',
 } as const
 
 export type OpenFeatureFlagKey = (typeof OPENFEATURE_FLAG_KEYS)[keyof typeof OPENFEATURE_FLAG_KEYS]
@@ -58,6 +57,7 @@ export const OPENFEATURE_QUOTA_KEYS = {
   defaultTableMode: 'conversion.default_table_mode',
   batchPageSize: 'conversion.batch_page_size',
   askMaxIterations: 'ask.max_iterations',
+  docsStrategy: 'ui.docs_strategy',
 } as const
 
 export type OpenFeatureQuotaKey =

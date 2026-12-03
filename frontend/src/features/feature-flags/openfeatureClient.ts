@@ -40,6 +40,7 @@ export interface OpenFeatureQuotaValueMap {
   defaultTableMode: DefaultTableMode
   batchPageSize: number
   askMaxIterations: number
+  docsStrategy: string
 }
 
 export interface OpenFeatureFlagResolution {
@@ -93,7 +94,6 @@ const CATALOG_DEFAULT_VALUES: Record<OpenFeatureFlagKeyName, boolean> = {
   adminConfigWrite: true,
   disclaimer: false,
   googleDrive: false,
-  unifiedDocsView: true,
 }
 
 const CATALOG_DEFAULT_QUOTAS: OpenFeatureQuotaValueMap = {
@@ -104,6 +104,7 @@ const CATALOG_DEFAULT_QUOTAS: OpenFeatureQuotaValueMap = {
   defaultTableMode: 'accurate',
   batchPageSize: 0,
   askMaxIterations: 5,
+  docsStrategy: 'unified',
 }
 
 const NUMERIC_QUOTA_NAMES = [
@@ -323,6 +324,28 @@ export function readOpenFeatureSnapshot(
     quotas.defaultTableMode = {
       key: quotaKey,
       value: normalizedMode,
+      reason,
+      ...(details.variant ? { variant: details.variant } : {}),
+      ...(blockedBy ? { blockedBy } : {}),
+      inPayload,
+    }
+  }
+
+  {
+    const quotaKey = OPENFEATURE_QUOTA_KEYS.docsStrategy
+    const defaultValue = fallbackQuotas.docsStrategy ?? CATALOG_DEFAULT_QUOTAS.docsStrategy
+    const inPayload = Object.prototype.hasOwnProperty.call(rawCache, quotaKey)
+    const details = client.getStringDetails(quotaKey, defaultValue)
+    const blockedBy = extractBlockedBy(details.flagMetadata)
+    const reason = inPayload ? (details.reason ?? 'STATIC') : 'DEFAULT'
+    const normalizedStrategy =
+      typeof details.value === 'string' && details.value.trim().length > 0
+        ? details.value.trim()
+        : defaultValue
+
+    quotas.docsStrategy = {
+      key: quotaKey,
+      value: normalizedStrategy,
       reason,
       ...(details.variant ? { variant: details.variant } : {}),
       ...(blockedBy ? { blockedBy } : {}),

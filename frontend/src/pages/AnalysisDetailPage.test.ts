@@ -170,16 +170,15 @@ describe('AnalysisDetailPage analysis editor flag', () => {
     wrapper.unmount()
   })
 
-  it('adapts back-link between Analyses library (0.7.3) and Document view (0.7.4) via DocsUiStrategy', async () => {
+  it('adapts back-link between Analyses library (separated) and Document view (unified) via DocsUiStrategy', async () => {
     const flags = useFeatureFlagStore()
     flags.loaded = true
-    flags.ragPipelineEnabled = true
-    flags.unifiedDocsViewEnabled = true
+    flags.docsStrategy = 'unified'
 
     const wrapper = await render()
     expect(wrapper.get('[data-e2e="analysis-back-link"]').text()).toContain('fixture.pdf')
 
-    flags.unifiedDocsViewEnabled = false
+    flags.docsStrategy = 'separated'
     await flushPromises()
     expect(wrapper.get('[data-e2e="analysis-back-link"]').text()).toContain('Analyses')
     wrapper.unmount()
