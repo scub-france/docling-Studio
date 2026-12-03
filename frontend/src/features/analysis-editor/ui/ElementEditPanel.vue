@@ -1,43 +1,69 @@
 <template>
-  <section class="edit-panel">
-    <div v-if="!element" class="empty">{{ t('analysisEditor.selectElement') }}</div>
-    <template v-else>
-      <div class="panel-heading">
-        <span class="eyebrow">{{ element.type }}</span>
-        <span class="ref">{{ element.selfRef }}</span>
-      </div>
-      <label v-if="element.editable" class="field">
-        <span>{{ t('analysisEditor.text') }}</span>
-        <textarea v-model="draft" data-e2e="analysis-editor-text" rows="8" @input="commitText" />
-      </label>
-      <button
-        v-if="element.supportedOperations.includes('deleteElement')"
-        type="button"
-        class="delete-button"
-        data-e2e="analysis-editor-delete"
-        @click="emit('deleteElement')"
-      >
-        {{ t('analysisEditor.deleteElement') }}
-      </button>
-      <label v-if="element.supportedOperations.includes('setHeadingLevel')" class="field">
-        <span>{{ t('analysisEditor.headingLevel') }}</span>
-        <select
-          data-e2e="analysis-editor-heading-level"
-          :value="element.headingLevel ?? 1"
-          @change="changeLevel"
+  <section class="edit-panel" :class="{ 'edit-panel--closed': !open }" data-e2e="editor-edit-panel">
+    <button
+      type="button"
+      class="drawer-toggle edit-panel-toggle"
+      :aria-expanded="open"
+      :aria-label="t('parse.propertiesTitle')"
+      :title="t('parse.propertiesTitle')"
+      data-e2e="editor-properties-toggle"
+      @click="emit('toggle')"
+    >
+      {{ open ? '›' : '‹' }}
+    </button>
+    <button
+      v-if="!open"
+      type="button"
+      class="collapsed-rail-label"
+      tabindex="-1"
+      aria-hidden="true"
+      @click="emit('toggle')"
+    >
+      {{ t('parse.propertiesTitle') }}
+    </button>
+    <div v-show="open" class="edit-panel-body" data-e2e="editor-edit-panel-body">
+      <div v-if="!element" class="empty">{{ t('analysisEditor.selectElement') }}</div>
+      <template v-else>
+        <div class="panel-heading">
+          <span class="eyebrow">{{ element.type }}</span>
+          <span class="ref">{{ element.selfRef }}</span>
+        </div>
+        <label v-if="element.editable" class="field">
+          <span>{{ t('analysisEditor.text') }}</span>
+          <textarea v-model="draft" data-e2e="analysis-editor-text" rows="8" @input="commitText" />
+        </label>
+        <button
+          v-if="element.supportedOperations.includes('deleteElement')"
+          type="button"
+          class="delete-button"
+          data-e2e="analysis-editor-delete"
+          @click="emit('deleteElement')"
         >
-          <option value="-1">{{ t('analysisEditor.bodyText') }}</option>
-          <option value="0">{{ t('analysisEditor.titleText') }}</option>
-          <option v-for="level in 6" :key="level" :value="level">{{ level }}</option>
-        </select>
-      </label>
-      <p v-if="!element.editable" class="muted">{{ element.nonEditableReason }}</p>
-      <div v-if="element.provenance.length" class="provenance">
-        <span v-for="source in element.provenance" :key="`${source.page}-${source.bbox.join(',')}`">
-          p{{ source.page }}: {{ source.bbox.map((value) => Math.round(value)).join(', ') }}
-        </span>
-      </div>
-    </template>
+          {{ t('analysisEditor.deleteElement') }}
+        </button>
+        <label v-if="element.supportedOperations.includes('setHeadingLevel')" class="field">
+          <span>{{ t('analysisEditor.headingLevel') }}</span>
+          <select
+            data-e2e="analysis-editor-heading-level"
+            :value="element.headingLevel ?? 1"
+            @change="changeLevel"
+          >
+            <option value="-1">{{ t('analysisEditor.bodyText') }}</option>
+            <option value="0">{{ t('analysisEditor.titleText') }}</option>
+            <option v-for="level in 6" :key="level" :value="level">{{ level }}</option>
+          </select>
+        </label>
+        <p v-if="!element.editable" class="muted">{{ element.nonEditableReason }}</p>
+        <div v-if="element.provenance.length" class="provenance">
+          <span
+            v-for="source in element.provenance"
+            :key="`${source.page}-${source.bbox.join(',')}`"
+          >
+            p{{ source.page }}: {{ source.bbox.map((value) => Math.round(value)).join(', ') }}
+          </span>
+        </div>
+      </template>
+    </div>
   </section>
 </template>
 
@@ -46,12 +72,15 @@ import { ref, watch } from 'vue'
 import type { EditorElement } from '../types'
 import { useI18n } from '../../../shared/i18n'
 
-const props = defineProps<{ element: EditorElement | null }>()
+const props = withDefaults(defineProps<{ element: EditorElement | null; open?: boolean }>(), {
+  open: true,
+})
 const { t } = useI18n()
 const emit = defineEmits<{
   replaceText: [text: string]
   headingLevel: [level: number]
   deleteElement: []
+  toggle: []
 }>()
 const draft = ref('')
 watch(
@@ -72,9 +101,62 @@ function changeLevel(event: Event): void {
 
 <style scoped>
 .edit-panel {
+  display: flex;
+  flex-direction: column;
   height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.edit-panel--closed {
+  align-items: center;
+}
+.drawer-toggle {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  margin: 10px 10px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: 16px;
+}
+.drawer-toggle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.edit-panel--closed .drawer-toggle {
+  margin: 10px 0 4px;
+}
+.collapsed-rail-label {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  align-self: center;
+  margin-top: 10px;
+  padding: 6px 2px;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: color var(--transition);
+}
+.collapsed-rail-label:hover {
+  color: var(--accent);
+}
+.edit-panel-body {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
-  padding: 16px;
+  padding: 6px 16px 16px;
 }
 .empty,
 .muted {
