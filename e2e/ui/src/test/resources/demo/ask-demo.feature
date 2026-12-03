@@ -87,6 +87,8 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
     # why the marks are split — assemble.py can place a scroll between them.
     * driver uiBaseUrl + '/docs/' + docId
     * waitFor('[data-e2e=parse-tab]')
+    * click('[data-e2e=structure-drawer-toggle]')
+    * click('[data-e2e=properties-drawer-toggle]')
     * waitFor('[data-e2e=tree-rail]')
     * waitFor('[data-e2e=preview-with-overlay]')
     * mark(0)

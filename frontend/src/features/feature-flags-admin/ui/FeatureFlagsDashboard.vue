@@ -204,6 +204,30 @@
           </button>
         </div>
 
+        <button
+          v-if="groupedFlags.length > 0"
+          type="button"
+          class="secondary-btn toggle-all-btn"
+          data-e2e="flag-groups-toggle-all"
+          @click="accordion.toggleAll()"
+        >
+          <svg
+            aria-hidden="true"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="m7 15 5 5 5-5" />
+            <path d="m7 9 5-5 5 5" />
+          </svg>
+          {{ accordion.allClosed.value ? t('flagAdmin.expandAll') : t('flagAdmin.collapseAll') }}
+        </button>
+
         <div
           v-if="!store.view.readOnly && store.activeScopeOverrideCount > 0"
           class="reset-controls"
@@ -253,13 +277,46 @@
           v-for="group in groupedFlags"
           :key="group.id"
           class="flag-group"
+          :class="{ 'flag-group--collapsed': !isGroupOpen(group.id) }"
           :data-e2e="`flag-group-${group.id}`"
         >
-          <header class="group-header">
-            <h2 class="group-title">{{ t(group.titleKey) }}</h2>
-            <span class="group-count">{{ group.flags.length }}</span>
-          </header>
-          <div class="group-body">
+          <h2 class="group-heading">
+            <button
+              type="button"
+              class="group-header"
+              :aria-expanded="isGroupOpen(group.id)"
+              :aria-controls="`flag-group-body-${group.id}`"
+              :data-e2e="`flag-group-toggle-${group.id}`"
+              @click="accordion.toggle(group.id)"
+            >
+              <span class="group-title">{{ t(group.titleKey) }}</span>
+              <span v-if="!isGroupOpen(group.id) && groupSummary(group)" class="group-summary">
+                {{ groupSummary(group) }}
+              </span>
+              <span class="group-count">{{ group.flags.length }}</span>
+              <svg
+                class="group-chevron"
+                :class="{ open: isGroupOpen(group.id) }"
+                aria-hidden="true"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </button>
+          </h2>
+          <div
+            v-show="isGroupOpen(group.id)"
+            :id="`flag-group-body-${group.id}`"
+            class="group-body"
+            :data-e2e="`flag-group-body-${group.id}`"
+          >
             <FeatureFlagRow
               v-for="entry in group.flags"
               :key="entry.key"
@@ -281,9 +338,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from '@/shared/i18n'
-import { groupFlagsByCategory, isFlagBlocked } from '../categories'
+import { STORAGE_KEYS } from '@/shared/storage/keys'
+import { createAccordion } from '@/shared/ui'
+import { groupFlagsByCategory, isFlagBlocked, type FlagCategoryGroup } from '../categories'
 import { useFeatureFlagsAdminStore } from '../store'
-import type { FlagOverrideScope, FlagValueScalar } from '../types'
+import type { FlagCategoryId, FlagOverrideScope, FlagValueScalar } from '../types'
 import FeatureFlagRow from './FeatureFlagRow.vue'
 
 type FilterId = 'all' | 'overridden' | 'blocked' | 'boolean' | 'quotas'
@@ -350,6 +409,39 @@ const filteredFlags = computed(() => {
 })
 
 const groupedFlags = computed(() => groupFlagsByCategory(filteredFlags.value))
+
+const accordion = createAccordion({
+  storageKey: STORAGE_KEYS.featureFlagsCollapsed,
+})
+
+watch(
+  groupedFlags,
+  (nextGroups, prevGroups = []) => {
+    const nextIds = new Set(nextGroups.map((g) => g.id))
+    for (const prev of prevGroups) {
+      if (!nextIds.has(prev.id)) accordion.unregister(prev.id)
+    }
+    for (const group of nextGroups) {
+      accordion.register(group.id)
+    }
+  },
+  { immediate: true },
+)
+
+function isGroupOpen(id: FlagCategoryId): boolean {
+  return accordion.isOpen(id)
+}
+
+function groupSummary(group: FlagCategoryGroup): string {
+  const overridden = group.flags.filter((f) => f.scopeOverrideValue !== null).length
+  const blocked = group.flags.filter(isFlagBlocked).length
+  const parts: string[] = []
+  if (overridden === 1) parts.push(t('flagAdmin.groupOverriddenOne'))
+  else if (overridden > 1) parts.push(t('flagAdmin.groupOverriddenMany', { n: overridden }))
+  if (blocked === 1) parts.push(t('flagAdmin.groupBlockedOne'))
+  else if (blocked > 1) parts.push(t('flagAdmin.groupBlockedMany', { n: blocked }))
+  return parts.join(' \u00b7 ')
+}
 
 async function switchScope(scope: FlagOverrideScope): Promise<void> {
   if (scope === selectedScope.value) return
@@ -722,6 +814,12 @@ onMounted(() => {
   background: var(--accent-muted);
 }
 
+.toggle-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .reset-controls {
   display: inline-flex;
   align-items: center;
@@ -801,30 +899,81 @@ onMounted(() => {
   overflow: hidden;
 }
 
+.group-heading {
+  margin: 0;
+}
+
 .group-header {
+  width: 100%;
+  min-height: 44px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
+  gap: 12px;
+  padding: 10px 16px;
   background: var(--bg-elevated);
-  border-bottom: 1px solid var(--border);
+  border: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+
+.group-header:hover {
+  background: var(--bg-hover);
+}
+
+.group-header:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .group-title {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
 }
 
+.group-summary {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .group-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
   font-family: 'IBM Plex Mono', monospace;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.group-chevron {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  transition: transform var(--transition);
+}
+
+.group-chevron.open {
+  transform: rotate(90deg);
 }
 
 .group-body {
   display: flex;
   flex-direction: column;
+  border-top: 1px solid var(--border);
 }
 </style>

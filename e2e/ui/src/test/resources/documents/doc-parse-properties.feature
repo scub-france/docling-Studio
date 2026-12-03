@@ -25,9 +25,11 @@ Feature: UI — Parse view Properties panel (#265)
     Then status 200
     And match response.status == 'COMPLETED'
 
-    # Parse view is the default mode.
+    # Parse view is the default mode; Structure and Properties drawers start folded.
     * driver uiBaseUrl + '/docs/' + docId
     * waitFor('[data-e2e=parse-tab]')
+    * click('[data-e2e=structure-drawer-toggle]')
+    * click('[data-e2e=properties-drawer-toggle]')
     * waitFor('[data-e2e=element-properties]')
 
     # Empty state visible before any selection.

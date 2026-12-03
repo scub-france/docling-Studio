@@ -117,6 +117,17 @@ describe('FeatureFlagsDashboard', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     appLocale.value = 'en'
+    const store = new Map<string, string>()
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+        clear: () => store.clear(),
+      },
+    })
     vi.clearAllMocks()
   })
 
@@ -190,5 +201,36 @@ describe('FeatureFlagsDashboard', () => {
       orgId: 'org-alpha',
       userId: '',
     })
+  })
+
+  it('folds and unfolds individual categories and supports Collapse all / Expand all', async () => {
+    vi.mocked(fetchFeatureFlagsAdmin).mockResolvedValueOnce(sampleView())
+
+    const wrapper = mount(FeatureFlagsDashboard)
+    await flushPromises()
+
+    const surfacesToggle = wrapper.find('[data-e2e="flag-group-toggle-surfaces"]')
+    const surfacesBody = wrapper.find('[data-e2e="flag-group-body-surfaces"]')
+    expect(surfacesToggle.attributes('aria-expanded')).toBe('true')
+    expect(surfacesBody.attributes('style') ?? '').not.toContain('display: none')
+
+    await surfacesToggle.trigger('click')
+    expect(surfacesToggle.attributes('aria-expanded')).toBe('false')
+    expect(surfacesToggle.text()).toContain('1 overridden · 1 blocked')
+    expect(surfacesBody.attributes('style')).toContain('display: none')
+
+    const toggleAll = wrapper.find('[data-e2e="flag-groups-toggle-all"]')
+    expect(toggleAll.text()).toContain('Collapse all')
+    await toggleAll.trigger('click')
+    expect(wrapper.find('[data-e2e="flag-group-toggle-quotas"]').attributes('aria-expanded')).toBe(
+      'false',
+    )
+    expect(toggleAll.text()).toContain('Expand all')
+
+    await toggleAll.trigger('click')
+    expect(surfacesToggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.find('[data-e2e="flag-group-toggle-quotas"]').attributes('aria-expanded')).toBe(
+      'true',
+    )
   })
 })

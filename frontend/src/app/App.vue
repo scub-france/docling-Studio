@@ -35,7 +35,7 @@
     </div>
 
     <div class="app-body">
-      <AppSidebar :open="sidebarOpen" />
+      <AppSidebar v-model:open="sidebarOpen" />
       <main class="main">
         <AppBreadcrumb :crumbs="breadcrumbStore.crumbs" />
         <RouterView />
@@ -67,7 +67,7 @@ const route = useRoute()
 const router = useRouter()
 const isDev = import.meta.env.DEV
 
-const sidebarOpen = ref(true)
+const sidebarOpen = ref(typeof window !== 'undefined' ? window.innerWidth > 768 : true)
 const disclaimerEnabled = useFeatureFlag('disclaimer')
 const disclaimerDismissed = ref(false)
 const showDisclaimer = computed(() => disclaimerEnabled.value && !disclaimerDismissed.value)
@@ -339,6 +339,7 @@ body {
 }
 
 .app-body {
+  position: relative;
   flex: 1;
   display: flex;
   overflow: hidden;
