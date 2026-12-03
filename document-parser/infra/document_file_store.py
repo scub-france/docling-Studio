@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 from pathlib import Path
+from typing import BinaryIO
 
 logger = logging.getLogger(__name__)
 
@@ -21,13 +23,17 @@ class LocalDocumentFileStore:
     def __init__(self, upload_dir: str) -> None:
         self._upload_dir = upload_dir
 
-    def save(self, file_name: str, content: bytes) -> str:
-        # Fixed-size chunks keep the write's peak memory low on large uploads.
+    def save(self, file_name: str, content: BinaryIO) -> str:
         file_path = os.path.join(self._upload_dir, file_name)
         os.makedirs(self._upload_dir, exist_ok=True)
-        with open(file_path, "wb") as f:
-            for offset in range(0, len(content), _WRITE_CHUNK_SIZE):
-                f.write(content[offset : offset + _WRITE_CHUNK_SIZE])
+        try:
+            # Fixed-size chunks: the upload is never whole in memory.
+            with open(file_path, "wb") as f:
+                shutil.copyfileobj(content, f, _WRITE_CHUNK_SIZE)
+        except BaseException:
+            # No document will ever point at a half-written file.
+            Path(file_path).unlink(missing_ok=True)
+            raise
         return os.path.abspath(file_path)
 
     def discard(self, storage_path: str) -> None:

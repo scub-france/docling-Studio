@@ -9,10 +9,10 @@ target.
 Resolution policy:
 
   - `kind = opensearch` → resolves to an `OpenSearchStore` from the
-    OpenSearch pool. The pool key is `(url, username)`, where
+    OpenSearch pool. The pool key is `(url, username, password)`, where
     `username` may be None for anonymous clusters.
   - `kind = neo4j` → resolves to a `Neo4jDriver` from the Neo4j pool.
-    The pool key is `(uri, user)`.
+    The pool key is `(uri, user, password)`.
   - `connection_uri` / `connection_username` on the store entity win.
     When unset, env-var fallbacks (`OPENSEARCH_URL`, `NEO4J_URI`,
     `NEO4J_USER`, `NEO4J_PASSWORD`) supply the values — this keeps

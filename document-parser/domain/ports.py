@@ -7,7 +7,7 @@ Infrastructure adapters (local Docling, Docling Serve, etc.) implement these.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -145,9 +145,10 @@ class DocumentFileStore(Protocol):
     on the filesystem: callers decide which calls leave the event loop.
     """
 
-    def save(self, file_name: str, content: bytes) -> str:
-        """Write `content` as `file_name` in the upload directory, creating the
-        directory if needed, and return the absolute path it was stored at."""
+    def save(self, file_name: str, content: BinaryIO) -> str:
+        """Copy `content`, from its current position, as `file_name` in the
+        upload directory, creating the directory if needed, and return the
+        absolute path it was stored at. Leaves no file behind on failure."""
         ...
 
     def discard(self, storage_path: str) -> None:
@@ -567,7 +568,7 @@ class VectorStore(Protocol):
 
 
 class VectorStorePool(Protocol):
-    """Per-connection cache of vector store clients, keyed by `(url, username)` (#279)."""
+    """Per-connection cache of vector store clients, one per `(url, username, password)` (#279)."""
 
     async def get(
         self,
@@ -580,7 +581,7 @@ class VectorStorePool(Protocol):
 
 
 class GraphDriverPool(Protocol):
-    """Per-connection cache of graph store drivers, keyed by `(uri, user)` (#279).
+    """Per-connection cache of graph store drivers, one per `(uri, user, password)` (#279).
 
     The driver stays opaque to services: it is handed straight to an injected
     `GraphWriter` factory.
@@ -738,9 +739,9 @@ class PdfInspector(Protocol):
         """Number of pages. Raises when the file is not a readable PDF."""
         ...
 
-    def count_pages_in_bytes(self, content: bytes) -> int | None:
-        """Number of pages of an uploaded PDF still in memory, or None when
-        it cannot be read (damaged, locked, no PDF tool). Never raises."""
+    def count_uploaded_pages(self, storage_path: str) -> int | None:
+        """Number of pages of a PDF just uploaded, or None when it cannot be
+        read (damaged, locked, no PDF tool). Never raises."""
         ...
 
 

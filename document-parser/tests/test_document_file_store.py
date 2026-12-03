@@ -6,6 +6,7 @@ and only a file inside the upload directory may ever be removed.
 
 from __future__ import annotations
 
+import io
 import logging
 import os
 from unittest.mock import patch
@@ -31,7 +32,7 @@ class TestSave:
         uploads = tmp_path / "uploads"  # not created yet: `save` makes it
         content = b"%PDF-1.4 " + os.urandom(200 * 1024)  # several write chunks
 
-        stored = LocalDocumentFileStore(str(uploads)).save("abc.pdf", content)
+        stored = LocalDocumentFileStore(str(uploads)).save("abc.pdf", io.BytesIO(content))
 
         assert stored == os.path.abspath(uploads / "abc.pdf")
         with open(stored, "rb") as f:
@@ -40,9 +41,22 @@ class TestSave:
     def test_a_relative_upload_dir_still_gives_an_absolute_path(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
 
-        stored = LocalDocumentFileStore("uploads").save("abc.pdf", b"%PDF")
+        stored = LocalDocumentFileStore("uploads").save("abc.pdf", io.BytesIO(b"%PDF"))
 
         assert stored == str(tmp_path / "uploads" / "abc.pdf")
+
+    def test_a_failed_copy_leaves_no_file(self, tmp_path):
+        class Broken(io.BytesIO):
+            def read(self, size=-1):
+                data = super().read(4)
+                if not data:
+                    raise OSError("disk full")
+                return data
+
+        with pytest.raises(OSError, match="disk full"):
+            LocalDocumentFileStore(str(tmp_path)).save("abc.pdf", Broken(b"%PDF-1.4"))
+
+        assert list(tmp_path.iterdir()) == []
 
 
 class TestDiscard:

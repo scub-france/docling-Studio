@@ -18,8 +18,6 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
-_READ_CHUNK_SIZE = 64 * 1024  # 64 KB
-
 
 def _to_store_link_response(link: DocumentStoreLinkView) -> DocStoreLinkResponse:
     return DocStoreLinkResponse(
@@ -55,27 +53,19 @@ async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> Document
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
 
-    # Reject early if Content-Length exceeds limit (before reading body)
-    _max = service.max_file_size
-    _detail = f"File too large (max {service.max_file_size_mb} MB)"
-    if _max > 0 and file.size and file.size > _max:
-        raise HTTPException(status_code=413, detail=_detail)
-
-    # Read in chunks to avoid holding the full upload in a single allocation
-    chunks: list[bytes] = []
-    total = 0
-    while chunk := await file.read(_READ_CHUNK_SIZE):
-        total += len(chunk)
-        if _max > 0 and total > _max:
-            raise HTTPException(status_code=413, detail=_detail)
-        chunks.append(chunk)
-    content = b"".join(chunks)
+    # The form parser has already spooled the body to a temporary file and
+    # counted its bytes: refuse on that size before touching the content.
+    max_size = service.max_file_size
+    if max_size > 0 and file.size and file.size > max_size:
+        raise HTTPException(
+            status_code=413, detail=f"File too large (max {service.max_file_size_mb} MB)"
+        )
 
     try:
         doc = await service.upload(
             filename=file.filename,
             content_type=file.content_type or "application/pdf",
-            file_content=content,
+            content=file.file,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e

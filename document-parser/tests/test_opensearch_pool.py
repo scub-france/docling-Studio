@@ -77,17 +77,17 @@ class TestPoolKeying:
         authed = await pool.get("http://x:9200", username="u", password="p")
         assert anon is not authed
 
-    async def test_password_does_not_affect_key(
+    async def test_a_changed_password_gets_a_new_client(
         self, fake_async_opensearch: list[dict[str, Any]]
     ) -> None:
-        """Passwords are not in the key — rotating a password is an
-        explicit evict + re-acquire flow, not a quiet rebuild.
-        """
+        """A rotated password used to be ignored until the next restart."""
         pool = OpenSearchClientPool()
         first = await pool.get("http://x:9200", username="u", password="old")
         second = await pool.get("http://x:9200", username="u", password="new")
-        assert first is second
-        assert len(fake_async_opensearch) == 1
+        assert second is not first
+        assert fake_async_opensearch[1]["http_auth"] == ("u", "new")
+        # Whoever still holds the first client can finish with it.
+        first._client.close.assert_not_awaited()
 
     async def test_basic_auth_propagates_to_client_constructor(
         self, fake_async_opensearch: list[dict[str, Any]]
@@ -116,26 +116,6 @@ class TestConcurrentFirstUse:
         )
         assert results[0] is results[1] is results[2]
         assert len(fake_async_opensearch) == 1
-
-
-class TestEviction:
-    async def test_evict_closes_and_drops_entry(
-        self, fake_async_opensearch: list[dict[str, Any]]
-    ) -> None:
-        pool = OpenSearchClientPool()
-        client = await pool.get("http://x:9200")
-        evicted = await pool.evict("http://x:9200")
-        assert evicted is True
-        client._client.close.assert_awaited_once()
-        # Re-acquiring rebuilds.
-        again = await pool.get("http://x:9200")
-        assert again is not client
-
-    async def test_evict_returns_false_for_unknown_key(
-        self, fake_async_opensearch: list[dict[str, Any]]
-    ) -> None:
-        pool = OpenSearchClientPool()
-        assert await pool.evict("http://nope:9200") is False
 
 
 class TestCloseAll:

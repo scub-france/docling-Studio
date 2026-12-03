@@ -21,7 +21,7 @@ from services.document_service import DocumentConfig, DocumentService, DocumentS
 def _counting(pages: int | None) -> MagicMock:
     """A `PdfInspector` double whose upload count is `pages`."""
     inspector = MagicMock()
-    inspector.count_pages_in_bytes.return_value = pages
+    inspector.count_uploaded_pages.return_value = pages
     return inspector
 
 
@@ -54,14 +54,14 @@ class TestUploadValidation:
         service = _make_service(max_file_size_mb=1)
         content = b"x" * (1 * 1024 * 1024 + 1)
         with pytest.raises(ValueError, match="File too large"):
-            await service.upload("big.pdf", "application/pdf", content)
+            await service.upload("big.pdf", "application/pdf", io.BytesIO(content))
 
     @pytest.mark.asyncio
     async def test_rejects_non_pdf(self):
         service = _make_service()
         content = b"NOT-A-PDF-FILE"
         with pytest.raises(ValueError, match="not a PDF"):
-            await service.upload("fake.pdf", "application/pdf", content)
+            await service.upload("fake.pdf", "application/pdf", io.BytesIO(content))
 
     @pytest.mark.asyncio
     async def test_rejects_too_many_pages(self, tmp_path):
@@ -71,7 +71,7 @@ class TestUploadValidation:
 
         content = b"%PDF-1.4 fake pdf content"
         with pytest.raises(ValueError, match="Too many pages"):
-            await service.upload("big.pdf", "application/pdf", content)
+            await service.upload("big.pdf", "application/pdf", io.BytesIO(content))
 
         # Verify temp file was cleaned up
         assert len(os.listdir(tmp_path)) == 0
@@ -83,7 +83,7 @@ class TestUploadValidation:
         )
 
         content = b"%PDF-1.4 fake pdf content"
-        doc = await service.upload("ok.pdf", "application/pdf", content)
+        doc = await service.upload("ok.pdf", "application/pdf", io.BytesIO(content))
 
         assert doc.page_count == 15
         service._document_repo.insert.assert_called_once()
@@ -95,7 +95,7 @@ class TestUploadValidation:
         )
 
         content = b"%PDF-1.4 fake pdf content"
-        doc = await service.upload("big.pdf", "application/pdf", content)
+        doc = await service.upload("big.pdf", "application/pdf", io.BytesIO(content))
 
         assert doc.page_count == 100
 
@@ -104,7 +104,7 @@ class TestUploadValidation:
         service = _make_service(upload_dir=str(tmp_path), pdf_inspector=_counting(5))
 
         content = b"%PDF-1.4 fake pdf content"
-        doc = await service.upload("test.pdf", "application/pdf", content)
+        doc = await service.upload("test.pdf", "application/pdf", io.BytesIO(content))
 
         assert doc.filename == "test.pdf"
         assert doc.file_size == len(content)
@@ -115,6 +115,45 @@ class TestUploadValidation:
         assert os.path.exists(doc.storage_path)
         with open(doc.storage_path, "rb") as f:
             assert f.read() == content
+
+
+class _BoundedReads(io.BytesIO):
+    """A file that refuses to be read whole."""
+
+    def read(self, size: int | None = -1) -> bytes:
+        assert size is not None and 0 <= size <= 1024 * 1024, f"unbounded read({size})"
+        return super().read(size)
+
+
+class TestUploadNeverLoadsTheWholeFile:
+    async def test_a_failed_insert_leaves_no_file(self, tmp_path):
+        service = _make_service(upload_dir=str(tmp_path), pdf_inspector=_counting(1))
+        service._document_repo.insert.side_effect = RuntimeError("database is locked")
+
+        with pytest.raises(RuntimeError, match="locked"):
+            await service.upload("a.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4"))
+
+        assert os.listdir(tmp_path) == []
+
+    async def test_copies_the_file_in_bounded_reads(self, tmp_path):
+        service = _make_service(upload_dir=str(tmp_path), pdf_inspector=_counting(1))
+        content = b"%PDF-1.4 " + os.urandom(3 * 1024 * 1024)
+
+        doc = await service.upload("big.pdf", "application/pdf", _BoundedReads(content))
+
+        assert doc.file_size == len(content)
+        with open(doc.storage_path, "rb") as f:
+            assert f.read() == content
+
+    async def test_a_file_at_the_limit_is_accepted(self, tmp_path):
+        service = _make_service(
+            upload_dir=str(tmp_path), max_file_size_mb=1, pdf_inspector=_counting(1)
+        )
+        content = b"%PDF" + b"x" * (1024 * 1024 - 4)
+
+        doc = await service.upload("ok.pdf", "application/pdf", io.BytesIO(content))
+
+        assert doc.file_size == 1024 * 1024
 
 
 def pdf_with_pages(*sizes: tuple[float, float]) -> bytes:
@@ -139,7 +178,9 @@ class TestUploadThroughTheRealInspector:
         service = _make_service(upload_dir=str(tmp_path), pdf_inspector=PdfiumInspector())
 
         doc = await service.upload(
-            "three.pdf", "application/pdf", pdf_with_pages((612, 792), (612, 792), (842, 595))
+            "three.pdf",
+            "application/pdf",
+            io.BytesIO(pdf_with_pages((612, 792), (612, 792), (842, 595))),
         )
 
         assert doc.page_count == 3
@@ -151,7 +192,9 @@ class TestUploadThroughTheRealInspector:
         )
 
         with pytest.raises(ValueError, match=r"^Too many pages \(3\)\. Maximum allowed: 2$"):
-            await service.upload("three.pdf", "application/pdf", pdf_with_pages(*[(612, 792)] * 3))
+            await service.upload(
+                "three.pdf", "application/pdf", io.BytesIO(pdf_with_pages(*[(612, 792)] * 3))
+            )
 
         assert os.listdir(tmp_path) == []
         service._document_repo.insert.assert_not_called()
@@ -163,27 +206,31 @@ class TestUploadThroughTheRealInspector:
             upload_dir=str(tmp_path), max_page_count=2, pdf_inspector=PdfiumInspector()
         )
 
-        doc = await service.upload("broken.pdf", "application/pdf", b"%PDF-1.4 truncated")
+        doc = await service.upload(
+            "broken.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4 truncated")
+        )
 
         assert doc.page_count is None
 
 
 class TestUploadCountsThroughTheInspector:
-    async def test_counts_the_uploaded_bytes(self, tmp_path):
+    async def test_counts_the_stored_file(self, tmp_path):
         inspector = _counting(2)
         service = _make_service(upload_dir=str(tmp_path), pdf_inspector=inspector)
         content = b"%PDF-1.4 fake pdf content"
 
-        await service.upload("ok.pdf", "application/pdf", content)
+        doc = await service.upload("ok.pdf", "application/pdf", io.BytesIO(content))
 
-        inspector.count_pages_in_bytes.assert_called_once_with(content)
+        inspector.count_uploaded_pages.assert_called_once_with(doc.storage_path)
 
     async def test_no_count_skips_the_page_limit(self, tmp_path):
         service = _make_service(
             upload_dir=str(tmp_path), max_page_count=1, pdf_inspector=_counting(None)
         )
 
-        doc = await service.upload("ok.pdf", "application/pdf", b"%PDF-1.4 fake pdf content")
+        doc = await service.upload(
+            "ok.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4 fake pdf content")
+        )
 
         assert doc.page_count is None
 
@@ -305,12 +352,12 @@ class TestFilesGoThroughTheStore:
         service, store = self._service(pages=3)
         content = b"%PDF-1.4 fake pdf content"
 
-        doc = await service.upload("report.pdf", "application/pdf", content)
+        doc = await service.upload("report.pdf", "application/pdf", io.BytesIO(content))
 
         file_name, saved = store.save.call_args.args
         assert file_name.endswith(".pdf")
         assert file_name != "report.pdf"
-        assert saved == content
+        assert saved.read() == content  # handed over at its start
         assert doc.storage_path == "/srv/uploads/stored.pdf"
         store.discard.assert_not_called()
 
@@ -318,7 +365,9 @@ class TestFilesGoThroughTheStore:
         service, store = self._service(pages=5, max_page_count=2)
 
         with pytest.raises(ValueError, match="Too many pages"):
-            await service.upload("big.pdf", "application/pdf", b"%PDF-1.4 fake pdf content")
+            await service.upload(
+                "big.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4 fake pdf content")
+            )
 
         store.discard.assert_called_once_with("/srv/uploads/stored.pdf")
         service._document_repo.insert.assert_not_called()
@@ -327,7 +376,7 @@ class TestFilesGoThroughTheStore:
         service, store = self._service(pages=1)
 
         with pytest.raises(ValueError, match="not a PDF"):
-            await service.upload("fake.pdf", "application/pdf", b"NOT-A-PDF-FILE")
+            await service.upload("fake.pdf", "application/pdf", io.BytesIO(b"NOT-A-PDF-FILE"))
 
         store.save.assert_not_called()
 

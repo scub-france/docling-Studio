@@ -6,11 +6,16 @@ physical Neo4j instance — which is the half-baked-abstraction smell
 #279 is fixing. The pool keys connections by `(uri, user)`, so two
 stores pointing at two different clusters get two different drivers.
 
+The password is part of the cache key too, so a rotated password takes
+effect on the next `get` instead of at the next restart. The previous
+driver stays open until shutdown: the graph view holds the one it got at
+boot, and an ingestion may still be running on it.
+
 Concurrency model:
 
-  - Each `(uri, user)` entry has its own `asyncio.Lock` so two parallel
+  - Each `(uri, user, password)` entry has its own `asyncio.Lock` so two parallel
     pushes to the same fresh store cannot race the driver factory.
-  - A coarse pool-lock guards the `(uri, user) → Lock` map itself —
+  - A coarse pool-lock guards the entry → Lock map itself —
     it is held for a microsecond, only to read-or-create the entry's
     lock. The driver instantiation (TCP handshake +
     `verify_connectivity` + `bootstrap_schema`) happens under the
@@ -21,7 +26,7 @@ Concurrency model:
 Schema bootstrap timing:
 
   - The legacy `_init_neo4j()` ran `bootstrap_schema` once at boot.
-  - The pool runs it on first instantiation per `(uri, user)` — which
+  - The pool runs it on first instantiation of each entry — which
     is functionally equivalent for the single-cluster case and the
     only correct behaviour for multi-cluster.
 
@@ -46,15 +51,13 @@ logger = logging.getLogger(__name__)
 class Neo4jDriverPool:
     """Process-wide pool of `Neo4jDriver` instances.
 
-    The class is intentionally small — no driver-lifecycle policy
-    (idle eviction, rotating credentials, etc.). For 0.6.1 the pool
-    grows monotonically and is drained at shutdown via `close_all()`.
-    Eviction lands when stores can be deleted at runtime (post-#279).
+    The class is intentionally small — no driver-lifecycle policy. The pool
+    only grows, and is drained at shutdown via `close_all()`.
     """
 
     def __init__(self) -> None:
-        self._drivers: dict[tuple[str, str], Neo4jDriver] = {}
-        self._entry_locks: dict[tuple[str, str], asyncio.Lock] = {}
+        self._drivers: dict[tuple[str, str, str], Neo4jDriver] = {}
+        self._entry_locks: dict[tuple[str, str, str], asyncio.Lock] = {}
         self._pool_lock = asyncio.Lock()
 
     async def get(
@@ -65,7 +68,7 @@ class Neo4jDriverPool:
         *,
         database: str = "neo4j",
     ) -> Neo4jDriver:
-        """Return (or build) the driver for `(uri, user)`.
+        """Return (or build) the driver for `(uri, user)` and this password.
 
         The first caller for a key takes the entry lock, instantiates
         the driver, verifies connectivity, and runs `bootstrap_schema`.
@@ -75,7 +78,7 @@ class Neo4jDriverPool:
         returned `Neo4jDriver` — callers can still override per-session
         if needed.
         """
-        key = (uri, user)
+        key = (uri, user, password)
         cached = self._drivers.get(key)
         if cached is not None:
             return cached
@@ -87,19 +90,23 @@ class Neo4jDriverPool:
             if cached is not None:
                 return cached
             driver = AsyncGraphDatabase.driver(uri, auth=(user, password))
-            await driver.verify_connectivity()
             neo = Neo4jDriver(driver=driver, database=database)
-            # Schema bootstrap is idempotent (every statement is
-            # `CREATE CONSTRAINT ... IF NOT EXISTS`); runs once per
-            # `(uri, user)` rather than once per process.
-            from infra.neo4j.schema import bootstrap_schema
+            try:
+                await driver.verify_connectivity()
+                # Schema bootstrap is idempotent (every statement is
+                # `CREATE CONSTRAINT ... IF NOT EXISTS`); runs once per
+                # pool entry rather than once per process.
+                from infra.neo4j.schema import bootstrap_schema
 
-            await bootstrap_schema(neo)
+                await bootstrap_schema(neo)
+            except BaseException:
+                await driver.close()
+                raise
             self._drivers[key] = neo
             logger.info("Neo4j pool: opened driver for %s@%s (db=%s)", user, uri, database)
             return neo
 
-    async def _acquire_entry_lock(self, key: tuple[str, str]) -> asyncio.Lock:
+    async def _acquire_entry_lock(self, key: tuple[str, str, str]) -> asyncio.Lock:
         """Return the per-entry asyncio.Lock, creating it on first use.
 
         Held briefly under the pool lock — the entry lock itself does
@@ -111,23 +118,6 @@ class Neo4jDriverPool:
                 lock = asyncio.Lock()
                 self._entry_locks[key] = lock
             return lock
-
-    async def evict(self, uri: str, user: str) -> bool:
-        """Close + drop the driver for `(uri, user)`.
-
-        Used when a Store's connection identity changes (PATCH or DELETE
-        on the store). Returns True if a driver was evicted, False when
-        the entry did not exist.
-        """
-        key = (uri, user)
-        async with self._pool_lock:
-            neo = self._drivers.pop(key, None)
-            self._entry_locks.pop(key, None)
-        if neo is None:
-            return False
-        await neo.driver.close()
-        logger.info("Neo4j pool: evicted driver for %s@%s", user, uri)
-        return True
 
     async def close_all(self) -> None:
         """Drain the pool — called from the FastAPI lifespan shutdown.
@@ -148,9 +138,9 @@ class Neo4jDriverPool:
             logger.info("Neo4j pool: closed %d driver(s) at shutdown", len(drivers))
 
     def list_keys(self) -> list[tuple[str, str]]:
-        """Snapshot of currently-open `(uri, user)` keys. Used by tests
-        and observability — not for control flow."""
-        return list(self._drivers.keys())
+        """Snapshot of currently-open `(uri, user)` keys, without the
+        passwords. Used by tests and observability — not for control flow."""
+        return list(dict.fromkeys((uri, user) for uri, user, _ in self._drivers))
 
 
 # Module-level singleton. Tests build their own instances to avoid

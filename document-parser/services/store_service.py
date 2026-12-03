@@ -188,6 +188,22 @@ def _apply_connection(store: Store, uri: str | None, username: str | None) -> No
         store.connection_username = _normalise_optional(username)
 
 
+def _check_password_for_new_server(
+    store: Store, previous_server: tuple[StoreKind, str | None], password: str | None
+) -> None:
+    """Refuse to point a stored password at another server: it was entered for
+    the previous one. The caller sends the new one, or "" to clear it.
+
+    The kind counts too: without a URI, it decides which server the env names.
+    """
+    moved = (store.kind, store.connection_uri) != previous_server
+    if moved and store.has_connection_password and password is None:
+        raise StoreValidationError(
+            "connection_password is required when connection_uri or kind changes: "
+            "send the new server's password, or an empty string to clear it"
+        )
+
+
 class StoreService:
     """Orchestrates store CRUD on top of SQLite repositories."""
 
@@ -274,6 +290,7 @@ class StoreService:
 
     async def update_store(self, slug: str, changes: StoreChanges) -> Store:
         store = await self.get_by_slug(slug)
+        previous_server = (store.kind, store.connection_uri)
         await self._apply_name(store, changes.name)
         await self._apply_slug(store, changes.new_slug)
         if changes.kind is not None:
@@ -286,6 +303,7 @@ class StoreService:
         # the two changed, the combination must still satisfy the schema.
         _validate_config_for_kind(store.kind, store.config)
         _apply_connection(store, changes.connection_uri, changes.connection_username)
+        _check_password_for_new_server(store, previous_server, changes.connection_password)
         if changes.is_default is not None:
             store.is_default = changes.is_default
 

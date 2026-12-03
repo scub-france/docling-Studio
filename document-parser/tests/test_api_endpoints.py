@@ -12,6 +12,7 @@ from infra.document_file_store import LocalDocumentFileStore
 from infra.page_raster import PdfPageRasterizer
 from infra.pdf_inspector import PdfiumInspector
 from infra.preview_cache import PreviewCache
+from infra.settings import settings
 from main import app
 from services.preview_service import PreviewService
 from tests.app_state import state_override
@@ -326,6 +327,24 @@ class TestDocumentEndpoints:
         assert resp.status_code == 413
         assert "too large" in resp.json()["detail"].lower()
         mock_document_service.upload.assert_not_called()
+
+    def test_upload_hands_the_spooled_file_to_the_service(self, client, mock_document_service):
+        """The route never builds the body in memory: it passes the file on."""
+        received: list[bytes] = []
+
+        async def upload(*, filename, content_type, content):
+            received.append(content.read())
+            return Document(id="d", filename=filename, storage_path="/tmp/d")
+
+        mock_document_service.upload = upload
+        body = b"%PDF" + b"x" * (2 * 1024 * 1024)
+
+        resp = client.post(
+            "/api/documents/upload", files={"file": ("big.pdf", body, "application/pdf")}
+        )
+
+        assert resp.status_code == 200
+        assert received == [body]
 
     def test_preview_page_out_of_range(self, client, mock_document_service):
         mock_document_service.find_by_id = AsyncMock(
@@ -895,3 +914,19 @@ class TestAnalysisEndpoints:
 
         resp = client.delete("/api/analyses/missing")
         assert resp.status_code == 404
+
+
+class TestCors:
+    @pytest.mark.parametrize("method", ["GET", "POST", "PUT", "PATCH", "DELETE"])
+    def test_preflight_allows_every_method_the_api_uses(self, client, method):
+        """`PUT` was missing, so a page on an allowed origin could not save
+        the configuration."""
+        origin = settings.cors_origins[0]
+
+        resp = client.options(
+            "/api/config/reasoning",
+            headers={"Origin": origin, "Access-Control-Request-Method": method},
+        )
+
+        assert resp.status_code == 200
+        assert method in resp.headers["access-control-allow-methods"]
