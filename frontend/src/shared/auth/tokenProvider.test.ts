@@ -81,6 +81,7 @@ describe('tokenProvider', () => {
       defaultTableMode: 'conversion.default_table_mode',
       batchPageSize: 'conversion.batch_page_size',
       askMaxIterations: 'ask.max_iterations',
+      docsStrategy: 'ui.docs_strategy',
     })
   })
 })

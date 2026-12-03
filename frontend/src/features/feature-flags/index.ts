@@ -1,6 +1,23 @@
 export { useFeatureFlagStore, type FeatureFlag, type FeatureFlagResolutionDetails } from './store'
 export { useFeatureFlag, useFeatureFlagDetails, useFeatureQuota } from './useFeatureFlag'
 export {
+  CapabilityDocsUiDecorator,
+  DocsUiStrategyDecorator,
+  SeparatedDocsUiStrategy,
+  UnifiedDocsUiStrategy,
+  listRegisteredDocsUiStrategies,
+  registerDocsUiStrategy,
+  resolveDocsUiStrategy,
+  useDocsUiStrategy,
+  type AnalysisBackLink,
+  type AnalysisBackTargetInput,
+  type BuiltinDocsUiStrategyKey,
+  type DocsUiStrategy,
+  type DocsUiStrategyFactory,
+  type DocsUiStrategyKey,
+  type ResolveDocsUiStrategyOptions,
+} from './docsUiStrategy'
+export {
   DEFAULT_IDENTITY_CONTEXT,
   evaluateOpenFeatureFlags,
   resetOpenFeatureClient,

@@ -138,11 +138,12 @@ class TestFlagCatalogAndDagValidation:
         "conversion.batch_page_size",
         "ask.max_iterations",
         "integrations.google_drive",
+        "ui.docs_strategy",
     )
 
     def test_canonical_flag_catalog_contents(self) -> None:
         assert tuple(FLAG_CATALOG.keys()) == self.EXPECTED_KEYS
-        assert len(FLAG_CATALOG) == 25
+        assert len(FLAG_CATALOG) == 26
 
         assert FLAG_CATALOG["studio.mode"].default is False
         assert FLAG_CATALOG["studio.mode"].legacy_env_var == "STUDIO_MODE_ENABLED"
@@ -262,10 +263,17 @@ class TestFlagCatalogAndDagValidation:
             FlagPrecondition("rag.pipeline", True),
         )
 
+        assert type(FLAG_CATALOG["ui.docs_strategy"].default) is str
+        assert FLAG_CATALOG["ui.docs_strategy"].default == "unified"
+        assert FLAG_CATALOG["ui.docs_strategy"].legacy_env_var == "DOCS_UI_STRATEGY"
+        assert FLAG_CATALOG["ui.docs_strategy"].preconditions == (
+            FlagPrecondition("rag.pipeline", True),
+        )
+
     def test_validate_flag_catalog_topological_ordering_on_canonical_catalog(self) -> None:
         order = validate_flag_catalog(FLAG_CATALOG)
         assert set(order) == set(self.EXPECTED_KEYS)
-        assert len(order) == 25
+        assert len(order) == 26
 
         for key, spec in FLAG_CATALOG.items():
             for pre in spec.preconditions:

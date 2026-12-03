@@ -84,6 +84,11 @@ class TestFlagOverrideValidationAndRepo:
             validate_flag_override_value(FLAG_CATALOG["ask.max_iterations"], 21)
         with pytest.raises(ValueError, match="must be one of"):
             validate_flag_override_value(FLAG_CATALOG["conversion.default_table_mode"], "turbo")
+        assert validate_flag_override_value(FLAG_CATALOG["ui.docs_strategy"], "separated") == (
+            "separated"
+        )
+        with pytest.raises(ValueError, match="must be one of"):
+            validate_flag_override_value(FLAG_CATALOG["ui.docs_strategy"], "nonexistent")
 
     async def test_sqlite_repository_crud_and_protocol(self) -> None:
         await db_module.init_db()

@@ -124,6 +124,7 @@
                       type="button"
                       :title="t('docs.openVisualization')"
                       :aria-label="t('docs.openVisualization')"
+                      data-e2e="doc-open-viewer"
                       @click="openDoc(doc.id)"
                     >
                       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -133,11 +134,13 @@
                     </button>
                     <DownloadDropdown :doc-id="doc.id" icon-only pdf-only />
                     <button
+                      v-if="uiStrategy.showLibraryRowAnalysisActions"
                       class="icon-button"
                       type="button"
                       :disabled="analysisStore.running"
                       :title="t('newAnalysis.title')"
                       :aria-label="t('newAnalysis.title')"
+                      data-e2e="doc-start-analysis"
                       @click="startAnalysis(doc.id)"
                     >
                       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -146,6 +149,7 @@
                       </svg>
                     </button>
                     <AnalysisImportButton
+                      v-if="uiStrategy.showLibraryRowImportAction"
                       icon-only
                       :document-id="doc.id"
                       @imported="onAnalysisImported"
@@ -212,7 +216,8 @@ import { AnalysisImportButton } from '../features/analysis'
 import { fetchDocumentAnalysisSummaries } from '../features/analysis/api'
 import { useAnalysisStore } from '../features/analysis/store'
 import type { BatchLaunch } from '../features/analysis/store'
-import { keepListed, getSelectionState, toggleListed, toggleOne } from './DocsLibraryPage.logic'
+import { useDocsUiStrategy } from '../features/feature-flags'
+import { getSelectionState, keepListed, toggleListed, toggleOne } from './DocsLibraryPage.logic'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import type { Document } from '../shared/types'
@@ -221,6 +226,7 @@ import { appLocale } from '../shared/appConfig'
 
 const docStore = useDocumentStore()
 const analysisStore = useAnalysisStore()
+const uiStrategy = useDocsUiStrategy()
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
@@ -535,7 +541,8 @@ onMounted(() => {
 }
 
 .col-download {
-  width: 96px;
+  width: 112px;
+  white-space: nowrap;
   text-align: center !important;
 }
 .row-actions {

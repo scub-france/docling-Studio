@@ -57,6 +57,7 @@ export const OPENFEATURE_QUOTA_KEYS = {
   defaultTableMode: 'conversion.default_table_mode',
   batchPageSize: 'conversion.batch_page_size',
   askMaxIterations: 'ask.max_iterations',
+  docsStrategy: 'ui.docs_strategy',
 } as const
 
 export type OpenFeatureQuotaKey =

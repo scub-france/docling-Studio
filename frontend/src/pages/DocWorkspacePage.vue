@@ -25,6 +25,32 @@
           >
             {{ launchError }}
           </p>
+          <template v-if="uiStrategy.showWorkspaceAnalysisToolbar">
+            <button
+              type="button"
+              class="open-analysis-btn"
+              :disabled="!docAnalyses.length"
+              :title="analysisButtonLabel"
+              data-e2e="workspace-open-analysis"
+              @click="openDocAnalyses"
+            >
+              {{ analysisButtonLabel }}
+            </button>
+            <button
+              type="button"
+              class="analyze-btn"
+              :disabled="analysisStore.running"
+              data-e2e="workspace-new-analysis"
+              @click="onLaunchAnalysis"
+            >
+              {{ t('newAnalysis.title') }}
+            </button>
+          </template>
+          <AnalysisImportButton
+            v-if="uiStrategy.showWorkspaceImportAction"
+            :document-id="id"
+            @imported="onAnalysisImported"
+          />
           <DocumentActionsMenu
             :document-id="id"
             :start-disabled="analysisStore.running"
@@ -51,6 +77,14 @@
         </p>
         <div v-else class="viewer-state"><span class="spinner" /></div>
       </div>
+
+      <DocumentAnalysisPickerModal
+        :open="pickerOpen"
+        :filename="doc.filename"
+        :analyses="docAnalyses"
+        @select="onSelectAnalysis"
+        @close="pickerOpen = false"
+      />
     </template>
   </div>
 </template>
@@ -58,9 +92,17 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import type { Document, Page } from '../shared/types'
+import type { AnalysisSummary, Document, Page } from '../shared/types'
 import { deleteDocument, fetchDocument, fetchDocumentPages } from '../features/document/api'
-import { useAnalysisStore } from '../features/analysis/store'
+import {
+  AnalysisImportButton,
+  DocumentAnalysisPickerModal,
+  resolveDocumentAnalysisAction,
+  sortAnalysesNewestFirst,
+  useAnalysisStore,
+} from '../features/analysis'
+import { fetchDocumentAnalysisSummaries } from '../features/analysis/api'
+import { useDocsUiStrategy } from '../features/feature-flags'
 import { DocumentActionsMenu } from '../features/document'
 import { useCrumbs } from '../shared/breadcrumb/store'
 import { truncate } from '../shared/breadcrumb/text'
@@ -80,6 +122,7 @@ const props = defineProps<{ id: string }>()
 const { t } = useI18n()
 const router = useRouter()
 const analysisStore = useAnalysisStore()
+const uiStrategy = useDocsUiStrategy()
 
 const doc = ref<Document | null>(null)
 const loadingDoc = ref(true)
@@ -88,6 +131,29 @@ const currentPage = ref(1)
 const launchError = ref<string | null>(null)
 const pages = ref<Page[]>([])
 const pagesFailed = ref(false)
+const docAnalyses = ref<AnalysisSummary[]>([])
+const pickerOpen = ref(false)
+
+const analysisButtonLabel = computed(() => {
+  const count = docAnalyses.value.length
+  if (count === 0) return t('docs.noAnalysesYet')
+  if (count === 1) return t('docs.openAnalysis')
+  return t('docs.selectAnalysis', { n: count })
+})
+
+function openDocAnalyses(): void {
+  const action = resolveDocumentAnalysisAction(docAnalyses.value)
+  if (action.kind === 'direct') {
+    router.push({ name: ROUTES.ANALYSIS_DETAIL, params: { id: action.analysis.id } })
+  } else if (action.kind === 'picker') {
+    pickerOpen.value = true
+  }
+}
+
+function onSelectAnalysis(analysisId: string): void {
+  pickerOpen.value = false
+  router.push({ name: ROUTES.ANALYSIS_DETAIL, params: { id: analysisId } })
+}
 
 async function onLaunchAnalysis(): Promise<void> {
   if (analysisStore.running) return
@@ -173,8 +239,20 @@ async function loadPages(): Promise<void> {
   }
 }
 
+async function loadAnalyses(): Promise<void> {
+  const requestedId = props.id
+  pickerOpen.value = false
+  try {
+    const fetched = await fetchDocumentAnalysisSummaries(requestedId)
+    if (requestedId !== props.id) return
+    docAnalyses.value = sortAnalysesNewestFirst(fetched)
+  } catch {
+    if (requestedId === props.id) docAnalyses.value = []
+  }
+}
+
 onMounted(async () => {
-  await Promise.all([loadDoc(), loadPages()])
+  await Promise.all([loadDoc(), loadPages(), loadAnalyses()])
 })
 
 watch(
@@ -182,6 +260,7 @@ watch(
   (newId, oldId) => {
     if (newId !== oldId) loadDoc()
     if (newId !== oldId) loadPages()
+    if (newId !== oldId) void loadAnalyses()
     if (newId !== oldId) currentPage.value = 1
     if (newId !== oldId) launchError.value = null
   },
@@ -245,6 +324,29 @@ watch(
   color: var(--error);
 }
 
+.open-analysis-btn {
+  padding: 7px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: #09090b;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.open-analysis-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.open-analysis-btn:disabled {
+  border-color: var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
 .analyze-btn {
   padding: 7px 12px;
   border: 1px solid var(--accent);
@@ -253,6 +355,7 @@ watch(
   color: var(--accent);
   cursor: pointer;
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .analyze-btn:disabled {

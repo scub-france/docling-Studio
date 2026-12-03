@@ -149,6 +149,7 @@ const DEFAULT_FALLBACK_QUOTAS: OpenFeatureQuotaValueMap = {
   defaultTableMode: 'accurate',
   batchPageSize: 0,
   askMaxIterations: 5,
+  docsStrategy: 'unified',
 }
 
 const featureRegistry: Record<FeatureFlag, FeatureFlagDef> = {
@@ -252,6 +253,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   const defaultTableMode = ref<DefaultTableMode>('accurate')
   const batchPageSize = ref<number>(0)
   const askMaxIterations = ref<number>(5)
+  const docsStrategy = ref<string>('unified')
   const chunkingEnabled = ref(true)
   const disclaimerEnabled = ref(false)
   const ingestionAvailable = ref(false)
@@ -506,6 +508,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
       defaultTableMode: data.defaultTableMode === 'fast' ? 'fast' : 'accurate',
       batchPageSize: data.batchPageSize ?? 0,
       askMaxIterations: data.askMaxIterations ?? 5,
+      docsStrategy: 'unified',
     }
   }
 
@@ -558,6 +561,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     defaultTableMode.value = quotas.defaultTableMode
     batchPageSize.value = quotas.batchPageSize
     askMaxIterations.value = quotas.askMaxIterations
+    docsStrategy.value = quotas.docsStrategy
     syncSharedAppConfig()
   }
 
@@ -593,6 +597,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     defaultTableMode.value = snapshot.quotas.defaultTableMode.value
     batchPageSize.value = snapshot.quotas.batchPageSize.value
     askMaxIterations.value = snapshot.quotas.askMaxIterations.value
+    docsStrategy.value = snapshot.quotas.docsStrategy.value
     syncSharedAppConfig()
   }
 
@@ -703,6 +708,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     defaultTableMode,
     batchPageSize,
     askMaxIterations,
+    docsStrategy,
     chunkingEnabled,
     disclaimerEnabled,
     ingestionAvailable,

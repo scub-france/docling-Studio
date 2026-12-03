@@ -145,6 +145,7 @@ class Settings:
     paste_image_enabled: bool = True
     admin_config_write_enabled: bool = True
     disclaimer_banner_enabled: bool = False
+    docs_ui_strategy: str = "unified"
     # Multi-tenant OIDC authentication and OpenFeature targeting rules.
     auth_mode: str = "disabled"  # "disabled", "fake-oidc", or "oidc"
     oidc_issuer_url: str = ""
@@ -240,6 +241,10 @@ class Settings:
             )
         if self.ask_mode not in ("hidden", "visible"):
             errors.append(f"ask_mode must be 'hidden' or 'visible' (got '{self.ask_mode}')")
+        if self.docs_ui_strategy not in ("unified", "separated"):
+            errors.append(
+                f"docs_ui_strategy must be 'unified' or 'separated' (got '{self.docs_ui_strategy}')"
+            )
         return errors
 
     def _check_auth(self) -> list[str]:
@@ -392,6 +397,7 @@ def _read_surface_flags_env() -> dict[str, Any]:
         "paste_image_enabled": _read_flag("PASTE_IMAGE_ENABLED", "true"),
         "admin_config_write_enabled": _read_flag("ADMIN_CONFIG_WRITE_ENABLED", "true"),
         "disclaimer_banner_enabled": _read_flag("DISCLAIMER_BANNER_ENABLED", "false"),
+        "docs_ui_strategy": (os.environ.get("DOCS_UI_STRATEGY") or "unified").strip().lower(),
     }
 
 

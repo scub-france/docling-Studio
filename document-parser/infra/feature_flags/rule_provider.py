@@ -314,6 +314,7 @@ def env_defaults_from_settings(settings: Settings) -> dict[str, FlagValue]:
         "conversion.batch_page_size": settings.batch_page_size,
         "ask.max_iterations": settings.reasoning_max_iterations,
         "integrations.google_drive": settings.google_drive_enabled,
+        "ui.docs_strategy": settings.docs_ui_strategy,
     }
 
 
