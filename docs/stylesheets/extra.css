@@ -9,3 +9,171 @@
   border-radius: 0.6rem;
   background-color: var(--md-code-bg-color);
 }
+
+/* Colors: neutral surfaces, with the app's orange kept for links and actions. */
+[data-md-color-scheme="default"][data-md-color-primary] {
+  --md-footer-bg-color: transparent;
+  --md-footer-bg-color--dark: transparent;
+  --md-footer-fg-color: var(--md-default-fg-color);
+  --md-footer-fg-color--light: var(--md-default-fg-color--light);
+  --md-footer-fg-color--lighter: var(--md-default-fg-color--light);
+  --md-typeset-a-color: #c2410c;
+  --md-accent-fg-color: #9a3412;
+  --ds-button-bg: #c2410c;
+  --ds-button-fg: #fff;
+}
+
+[data-md-color-scheme="slate"][data-md-color-primary] {
+  --md-footer-bg-color: transparent;
+  --md-footer-bg-color--dark: transparent;
+  --md-default-fg-color: #ededf0;
+  --md-typeset-color: #d4d4d8;
+  --md-default-bg-color: #111113;
+  --md-code-bg-color: #1a1a1d;
+  --md-typeset-a-color: #fb923c;
+  --md-accent-fg-color: #fdba74;
+  --ds-button-bg: #fb923c;
+  --ds-button-fg: #111113;
+}
+
+.md-header,
+.md-header--shadow {
+  border-bottom: 1px solid var(--md-default-fg-color--lightest);
+  box-shadow: none;
+}
+
+[data-md-color-scheme="slate"] .md-header {
+  background-color: var(--md-default-bg-color);
+}
+
+.md-header__button.md-logo img {
+  border-radius: 0.2rem;
+}
+
+.md-typeset h1 {
+  color: var(--md-default-fg-color);
+  font-weight: 700;
+}
+
+.md-typeset h2 {
+  font-weight: 600;
+}
+
+/* Desktop: outline the search field, like the other controls. */
+@media screen and (min-width: 60em) {
+  .md-search__form {
+    border: 1px solid var(--md-default-fg-color--lightest);
+    border-radius: 0.3rem;
+  }
+}
+
+/* Home page (docs/index.md). The 3D page is drawn by javascripts/page3d.js. */
+.home .headerlink {
+  display: none;
+}
+
+.md-typeset .home {
+  padding-bottom: 3rem;
+}
+
+.home-hero {
+  display: grid;
+  grid-template-columns: 5fr 6fr;
+  align-items: center;
+}
+
+.home-hero > * {
+  min-width: 0;
+}
+
+.md-typeset .home-hero h1 {
+  margin: 0 0 1rem;
+  font-size: clamp(2.2rem, 6vw, 3.7rem);
+  letter-spacing: -0.045em;
+  line-height: 1;
+  text-wrap: balance;
+}
+
+.home-hero h1 + p {
+  font-size: 1rem;
+}
+
+#page3d {
+  display: block;
+  width: 100%;
+  aspect-ratio: 7 / 6;
+  cursor: grab;
+  image-rendering: pixelated;
+  touch-action: pan-y;
+}
+
+#page3d:active {
+  cursor: grabbing;
+}
+
+.md-typeset .home .md-button {
+  margin: 0.4rem 0.4rem 0 0;
+  padding: 0.5em 1.2em;
+  border: 1px solid var(--md-default-fg-color--lighter);
+  border-radius: 0.3rem;
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset .home .md-button:is(:hover, :focus) {
+  border-color: var(--md-default-fg-color);
+  background: transparent;
+}
+
+.md-typeset .home .md-button--primary,
+.md-typeset .home .md-button--primary:is(:hover, :focus) {
+  border-color: var(--ds-button-bg);
+  background: var(--ds-button-bg);
+  color: var(--ds-button-fg);
+}
+
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 1.6rem;
+  margin: 3rem 0;
+}
+
+.md-typeset .home-grid p {
+  margin: 0;
+}
+
+.md-typeset .home-grid a {
+  color: var(--md-default-fg-color--light);
+}
+
+.home-grid strong {
+  display: block;
+  color: var(--md-default-fg-color);
+  font-size: 1.3rem;
+  letter-spacing: -0.02em;
+}
+
+.home-grid a:is(:hover, :focus-visible) strong {
+  color: var(--md-typeset-a-color);
+}
+
+.md-typeset .home-shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.4rem;
+}
+
+@media screen and (max-width: 44.9375em) {
+  .home-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Crop the wide capture to the page and its boxes, to keep it legible. */
+  .md-typeset .home-shot {
+    aspect-ratio: 1;
+    object-fit: cover;
+    object-position: 53% 50%;
+  }
+}
