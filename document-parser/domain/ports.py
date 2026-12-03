@@ -567,7 +567,7 @@ class VectorStore(Protocol):
 
 
 class VectorStorePool(Protocol):
-    """Per-connection cache of vector store clients, keyed by `(url, username)` (#279)."""
+    """Per-connection cache of vector store clients, one per `(url, username, password)` (#279)."""
 
     async def get(
         self,
@@ -580,7 +580,7 @@ class VectorStorePool(Protocol):
 
 
 class GraphDriverPool(Protocol):
-    """Per-connection cache of graph store drivers, keyed by `(uri, user)` (#279).
+    """Per-connection cache of graph store drivers, one per `(uri, user, password)` (#279).
 
     The driver stays opaque to services: it is handed straight to an injected
     `GraphWriter` factory.

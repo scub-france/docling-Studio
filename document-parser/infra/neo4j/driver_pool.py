@@ -6,6 +6,11 @@ physical Neo4j instance — which is the half-baked-abstraction smell
 #279 is fixing. The pool keys connections by `(uri, user)`, so two
 stores pointing at two different clusters get two different drivers.
 
+The password is part of the cache key too, so a rotated password takes
+effect on the next `get` instead of at the next restart. The previous
+driver stays open until shutdown: the graph view holds the one it got at
+boot, and an ingestion may still be running on it.
+
 Concurrency model:
 
   - Each `(uri, user)` entry has its own `asyncio.Lock` so two parallel
@@ -53,8 +58,8 @@ class Neo4jDriverPool:
     """
 
     def __init__(self) -> None:
-        self._drivers: dict[tuple[str, str], Neo4jDriver] = {}
-        self._entry_locks: dict[tuple[str, str], asyncio.Lock] = {}
+        self._drivers: dict[tuple[str, str, str], Neo4jDriver] = {}
+        self._entry_locks: dict[tuple[str, str, str], asyncio.Lock] = {}
         self._pool_lock = asyncio.Lock()
 
     async def get(
@@ -65,7 +70,7 @@ class Neo4jDriverPool:
         *,
         database: str = "neo4j",
     ) -> Neo4jDriver:
-        """Return (or build) the driver for `(uri, user)`.
+        """Return (or build) the driver for `(uri, user)` and this password.
 
         The first caller for a key takes the entry lock, instantiates
         the driver, verifies connectivity, and runs `bootstrap_schema`.
@@ -75,7 +80,7 @@ class Neo4jDriverPool:
         returned `Neo4jDriver` — callers can still override per-session
         if needed.
         """
-        key = (uri, user)
+        key = (uri, user, password)
         cached = self._drivers.get(key)
         if cached is not None:
             return cached
@@ -99,7 +104,7 @@ class Neo4jDriverPool:
             logger.info("Neo4j pool: opened driver for %s@%s (db=%s)", user, uri, database)
             return neo
 
-    async def _acquire_entry_lock(self, key: tuple[str, str]) -> asyncio.Lock:
+    async def _acquire_entry_lock(self, key: tuple[str, str, str]) -> asyncio.Lock:
         """Return the per-entry asyncio.Lock, creating it on first use.
 
         Held briefly under the pool lock — the entry lock itself does
@@ -113,19 +118,20 @@ class Neo4jDriverPool:
             return lock
 
     async def evict(self, uri: str, user: str) -> bool:
-        """Close + drop the driver for `(uri, user)`.
+        """Close + drop the drivers for `(uri, user)`, whatever their password.
 
-        Used when a Store's connection identity changes (PATCH or DELETE
-        on the store). Returns True if a driver was evicted, False when
-        the entry did not exist.
+        Closing breaks whoever still holds one of them. Returns True if a
+        driver was evicted, False when there was none.
         """
-        key = (uri, user)
         async with self._pool_lock:
-            neo = self._drivers.pop(key, None)
-            self._entry_locks.pop(key, None)
-        if neo is None:
+            keys = [key for key in self._drivers if key[:2] == (uri, user)]
+            evicted = [self._drivers.pop(key) for key in keys]
+            for key in keys:
+                self._entry_locks.pop(key, None)
+        if not evicted:
             return False
-        await neo.driver.close()
+        for neo in evicted:
+            await neo.driver.close()
         logger.info("Neo4j pool: evicted driver for %s@%s", user, uri)
         return True
 
@@ -148,9 +154,9 @@ class Neo4jDriverPool:
             logger.info("Neo4j pool: closed %d driver(s) at shutdown", len(drivers))
 
     def list_keys(self) -> list[tuple[str, str]]:
-        """Snapshot of currently-open `(uri, user)` keys. Used by tests
-        and observability — not for control flow."""
-        return list(self._drivers.keys())
+        """Snapshot of currently-open `(uri, user)` keys, without the
+        passwords. Used by tests and observability — not for control flow."""
+        return list(dict.fromkeys((uri, user) for uri, user, _ in self._drivers))
 
 
 # Module-level singleton. Tests build their own instances to avoid

@@ -83,6 +83,18 @@ class TestPoolKeying:
         assert a is not b
         assert len(fake_async_graph_database) == 2
 
+    async def test_a_changed_password_gets_a_new_driver(
+        self, fake_async_graph_database: list[dict[str, Any]]
+    ) -> None:
+        """A rotated password used to be ignored until the next restart."""
+        pool = Neo4jDriverPool()
+        first = await pool.get("bolt://x:7687", "neo4j", "old")
+        second = await pool.get("bolt://x:7687", "neo4j", "new")
+        assert second is not first
+        assert fake_async_graph_database[1]["auth"] == ("neo4j", "new")
+        # The graph view keeps the driver it got at boot: it must stay open.
+        first.driver.close.assert_not_awaited()
+
     async def test_default_database_recorded_on_driver(
         self, fake_async_graph_database: list[dict[str, Any]]
     ) -> None:
@@ -143,6 +155,17 @@ class TestEviction:
         again = await pool.get("bolt://x:7687", "neo4j", "pwd")
         assert again is not neo
         assert len(fake_async_graph_database) == 2
+
+    async def test_evict_drops_every_password_of_the_connection(
+        self, fake_async_graph_database: list[dict[str, Any]]
+    ) -> None:
+        pool = Neo4jDriverPool()
+        old = await pool.get("bolt://x:7687", "neo4j", "old")
+        new = await pool.get("bolt://x:7687", "neo4j", "new")
+        assert await pool.evict("bolt://x:7687", "neo4j") is True
+        old.driver.close.assert_awaited_once()
+        new.driver.close.assert_awaited_once()
+        assert pool.list_keys() == []
 
     async def test_evict_returns_false_for_unknown_key(
         self, fake_async_graph_database: list[dict[str, Any]]

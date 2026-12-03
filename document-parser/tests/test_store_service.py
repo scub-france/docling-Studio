@@ -642,3 +642,48 @@ class TestConnectionFieldsRoundTrip:
         # The plaintext is unsealable from the repo with the right key.
         plaintext = await SqliteStoreRepository().get_connection_password(updated.id)
         assert plaintext == "rotated"
+
+    @pytest.fixture
+    async def sealed_store(self, service):
+        return await service.create_store(
+            StoreDraft(
+                name="neo",
+                slug="neo",
+                kind=StoreKind.NEO4J,
+                embedder="b",
+                config={"index_name": "x"},
+                connection_uri="bolt://old:7687",
+                connection_password="initial",
+            )
+        )
+
+    @pytest.mark.parametrize("new_uri", ["bolt://elsewhere:7687", ""])
+    async def test_a_new_uri_never_reuses_the_stored_password(self, service, sealed_store, new_uri):
+        """The password was entered for one server: it must not go to another."""
+        with pytest.raises(StoreValidationError, match="connection_password"):
+            await service.update_store("neo", StoreChanges(connection_uri=new_uri))
+
+        unchanged = await service.get_by_slug("neo")
+        assert unchanged.connection_uri == "bolt://old:7687"
+        assert unchanged.has_connection_password is True
+
+    async def test_a_new_uri_is_accepted_with_its_password(self, service, sealed_store):
+        updated = await service.update_store(
+            "neo",
+            StoreChanges(connection_uri="bolt://elsewhere:7687", connection_password="other"),
+        )
+        assert updated.connection_uri == "bolt://elsewhere:7687"
+        assert await SqliteStoreRepository().get_connection_password(updated.id) == "other"
+
+    async def test_a_new_uri_is_accepted_when_the_password_is_cleared(self, service, sealed_store):
+        updated = await service.update_store(
+            "neo", StoreChanges(connection_uri="bolt://elsewhere:7687", connection_password="")
+        )
+        assert updated.connection_uri == "bolt://elsewhere:7687"
+        assert updated.has_connection_password is False
+
+    async def test_resending_the_same_uri_keeps_the_password(self, service, sealed_store):
+        updated = await service.update_store(
+            "neo", StoreChanges(connection_uri=" bolt://old:7687 ", connection_username="neo4j")
+        )
+        assert updated.has_connection_password is True

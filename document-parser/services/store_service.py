@@ -188,6 +188,18 @@ def _apply_connection(store: Store, uri: str | None, username: str | None) -> No
         store.connection_username = _normalise_optional(username)
 
 
+def _check_password_for_new_uri(
+    store: Store, previous_uri: str | None, password: str | None
+) -> None:
+    """Refuse to point a stored password at another server: it was entered for
+    the previous URI. The caller sends the new one, or "" to clear it."""
+    if store.connection_uri != previous_uri and store.has_connection_password and password is None:
+        raise StoreValidationError(
+            "connection_password is required when connection_uri changes: "
+            "send the new server's password, or an empty string to clear it"
+        )
+
+
 class StoreService:
     """Orchestrates store CRUD on top of SQLite repositories."""
 
@@ -285,7 +297,9 @@ class StoreService:
         # Validate the (kind, config) pair as a whole — even when only one of
         # the two changed, the combination must still satisfy the schema.
         _validate_config_for_kind(store.kind, store.config)
+        previous_uri = store.connection_uri
         _apply_connection(store, changes.connection_uri, changes.connection_username)
+        _check_password_for_new_uri(store, previous_uri, changes.connection_password)
         if changes.is_default is not None:
             store.is_default = changes.is_default
 
