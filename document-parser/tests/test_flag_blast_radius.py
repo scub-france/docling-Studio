@@ -145,3 +145,34 @@ class TestBlastRadiusScanner:
         )
         assert "ui.docs_strategy" in table_proc.stdout
         assert "migration" in table_proc.stdout
+
+    def test_scanner_falls_back_to_container_app_root_when_monorepo_dir_missing(
+        self,
+        tmp_path: Path,
+        monkeypatch,
+    ) -> None:
+        from infra.feature_flags import blast_radius
+
+        container_app = tmp_path / "app"
+        (container_app / "domain").mkdir(parents=True)
+        (container_app / "domain" / "feature_flags.py").write_text(
+            'KEY = "analysis.json_import"\n',
+            encoding="utf-8",
+        )
+        (container_app / "api").mkdir(parents=True)
+        (container_app / "api" / "analyses.py").write_text(
+            'ensure_flag_enabled(state, ctx, "analysis.json_import")\n',
+            encoding="utf-8",
+        )
+        fake_mod = container_app / "infra" / "feature_flags" / "blast_radius.py"
+        fake_mod.parent.mkdir(parents=True)
+        fake_mod.write_text("", encoding="utf-8")
+
+        monkeypatch.setattr(blast_radius, "__file__", str(fake_mod))
+        results = blast_radius.scan_flag_blast_radius()
+        assert results["analysis.json_import"].consumer_files == (
+            "document-parser/api/analyses.py",
+        )
+        assert results["analysis.json_import"].plumbing_files == (
+            "document-parser/domain/feature_flags.py",
+        )

@@ -133,6 +133,7 @@ services:
       - "8000"
     volumes:
       - ./document-parser:/app
+      - ./frontend/src:/frontend/src:ro
       - ./document-parser/uploads:/app/uploads
       - ./document-parser/data:/app/data
     environment:

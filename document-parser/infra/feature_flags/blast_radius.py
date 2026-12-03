@@ -183,13 +183,29 @@ def scan_flag_blast_radius(
         key: {"consumer": [], "plumbing": [], "test": []} for key in catalog
     }
 
-    scan_targets = [
-        *_iter_target_files(root / "document-parser", _BACKEND_EXTENSIONS),
-        *_iter_target_files(root / "frontend" / "src", _FRONTEND_EXTENSIONS),
-    ]
+    scan_targets: list[tuple[str, Path]] = []
+    backend_dir = root / "document-parser"
+    backend_prefix = ""
+    # Inside containerised runtime images / dev compose (`./document-parser:/app`),
+    # the backend sources live directly under `parents[2]` without a monorepo parent.
+    if repo_root is None and not backend_dir.is_dir():
+        app_root = Path(__file__).resolve().parents[2]
+        if (app_root / "domain" / "feature_flags.py").is_file():
+            backend_dir = app_root
+            backend_prefix = "document-parser/"
 
-    for file_path in sorted(scan_targets):
-        rel_path = file_path.relative_to(root).as_posix()
+    for file_path in _iter_target_files(backend_dir, _BACKEND_EXTENSIONS):
+        rel = (
+            f"{backend_prefix}{file_path.relative_to(backend_dir).as_posix()}"
+            if backend_prefix
+            else file_path.relative_to(root).as_posix()
+        )
+        scan_targets.append((rel, file_path))
+
+    for file_path in _iter_target_files(root / "frontend" / "src", _FRONTEND_EXTENSIONS):
+        scan_targets.append((file_path.relative_to(root).as_posix(), file_path))
+
+    for rel_path, file_path in sorted(scan_targets, key=lambda item: item[1]):
         role = classify_file_role(rel_path)
         try:
             content = file_path.read_text(encoding="utf-8", errors="ignore")

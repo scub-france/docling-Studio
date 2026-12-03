@@ -530,16 +530,14 @@ function handleStringSubmit(): void {
   color: var(--text-secondary);
   line-height: 1.4;
   max-width: 68ch;
-  padding-left: 8px;
-  border-left: 2px solid var(--border-light);
 }
 
 .flag-lifecycle-note--deprecated {
-  border-left-color: var(--warning);
+  color: var(--warning);
 }
 
 .flag-lifecycle-note--migration {
-  border-left-color: var(--info);
+  color: var(--text-secondary);
 }
 
 .flag-badges {
