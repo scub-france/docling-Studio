@@ -613,7 +613,7 @@ class StoreUpdateRequest(_CamelModel):
 
     For `connectionPassword` (#279):
       - `None` (field absent) → leave the existing seal untouched; refused
-        when `connectionUri` changes and a password is stored, so that it
+        when `connectionUri` or `kind` changes and a password is stored, so that it
         never reaches another server
       - empty string `""` → clear the password (NULL the column)
       - non-empty string → seal the new value

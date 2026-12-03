@@ -126,6 +126,15 @@ class _BoundedReads(io.BytesIO):
 
 
 class TestUploadNeverLoadsTheWholeFile:
+    async def test_a_failed_insert_leaves_no_file(self, tmp_path):
+        service = _make_service(upload_dir=str(tmp_path), pdf_inspector=_counting(1))
+        service._document_repo.insert.side_effect = RuntimeError("database is locked")
+
+        with pytest.raises(RuntimeError, match="locked"):
+            await service.upload("a.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4"))
+
+        assert os.listdir(tmp_path) == []
+
     async def test_copies_the_file_in_bounded_reads(self, tmp_path):
         service = _make_service(upload_dir=str(tmp_path), pdf_inspector=_counting(1))
         content = b"%PDF-1.4 " + os.urandom(3 * 1024 * 1024)

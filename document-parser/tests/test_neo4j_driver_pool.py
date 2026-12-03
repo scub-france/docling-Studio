@@ -112,6 +112,25 @@ class TestPoolKeying:
         assert keys == {("bolt://a:7687", "u1"), ("bolt://b:7687", "u2")}
 
 
+class TestFailedSetup:
+    async def test_a_refused_connection_closes_its_driver(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        driver = MagicMock()
+        driver.verify_connectivity = AsyncMock(side_effect=RuntimeError("bad password"))
+        driver.close = AsyncMock()
+        monkeypatch.setattr(
+            "infra.neo4j.driver_pool.AsyncGraphDatabase.driver", lambda uri, *, auth: driver
+        )
+        pool = Neo4jDriverPool()
+
+        with pytest.raises(RuntimeError, match="bad password"):
+            await pool.get("bolt://x:7687", "neo4j", "wrong")
+
+        driver.close.assert_awaited_once()
+        assert pool.list_keys() == []
+
+
 class TestConcurrentFirstUse:
     async def test_parallel_first_calls_share_one_driver(
         self, fake_async_graph_database: list[dict[str, Any]]

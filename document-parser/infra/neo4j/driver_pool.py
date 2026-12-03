@@ -13,9 +13,9 @@ boot, and an ingestion may still be running on it.
 
 Concurrency model:
 
-  - Each `(uri, user)` entry has its own `asyncio.Lock` so two parallel
+  - Each `(uri, user, password)` entry has its own `asyncio.Lock` so two parallel
     pushes to the same fresh store cannot race the driver factory.
-  - A coarse pool-lock guards the `(uri, user) → Lock` map itself —
+  - A coarse pool-lock guards the entry → Lock map itself —
     it is held for a microsecond, only to read-or-create the entry's
     lock. The driver instantiation (TCP handshake +
     `verify_connectivity` + `bootstrap_schema`) happens under the
@@ -26,7 +26,7 @@ Concurrency model:
 Schema bootstrap timing:
 
   - The legacy `_init_neo4j()` ran `bootstrap_schema` once at boot.
-  - The pool runs it on first instantiation per `(uri, user)` — which
+  - The pool runs it on first instantiation of each entry — which
     is functionally equivalent for the single-cluster case and the
     only correct behaviour for multi-cluster.
 
@@ -92,14 +92,18 @@ class Neo4jDriverPool:
             if cached is not None:
                 return cached
             driver = AsyncGraphDatabase.driver(uri, auth=(user, password))
-            await driver.verify_connectivity()
             neo = Neo4jDriver(driver=driver, database=database)
-            # Schema bootstrap is idempotent (every statement is
-            # `CREATE CONSTRAINT ... IF NOT EXISTS`); runs once per
-            # `(uri, user)` rather than once per process.
-            from infra.neo4j.schema import bootstrap_schema
+            try:
+                await driver.verify_connectivity()
+                # Schema bootstrap is idempotent (every statement is
+                # `CREATE CONSTRAINT ... IF NOT EXISTS`); runs once per
+                # pool entry rather than once per process.
+                from infra.neo4j.schema import bootstrap_schema
 
-            await bootstrap_schema(neo)
+                await bootstrap_schema(neo)
+            except BaseException:
+                await driver.close()
+                raise
             self._drivers[key] = neo
             logger.info("Neo4j pool: opened driver for %s@%s (db=%s)", user, uri, database)
             return neo

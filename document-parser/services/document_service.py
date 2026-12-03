@@ -102,7 +102,12 @@ class DocumentService:
             page_count=page_count,
             storage_path=storage_path,
         )
-        await self._document_repo.insert(doc)
+        try:
+            await self._document_repo.insert(doc)
+        except Exception:
+            # Without its row, nothing would ever reach or delete the file.
+            await asyncio.to_thread(self._file_store.discard, storage_path)
+            raise
         return doc
 
     def _check_upload(self, content: BinaryIO) -> int:

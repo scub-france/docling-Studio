@@ -667,6 +667,23 @@ class TestConnectionFieldsRoundTrip:
         assert unchanged.connection_uri == "bolt://old:7687"
         assert unchanged.has_connection_password is True
 
+    async def test_a_new_kind_never_reuses_the_stored_password(self, service):
+        """With no URI of its own, the kind decides which server the env names."""
+        await service.create_store(
+            StoreDraft(
+                name="neo",
+                slug="neo",
+                kind=StoreKind.NEO4J,
+                embedder="b",
+                config={"index_name": "x"},
+                connection_password="initial",
+            )
+        )
+        with pytest.raises(StoreValidationError, match="connection_password"):
+            await service.update_store("neo", StoreChanges(kind=StoreKind.OPENSEARCH))
+
+        assert (await service.get_by_slug("neo")).kind is StoreKind.NEO4J
+
     async def test_a_new_uri_is_accepted_with_its_password(self, service, sealed_store):
         updated = await service.update_store(
             "neo",

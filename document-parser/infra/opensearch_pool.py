@@ -7,8 +7,8 @@ multi-store mental model #279 establishes. The pool lets two stores
 target two different OpenSearch clusters (or the same cluster with
 different basic-auth credentials) without sharing state.
 
-Key shape: `(url, username | None, password | None)`. Two stores on the same cluster
-but different users get distinct pool entries. Two stores on the
+Key shape: `(url, username | None, password | None)`. Two stores on the
+same cluster but different users get distinct pool entries. Two stores on the
 same cluster with the same credentials (or both unauthenticated) share.
 
 Concurrency: the pool reuses the same coarse-pool-lock + per-entry-lock
