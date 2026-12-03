@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -11,6 +12,7 @@ from domain.models import Document
 
 if TYPE_CHECKING:
     from datetime import datetime
+    from typing import BinaryIO
 
     from domain.ports import (
         AnalysisRepository,
@@ -79,24 +81,16 @@ class DocumentService:
     def max_file_size_mb(self) -> int:
         return self._config.max_file_size_mb
 
-    async def upload(self, filename: str, content_type: str, file_content: bytes) -> Document:
+    async def upload(self, filename: str, content_type: str, content: BinaryIO) -> Document:
         """Save uploaded file to disk and persist metadata.
 
-        The file store writes the file in fixed-size chunks to keep peak
-        memory usage low. The blocking disk write and the page count (a
-        poppler subprocess behind the inspector) are offloaded to a worker
-        thread so the FastAPI event loop stays free for other requests during
-        large uploads.
+        `content` is a seekable file, copied to the file store without ever
+        being read whole into memory. Reading it, writing it and counting its
+        pages (a poppler subprocess behind the inspector) all block: they run
+        together in a worker thread, so the event loop stays free.
         """
-        self._check_upload(file_content)
-
-        ext = ".pdf"  # Content already validated as PDF
-        safe_name = f"{uuid.uuid4()}{ext}"
-
-        # Disk write + page count — both blocking. Offload together
-        # so we cross the thread boundary once instead of twice.
-        storage_path, page_count = await asyncio.to_thread(
-            self._save_and_count, safe_name, file_content
+        storage_path, file_size, page_count = await asyncio.to_thread(
+            self._check_save_and_count, content
         )
 
         await self._check_page_count(storage_path, page_count)
@@ -104,21 +98,29 @@ class DocumentService:
         doc = Document(
             filename=filename,
             content_type=content_type,
-            file_size=len(file_content),
+            file_size=file_size,
             page_count=page_count,
             storage_path=storage_path,
         )
         await self._document_repo.insert(doc)
         return doc
 
-    def _check_upload(self, file_content: bytes) -> None:
-        """Refuse a file over the size limit or one that is not a PDF."""
+    def _check_upload(self, content: BinaryIO) -> int:
+        """Refuse a file over the size limit or one that is not a PDF.
+
+        Returns the size, and leaves `content` at its start.
+        """
+        content.seek(0, io.SEEK_END)
+        file_size = content.tell()
         max_bytes = self._config.max_file_size_bytes
-        if max_bytes > 0 and len(file_content) > max_bytes:
+        if max_bytes > 0 and file_size > max_bytes:
             raise ValueError(f"File too large (max {self._config.max_file_size_mb} MB)")
 
-        if not file_content[:4].startswith(_PDF_MAGIC):
+        content.seek(0)
+        if content.read(len(_PDF_MAGIC)) != _PDF_MAGIC:
             raise ValueError("Invalid file: not a PDF document")
+        content.seek(0)
+        return file_size
 
     async def _check_page_count(self, storage_path: str, page_count: int | None) -> None:
         """Refuse a PDF over the page limit, discarding the file already written."""
@@ -180,12 +182,10 @@ class DocumentService:
 
         return await self._document_repo.delete(doc_id)
 
-    def _save_and_count(self, file_name: str, file_content: bytes) -> tuple[str, int | None]:
-        """Write the uploaded bytes to disk and return where, with the page count.
-
-        Synchronous helper meant to be invoked through `asyncio.to_thread` so
-        the chunked write and the page count never block the FastAPI event
-        loop.
-        """
-        storage_path = self._file_store.save(file_name, file_content)
-        return storage_path, self._pdf_inspector.count_pages_in_bytes(file_content)
+    def _check_save_and_count(self, content: BinaryIO) -> tuple[str, int, int | None]:
+        """Validate the upload, write it to disk, and return where, with its
+        size and page count. Blocks: run it through `asyncio.to_thread`."""
+        file_size = self._check_upload(content)
+        # Content already validated as PDF, whatever the uploaded name says.
+        storage_path = self._file_store.save(f"{uuid.uuid4()}.pdf", content)
+        return storage_path, file_size, self._pdf_inspector.count_uploaded_pages(storage_path)
