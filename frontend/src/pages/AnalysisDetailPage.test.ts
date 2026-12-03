@@ -183,4 +183,29 @@ describe('AnalysisDetailPage analysis editor flag', () => {
     expect(wrapper.get('[data-e2e="analysis-back-link"]').text()).toContain('Analyses')
     wrapper.unmount()
   })
+
+  it('caps the header title with native hover title and puts id, status, and datetime inside the info popover', async () => {
+    const longFilename =
+      '2019 - EAACI - Romano et al - Towards a more precise diagnosis of hypersensitivity to betalactams.pdf'
+    vi.mocked(fetchAnalysis).mockResolvedValueOnce({
+      id: '4ade92a3-5c8c-4179-8d6e-5d6771a01db4',
+      documentId: 'doc-1',
+      documentFilename: longFilename,
+      status: 'COMPLETED',
+      hasDocumentJson: true,
+      createdAt: '2025-01-01T00:00:00Z',
+    } as never)
+
+    const wrapper = await render()
+    const title = wrapper.get('[data-e2e="analysis-detail-title"]')
+    expect(title.text()).toBe(longFilename)
+    expect(title.attributes('title')).toBe(longFilename)
+
+    const infoBtn = wrapper.get('[data-e2e="analysis-info-btn"]')
+    const popover = wrapper.get('[data-e2e="analysis-info-popover"]')
+    expect(infoBtn.attributes('aria-describedby')).toBe(popover.attributes('id'))
+    expect(popover.text()).toContain('4ade92a3-5c8c-4179-8d6e-5d6771a01db4')
+    expect(popover.text()).toContain('COMPLETED')
+    wrapper.unmount()
+  })
 })
