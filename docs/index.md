@@ -1,41 +1,63 @@
-# Docling Studio
+---
+title: Docling Studio
+hide:
+  - navigation
+  - toc
+---
 
-Docling Studio is a web app to see what [Docling](https://github.com/docling-project/docling) extracts from a PDF. Import a document, run an analysis, and check each title, paragraph, table and picture against the page it came from.
+<div class="home" markdown>
 
-```mermaid
-flowchart LR
-    PDF(["Your PDF"]) --> Docling("Docling analysis")
-    Docling --> View("Boxes on the page<br/>+ document tree")
-    View --> Ask("Ask a question")
-    View --> Export("Markdown or<br/>Docling JSON")
+<div class="home-hero" markdown>
 
-    classDef grey fill:#607D8B1F,stroke:#607D8B,stroke-width:1.5px
-    classDef blue fill:#2196F31F,stroke:#2196F3,stroke-width:1.5px
-    classDef orange fill:#FF57221F,stroke:#FF5722,stroke-width:2px
-    classDef teal fill:#0096881F,stroke:#009688,stroke-width:1.5px
-    class PDF grey
-    class Docling blue
-    class View orange
-    class Ask,Export teal
-```
+<div markdown>
 
-Try it with one command:
+# See what Docling sees.
+
+Your PDF, element by element.
+
+[Get started](getting-started.md){ .md-button .md-button--primary }
+[GitHub](https://github.com/scub-france/Docling-Studio){ .md-button }
+
+</div>
+
+<canvas id="page3d" class="scene3d" role="img" aria-label="A PDF page in 3D. A beam scans it, and the title, text, picture, list, formula and table lift off the page, each in a colored box with its label."></canvas>
+
+</div>
 
 ```bash
 docker run -p 3000:3000 ghcr.io/scub-france/docling-studio:latest-local
 ```
 
-Then open <http://localhost:3000>.
+<div class="home-grid" markdown>
 
-## Where to go next
+[**Check** Every box, on the page.](user-guide.md)
 
-| I want to… | Read |
-|------------|------|
-| Install and run it | [Get started](getting-started.md) |
-| Learn the screens | [User guide](user-guide.md) |
-| Change a setting | [Configuration](configuration.md) |
-| Fix a problem | [Troubleshooting](troubleshooting.md) |
-| Change the code | [Contributing](https://github.com/scub-france/Docling-Studio/blob/main/CONTRIBUTING.md), then [Architecture](architecture.md) |
-| Publish a release | [Maintainers](maintainers.md) |
+[**Connect** Claude reads it, and cites it.](mcp-server.md)
 
-Docling Studio is open source under the [MIT license](https://github.com/scub-france/Docling-Studio/blob/main/LICENSE).
+</div>
+
+<div class="home-windows" markdown>
+
+[![An analysis in Docling Studio: the document tree on the left, the page with a figure and a selected paragraph in the center, the extracted text on the right](screenshots/analysis-result.webp){ loading=lazy width="2000" height="1156" } See the app](screenshots/analysis-result.webp){ .home-window }
+
+[![A conversation in Claude: a question about a paper, the sources card with the cited table rows highlighted on page 10, then the answer](screenshots/mcp-answer.webp){ loading=lazy width="1163" height="1264" } See it in Claude](screenshots/mcp-answer.webp){ .home-window }
+
+</div>
+
+<div class="home-split" markdown>
+
+<canvas id="drawer3d" class="scene3d" role="img" aria-label="An archive drawer labeled MCP. Asked about growth, an agent goes through twelve pages, takes out pages 4 and 9 with a passage highlighted, and answers +42%, citing both pages."></canvas>
+
+<div markdown>
+
+## Two pages read, not twelve.
+
+Claude answers over MCP, and shows where.
+
+[Connect Claude](mcp-server.md){ .md-button .md-button--primary }
+
+</div>
+
+</div>
+
+</div>
