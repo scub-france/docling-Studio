@@ -1,4 +1,5 @@
 <template>
+  <!-- REMOVE BY 1.0.0: legacy OCR-debug Studio workspace surface gated by `studio.mode` -->
   <!-- STATE 1: No document selected — Import view -->
   <div v-if="!selectedDoc" class="import-page">
     <div class="import-center">
@@ -505,6 +506,7 @@
 </template>
 
 <script setup lang="ts">
+// REMOVE BY 1.0.0: legacy Studio surface page gated by `studio.mode`
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, reactive } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDocumentStore } from '../features/document/store'

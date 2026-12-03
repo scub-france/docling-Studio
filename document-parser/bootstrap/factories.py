@@ -562,6 +562,7 @@ def build_feature_flag_components(
         EnvAndRuleProvider,
         OpenFeatureAdapter,
         env_defaults_from_settings,
+        scan_flag_blast_radius,
     )
     from persistence.feature_flag_override_repo import SqliteFeatureFlagOverrideRepository
 
@@ -577,6 +578,13 @@ def build_feature_flag_components(
         evaluator=adapter,
         capabilities_probe=capabilities_probe,
     )
+    blast_radius_cache: dict[str, Any] = {}
+
+    def _blast_radius_probe():
+        if not blast_radius_cache:
+            blast_radius_cache.update(scan_flag_blast_radius())
+        return blast_radius_cache
+
     admin_service = FeatureFlagAdminService(
         repo=SqliteFeatureFlagOverrideRepository(),
         flag_service=flag_service,
@@ -586,6 +594,7 @@ def build_feature_flag_components(
         deployment_mode=s.deployment_mode,
         read_only=s.deployment_mode == "huggingface" or not s.admin_config_write_enabled,
         known_personas=known_personas or (),
+        blast_radius_probe=_blast_radius_probe,
     )
     return FeatureFlagComponents(
         service=flag_service,

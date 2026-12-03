@@ -66,7 +66,7 @@ describe('tokenProvider', () => {
       chunking: 'chunking.enabled',
       ingestion: 'ingestion.enabled',
       graphView: 'graph.view',
-      analysisJsonImport: 'analyses.json_import',
+      analysisJsonImport: 'analysis.json_import',
       pasteImage: 'documents.paste_image',
       adminConfigWrite: 'admin.config_write',
       disclaimer: 'ui.disclaimer_banner',

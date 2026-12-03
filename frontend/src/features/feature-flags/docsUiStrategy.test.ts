@@ -10,6 +10,7 @@ import {
   resolveDocsUiStrategy,
   useDocsUiStrategy,
 } from './docsUiStrategy'
+import { SeparatedDocsUiStrategy as LegacySeparatedDocsUiStrategy } from './legacy/SeparatedDocsUiStrategy'
 import { useFeatureFlagStore } from './store'
 
 describe('DocsUiStrategy registry, hierarchy & decorators', () => {
@@ -19,6 +20,7 @@ describe('DocsUiStrategy registry, hierarchy & decorators', () => {
 
   it('registers separated and unified strategies out of the box', () => {
     expect(listRegisteredDocsUiStrategies()).toEqual(['separated', 'unified'])
+    expect(SeparatedDocsUiStrategy).toBe(LegacySeparatedDocsUiStrategy)
   })
 
   it('SeparatedDocsUiStrategy exposes 0.7.3 separated tabs and library row actions', () => {

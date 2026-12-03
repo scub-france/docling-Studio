@@ -489,7 +489,7 @@ class TestMultitenantQuotasAndRouteGuardsE2E:
                                 {"when": {"role": "admin"}, "value": True},
                             ],
                         },
-                        "analyses.json_import": {
+                        "analysis.json_import": {
                             "default": True,
                             "rules": [
                                 {"when": {"org_id": "org-beta"}, "value": False},
@@ -630,7 +630,7 @@ class TestMultitenantQuotasAndRouteGuardsE2E:
             assert alice_put_mcp.status_code == 200
             assert alice_put_mcp.json()["maxReadTokens"] == 2500
 
-            # --- 4. Boolean route guards (`analyses.json_import`, `chunking.enabled`, `ingestion.enabled`, `graph.view`) ---
+            # --- 4. Boolean route guards (`analysis.json_import`, `chunking.enabled`, `ingestion.enabled`, `graph.view`) ---
             imported_doc = DoclingDocument(name="imported-e2e")
             imported_doc.add_heading(text="Imported Heading", level=1)
             imported_doc.add_text(label=DocItemLabel.TEXT, text="Imported body text")

@@ -1,7 +1,11 @@
 import { computed, type ComputedRef } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 import { ROUTES } from '@/shared/routing/names'
+// REMOVE BY 1.0.0: legacy 0.7.3 separated layout strategy isolated in legacy/
+import { SeparatedDocsUiStrategy } from './legacy/SeparatedDocsUiStrategy'
 import { useFeatureFlagStore } from './store'
+
+export { SeparatedDocsUiStrategy }
 
 export type BuiltinDocsUiStrategyKey = 'separated' | 'unified'
 export type DocsUiStrategyKey = BuiltinDocsUiStrategyKey | (string & {})
@@ -32,30 +36,12 @@ export interface DocsUiStrategy {
 }
 
 /**
- * Baseline 0.7.3 strategy (`"separated"`): separate `Documents` and `Analyses`
- * sidebar tabs, inline analysis launch/import actions on `/docs` rows, and
- * minimal `/docs/:id` header.
- */
-export class SeparatedDocsUiStrategy implements DocsUiStrategy {
-  readonly id: DocsUiStrategyKey = 'separated'
-  readonly showSidebarAnalysesTab: boolean = true
-  readonly showLibraryRowAnalysisActions: boolean = true
-  readonly showLibraryRowImportAction: boolean = true
-  readonly showWorkspaceAnalysisToolbar: boolean = false
-  readonly showWorkspaceImportAction: boolean = false
-
-  resolveAnalysisBackLink(_analysis: AnalysisBackTargetInput): AnalysisBackLink {
-    return {
-      to: { name: ROUTES.ANALYSIS_LIBRARY },
-      labelKey: 'analyses.title',
-    }
-  }
-}
-
-/**
  * 0.7.4 Unified strategy (`"unified"`): inherits baseline defaults from
  * `SeparatedDocsUiStrategy` and overrides only the delta that consolidates
  * analyses into `/docs/:id`.
+ *
+ * // REMOVE BY 1.0.0: flatten inheritance to `implements DocsUiStrategy` when
+ * `SeparatedDocsUiStrategy` and `ui.docs_strategy` are removed in 1.0.0.
  */
 export class UnifiedDocsUiStrategy extends SeparatedDocsUiStrategy {
   override readonly id: DocsUiStrategyKey = 'unified'
@@ -111,7 +97,7 @@ export abstract class DocsUiStrategyDecorator implements DocsUiStrategy {
 }
 
 /**
- * Concrete Decorator applying tenant capability flags (e.g. `analyses.json_import`)
+ * Concrete Decorator applying tenant capability flags (e.g. `analysis.json_import`)
  * on top of whichever UI generation strategy is active.
  */
 export class CapabilityDocsUiDecorator extends DocsUiStrategyDecorator {
@@ -134,6 +120,7 @@ export class CapabilityDocsUiDecorator extends DocsUiStrategyDecorator {
 export type DocsUiStrategyFactory = () => DocsUiStrategy
 
 const strategyRegistry = new Map<string, DocsUiStrategyFactory>([
+  // REMOVE BY 1.0.0: legacy 0.7.3 separated strategy variant under `ui.docs_strategy`
   ['separated', () => new SeparatedDocsUiStrategy()],
   ['unified', () => new UnifiedDocsUiStrategy()],
 ])
@@ -178,6 +165,8 @@ export function resolveDocsUiStrategy(options: ResolveDocsUiStrategyOptions): Do
  * Reactive composable returning the active `DocsUiStrategy` selected by OpenFeature
  * `ui.docs_strategy` (`useFeatureFlagStore().docsStrategy`) and decorated with
  * tenant capability rules.
+ *
+ * // REMOVE BY 1.0.0: transition bridge between 0.7.3 separated and 0.7.4 unified layouts.
  */
 export function useDocsUiStrategy(): ComputedRef<DocsUiStrategy> {
   const flagStore = useFeatureFlagStore()
