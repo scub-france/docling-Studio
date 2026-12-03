@@ -13,11 +13,20 @@ from urllib.error import HTTPError, URLError
 
 from pydantic import ValidationError
 
+from docling_studio_cli import studio as studio_module
+from docling_studio_cli.auth import (
+    check_studio_auth,
+    clear_cached_tokens,
+    fetch_current_principal,
+    fetch_studio_auth_config,
+    resolve_studio_token,
+)
 from docling_studio_cli.models import (
     ColabAuthMethod,
     ColabGpuType,
     ConversionJobConfig,
     ImportJobConfig,
+    StudioAuthMode,
 )
 from docling_studio_cli.pipeline import run_conversion_pipeline
 from docling_studio_cli.providers import (
@@ -28,6 +37,7 @@ from docling_studio_cli.providers import (
 from docling_studio_cli.settings import (
     CliSettings,
     default_config_path,
+    default_tokens_path,
     load_settings,
 )
 from docling_studio_cli.studio import check_studio_health, import_into_studio
@@ -69,6 +79,30 @@ def _build_provider_overrides(args: argparse.Namespace) -> dict[str, Any]:
     return overrides
 
 
+def _studio_auth_overrides(args: argparse.Namespace) -> dict[str, Any]:
+    return {
+        key: getattr(args, key)
+        for key in (
+            "studio_token",
+            "studio_client_id",
+            "studio_persona",
+            "studio_callback_port",
+        )
+        if getattr(args, key, None) is not None
+    }
+
+
+def _studio_auth_kwargs(args: argparse.Namespace, settings: CliSettings) -> dict[str, Any]:
+    return {
+        "studio_token": settings.studio_token,
+        "studio_client_id": settings.studio_client_id,
+        "studio_persona": settings.studio_persona,
+        "callback_port": settings.studio_callback_port,
+        "open_browser": not getattr(args, "no_browser", False),
+        "tokens_path": default_tokens_path(getattr(args, "config", None)),
+    }
+
+
 def _cmd_convert(args: argparse.Namespace) -> int:
     try:
         settings = load_settings(
@@ -78,6 +112,7 @@ def _cmd_convert(args: argparse.Namespace) -> int:
             batch_pages=args.batch_pages,
             studio_url=args.studio_url,
             output_dir=args.output_dir,
+            **_studio_auth_overrides(args),
             **_build_provider_overrides(args),
         )
         job = ConversionJobConfig(
@@ -133,8 +168,9 @@ def _cmd_convert(args: argparse.Namespace) -> int:
                 saved_pdf,
                 document,
                 timeout=job.request_timeout_seconds,
+                **_studio_auth_kwargs(args, settings),
             )
-        except (HTTPError, ValidationError, ValueError, KeyError) as exc:
+        except (HTTPError, ValidationError, ValueError, KeyError, RuntimeError) as exc:
             print(
                 f"Studio import failed; files remain at {output_dir}: {exc}",
                 file=sys.stderr,
@@ -155,6 +191,7 @@ def _cmd_import(args: argparse.Namespace) -> int:
         settings = load_settings(
             config_path=args.config,
             studio_url=args.studio_url,
+            **_studio_auth_overrides(args),
         )
         if not settings.studio_url:
             print(
@@ -192,6 +229,7 @@ def _cmd_import(args: argparse.Namespace) -> int:
             job.pdf,
             document,
             timeout=job.request_timeout_seconds,
+            **_studio_auth_kwargs(args, settings),
         )
     except (
         HTTPError,
@@ -200,6 +238,7 @@ def _cmd_import(args: argparse.Namespace) -> int:
         ValidationError,
         ValueError,
         KeyError,
+        RuntimeError,
     ) as exc:
         print(f"Studio import failed: {exc}", file=sys.stderr)
         return 1
@@ -219,7 +258,13 @@ def _cmd_providers(_args: argparse.Namespace) -> int:
     return 0
 
 
-def _run_verification(provider_name: str, settings: CliSettings) -> bool:
+def _run_verification(
+    provider_name: str,
+    settings: CliSettings,
+    *,
+    open_browser: bool = True,
+    tokens_path: Path | None = None,
+) -> bool:
     provider = get_provider(provider_name)
     check = provider.verify(settings)
     status_label = "OK" if check.ok else "FAILED"
@@ -236,6 +281,24 @@ def _run_verification(provider_name: str, settings: CliSettings) -> bool:
             file=studio_stream,
         )
         all_ok = all_ok and studio_check.ok
+        if studio_check.ok:
+            auth_check, _ = check_studio_auth(
+                settings.studio_url,
+                explicit_token=settings.studio_token,
+                client_id_override=settings.studio_client_id,
+                persona=settings.studio_persona,
+                callback_port=settings.studio_callback_port,
+                open_browser=open_browser,
+                tokens_path=tokens_path,
+                url_opener=studio_module.urlopen,
+            )
+            auth_label = "OK" if auth_check.ok else "FAILED"
+            auth_stream = sys.stdout if auth_check.ok else sys.stderr
+            print(
+                f"[{auth_label}] Studio Auth: {auth_check.summary}",
+                file=auth_stream,
+            )
+            all_ok = all_ok and auth_check.ok
     return all_ok
 
 
@@ -245,6 +308,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             config_path=args.config,
             provider=args.provider_name,
             studio_url=args.studio_url,
+            **_studio_auth_overrides(args),
             **_build_provider_overrides(args),
         )
     except ValidationError as exc:
@@ -253,8 +317,92 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             print(f"Error ({loc}): {err['msg']}", file=sys.stderr)
         return 2
 
-    ok = _run_verification(settings.provider, settings)
+    ok = _run_verification(
+        settings.provider,
+        settings,
+        open_browser=not getattr(args, "no_browser", False),
+        tokens_path=default_tokens_path(args.config),
+    )
     return 0 if ok else 1
+
+
+def _cmd_login(args: argparse.Namespace) -> int:
+    try:
+        settings = load_settings(
+            config_path=args.config,
+            studio_url=args.studio_url,
+            **_studio_auth_overrides(args),
+        )
+        if not settings.studio_url:
+            print(
+                "Error: --studio-url (or DOCLING_STUDIO_STUDIO_URL / saved config) is required for login",
+                file=sys.stderr,
+            )
+            return 2
+    except ValidationError as exc:
+        for err in exc.errors():
+            loc = ".".join(str(part) for part in err["loc"])
+            print(f"Error ({loc}): {err['msg']}", file=sys.stderr)
+        return 2
+
+    tokens_path = default_tokens_path(args.config)
+    try:
+        auth_config = fetch_studio_auth_config(settings.studio_url)
+        if auth_config.mode == StudioAuthMode.DISABLED:
+            print(
+                f"Docling Studio at {settings.studio_url} has authentication disabled "
+                "(no login required)."
+            )
+            return 0
+        token = resolve_studio_token(
+            settings.studio_url,
+            explicit_token=settings.studio_token,
+            client_id_override=settings.studio_client_id,
+            persona=settings.studio_persona,
+            callback_port=settings.studio_callback_port,
+            open_browser=not getattr(args, "no_browser", False),
+            force_refresh=True,
+            tokens_path=tokens_path,
+            auth_config=auth_config,
+        )
+        principal = fetch_current_principal(settings.studio_url, bearer_token=token)
+    except (HTTPError, URLError, TimeoutError, RuntimeError, ValueError) as exc:
+        print(f"Studio login failed: {exc}", file=sys.stderr)
+        return 1
+
+    roles = ", ".join(principal.roles) or "none"
+    print(
+        f"Signed in to {settings.studio_url} ({auth_config.mode.value}): "
+        f"{principal.display_name or principal.user_id} (user={principal.user_id}, "
+        f"org={principal.org_id}, roles={roles})"
+    )
+    if not settings.studio_token:
+        print(f"Cached Studio credentials in {tokens_path}")
+    return 0
+
+
+def _cmd_logout(args: argparse.Namespace) -> int:
+    try:
+        settings = load_settings(
+            config_path=args.config,
+            studio_url=args.studio_url,
+        )
+    except ValidationError as exc:
+        for err in exc.errors():
+            loc = ".".join(str(part) for part in err["loc"])
+            print(f"Error ({loc}): {err['msg']}", file=sys.stderr)
+        return 2
+
+    target_url = None if getattr(args, "all_studios", False) else settings.studio_url
+    removed = clear_cached_tokens(
+        studio_url=target_url,
+        tokens_path=default_tokens_path(args.config),
+    )
+    if target_url:
+        print(f"Cleared {removed} cached Studio token entry(ies) for {target_url}")
+    else:
+        print(f"Cleared {removed} cached Studio token entry(ies)")
+    return 0
 
 
 def run_configure_flow(
@@ -322,6 +470,9 @@ def run_configure_flow(
         existing["batch_pages"] = args.batch_pages
     if args.output_dir is not None:
         existing["output_dir"] = str(args.output_dir)
+    for key, value in _studio_auth_overrides(args).items():
+        if key != "studio_token":
+            existing[key] = value
 
     for section, values in _build_provider_overrides(args).items():
         nested = dict(existing.get(section) or {})
@@ -342,7 +493,12 @@ def run_configure_flow(
     print(f"Saved provider '{validated.provider}' configuration to {saved_path}")
 
     if not args.no_verify:
-        ok = _run_verification(validated.provider, validated)
+        ok = _run_verification(
+            validated.provider,
+            validated,
+            open_browser=not getattr(args, "no_browser", False),
+            tokens_path=default_tokens_path(args.config),
+        )
         if not ok:
             return 1
     return 0
@@ -364,7 +520,10 @@ def _cmd_config(args: argparse.Namespace) -> int:
         except ValidationError as exc:
             print(f"Invalid configuration: {exc}", file=sys.stderr)
             return 2
-        print(json.dumps(settings.model_dump(mode="json"), indent=2))
+        display = settings.model_dump(mode="json")
+        if display.get("studio_token"):
+            display["studio_token"] = "***"
+        print(json.dumps(display, indent=2))
         return 0
     if args.config_action == "set":
         existing: dict[str, Any] = {}
@@ -388,6 +547,12 @@ def _cmd_config(args: argparse.Namespace) -> int:
             existing["batch_pages"] = None
         if args.clear_studio_url:
             existing["studio_url"] = None
+        if getattr(args, "studio_client_id", None) is not None:
+            existing["studio_client_id"] = args.studio_client_id
+        if getattr(args, "studio_persona", None) is not None:
+            existing["studio_persona"] = args.studio_persona
+        if getattr(args, "studio_callback_port", None) is not None:
+            existing["studio_callback_port"] = args.studio_callback_port
 
         colab_dict = dict(existing.get("colab") or {})
         if args.colab_gpu is not None:
@@ -422,7 +587,9 @@ def _cmd_config(args: argparse.Namespace) -> int:
             return 2
         saved_path = validated.save(config_path)
         print(f"Saved settings to {saved_path}")
-        print(json.dumps(validated.model_dump(mode="json"), indent=2))
+        display = validated.model_dump(mode="json")
+        display.pop("studio_token", None)
+        print(json.dumps(display, indent=2))
         return 0
     return 2
 
@@ -469,6 +636,45 @@ def _add_provider_option_groups(
         dest="docling_serve_api_key",
         default=None,
         help="Optional Bearer token / API key for docling-serve",
+    )
+
+
+def _add_studio_auth_options(
+    parser: argparse.ArgumentParser,
+    *,
+    include_ephemeral: bool = True,
+) -> None:
+    auth_group = parser.add_argument_group("Docling Studio authentication options (OIDC)")
+    if include_ephemeral:
+        auth_group.add_argument(
+            "--studio-token",
+            dest="studio_token",
+            default=None,
+            help="Explicit Bearer token for Docling Studio (overrides cached OIDC token)",
+        )
+        auth_group.add_argument(
+            "--no-browser",
+            action="store_true",
+            help="Print the OIDC login URL instead of automatically opening a web browser",
+        )
+    auth_group.add_argument(
+        "--studio-client-id",
+        dest="studio_client_id",
+        default=None,
+        help="OIDC client_id override for CLI PKCE login (defaults to /api/auth/config clientId)",
+    )
+    auth_group.add_argument(
+        "--studio-persona",
+        dest="studio_persona",
+        default=None,
+        help="Persona id/email for headless fake-oidc authentication (e.g. alice)",
+    )
+    auth_group.add_argument(
+        "--studio-callback-port",
+        dest="studio_callback_port",
+        type=int,
+        default=None,
+        help="Local loopback port for OIDC PKCE callback (default: random ephemeral port)",
     )
 
 
@@ -533,6 +739,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Default directory for saved PDFs and Docling JSONs",
     )
     _add_provider_option_groups(configure_parser, gpu_choices, auth_choices)
+    _add_studio_auth_options(configure_parser)
     configure_parser.set_defaults(func=run_configure_flow)
 
     verify_parser = subparsers.add_parser(
@@ -552,7 +759,37 @@ def build_parser() -> argparse.ArgumentParser:
         help="Docling Studio URL to verify (overrides settings/env)",
     )
     _add_provider_option_groups(verify_parser, gpu_choices, auth_choices)
+    _add_studio_auth_options(verify_parser)
     verify_parser.set_defaults(func=_cmd_verify)
+
+    login_parser = subparsers.add_parser(
+        "login",
+        help="Sign in to Docling Studio via OIDC (browser PKCE or fake-oidc persona) and cache credentials",
+    )
+    login_parser.add_argument(
+        "--studio-url",
+        default=None,
+        help="Docling Studio base URL (overrides settings/env)",
+    )
+    _add_studio_auth_options(login_parser)
+    login_parser.set_defaults(func=_cmd_login)
+
+    logout_parser = subparsers.add_parser(
+        "logout",
+        help="Clear cached Docling Studio OIDC tokens from local storage",
+    )
+    logout_parser.add_argument(
+        "--studio-url",
+        default=None,
+        help="Docling Studio base URL to clear (defaults to configured studio_url)",
+    )
+    logout_parser.add_argument(
+        "--all",
+        dest="all_studios",
+        action="store_true",
+        help="Clear cached tokens for all Docling Studio instances",
+    )
+    logout_parser.set_defaults(func=_cmd_logout)
 
     convert_parser = subparsers.add_parser(
         "convert",
@@ -589,6 +826,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Directory for the saved PDF and Docling JSON (overrides settings/env)",
     )
     _add_provider_option_groups(convert_parser, gpu_choices, auth_choices)
+    _add_studio_auth_options(convert_parser)
     convert_parser.set_defaults(func=_cmd_convert)
 
     import_parser = subparsers.add_parser(
@@ -607,6 +845,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Docling Studio base URL (overrides settings/env)",
     )
+    _add_studio_auth_options(import_parser)
     import_parser.set_defaults(func=_cmd_import)
 
     providers_parser = subparsers.add_parser(
@@ -685,6 +924,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Reset default Colab GPU back to CPU (None)",
     )
     _add_provider_option_groups(config_set, gpu_choices, auth_choices)
+    _add_studio_auth_options(config_set, include_ephemeral=False)
     config_set.set_defaults(func=_cmd_config)
 
     return parser
