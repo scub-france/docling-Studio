@@ -123,12 +123,37 @@ On Kubernetes with Nix, the kubenix module sets these variables from typed optio
 | Variable | Default | What it does |
 |----------|---------|--------------|
 | `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes **Settings** › **Reasoning** read-only. |
+| `AUTH_MODE` | `disabled` | `oidc` requires a verified Bearer JWT from `OIDC_ISSUER_URL` on every `/api/*` route except `/api/health` and `/api/auth/config`. `fake-oidc` mounts a local RS256 dev provider at `/api/fake-oidc/*` (development/CI only). See [API authentication](#api-authentication). |
 | `MCP_AUTH_MODE` | `none` | `oidc` makes `/mcp` an OAuth 2.1 protected resource: every request needs a JWT access token from `MCP_OIDC_ISSUER_URL` (default `OIDC_ISSUER_URL`). Also `MCP_RESOURCE_URL` (required), `MCP_OIDC_AUDIENCE`, `MCP_REQUIRED_ROLE`. Independent of `AUTH_MODE`. See [MCP authentication](mcp-server.md#authentication). |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Browser origins allowed to call the API, comma-separated. Only needed when the UI is served from another address. |
 | `API_ALLOWED_HOSTS` | empty | `Host` names `/api` answers, comma-separated. Empty: no check. See [Host check on the API](#host-check-on-the-api). |
 | `UPLOAD_DIR` | `/app/uploads` in the images, `./uploads` from source | Folder for uploaded PDFs. |
 | `DB_PATH` | `/app/data/docling_studio.db` in the images, `./data/docling_studio.db` from source | SQLite database: documents, analyses, edits, stores and settings saved in the app. |
 | `APP_VERSION` | `dev` | Version shown in the app. The release build sets it. |
+
+### API authentication
+
+With `AUTH_MODE=disabled` (the default), every `/api/*` route runs without a token as the built-in system principal (`userId="system"`, `orgId="default"`).
+
+With `AUTH_MODE=oidc`, an app-level guard requires a verified `Authorization: Bearer <jwt>` token from `OIDC_ISSUER_URL` on every `/api/*` route (`401` with `WWW-Authenticate: Bearer` when missing or invalid, `403` when the token carries no organization claim). Only two routes stay public:
+
+- `GET /api/health`, for container/cluster probes and pre-login capability bootstrap.
+- `GET /api/auth/config`, so the web app can read the OIDC issuer, client ID and scopes before signing in.
+
+`AUTH_MODE=fake-oidc` (development and CI only) enforces the same guard while mounting an ephemeral in-memory RS256 identity provider under `/api/fake-oidc/*`.
+
+| Variable | Default | What it does |
+|----------|---------|--------------|
+| `OIDC_ISSUER_URL` | empty | OpenID Connect issuer URL (discovery + JWKS). Required when `AUTH_MODE=oidc`. |
+| `OIDC_CLIENT_ID` | `docling-studio` | OAuth 2.0 public client ID used by the browser PKCE login flow. |
+| `OIDC_AUDIENCE` | empty | Expected `aud` claim on `/api/*` tokens. Empty skips audience verification. |
+| `OIDC_CLAIM_PRESET` | `standard` | Claim mapping preset: `standard` (`org_id`, `roles`) or `zitadel` (ZITADEL organization/project-role claims). |
+| `OIDC_ORG_ID_CLAIM`, `OIDC_ROLES_CLAIM` | empty | Dot-separated claim-path overrides for the organization ID and role list. |
+| `FEATURE_FLAGS_RULES_PATH` | empty | Optional JSON file of OpenFeature per-`org_id` / `user_id` / `role` targeting rules. |
+
+- **What `AUTH_MODE=oidc` protects today**: unauthenticated callers cannot list, upload, preview, export, analyse, edit or delete documents, read or write runtime config, or evaluate OpenFeature flags. Browser-loaded PDFs (including HTTP `Range` requests), fallback page images and exports send the `Authorization` header and render via `blob:` URLs, never query-string tokens.
+- **No multi-tenant data isolation yet**: Google Drive connections and feature-flag overrides are scoped by `(org_id, user_id)`, but documents, analyses, edits, versions, chunks, stores and runtime settings are shared across all authenticated users of the instance. Use `AUTH_MODE=oidc` for single-tenant or trusted-team deployments; run separate instances for untrusted tenants.
+- **`/mcp` is separate**: `AUTH_MODE=oidc` does not gate `/mcp`. Set `MCP_AUTH_MODE=oidc` (or `MCP_ENABLED=false`) alongside `AUTH_MODE=oidc` on untrusted networks.
 
 ### Host check on the API
 

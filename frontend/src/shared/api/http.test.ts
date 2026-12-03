@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { registerAccessTokenProvider } from '../auth'
-import { apiFetch } from './http'
+import { apiFetch, apiFetchResponse } from './http'
 
 describe('apiFetch', () => {
   beforeEach(() => {
@@ -181,6 +181,52 @@ describe('apiFetch', () => {
 
     const headers = spy.mock.calls[0][1]?.headers as Record<string, string>
     expect(headers['authorization']).toBe('Bearer custom-lower')
+    expect(headers['Authorization']).toBeUndefined()
+    expect(getter).not.toHaveBeenCalled()
+  })
+})
+
+describe('apiFetchResponse', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    registerAccessTokenProvider(null)
+  })
+
+  afterEach(() => {
+    registerAccessTokenProvider(null)
+  })
+
+  it('injects Authorization Bearer header without setting Content-Type', async () => {
+    registerAccessTokenProvider(async () => 'binary-token')
+    const rawResponse = { ok: true, status: 200 } as Response
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(rawResponse)
+
+    const result = await apiFetchResponse('/api/documents/1/preview')
+
+    expect(result).toBe(rawResponse)
+    const headers = spy.mock.calls[0][1]?.headers as Record<string, string>
+    expect(headers['Authorization']).toBe('Bearer binary-token')
+    expect(headers['Content-Type']).toBeUndefined()
+  })
+
+  it('returns non-ok responses without throwing so callers can inspect status', async () => {
+    const unauthorized = { ok: false, status: 401 } as Response
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(unauthorized)
+
+    const result = await apiFetchResponse('/api/documents/1/export?format=pdf')
+    expect(result.status).toBe(401)
+  })
+
+  it('omits Authorization when skipAuth is true', async () => {
+    const getter = vi.fn(() => 'binary-token')
+    registerAccessTokenProvider(getter)
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue({ ok: true, status: 200 } as Response)
+
+    await apiFetchResponse('/api/public-binary', { skipAuth: true })
+
+    const headers = spy.mock.calls[0][1]?.headers as Record<string, string>
     expect(headers['Authorization']).toBeUndefined()
     expect(getter).not.toHaveBeenCalled()
   })
