@@ -225,17 +225,20 @@ registered by hand. claude.ai and Claude Code both accept OpenID discovery.
    go into tokens. To restrict access, create a role (e.g. `mcp`), grant it
    to the users who may connect, and set `MCP_REQUIRED_ROLE=mcp`.
 2. **Application for claude.ai.** New application → **Web**:
-   - Authentication method: **PKCE** (no secret). **Code** (client secret)
-     also works: then paste the secret into claude.ai as well.
+   - Authentication method: **PKCE** (auth method `NONE`, no client secret).
+     **Code** (client secret) also works: then paste the secret into
+     claude.ai as well.
    - Redirect URI: `https://claude.ai/api/mcp/auth_callback`.
    - Grant types: Authorization Code and **Refresh Token** (claude.ai asks
      for `offline_access`).
    - Token Settings → **Access Token Type: JWT**.
 3. **Application for Claude Code.** New application → **Native**,
    authentication method **PKCE**:
-   - Redirect URI: `http://localhost:<port>/callback` with a fixed port, e.g.
-     `http://localhost:8765/callback`. Zitadel only allows `http` redirect
-     URIs with **Development Mode** on for the application.
+   - Redirect URI: `http://localhost:33418/callback`. Native applications
+     accept `http` loopback redirects without **Development Mode** (that
+     setting only matters for `http` redirects on Web and User Agent
+     applications), and Zitadel matches the loopback port loosely
+     (RFC 8252 §7.3), so any fixed port passed to `--callback-port` works.
    - Grant types: Authorization Code and Refresh Token.
    - Token Settings → **Access Token Type: JWT**.
 4. **Studio.**
@@ -261,8 +264,8 @@ ignoring it.
 **claude.ai** (and Claude Desktop, which uses the same connectors):
 Settings → Connectors → **Add custom connector**. URL:
 `https://studio.example.com/mcp`. Under the **OAuth client** setting, choose **Use your own OAuth client** and enter the
-Web application's **Client ID** (and **Client Secret** if you chose the
-Code method). claude.ai's own client identity and automatic registration
+Web application's **Client ID**. With the PKCE method (no secret), leave
+**Client Secret** empty; enter it only if you chose the Code method. claude.ai's own client identity and automatic registration
 need CIMD or dynamic registration, which Zitadel does not offer.
 
 **Claude Code**, with the Native application's client ID and the port of
@@ -270,7 +273,7 @@ its redirect URI:
 
 ```bash
 claude mcp add --transport http \
-  --client-id <native-app-client-id> --callback-port 8765 \
+  --client-id <native-app-client-id> --callback-port 33418 \
   docling-studio https://studio.example.com/mcp
 ```
 
@@ -280,7 +283,7 @@ Claude Code requests with `oauth.scopes`:
 
 ```bash
 claude mcp add-json docling-studio '{"type":"http","url":"https://studio.example.com/mcp",
-  "oauth":{"clientId":"<native-app-client-id>","callbackPort":8765,
+  "oauth":{"clientId":"<native-app-client-id>","callbackPort":33418,
   "scopes":"openid profile email offline_access urn:zitadel:iam:org:projects:roles urn:zitadel:iam:user:resourceowner"}}'
 ```
 
