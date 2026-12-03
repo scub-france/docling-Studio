@@ -135,6 +135,17 @@ class TestTransport:
             response = client.post("/mcp", json=INITIALIZE, headers=HEADERS)
         assert response.status_code == 421
 
+    def test_a_public_host_on_the_default_port_needs_its_bare_name(self):
+        # On port 443 the Host header carries no port: `name:*` only matches
+        # `name:<port>`, so the bare name has to be listed (docs/mcp-server.md).
+        base = "https://studio.example.com"
+        app, _ = _app(mcp_enabled=True, mcp_allowed_hosts=["studio.example.com:*"])
+        with TestClient(app, base_url=base) as client:
+            assert client.post("/mcp", json=INITIALIZE, headers=HEADERS).status_code == 421
+        app, _ = _app(mcp_enabled=True, mcp_allowed_hosts=["studio.example.com"])
+        with TestClient(app, base_url=base) as client:
+            assert client.post("/mcp", json=INITIALIZE, headers=HEADERS).status_code == 200
+
     def test_wildcard_delegates_the_check_to_the_proxy(self):
         app, _ = _app(mcp_enabled=True, mcp_allowed_hosts=["*"])
         with TestClient(app) as client:

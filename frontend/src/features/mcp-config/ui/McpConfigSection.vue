@@ -52,11 +52,15 @@
       <template v-if="store.server.enabled">
         <AccordionRow :label="t('settings.mcp.address')">
           <template #hint>
-            <span class="with-icon" :class="{ warn: !localOnly }">
+            <span
+              class="with-icon"
+              :class="{ warn: !oauthOn && !localOnly }"
+              data-e2e="mcp-config-exposure"
+            >
               <svg v-bind="buildIconAttrs(13)">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               </svg>
-              {{ localOnly ? t('settings.mcp.localOnly') : t('settings.mcp.unauthenticated') }}
+              {{ exposureHint }}
             </span>
             <span v-if="!hostOk" class="error-text" data-e2e="mcp-config-host-warning">
               {{ t('settings.mcp.hostWarning', { host }) }}
@@ -77,6 +81,23 @@
               {{ getCopyLabel('url') }}
             </button>
           </div>
+        </AccordionRow>
+
+        <AccordionRow :label="t('settings.mcp.auth')" data-e2e="mcp-config-auth">
+          <template #hint>
+            {{ oauthOn ? t('settings.mcp.authOidcHint') : t('settings.mcp.authNoneHint') }}
+          </template>
+          <span class="auth-mode" data-e2e="mcp-config-auth-mode">
+            {{ oauthOn ? t('settings.mcp.authOidc') : t('settings.mcp.authNone') }}
+          </span>
+        </AccordionRow>
+
+        <AccordionRow
+          v-if="oauthOn"
+          :label="t('settings.mcp.resourceUrl')"
+          data-e2e="mcp-config-resource"
+        >
+          <code class="url" data-e2e="mcp-config-resource-url">{{ store.server.resourceUrl }}</code>
         </AccordionRow>
 
         <details class="sub">
@@ -364,7 +385,7 @@ import {
   buildClaudeDesktopConfig,
   groupTools,
   isHostAllowed,
-  buildMcpClientUrl,
+  resolveMcpClientUrl,
 } from '../client'
 import {
   MAX_ROUNDS_MAX,
@@ -399,11 +420,20 @@ function buildIconAttrs(size: number) {
   }
 }
 
-const host = window.location.host
+const oauthOn = computed(() => store.server?.authMode === 'oidc')
 const clientUrl = computed(() =>
-  store.server ? buildMcpClientUrl(window.location.origin, store.server.path) : '',
+  store.server ? resolveMcpClientUrl(store.server, window.location.origin) : '',
 )
-const hostOk = computed(() => !store.server || isHostAllowed(host, store.server.allowedHosts))
+/** The host a client will send: the resource URL's with OAuth on, else this page's. */
+const host = computed(() => {
+  if (!oauthOn.value || !clientUrl.value) return window.location.host
+  try {
+    return new URL(clientUrl.value).host
+  } catch {
+    return window.location.host
+  }
+})
+const hostOk = computed(() => !store.server || isHostAllowed(host.value, store.server.allowedHosts))
 const desktopJson = computed(() => buildClaudeDesktopConfig(clientUrl.value))
 const codeCmd = computed(() => buildClaudeCodeCommand(clientUrl.value))
 
@@ -414,6 +444,12 @@ const localOnly = computed(() =>
     /^(127\.0\.0\.1|localhost|\[::1\])(:|$)/.test(allowed),
   ),
 )
+
+/** How exposed the surface is: OAuth-protected, loopback-only, or open. */
+const exposureHint = computed(() => {
+  if (oauthOn.value) return t('settings.mcp.oauthProtected')
+  return localOnly.value ? t('settings.mcp.localOnly') : t('settings.mcp.unauthenticated')
+})
 
 /** The server's state in one word: on, turned off here, or not mounted at all. */
 const state = computed<'on' | 'off' | 'unmounted' | null>(() => {
@@ -693,6 +729,11 @@ onMounted(() => {
   border: 1px solid var(--border-light);
   border-radius: var(--radius);
   overflow: hidden;
+}
+
+.auth-mode {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
 }
 
 .url {

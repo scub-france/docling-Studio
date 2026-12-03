@@ -5,13 +5,37 @@ import {
   groupTools,
   isHostAllowed,
   buildMcpClientUrl,
+  resolveMcpClientUrl,
 } from './client'
-import type { McpTool } from './types'
+import type { McpServerView, McpTool } from './types'
 
 describe('buildMcpClientUrl', () => {
   it('joins the UI origin and the server path', () => {
     expect(buildMcpClientUrl('http://localhost:3000', '/mcp')).toBe('http://localhost:3000/mcp')
     expect(buildMcpClientUrl('http://localhost:3000/', '/mcp')).toBe('http://localhost:3000/mcp')
+  })
+})
+
+describe('resolveMcpClientUrl', () => {
+  const server: McpServerView = {
+    enabled: true,
+    path: '/mcp',
+    allowedHosts: ['localhost:*'],
+    appsEnabled: true,
+    citationCard: false,
+    authMode: 'none',
+    resourceUrl: '',
+    tools: [],
+    prompts: [],
+  }
+
+  it('uses the UI origin without OAuth', () => {
+    expect(resolveMcpClientUrl(server, 'http://localhost:3000')).toBe('http://localhost:3000/mcp')
+  })
+
+  it('uses the configured resource URL with OAuth on', () => {
+    const oidc = { ...server, authMode: 'oidc' as const, resourceUrl: 'https://studio.example/mcp' }
+    expect(resolveMcpClientUrl(oidc, 'http://localhost:3000')).toBe('https://studio.example/mcp')
   })
 })
 

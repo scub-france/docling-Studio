@@ -87,6 +87,10 @@ class McpServerStatus:
     allowed_hosts: tuple[str, ...]
     apps_enabled: bool
     citation_card: bool
+    # MCP_AUTH_MODE: "none" (unauthenticated) or "oidc" (OAuth protected
+    # resource); `resource_url` is MCP_RESOURCE_URL in oidc mode, else "".
+    auth_mode: str = "none"
+    resource_url: str = ""
     tools: tuple[McpToolInfo, ...] = ()
     prompts: tuple[str, ...] = ()
 
@@ -101,6 +105,26 @@ def validate_base_url(url: str) -> str | None:
     parsed = urlparse(stripped)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return f"studio_base_url must be empty or an http(s) URL (got '{stripped}')"
+    return None
+
+
+def validate_resource_url(url: str) -> str | None:
+    """Error message when `url` is not a valid OAuth protected-resource URL.
+
+    RFC 8707/9728 and the MCP authorization spec: an absolute https URL with
+    no query, fragment or userinfo. Plain http is accepted for loopback only,
+    so local development works without TLS.
+    """
+    stripped = url.strip()
+    parsed = urlparse(stripped)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return f"MCP_RESOURCE_URL must be an absolute https URL (got '{stripped}')"
+    if parsed.scheme == "http" and parsed.hostname not in ("localhost", "127.0.0.1", "::1"):
+        return f"MCP_RESOURCE_URL must use https outside localhost (got '{stripped}')"
+    if parsed.query or parsed.fragment or "?" in stripped or "#" in stripped:
+        return f"MCP_RESOURCE_URL must not carry a query or fragment (got '{stripped}')"
+    if parsed.username is not None or parsed.password is not None:
+        return "MCP_RESOURCE_URL must not carry credentials"
     return None
 
 

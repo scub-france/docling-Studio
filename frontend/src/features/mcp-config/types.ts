@@ -43,6 +43,8 @@ export interface McpTool {
   card: boolean
 }
 
+export type McpAuthMode = 'none' | 'oidc'
+
 /** Wire shape of GET `/api/mcp/server` — the transport as mounted at boot. */
 export interface McpServerView {
   /** MCP_ENABLED at boot: whether `/mcp` exists at all. */
@@ -51,6 +53,10 @@ export interface McpServerView {
   allowedHosts: string[]
   appsEnabled: boolean
   citationCard: boolean
+  /** MCP_AUTH_MODE: `none` (unauthenticated) or `oidc` (OAuth protected resource). */
+  authMode: McpAuthMode
+  /** MCP_RESOURCE_URL in `oidc` mode — the canonical URL clients connect to; else ''. */
+  resourceUrl: string
   tools: McpTool[]
   prompts: string[]
 }
