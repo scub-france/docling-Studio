@@ -6,7 +6,13 @@ import json
 import logging
 from typing import TYPE_CHECKING, cast
 
-from domain.feature_flags import FlagOverride, FlagOverrideScope, FlagValue
+from domain.feature_flags import (
+    LEGACY_FLAG_KEY_ALIASES,
+    FlagOverride,
+    FlagOverrideScope,
+    FlagValue,
+    canonical_flag_key,
+)
 from persistence.database import get_connection
 
 if TYPE_CHECKING:
@@ -40,7 +46,7 @@ def _row_to_override(row: aiosqlite.Row) -> FlagOverride | None:
             scope_type=cast("FlagOverrideScope", str(row["scope_type"])),
             org_id=str(row["org_id"]),
             user_id=str(row["user_id"]),
-            flag_key=str(row["flag_key"]),
+            flag_key=canonical_flag_key(str(row["flag_key"])),
             value=cast("FlagValue", parsed),
             updated_by=str(row["updated_by"] or ""),
             updated_at=str(row["updated_at"] or ""),
@@ -72,7 +78,17 @@ class SqliteFeatureFlagOverrideRepository:
 
     async def upsert(self, override: FlagOverride) -> FlagOverride:
         serialized = json.dumps(override.value)
+        canonical_key = canonical_flag_key(override.flag_key)
+        legacy_aliases = [
+            alias for alias, target in LEGACY_FLAG_KEY_ALIASES.items() if target == canonical_key
+        ]
         async with get_connection() as db:
+            for alias in legacy_aliases:
+                await db.execute(
+                    """DELETE FROM feature_flag_overrides
+                       WHERE scope_type = ? AND org_id = ? AND user_id = ? AND flag_key = ?""",
+                    (override.scope_type, override.org_id, override.user_id, alias),
+                )
             await db.execute(
                 """INSERT INTO feature_flag_overrides
                    (scope_type, org_id, user_id, flag_key, value_json, updated_by, updated_at)
@@ -85,7 +101,7 @@ class SqliteFeatureFlagOverrideRepository:
                     override.scope_type,
                     override.org_id,
                     override.user_id,
-                    override.flag_key,
+                    canonical_key,
                     serialized,
                     override.updated_by,
                 ),
@@ -95,7 +111,7 @@ class SqliteFeatureFlagOverrideRepository:
                 """SELECT scope_type, org_id, user_id, flag_key, value_json, updated_by, updated_at
                    FROM feature_flag_overrides
                    WHERE scope_type = ? AND org_id = ? AND user_id = ? AND flag_key = ?""",
-                (override.scope_type, override.org_id, override.user_id, override.flag_key),
+                (override.scope_type, override.org_id, override.user_id, canonical_key),
             )
             row = await cursor.fetchone()
         assert row is not None
@@ -111,11 +127,24 @@ class SqliteFeatureFlagOverrideRepository:
         user_id: str,
         flag_key: str,
     ) -> bool:
+        canonical_key = canonical_flag_key(flag_key)
+        keys_to_delete = tuple(
+            {
+                canonical_key,
+                *(
+                    alias
+                    for alias, target in LEGACY_FLAG_KEY_ALIASES.items()
+                    if target == canonical_key
+                ),
+            }
+        )
+        placeholders = ", ".join("?" for _ in keys_to_delete)
         async with get_connection() as db:
             cursor = await db.execute(
-                """DELETE FROM feature_flag_overrides
-                   WHERE scope_type = ? AND org_id = ? AND user_id = ? AND flag_key = ?""",
-                (scope_type, org_id, user_id, flag_key),
+                f"""DELETE FROM feature_flag_overrides
+                    WHERE scope_type = ? AND org_id = ? AND user_id = ?
+                      AND flag_key IN ({placeholders})""",
+                (scope_type, org_id, user_id, *keys_to_delete),
             )
             await db.commit()
             return cursor.rowcount > 0

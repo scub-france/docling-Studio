@@ -585,6 +585,7 @@ const messages: Messages = {
     'flagAdmin.filterAll': 'Tous ({n})',
     'flagAdmin.filterOverridden': 'Surcharg\u00e9s ({n})',
     'flagAdmin.filterBlocked': 'Bloqu\u00e9s ({n})',
+    'flagAdmin.filterDeprecated': 'D\u00e9pr\u00e9ci\u00e9s ({n})',
     'flagAdmin.filterBoolean': 'Interrupteurs ({n})',
     'flagAdmin.filterQuotas': 'Quotas ({n})',
     'flagAdmin.resetScope': 'R\u00e9initialiser cette port\u00e9e ({n})',
@@ -627,6 +628,17 @@ const messages: Messages = {
     'flagAdmin.groupOverriddenMany': '{n} surcharg\u00e9s',
     'flagAdmin.groupBlockedOne': '1 bloqu\u00e9',
     'flagAdmin.groupBlockedMany': '{n} bloqu\u00e9s',
+    'flagAdmin.lifecycle.deprecated': 'D\u00e9pr\u00e9ci\u00e9',
+    'flagAdmin.lifecycle.deprecatedWithVersion': 'D\u00e9pr\u00e9ci\u00e9 \u00b7 {version}',
+    'flagAdmin.lifecycle.migration': 'Migration',
+    'flagAdmin.lifecycle.migrationWithVersion': 'Migration \u00b7 {version}',
+    'flagAdmin.blastRadius.zeroConsumers': '0 consommateur',
+    'flagAdmin.blastRadius.oneConsumer': '1 consommateur',
+    'flagAdmin.blastRadius.manyConsumers': '{n} consommateurs',
+    'flagAdmin.blastRadius.summary':
+      '{consumers} consommateur(s) \u00b7 {plumbing} plomberie \u00b7 {tests} tests',
+    'flagAdmin.blastRadius.noConsumersDetail': 'Aucun consommateur runtime hors plomberie.',
+    'flagAdmin.blastRadius.consumersHeading': 'Fichiers consommateurs runtime',
 
     // Google Drive viewer
     'drive.title': 'Google Drive',
@@ -1227,6 +1239,7 @@ const messages: Messages = {
     'flagAdmin.filterAll': 'All ({n})',
     'flagAdmin.filterOverridden': 'Overridden ({n})',
     'flagAdmin.filterBlocked': 'Blocked ({n})',
+    'flagAdmin.filterDeprecated': 'Deprecated ({n})',
     'flagAdmin.filterBoolean': 'Switches ({n})',
     'flagAdmin.filterQuotas': 'Quotas ({n})',
     'flagAdmin.resetScope': 'Reset scope ({n})',
@@ -1269,6 +1282,17 @@ const messages: Messages = {
     'flagAdmin.groupOverriddenMany': '{n} overridden',
     'flagAdmin.groupBlockedOne': '1 blocked',
     'flagAdmin.groupBlockedMany': '{n} blocked',
+    'flagAdmin.lifecycle.deprecated': 'Deprecated',
+    'flagAdmin.lifecycle.deprecatedWithVersion': 'Deprecated \u00b7 {version}',
+    'flagAdmin.lifecycle.migration': 'Migration',
+    'flagAdmin.lifecycle.migrationWithVersion': 'Migration \u00b7 {version}',
+    'flagAdmin.blastRadius.zeroConsumers': '0 consumers',
+    'flagAdmin.blastRadius.oneConsumer': '1 consumer',
+    'flagAdmin.blastRadius.manyConsumers': '{n} consumers',
+    'flagAdmin.blastRadius.summary':
+      '{consumers} consumer(s) \u00b7 {plumbing} plumbing \u00b7 {tests} tests',
+    'flagAdmin.blastRadius.noConsumersDetail': 'No runtime consumers outside flag plumbing.',
+    'flagAdmin.blastRadius.consumersHeading': 'Runtime consumer files',
 
     // Google Drive viewer
     'drive.title': 'Google Drive',

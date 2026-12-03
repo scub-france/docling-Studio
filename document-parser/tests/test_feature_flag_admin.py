@@ -146,6 +146,33 @@ class TestFlagOverrideValidationAndRepo:
         assert cleared == 1
         assert [r.scope_type for r in await repo.list_all()] == ["global"]
 
+    async def test_sqlite_repository_maps_legacy_analyses_json_import_alias(self) -> None:
+        await db_module.init_db()
+        async with db_module.get_connection() as db:
+            await db.execute(
+                """INSERT INTO feature_flag_overrides
+                   (scope_type, org_id, user_id, flag_key, value_json, updated_by)
+                   VALUES ('org', 'org-legacy', '', 'analyses.json_import', 'false', 'migrator')"""
+            )
+            await db.commit()
+
+        repo = SqliteFeatureFlagOverrideRepository()
+        rows = await repo.list_all()
+        assert len(rows) == 1
+        assert rows[0].flag_key == "analysis.json_import"
+        assert rows[0].value is False
+
+        assert (
+            await repo.delete_one(
+                scope_type="org",
+                org_id="org-legacy",
+                user_id="",
+                flag_key="analysis.json_import",
+            )
+            is True
+        )
+        assert await repo.list_all() == []
+
     def test_provider_runtime_override_precedence_and_hot_reload(self) -> None:
         from domain.feature_flags import FlagEvaluationContext
         from domain.identity import Principal
@@ -282,6 +309,23 @@ class TestFeatureFlagAdminApiE2E:
             assert alice_body["knownOrgs"] == ["org-alpha"]
             assert set(alice_body["knownUsers"]) >= {"usr_alice", "usr_bob"}
             assert len(alice_body["flags"]) == len(FLAG_CATALOG)
+
+            alice_by_key = {f["key"]: f for f in alice_body["flags"]}
+            assert alice_by_key["studio.mode"]["lifecycle"] == "deprecated"
+            assert alice_by_key["studio.mode"]["removeBy"] == "1.0.0"
+            assert alice_by_key["studio.mode"]["lifecycleNote"]
+            assert alice_by_key["studio.mode"]["blastRadius"]["consumerCount"] >= 2
+            assert (
+                "frontend/src/shared/routing/resolveSurface.ts"
+                in alice_by_key["studio.mode"]["blastRadius"]["consumerFiles"]
+            )
+            assert alice_by_key["rag.inspect"]["lifecycle"] == "deprecated"
+            assert alice_by_key["rag.inspect"]["blastRadius"]["consumerCount"] == 0
+            assert alice_by_key["rag.inspect"]["blastRadius"]["consumerFiles"] == []
+            assert alice_by_key["ui.docs_strategy"]["lifecycle"] == "migration"
+            assert alice_by_key["ui.docs_strategy"]["removeBy"] == "1.0.0"
+            assert alice_by_key["analysis.json_import"]["lifecycle"] == "permanent"
+            assert alice_by_key["analysis.json_import"]["removeBy"] is None
 
             # Alice blocked from viewing/editing global or org-beta
             assert (

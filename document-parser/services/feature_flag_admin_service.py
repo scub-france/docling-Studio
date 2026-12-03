@@ -10,16 +10,19 @@ Enforces strict multitenant access rules:
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 from domain.feature_flags import (
+    FlagBlastRadius,
     FlagEvaluationContext,
+    FlagLifecycle,
     FlagOverride,
     FlagOverrideScope,
     FlagPrecondition,
     FlagValue,
     FlagValueTypeName,
+    canonical_flag_key,
     flag_value_type_name,
     get_flag_constraints,
     validate_flag_override_value,
@@ -88,6 +91,10 @@ class FlagAdminEntryView:
     blocked_by: str | None
     scope_override_value: FlagValue | None
     override_counts: FlagOverrideCounts
+    lifecycle: FlagLifecycle = "permanent"
+    remove_by: str | None = None
+    lifecycle_note: str = ""
+    blast_radius: FlagBlastRadius = field(default_factory=FlagBlastRadius)
 
 
 @dataclass(frozen=True)
@@ -125,6 +132,7 @@ class FeatureFlagAdminService:
         deployment_mode: str = "self-hosted",
         read_only: bool = False,
         known_personas: Sequence[Mapping[str, object]] = (),
+        blast_radius_probe: Callable[[], Mapping[str, FlagBlastRadius]] | None = None,
     ) -> None:
         self._repo = repo
         self._flag_service = flag_service
@@ -134,6 +142,7 @@ class FeatureFlagAdminService:
         self._deployment_mode = deployment_mode
         self._read_only = read_only
         self._known_personas = tuple(known_personas)
+        self._blast_radius_probe = blast_radius_probe
 
     async def apply_effective(self) -> None:
         """Load persisted overrides at boot and publish them to the OpenFeature provider."""
@@ -183,6 +192,7 @@ class FeatureFlagAdminService:
             require_explicit_user=True,
         )
 
+        flag_key = canonical_flag_key(flag_key)
         spec = self._flag_service.get_spec(flag_key)
         if spec is None:
             raise AppConfigValidationError(f"Unknown feature flag '{flag_key}'")
@@ -236,7 +246,7 @@ class FeatureFlagAdminService:
         )
 
         if flag_key is not None and flag_key.strip():
-            cleaned_key = flag_key.strip()
+            cleaned_key = canonical_flag_key(flag_key.strip())
             if self._flag_service.get_spec(cleaned_key) is None:
                 raise AppConfigValidationError(f"Unknown feature flag '{cleaned_key}'")
             await self._repo.delete_one(
@@ -426,6 +436,9 @@ class FeatureFlagAdminService:
         preview_ctx = self._build_preview_context(target)
         effective_map = self._flag_service.evaluate_all(preview_ctx)
         capabilities = self._flag_service.probe_capabilities()
+        blast_radius_map = (
+            self._blast_radius_probe() if self._blast_radius_probe is not None else {}
+        )
 
         entries: list[FlagAdminEntryView] = []
         for spec in self._flag_service.list_specs():
@@ -471,6 +484,10 @@ class FeatureFlagAdminService:
                     blocked_by=effective_res.blocked_by,
                     scope_override_value=scope_ov.value if scope_ov is not None else None,
                     override_counts=counts,
+                    lifecycle=spec.lifecycle,
+                    remove_by=spec.remove_by,
+                    lifecycle_note=spec.lifecycle_note,
+                    blast_radius=blast_radius_map.get(spec.key, FlagBlastRadius()),
                 )
             )
 

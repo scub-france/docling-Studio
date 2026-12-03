@@ -140,7 +140,7 @@ class TestOpenFeatureWiringAndPrecedence:
         assert defaults["chunking.enabled"] is False
         assert defaults["ingestion.enabled"] is False
         assert defaults["graph.view"] is False
-        assert defaults["analyses.json_import"] is False
+        assert defaults["analysis.json_import"] is False
         assert defaults["documents.paste_image"] is False
         assert defaults["admin.config_write"] is True
         assert defaults["ui.disclaimer_banner"] is False
@@ -616,3 +616,21 @@ class TestJsonFileLoadingAndScalarTypes:
         assert broken_res.value is False
         assert broken_res.reason == "ERROR"
         assert broken_res.error_code == "TYPE_MISMATCH"
+
+    def test_legacy_analyses_json_import_rule_alias_maps_to_analysis_json_import(self) -> None:
+        provider = EnvAndRuleProvider(
+            env_defaults=env_defaults_from_settings(Settings()),
+            rules={
+                "flags": {
+                    "analyses.json_import": {
+                        "default": True,
+                        "rules": [{"when": {"org_id": "org-legacy"}, "value": False}],
+                    },
+                }
+            },
+        )
+        openfeature.api.set_provider(provider)
+        service = FeatureFlagService(OpenFeatureAdapter())
+
+        assert service.is_enabled("analysis.json_import", _ctx_for(org_id="org-legacy")) is False
+        assert service.is_enabled("analysis.json_import", _ctx_for(org_id="org-modern")) is True

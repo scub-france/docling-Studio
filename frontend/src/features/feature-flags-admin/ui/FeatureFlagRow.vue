@@ -18,16 +18,34 @@
         >
           {{ t(`flagAdmin.source.${entry.configuredSource}`) }}
         </span>
+        <span
+          v-if="lifecycle !== 'permanent'"
+          class="lifecycle-pill"
+          :class="`lifecycle-pill--${lifecycle}`"
+          :data-e2e="`flag-lifecycle-${entry.key}`"
+        >
+          {{ lifecycleLabel }}
+        </span>
       </div>
 
       <p class="flag-description">{{ entry.description }}</p>
+
+      <p
+        v-if="lifecycle !== 'permanent' && entry.lifecycleNote"
+        class="flag-lifecycle-note"
+        :class="`flag-lifecycle-note--${lifecycle}`"
+        :data-e2e="`flag-lifecycle-note-${entry.key}`"
+      >
+        {{ entry.lifecycleNote }}
+      </p>
 
       <div
         v-if="
           entry.preconditions.length > 0 ||
           entry.requiredCapability ||
           blocked ||
-          otherOverrideBadges.length > 0
+          otherOverrideBadges.length > 0 ||
+          entry.blastRadius
         "
         class="flag-badges"
       >
@@ -67,6 +85,45 @@
         <span v-for="badge in otherOverrideBadges" :key="badge" class="meta-chip meta-chip--subtle">
           {{ badge }}
         </span>
+
+        <div v-if="entry.blastRadius" class="blast-wrap">
+          <button
+            type="button"
+            class="meta-chip blast-chip"
+            :class="{
+              'meta-chip--unused': isUnusedLegacy,
+              'blast-chip--active': blastOpen,
+            }"
+            :aria-expanded="blastOpen"
+            :title="blastTooltip"
+            :data-e2e="`flag-blast-${entry.key}`"
+            @click="toggleBlastPinned"
+            @mouseenter="blastHovered = true"
+            @mouseleave="blastHovered = false"
+            @focus="blastHovered = true"
+            @blur="blastHovered = false"
+          >
+            {{ blastChipLabel }}
+          </button>
+
+          <div
+            v-if="blastOpen"
+            class="blast-popover"
+            role="region"
+            :aria-label="t('flagAdmin.blastRadius.consumersHeading')"
+            :data-e2e="`flag-blast-popover-${entry.key}`"
+          >
+            <p class="blast-popover-summary">{{ blastSummaryText }}</p>
+            <p v-if="entry.blastRadius.consumerFiles.length === 0" class="blast-popover-empty">
+              {{ t('flagAdmin.blastRadius.noConsumersDetail') }}
+            </p>
+            <ul v-else class="blast-file-list">
+              <li v-for="filePath in entry.blastRadius.consumerFiles" :key="filePath">
+                <code>{{ filePath }}</code>
+              </li>
+            </ul>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -194,7 +251,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from '@/shared/i18n'
 import { getFlagUnit, isFlagBlocked, isZeroUnlimited } from '../categories'
-import type { FlagAdminEntry, FlagValueScalar } from '../types'
+import type { FlagAdminEntry, FlagLifecycle, FlagValueScalar } from '../types'
 
 const props = defineProps<{
   entry: FlagAdminEntry
@@ -213,6 +270,8 @@ const { t } = useI18n()
 
 const draftNumber = ref(String(props.entry.configuredValue))
 const draftString = ref(String(props.entry.configuredValue))
+const blastPinned = ref(false)
+const blastHovered = ref(false)
 
 watch(
   () => props.entry.configuredValue,
@@ -227,6 +286,58 @@ const blocked = computed(() => isFlagBlocked(props.entry))
 const unit = computed(() => getFlagUnit(props.entry.key))
 const zeroUnlimited = computed(() => isZeroUnlimited(props.entry.key))
 const controlsDisabled = computed(() => props.readOnly || props.saving || props.targetIncomplete)
+const lifecycle = computed<FlagLifecycle>(() => props.entry.lifecycle ?? 'permanent')
+const lifecycleLabel = computed(() => {
+  const version = props.entry.removeBy
+  if (lifecycle.value === 'deprecated') {
+    return version
+      ? t('flagAdmin.lifecycle.deprecatedWithVersion', { version })
+      : t('flagAdmin.lifecycle.deprecated')
+  }
+  if (lifecycle.value === 'migration') {
+    return version
+      ? t('flagAdmin.lifecycle.migrationWithVersion', { version })
+      : t('flagAdmin.lifecycle.migration')
+  }
+  return ''
+})
+
+const blastOpen = computed(() => blastPinned.value || blastHovered.value)
+const isUnusedLegacy = computed(
+  () => lifecycle.value !== 'permanent' && (props.entry.blastRadius?.consumerCount ?? 0) === 0,
+)
+const blastChipLabel = computed(() => {
+  const count = props.entry.blastRadius?.consumerCount ?? 0
+  if (count === 0) return t('flagAdmin.blastRadius.zeroConsumers')
+  if (count === 1) return t('flagAdmin.blastRadius.oneConsumer')
+  return t('flagAdmin.blastRadius.manyConsumers', { n: count })
+})
+const blastSummaryText = computed(() => {
+  const radius = props.entry.blastRadius
+  if (!radius) return ''
+  return t('flagAdmin.blastRadius.summary', {
+    consumers: radius.consumerCount,
+    plumbing: radius.plumbingCount,
+    tests: radius.testCount,
+  })
+})
+const blastTooltip = computed(() => {
+  const radius = props.entry.blastRadius
+  if (!radius) return ''
+  if (radius.consumerFiles.length === 0) {
+    return `${blastSummaryText.value} — ${t('flagAdmin.blastRadius.noConsumersDetail')}`
+  }
+  return `${blastSummaryText.value}: ${radius.consumerFiles.join(', ')}`
+})
+
+function toggleBlastPinned(): void {
+  if (blastPinned.value) {
+    blastPinned.value = false
+    blastHovered.value = false
+  } else {
+    blastPinned.value = true
+  }
+}
 
 const capabilityReady = computed(() => {
   if (!props.entry.requiredCapability) return true
@@ -381,8 +492,30 @@ function handleStringSubmit(): void {
 
 .source-pill--rule {
   border-color: var(--info);
-  color: var(--info);
-  background: color-mix(in srgb, var(--info) 12%, transparent);
+  color: var(--text);
+  background: color-mix(in srgb, var(--info) 14%, var(--bg-elevated));
+}
+
+.lifecycle-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.lifecycle-pill--deprecated {
+  border: 1px solid var(--warning);
+  background: var(--warning-muted);
+}
+
+.lifecycle-pill--migration {
+  border: 1px solid var(--info);
+  background: color-mix(in srgb, var(--info) 14%, var(--bg-elevated));
 }
 
 .flag-description {
@@ -390,6 +523,23 @@ function handleStringSubmit(): void {
   color: var(--text-secondary);
   line-height: 1.45;
   max-width: 68ch;
+}
+
+.flag-lifecycle-note {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  max-width: 68ch;
+  padding-left: 8px;
+  border-left: 2px solid var(--border-light);
+}
+
+.flag-lifecycle-note--deprecated {
+  border-left-color: var(--warning);
+}
+
+.flag-lifecycle-note--migration {
+  border-left-color: var(--info);
 }
 
 .flag-badges {
@@ -431,7 +581,84 @@ function handleStringSubmit(): void {
 }
 
 .meta-chip--subtle {
-  color: var(--text-muted);
+  color: var(--text-secondary);
+}
+
+.meta-chip--unused {
+  color: var(--text);
+  border-color: var(--warning);
+  background: var(--warning-muted);
+  font-weight: 600;
+}
+
+.blast-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.blast-chip {
+  cursor: pointer;
+  transition:
+    border-color var(--transition),
+    background var(--transition),
+    color var(--transition);
+}
+
+.blast-chip:hover,
+.blast-chip--active {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.blast-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.blast-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  min-width: 280px;
+  max-width: min(520px, 82vw);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-light);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.blast-popover-summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.blast-popover-empty {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.blast-file-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.blast-file-list code {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--text);
+  word-break: break-all;
 }
 
 .meta-dot {

@@ -33,7 +33,7 @@ const FLAG_CATEGORY_MAP: Record<string, FlagCategoryId> = {
   'chunking.enabled': 'pipeline',
   'ingestion.enabled': 'pipeline',
   'graph.view': 'pipeline',
-  'analyses.json_import': 'pipeline',
+  'analysis.json_import': 'pipeline',
   'documents.paste_image': 'pipeline',
   'ask.surface': 'askMcp',
   'ask.reasoning': 'askMcp',

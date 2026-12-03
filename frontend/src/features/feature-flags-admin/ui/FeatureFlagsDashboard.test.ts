@@ -46,6 +46,18 @@ function sampleView(overrides: Partial<FeatureFlagAdminView> = {}): FeatureFlagA
         blockedBy: null,
         scopeOverrideValue: false,
         overrideCounts: { global: 0, org: 1, user: 0 },
+        lifecycle: 'deprecated',
+        removeBy: '1.0.0',
+        lifecycleNote: '0.6.x surface transition toggle; remove in 1.0.0.',
+        blastRadius: {
+          consumerCount: 2,
+          plumbingCount: 8,
+          testCount: 16,
+          consumerFiles: [
+            'frontend/src/app/router/index.ts',
+            'frontend/src/shared/routing/resolveSurface.ts',
+          ],
+        },
       },
       {
         key: 'rag.inspect',
@@ -66,6 +78,44 @@ function sampleView(overrides: Partial<FeatureFlagAdminView> = {}): FeatureFlagA
         blockedBy: 'rag.pipeline',
         scopeOverrideValue: null,
         overrideCounts: { global: 0, org: 0, user: 0 },
+        lifecycle: 'deprecated',
+        removeBy: '1.0.0',
+        lifecycleNote: 'Legacy 0.6.0 mode toggle with 0 runtime consumers.',
+        blastRadius: {
+          consumerCount: 0,
+          plumbingCount: 8,
+          testCount: 13,
+          consumerFiles: [],
+        },
+      },
+      {
+        key: 'ui.docs_strategy',
+        valueType: 'string',
+        defaultValue: 'unified',
+        envDefaultValue: 'unified',
+        description: 'Active Documents/Analyses UI layout strategy.',
+        legacyEnvVar: 'DOCS_UI_STRATEGY',
+        preconditions: [{ flag: 'rag.pipeline', equals: true }],
+        requiredCapability: null,
+        allowedValues: ['unified', 'separated'],
+        minValue: null,
+        maxValue: null,
+        configuredValue: 'unified',
+        configuredSource: 'env',
+        effectiveValue: 'unified',
+        effectiveReason: 'STATIC',
+        blockedBy: null,
+        scopeOverrideValue: null,
+        overrideCounts: { global: 0, org: 0, user: 0 },
+        lifecycle: 'migration',
+        removeBy: '1.0.0',
+        lifecycleNote: 'Transition bridge between 0.7.3 separated and 0.7.4 unified layouts.',
+        blastRadius: {
+          consumerCount: 1,
+          plumbingCount: 8,
+          testCount: 9,
+          consumerFiles: ['frontend/src/features/feature-flags/docsUiStrategy.ts'],
+        },
       },
       {
         key: 'limits.max_file_size_mb',
@@ -232,5 +282,49 @@ describe('FeatureFlagsDashboard', () => {
     expect(wrapper.find('[data-e2e="flag-group-toggle-quotas"]').attributes('aria-expanded')).toBe(
       'true',
     )
+  })
+
+  it('surfaces lifecycle badges, blast-radius popovers, and the Deprecated filter pill', async () => {
+    vi.mocked(fetchFeatureFlagsAdmin).mockResolvedValueOnce(sampleView())
+
+    const wrapper = mount(FeatureFlagsDashboard)
+    await flushPromises()
+
+    expect(wrapper.find('[data-e2e="flag-lifecycle-rag.pipeline"]').text()).toBe(
+      'Deprecated · 1.0.0',
+    )
+    expect(wrapper.find('[data-e2e="flag-lifecycle-ui.docs_strategy"]').text()).toBe(
+      'Migration · 1.0.0',
+    )
+    expect(wrapper.find('[data-e2e="flag-lifecycle-limits.max_file_size_mb"]').exists()).toBe(false)
+    expect(wrapper.find('[data-e2e="flag-lifecycle-note-rag.inspect"]').text()).toContain(
+      '0 runtime consumers',
+    )
+
+    const unusedChip = wrapper.find('[data-e2e="flag-blast-rag.inspect"]')
+    expect(unusedChip.text()).toBe('0 consumers')
+    expect(unusedChip.classes()).toContain('meta-chip--unused')
+
+    const ragChip = wrapper.find('[data-e2e="flag-blast-rag.pipeline"]')
+    expect(ragChip.text()).toBe('2 consumers')
+    expect(wrapper.find('[data-e2e="flag-blast-popover-rag.pipeline"]').exists()).toBe(false)
+
+    await ragChip.trigger('click')
+    const popover = wrapper.find('[data-e2e="flag-blast-popover-rag.pipeline"]')
+    expect(popover.exists()).toBe(true)
+    expect(popover.text()).toContain('frontend/src/app/router/index.ts')
+    expect(popover.text()).toContain('frontend/src/shared/routing/resolveSurface.ts')
+
+    await ragChip.trigger('click')
+    expect(wrapper.find('[data-e2e="flag-blast-popover-rag.pipeline"]').exists()).toBe(false)
+
+    const deprecatedPill = wrapper.find('[data-e2e="filter-pill-deprecated"]')
+    expect(deprecatedPill.text()).toBe('Deprecated (3)')
+    await deprecatedPill.trigger('click')
+
+    expect(wrapper.find('[data-e2e="flag-row-rag.pipeline"]').exists()).toBe(true)
+    expect(wrapper.find('[data-e2e="flag-row-rag.inspect"]').exists()).toBe(true)
+    expect(wrapper.find('[data-e2e="flag-row-ui.docs_strategy"]').exists()).toBe(true)
+    expect(wrapper.find('[data-e2e="flag-row-limits.max_file_size_mb"]').exists()).toBe(false)
   })
 })
