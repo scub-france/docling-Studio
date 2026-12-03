@@ -107,8 +107,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { computeAnalysisProgress } from '../features/analysis/progress'
-import { useAnalysisStore } from '../features/analysis/store'
+import {
+  filterAndSortAnalyses,
+  formatAnalysisDate as formatDate,
+  formatAnalysisStatusLabel,
+  shortenAnalysisText as shorten,
+  useAnalysisStore,
+} from '../features/analysis'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import type { AnalysisSummary } from '../shared/types'
@@ -117,20 +122,7 @@ const store = useAnalysisStore()
 const { t } = useI18n()
 const documentFilter = ref('')
 
-const filteredAnalyses = computed(() => {
-  const query = documentFilter.value.trim().toLocaleLowerCase()
-  const analyses = query
-    ? store.analyses.filter((analysis) =>
-        (analysis.documentFilename || analysis.documentId).toLocaleLowerCase().includes(query),
-      )
-    : [...store.analyses]
-
-  return analyses.sort((a, b) => {
-    const documentOrder = getDate(b.createdAt) - getDate(a.createdAt)
-    if (a.documentId !== b.documentId && documentOrder !== 0) return documentOrder
-    return getDate(b.createdAt) - getDate(a.createdAt)
-  })
-})
+const filteredAnalyses = computed(() => filterAndSortAnalyses(store.analyses, documentFilter.value))
 
 async function load(): Promise<void> {
   await store.load()
@@ -140,29 +132,14 @@ async function load(): Promise<void> {
 
 // A batched analysis reports its pages done: show the share next to RUNNING.
 function getStatusLabel(analysis: AnalysisSummary): string {
-  if (analysis.status !== 'RUNNING') return analysis.status
-  const progress = computeAnalysisProgress(analysis, Date.now())
-  if (progress.kind !== 'pages') return analysis.status
-  return `${analysis.status} · ${t('analyses.statusPercent', { percent: progress.percent })}`
+  return formatAnalysisStatusLabel(analysis, Date.now(), (percent) =>
+    t('analyses.statusPercent', { percent }),
+  )
 }
 
 async function deleteAnalysis(id: string): Promise<void> {
   if (!window.confirm(t('analyses.deleteConfirm'))) return
   await store.remove(id)
-}
-
-function getDate(value: string): number {
-  return Date.parse(value) || 0
-}
-
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(value),
-  )
-}
-
-function shorten(value: string, length: number): string {
-  return value.length > length ? `${value.slice(0, length)}...` : value
 }
 
 onMounted(load)

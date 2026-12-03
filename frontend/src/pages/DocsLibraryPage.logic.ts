@@ -1,10 +1,16 @@
 /**
- * Pure helpers for the selection of the docs library (#354).
+ * Pure helpers for the selection & analysis actions of the docs library (#354).
  *
- * Only listed documents stay selected, so the count and **Analyze** always
- * match the rows the user sees. Extracted from `DocsLibraryPage.vue` to be
- * unit-tested without a DOM; every helper returns a new set.
+ * Extracted from `DocsLibraryPage.vue` to be unit-tested without a DOM;
+ * analysis-grouping/action resolution lives in `features/analysis/library.ts`
+ * so both the separated (0.7.3) and integrated (0.7.4) UI layouts share it.
  */
+
+export {
+  groupAnalysesByDocument,
+  resolveDocumentAnalysisAction,
+} from '../features/analysis/library'
+export type { DocumentAnalysisAction } from '../features/analysis/library'
 
 export type SelectionState = 'none' | 'some' | 'all'
 

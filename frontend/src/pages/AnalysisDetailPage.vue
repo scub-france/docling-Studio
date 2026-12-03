@@ -4,8 +4,13 @@
     <div v-else-if="error || !analysis" class="state state--error">{{ t('analyses.failed') }}</div>
     <template v-else>
       <header class="detail-header">
-        <RouterLink :to="{ name: ROUTES.ANALYSIS_LIBRARY }" class="back-link">
-          ← {{ t('analyses.title') }}
+        <RouterLink
+          v-if="backLink"
+          :to="backLink.to"
+          class="back-link"
+          data-e2e="analysis-back-link"
+        >
+          ← {{ backLink.customLabel ?? t(backLink.labelKey) }}
         </RouterLink>
         <div>
           <p class="eyebrow">{{ analysis.status }}</p>
@@ -78,7 +83,7 @@ import {
   parseAnalysisPages,
   useAnalysisEditorStore,
 } from '../features/analysis-editor'
-import { useFeatureFlagStore } from '../features/feature-flags/store'
+import { useDocsUiStrategy, useFeatureFlagStore } from '../features/feature-flags'
 
 const props = defineProps<{ id: string; focusRef?: string; page?: number }>()
 const { t } = useI18n()
@@ -88,7 +93,11 @@ const error = ref(false)
 const editMode = ref(false)
 const editorStore = useAnalysisEditorStore()
 const featureFlags = useFeatureFlagStore()
+const uiStrategy = useDocsUiStrategy()
 const editorEnabled = computed(() => featureFlags.isEnabled('analysisEditor'))
+const backLink = computed(() =>
+  analysis.value ? uiStrategy.value.resolveAnalysisBackLink(analysis.value) : null,
+)
 const previewPages = computed<Page[]>(() => parseAnalysisPages(analysis.value))
 
 function closeEditor(): void {

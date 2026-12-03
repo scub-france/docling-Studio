@@ -53,7 +53,12 @@ import { RouterLink, useRoute } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
 
 import { useAuthStore } from '@/features/auth'
-import { useFeatureFlagStore } from '../../features/feature-flags/store'
+import {
+  useDocsUiStrategy,
+  useFeatureFlagStore,
+  type DocsUiStrategy,
+  type FeatureFlag,
+} from '@/features/feature-flags'
 import { useIngestionStore } from '../../features/ingestion/store'
 import { useI18n } from '../i18n'
 import { ROUTES } from '../routing/names'
@@ -61,6 +66,7 @@ import { matchesActive } from './navActive'
 
 const authStore = useAuthStore()
 const featureStore = useFeatureFlagStore()
+const uiStrategy = useDocsUiStrategy()
 const ingestionStore = useIngestionStore()
 const ingestionEnabled = computed(() => featureStore.isEnabled('ingestion'))
 const version = computed(() => featureStore.appVersion)
@@ -137,7 +143,8 @@ type NavItem = {
   icon: Component
   primary?: boolean
   adminOnly?: boolean
-  requiresFlag?: 'googleDrive'
+  requiresFlag?: FeatureFlag
+  visibleWhen?: (strategy: DocsUiStrategy) => boolean
   matchPrefixes: readonly string[]
 }
 
@@ -158,19 +165,20 @@ const allItems: NavItem[] = [
     matchPrefixes: ['/docs'],
   },
   {
+    key: 'analyses',
+    to: { name: ROUTES.ANALYSIS_LIBRARY },
+    labelKey: 'nav.analyses',
+    icon: AnalysesIcon,
+    visibleWhen: (strategy) => strategy.showSidebarAnalysesTab,
+    matchPrefixes: ['/analyses'],
+  },
+  {
     key: 'google-drive',
     to: { name: ROUTES.GOOGLE_DRIVE },
     labelKey: 'nav.drive',
     icon: DriveIcon,
     requiresFlag: 'googleDrive',
     matchPrefixes: ['/drive'],
-  },
-  {
-    key: 'analyses',
-    to: { name: ROUTES.ANALYSIS_LIBRARY },
-    labelKey: 'nav.analyses',
-    icon: AnalysesIcon,
-    matchPrefixes: ['/analyses'],
   },
   {
     key: 'runs',
@@ -200,7 +208,8 @@ const items = computed(() =>
   allItems.filter(
     (item) =>
       (!item.adminOnly || authStore.isAdmin) &&
-      (!item.requiresFlag || featureStore.isEnabled(item.requiresFlag)),
+      (!item.requiresFlag || featureStore.isEnabled(item.requiresFlag)) &&
+      (!item.visibleWhen || item.visibleWhen(uiStrategy.value)),
   ),
 )
 

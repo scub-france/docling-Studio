@@ -93,6 +93,7 @@ const CATALOG_DEFAULT_VALUES: Record<OpenFeatureFlagKeyName, boolean> = {
   adminConfigWrite: true,
   disclaimer: false,
   googleDrive: false,
+  unifiedDocsView: true,
 }
 
 const CATALOG_DEFAULT_QUOTAS: OpenFeatureQuotaValueMap = {

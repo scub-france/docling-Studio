@@ -145,6 +145,7 @@ class Settings:
     paste_image_enabled: bool = True
     admin_config_write_enabled: bool = True
     disclaimer_banner_enabled: bool = False
+    unified_docs_view_enabled: bool = True
     # Multi-tenant OIDC authentication and OpenFeature targeting rules.
     auth_mode: str = "disabled"  # "disabled", "fake-oidc", or "oidc"
     oidc_issuer_url: str = ""
@@ -392,6 +393,7 @@ def _read_surface_flags_env() -> dict[str, Any]:
         "paste_image_enabled": _read_flag("PASTE_IMAGE_ENABLED", "true"),
         "admin_config_write_enabled": _read_flag("ADMIN_CONFIG_WRITE_ENABLED", "true"),
         "disclaimer_banner_enabled": _read_flag("DISCLAIMER_BANNER_ENABLED", "false"),
+        "unified_docs_view_enabled": _read_flag("UNIFIED_DOCS_VIEW_ENABLED", "true"),
     }
 
 

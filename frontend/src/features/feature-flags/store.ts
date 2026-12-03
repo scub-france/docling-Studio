@@ -81,6 +81,7 @@ export type FeatureFlag =
   | 'mcpApps'
   | 'mcpCitationCard'
   | 'googleDrive'
+  | 'unifiedDocsView'
 
 export interface FeatureFlagResolutionDetails {
   value: boolean
@@ -118,6 +119,7 @@ interface FeatureFlagContext {
   mcpAppsEnabled: boolean
   mcpCitationCardEnabled: boolean
   googleDriveEnabled: boolean
+  unifiedDocsViewEnabled: boolean
 }
 
 const DEFAULT_FALLBACK_FLAGS: Record<OpenFeatureFlagKeyName, boolean> = {
@@ -139,6 +141,7 @@ const DEFAULT_FALLBACK_FLAGS: Record<OpenFeatureFlagKeyName, boolean> = {
   adminConfigWrite: true,
   disclaimer: false,
   googleDrive: false,
+  unifiedDocsView: true,
 }
 
 const DEFAULT_FALLBACK_QUOTAS: OpenFeatureQuotaValueMap = {
@@ -236,6 +239,10 @@ const featureRegistry: Record<FeatureFlag, FeatureFlagDef> = {
     description: 'Google Drive folder explorer and zero-copy analysis viewer',
     isEnabled: (ctx) => ctx.ragPipelineEnabled && ctx.googleDriveEnabled,
   },
+  unifiedDocsView: {
+    description: 'Unify Analyses inside the Document view and hide the separate Analyses tab',
+    isEnabled: (ctx) => ctx.ragPipelineEnabled && ctx.unifiedDocsViewEnabled,
+  },
 }
 
 function isOpenFeatureFlagName(flag: FeatureFlag): flag is OpenFeatureFlagKeyName {
@@ -278,6 +285,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   const mcpAppsEnabled = ref(true)
   const mcpCitationCardEnabled = ref(false)
   const googleDriveEnabled = ref(false)
+  const unifiedDocsViewEnabled = ref(true)
   const appVersion = ref<string>(__APP_VERSION__)
   const loaded = ref(false)
   const error = ref<string | null>(null)
@@ -328,6 +336,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     mcpAppsEnabled: mcpAppsEnabled.value,
     mcpCitationCardEnabled: mcpCitationCardEnabled.value,
     googleDriveEnabled: googleDriveEnabled.value,
+    unifiedDocsViewEnabled: unifiedDocsViewEnabled.value,
   }))
 
   function isEnabled(flag: FeatureFlag): boolean {
@@ -494,6 +503,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
       disclaimer:
         data.disclaimerEnabled ?? (data.deploymentMode ?? 'self-hosted') === 'huggingface',
       googleDrive: false,
+      unifiedDocsView: true,
     }
   }
 
@@ -550,6 +560,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     pasteImageEnabled.value = fallbacks.pasteImage
     adminConfigWriteEnabled.value = fallbacks.adminConfigWrite
     googleDriveEnabled.value = fallbacks.googleDrive
+    unifiedDocsViewEnabled.value = fallbacks.unifiedDocsView
 
     maxFileSizeMb.value = quotas.maxFileSizeMb
     maxPageCount.value = quotas.maxPageCount
@@ -585,6 +596,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     pasteImageEnabled.value = snapshot.flags.pasteImage.value
     adminConfigWriteEnabled.value = snapshot.flags.adminConfigWrite.value
     googleDriveEnabled.value = snapshot.flags.googleDrive.value
+    unifiedDocsViewEnabled.value = snapshot.flags.unifiedDocsView.value
 
     maxFileSizeMb.value = snapshot.quotas.maxFileSizeMb.value
     maxPageCount.value = snapshot.quotas.maxPageCount.value
@@ -722,6 +734,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     mcpAppsEnabled,
     mcpCitationCardEnabled,
     googleDriveEnabled,
+    unifiedDocsViewEnabled,
     appVersion,
     loaded,
     error,

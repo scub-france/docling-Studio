@@ -129,8 +129,9 @@ class TestOpenFeatureWiringAndPrecedence:
         )
         defaults = env_defaults_from_settings(settings)
         assert set(defaults) == set(FLAG_CATALOG)
-        assert len(defaults) == 25
+        assert len(defaults) == 26
         assert defaults["integrations.google_drive"] is False
+        assert defaults["ui.unified_docs_view"] is True
         assert defaults["studio.mode"] is True
         assert defaults["ask.surface"] is True
         assert defaults["ask.reasoning"] is True

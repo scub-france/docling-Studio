@@ -94,12 +94,12 @@ class TestOfrepBulkAndSingleEvaluation:
         )
 
         with TestClient(app, base_url="http://localhost") as client:
-            # Empty body POST works cleanly and returns all 25 flags (bool + int + str)
+            # Empty body POST works cleanly and returns all 26 flags (bool + int + str)
             bulk_resp = client.post("/api/ofrep/v1/evaluate/flags")
             assert bulk_resp.status_code == 200
             payload = bulk_resp.json()
             assert "flags" in payload
-            assert len(payload["flags"]) == 25
+            assert len(payload["flags"]) == 26
             by_key = {item["key"]: item for item in payload["flags"]}
             assert set(by_key) == set(FLAG_CATALOG)
 

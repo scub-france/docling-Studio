@@ -250,6 +250,15 @@ FLAG_CATALOG: dict[str, FlagSpec] = {
         required_capability="google_drive",
         legacy_env_var="GOOGLE_DRIVE_ENABLED",
     ),
+    "ui.unified_docs_view": FlagSpec(
+        key="ui.unified_docs_view",
+        default=True,
+        description=(
+            "Unify Analyses inside the Document viewer and hide the separate Analyses sidebar tab."
+        ),
+        preconditions=(FlagPrecondition("rag.pipeline", True),),
+        legacy_env_var="UNIFIED_DOCS_VIEW_ENABLED",
+    ),
 }
 
 
