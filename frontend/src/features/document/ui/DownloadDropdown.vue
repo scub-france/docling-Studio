@@ -53,6 +53,7 @@ import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 
 import { useI18n } from '../../../shared/i18n'
+import { apiFetchResponse } from '@/shared/api/http'
 import { getExportUrl } from '../api'
 
 type ExportFormat = 'pdf' | 'md' | 'json'
@@ -169,7 +170,9 @@ function clickDownloadLink(downloadUrl: string, filename: string) {
 async function downloadFormat(format: ExportFormat) {
   try {
     const url = getExportUrl(props.docId, format, props.analysisId, props.edited)
-    const response = await fetch(url)
+    // Bearer-authenticated fetch + blob URL: a plain `<a href>` to the API
+    // cannot carry the token once the API requires one.
+    const response = await apiFetchResponse(url)
 
     if (!response.ok) {
       alertDownloadFailure(response.status, format)

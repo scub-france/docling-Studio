@@ -7,7 +7,9 @@ receive a non-optional service and never touch `app.state` themselves.
 
 from __future__ import annotations
 
-from typing import Annotated
+import inspect
+from collections.abc import Callable
+from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request
 
@@ -59,13 +61,57 @@ def _extract_bearer_token(request: Request) -> str | None:
     return token or None
 
 
-async def get_current_principal(request: Request, state: AppStateDep) -> Principal:
-    """Resolve the caller's `Principal` from the Bearer token, or system default when unwired."""
+# Every FastAPI route requires a verified Bearer token while a token verifier is
+# wired (`AUTH_MODE=oidc` / `fake-oidc`): `require_authenticated_caller` is an
+# app-level dependency installed by `main.create_app`, so a route added later is
+# protected without opting in. The only exceptions are endpoints explicitly
+# marked with `public_endpoint` — keep that set short and justify every entry
+# (the full list is pinned by `tests/test_api_auth_enforcement.py`):
+#
+# * `GET /api/health` — liveness/readiness probes (compose, Kubernetes, nginx)
+#   and the SPA's capability bootstrap, which run before any login.
+# * `GET /api/auth/config` — the login screen reads it to learn the issuer,
+#   client id and scopes; it cannot need the token it helps obtain.
+# * `/api/fake-oidc/*` — the dev identity provider itself (discovery, JWKS,
+#   persona picker, authorize, token, logout; userinfo checks its own token).
+#   Its router is only mounted when `AUTH_MODE=fake-oidc`; in `oidc` mode
+#   those paths do not exist (404).
+#
+# The marker sits on the endpoint callable rather than on a path list because
+# FastAPI resolves included routers lazily and hands dependencies the router's
+# own route (whose path lacks the include prefix).
+#
+# The MCP transport (`/mcp`) and its `/.well-known/*` metadata are plain
+# Starlette routes, not FastAPI routes, so this dependency never wraps them;
+# `/mcp` keeps its own `BearerGuard` (`MCP_AUTH_MODE`).
+_PUBLIC_ENDPOINT_ATTR = "__docling_public_endpoint__"
+
+
+def public_endpoint[F: Callable[..., Any]](endpoint: F) -> F:
+    """Mark `endpoint` as reachable without authentication (see the allow-list above)."""
+    setattr(endpoint, _PUBLIC_ENDPOINT_ATTR, True)
+    return endpoint
+
+
+def is_public_endpoint(endpoint: object) -> bool:
+    """True when `endpoint` (or its unwrapped callable) was marked with `public_endpoint`."""
+    if endpoint is None:
+        return False
+    if getattr(endpoint, _PUBLIC_ENDPOINT_ATTR, False):
+        return True
+    unwrapped = inspect.unwrap(endpoint) if callable(endpoint) else None
+    return bool(unwrapped is not None and getattr(unwrapped, _PUBLIC_ENDPOINT_ATTR, False))
+
+
+async def _verify_principal(request: Request, state: AppState) -> Principal:
     if state.token_verifier is None:
         return Principal.system_default()
+    cached = getattr(request.state, "principal", None)
+    if isinstance(cached, Principal):
+        return cached
     token = _extract_bearer_token(request)
     try:
-        return await state.token_verifier.verify_token(token)
+        principal = await state.token_verifier.verify_token(token)
     except AuthenticationError as exc:
         headers = {"WWW-Authenticate": "Bearer"} if exc.http_status == 401 else None
         raise HTTPException(
@@ -73,6 +119,27 @@ async def get_current_principal(request: Request, state: AppStateDep) -> Princip
             detail=str(exc),
             headers=headers,
         ) from exc
+    request.state.principal = principal
+    return principal
+
+
+async def require_authenticated_caller(request: Request, state: OptionalAppStateDep) -> None:
+    """App-wide guard: every FastAPI route needs a verified principal unless allow-listed.
+
+    A no-op when no token verifier is wired (`AUTH_MODE=disabled`), so that mode
+    keeps answering every route as the system principal. The verified principal
+    is cached on `request.state`, so `CurrentPrincipalDep` does not verify twice.
+    """
+    if state.token_verifier is None:
+        return
+    if is_public_endpoint(getattr(request.scope.get("route"), "endpoint", None)):
+        return
+    await _verify_principal(request, state)
+
+
+async def get_current_principal(request: Request, state: AppStateDep) -> Principal:
+    """Resolve the caller's `Principal` from the Bearer token, or system default when unwired."""
+    return await _verify_principal(request, state)
 
 
 CurrentPrincipalDep = Annotated[Principal, Depends(get_current_principal)]

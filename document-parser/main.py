@@ -19,13 +19,14 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import TYPE_CHECKING
 
-from fastapi import FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.analyses import router as analyses_router
 from api.analysis_edits import router as analysis_edits_router
 from api.auth import router as auth_router
 from api.config import router as config_router
+from api.deps import public_endpoint, require_authenticated_caller
 from api.document_chunks import router as document_chunks_router
 from api.document_versions import router as document_versions_router
 from api.documents import router as documents_router
@@ -49,6 +50,7 @@ from infra.settings import settings
 from persistence.database import get_connection
 
 if TYPE_CHECKING:
+    from infra.auth import FakeOidcProvider
     from infra.settings import Settings
 
 logging.basicConfig(
@@ -99,7 +101,7 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
             and builder.fake_oidc_provider is not None
         ):
             target_app.include_router(
-                create_fake_oidc_router(builder.fake_oidc_provider),
+                _public_fake_oidc_router(builder.fake_oidc_provider),
                 prefix="/api/fake-oidc",
             )
 
@@ -139,6 +141,10 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
         title="Docling Studio",
         description="Document analysis studio powered by Docling",
         lifespan=_app_lifespan,
+        # Authenticated by default: every FastAPI route — including routers
+        # mounted later in the lifespan — needs a verified Bearer token when a
+        # verifier is wired, except the explicit allow-list in `api.deps`.
+        dependencies=[Depends(require_authenticated_caller)],
     )
 
     # Middlewares run outermost-last-added: the Host check, then the rate limiter,
@@ -194,7 +200,7 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
     target_app.include_router(flags_router)
     if fake_oidc_provider is not None:
         target_app.include_router(
-            create_fake_oidc_router(fake_oidc_provider),
+            _public_fake_oidc_router(fake_oidc_provider),
             prefix="/api/fake-oidc",
         )
     target_app.include_router(google_drive_router)
@@ -225,6 +231,7 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
         mcp_mounted = mount_mcp_server(target_app)
 
     @target_app.get("/api/health", response_model=HealthResponse)
+    @public_endpoint
     async def health() -> HealthResponse:
         """Health check endpoint — verifies database connectivity."""
         db_status = await _probe_database()
@@ -260,6 +267,14 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
         )
 
     return target_app
+
+
+def _public_fake_oidc_router(provider: FakeOidcProvider) -> APIRouter:
+    """The dev identity provider's router, every endpoint marked public: it is the login."""
+    router = create_fake_oidc_router(provider)
+    for route in router.routes:
+        public_endpoint(route.endpoint)  # type: ignore[attr-defined]
+    return router
 
 
 async def _probe_database() -> str:
