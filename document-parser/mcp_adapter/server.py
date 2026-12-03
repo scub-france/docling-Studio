@@ -27,6 +27,7 @@ from mcp.types import CallToolResult, ToolAnnotations
 
 from mcp_adapter.apps import build_apps_extension
 from mcp_adapter.prompts import register_prompts
+from mcp_adapter.resources import register_resources
 from mcp_adapter.results import to_compact_result
 from mcp_adapter.tool_errors import ToolErrors, parse_anchor
 from mcp_adapter.wire import (
@@ -133,6 +134,7 @@ def build_mcp_server(
     register_prompts(
         server, apps=surface.apps, rounds=_bind_effective_rounds(tools, surface.max_rounds)
     )
+    register_resources(server)
 
     _register_find_documents(server, tools)
     _register_get_outline(server, tools)
