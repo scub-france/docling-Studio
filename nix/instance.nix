@@ -5,7 +5,10 @@
 # Every option maps to an environment variable documented in
 # docs/configuration.md and read by document-parser/infra/settings.py.
 # docs/operations/deploying-with-nix.md has the full mapping table.
-{ defaultNamespace ? "docling-studio" }:
+{ defaultNamespace ? "docling-studio"
+  # { url; apiKeySecretRef; } of the module's Docling Serve, when enabled.
+, serve ? null
+}:
 { name, config, lib, ... }:
 
 let
@@ -206,8 +209,21 @@ in
         default = "remote";
         description = "CONVERSION_ENGINE. Also picks the default image tag.";
       };
-      doclingServeUrl = mkNullStr "DOCLING_SERVE_URL. Required with the remote engine.";
-      apiKeySecretRef = mkSecretRefOption "DOCLING_SERVE_API_KEY";
+      doclingServeUrl = mkOption {
+        type = types.nullOr types.str;
+        default = if serve != null && config.conversion.engine == "remote" then serve.url else null;
+        defaultText = literalExpression "docling-studio.doclingServe.outputs.serviceUrl when doclingServe is enabled and engine = \"remote\", else null";
+        description = ''
+          DOCLING_SERVE_URL. Required with the remote engine: set it, or enable
+          `docling-studio.doclingServe`, which this then defaults to.
+        '';
+      };
+      apiKeySecretRef = mkSecretRefOption "DOCLING_SERVE_API_KEY" // {
+        default =
+          if serve != null && config.conversion.doclingServeUrl == serve.url
+          then serve.apiKeySecretRef else null;
+        defaultText = literalExpression "docling-studio.doclingServe.apiKeySecretRef when this instance uses that Serve";
+      };
       tableMode = mkOption {
         type = types.enum [ "accurate" "fast" ];
         default = "accurate";

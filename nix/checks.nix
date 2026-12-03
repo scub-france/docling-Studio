@@ -132,7 +132,7 @@ in
     }
     {
       assertion = cfg.conversion.engine != "remote" || cfg.conversion.doclingServeUrl != null;
-      message = "${prefix}: conversion.engine = \"remote\" requires conversion.doclingServeUrl (the backend default, localhost:5001, is never right in a pod).";
+      message = "${prefix}: conversion.engine = \"remote\" needs a Docling Serve: set conversion.doclingServeUrl, or enable docling-studio.doclingServe to run one in the cluster (the backend would otherwise fall back to http://localhost:5001, where nothing listens in this pod, and every conversion would fail).";
     }
     {
       assertion = lim.maxPasteImageMb == 0 || bodyMb == 0 || bodyMb >= lim.maxPasteImageMb;

@@ -109,6 +109,7 @@ services:
   # when they front Docling with their own Serve cluster.
   docling-serve:
     profiles: ["remote"]
+    # Same version as the Nix module's default (nix/docling-serve.nix): keep them in sync.
     image: quay.io/docling-project/docling-serve-cpu:v1.37.0
     expose:
       - "5001"

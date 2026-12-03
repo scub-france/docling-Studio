@@ -13,16 +13,21 @@ let
   cfg = config.docling-studio;
   instances = filterAttrs (_: inst: inst.enable) cfg.instances;
 
-  allAssertions = concatMap (inst: inst.outputs.assertions) (attrValues instances);
-  allWarnings = concatMap (inst: inst.outputs.warnings) (attrValues instances);
+  serveOut = cfg.doclingServe.outputs;
+  serveArg = if cfg.doclingServe.enable then { url = serveOut.serviceUrl; inherit (cfg.doclingServe) apiKeySecretRef; } else null;
+
+  allAssertions = concatMap (inst: inst.outputs.assertions) (attrValues instances) ++ serveOut.assertions;
+  allWarnings = concatMap (inst: inst.outputs.warnings) (attrValues instances) ++ serveOut.warnings;
   failed = map (a: a.message) (lib.filter (a: !a.assertion) allAssertions);
 
-  # Fails evaluation on a broken assertion and prints the warnings, since
-  # kubenix has no `assertions`/`warnings` options of its own.
+  # kubenix has no `assertions` option: a broken assertion fails evaluation
+  # here. Warnings are only exposed as `docling-studio.warnings`, for the
+  # consumer to forward (e.g. to NixOS `warnings`); they are not traced here,
+  # so they never print twice.
   checked = value:
     if failed != [ ]
     then throw "\nFailed docling-studio assertions:\n${concatStringsSep "\n" (map (m: "- ${m}") failed)}"
-    else lib.foldr (w: v: lib.warn w v) value allWarnings;
+    else value;
 
   storageMounts = map
     (sub: {
@@ -100,6 +105,8 @@ let
     };
 in
 {
+  imports = [ ./docling-serve.nix ];
+
   options.docling-studio = {
     enable = mkEnableOption "Docling Studio";
 
@@ -116,7 +123,7 @@ in
     };
 
     instances = mkOption {
-      type = types.attrsOf (types.submodule (import ./instance.nix { defaultNamespace = cfg.namespace; }));
+      type = types.attrsOf (types.submodule (import ./instance.nix { defaultNamespace = cfg.namespace; serve = serveArg; }));
       default = { };
       description = "Docling Studio instances, keyed by name (e.g. main, staging).";
     };
@@ -124,13 +131,16 @@ in
     assertions = mkOption {
       type = types.listOf types.attrs;
       readOnly = true;
-      description = "All instance assertions, NixOS-shaped, for consumers that forward them.";
+      description = "All assertions, NixOS-shaped. A failed one already fails evaluation of the manifests; forwarding them gives NixOS-style reporting.";
     };
 
     warnings = mkOption {
       type = types.listOf types.str;
       readOnly = true;
-      description = "All instance warnings, for consumers that forward them to NixOS `warnings`.";
+      description = ''
+        All warnings (instances and Docling Serve). The module does not print
+        them: forward this list, e.g. to NixOS `warnings`.
+      '';
     };
   };
 
@@ -141,7 +151,10 @@ in
     kubernetes.resources = mkIf cfg.enable (checked (
       optionalAttrs cfg.createNamespace
         {
-          namespaces = genAttrs (unique (map (i: i.namespace) (attrValues instances))) (_: { });
+          namespaces = genAttrs
+            (unique (map (i: i.namespace) (attrValues instances)
+            ++ lib.optional cfg.doclingServe.enable cfg.doclingServe.namespace))
+            (_: { });
         }
       // {
         persistentVolumeClaims = mapAttrs'

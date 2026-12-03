@@ -39,7 +39,14 @@ let
     mcp.auth = { mode = "oidc"; resourceUrl = "https://studio.example.com/mcp"; };
   };
 
-  inherit (examples) minimal oidc limits;
+  inherit (examples) minimal oidc limits serve;
+  serveRendered = render serve;
+  serveDeployment = head (filter (o: o.metadata.name == "docling-serve") (ofKind "Deployment" serve));
+  serveContainer = head serveDeployment.spec.template.spec.containers;
+  serveEnv = builtins.listToAttrs (map (e: { inherit (e) name; value = e.value or e.valueFrom; }) serveContainer.env);
+  envOf = config: instName: builtins.listToAttrs (map
+    (e: { inherit (e) name; value = e.value or e.valueFrom; })
+    (render config).docling-studio.instances.${instName}.outputs.env);
   oidcInst = (render oidc).docling-studio.instances.main;
 
   cases = {
@@ -231,7 +238,97 @@ let
       expr = fails (objects { enable = true; instances.main = { }; });
       expected = true;
     };
-    testRejectsRemoteWithoutUrl = { expr = rejects "requires conversion.doclingServeUrl" { }; expected = true; };
+    testRejectsRemoteWithoutUrl = { expr = rejects "needs a Docling Serve" { }; expected = true; };
+    testRendersFailRemoteWithoutServe = {
+      expr = fails (objects { enable = true; instances.main = { }; doclingServe.enable = false; });
+      expected = true;
+    };
+
+    # --- Docling Serve --------------------------------------------------------
+    testServeObjects = {
+      expr = map (o: "${o.kind}/${o.metadata.name}") (filter (o: lib.hasPrefix "docling-serve" o.metadata.name) (objects serve));
+      expected = [ "Deployment/docling-serve" "Service/docling-serve" ];
+    };
+    testServeImageMatchesCompose = {
+      expr = hasInfix "image: ${serveContainer.image}\n" (builtins.readFile ../docker-compose.yml);
+      expected = true;
+    };
+    testServeImageAndPort = {
+      expr = with serveContainer; [ image (head ports).containerPort ];
+      expected = [ "quay.io/docling-project/docling-serve-cpu:v1.37.0" 5001 ];
+    };
+    testServeDerivedEnv = {
+      expr = with serveEnv; [
+        DOCLING_SERVE_MAX_SYNC_WAIT
+        DOCLING_SERVE_MAX_DOCUMENT_TIMEOUT
+        DOCLING_SERVE_MAX_FILE_SIZE
+        DOCLING_SERVE_MAX_NUM_PAGES
+        DOCLING_SERVE_ENG_LOC_NUM_WORKERS
+        DOCLING_SERVE_API_KEY
+      ];
+      expected = [
+        "1800"
+        "1800"
+        (toString (100 * 1048576))
+        "400"
+        "2"
+        { secretKeyRef = { name = "docling-serve"; key = "api-key"; }; }
+      ];
+    };
+    testServeConsumers = {
+      expr = serveRendered.docling-studio.doclingServe.outputs.consumers;
+      expected = [ "main" "staging" ];
+    };
+    testServeInstancesUseIt = {
+      expr = map (n: (envOf serve n).DOCLING_SERVE_URL or null) [ "main" "staging" "lab" ];
+      expected = [ "http://docling-serve.docling-studio.svc.cluster.local:5001" "http://docling-serve.docling-studio.svc.cluster.local:5001" null ];
+    };
+    testServeApiKeyOnStudio = {
+      expr = (envOf serve "main").DOCLING_SERVE_API_KEY;
+      expected = { secretKeyRef = { name = "docling-serve"; key = "api-key"; }; };
+    };
+    testServeProbes = {
+      expr = with serveContainer; [
+        (hasInfix "/v1/convert/file" (lib.last startupProbe.exec.command))
+        (hasInfix "status=(200|400|405|422)" (lib.last readinessProbe.exec.command))
+        (hasInfix "X-Api-Key" (lib.last readinessProbe.exec.command))
+        startupProbe.failureThreshold
+        livenessProbe.httpGet.path
+      ];
+      expected = [ true true true 60 "/livez" ];
+    };
+    testServePodPlacement = {
+      expr = with serveDeployment.spec.template.spec; [ nodeSelector securityContext.runAsNonRoot ];
+      expected = [{ "kubernetes.io/arch" = "amd64"; } true];
+    };
+    testServeUnlimitedUploadUnsetsMaxFileSize = {
+      expr = serveEnv ? DOCLING_SERVE_MAX_FILE_SIZE && !((builtins.listToAttrs (map (e: { inherit (e) name; value = e.value or null; })
+        (render (lib.recursiveUpdate serve { instances.staging.limits.maxUploadMb = 0; })).docling-studio.doclingServe.outputs.env)) ? DOCLING_SERVE_MAX_FILE_SIZE);
+      expected = true;
+    };
+    testServeRejectsShortSyncWait = {
+      expr = fails (objects (lib.recursiveUpdate serve { doclingServe.maxSyncWaitSeconds = 120; }));
+      expected = true;
+    };
+    testServeWarnsWhenUnused = {
+      expr = (render { enable = true; doclingServe.enable = true; instances.lab.conversion.engine = "local"; }).docling-studio.warnings;
+      expected = [ "docling-studio.doclingServe is enabled but no instance uses it (they need conversion.engine = \"remote\" and no conversion.doclingServeUrl)." ];
+    };
+    testExplicitUrlBypassesServe = {
+      expr = (render (lib.recursiveUpdate serve { instances.staging.conversion.doclingServeUrl = "http://other:5001"; })).docling-studio.doclingServe.outputs.consumers;
+      expected = [ "main" ];
+    };
+
+    # --- claim preset follows MCP OAuth even with app auth disabled ----------
+    testClaimPresetForMcpOnly = {
+      expr = let e = (dsLib.envAttrsFor { settings = lib.recursiveUpdate mcpOidc { auth = { claimPreset = "zitadel"; rolesClaim = "roles"; }; }; }).plain; in
+        [ (e.AUTH_MODE or null) e.OIDC_CLAIM_PRESET e.OIDC_ROLES_CLAIM e.MCP_AUTH_MODE ];
+      expected = [ null "zitadel" "roles" "oidc" ];
+    };
+    testNoClaimPresetWithoutOidc = {
+      expr = (dsLib.envAttrsFor { settings = remote; }).plain ? OIDC_CLAIM_PRESET;
+      expected = false;
+    };
     testRejectsBodyBelowUpload = {
       expr = rejects "is below limits.maxUploadMb" (remote // { limits = { maxUploadMb = 100; requestBodyLimitMb = 50; }; });
       expected = true;
@@ -350,6 +447,8 @@ in
       '';
 
   # main (oidc) in docling-studio, big (limits) in docling-big.
+  serveYAML = (render serve).kubernetes.resultYAML;
+
   examplesYAML = (render (oidc // {
     instances = oidc.instances // { big = limits.instances.big // { namespace = "docling-big"; }; };
   })).kubernetes.resultYAML;

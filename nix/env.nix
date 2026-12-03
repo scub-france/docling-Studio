@@ -71,13 +71,17 @@ in
 ++ optional (cfg.apiAllowedHosts != [ ]) (plain "API_ALLOWED_HOSTS" (concatStringsSep "," cfg.apiAllowedHosts))
 ++ optional (cfg.corsOrigins != null) (plain "CORS_ORIGINS" (concatStringsSep "," cfg.corsOrigins))
 
-# App authentication
+# App authentication. The claim preset and overrides also tell /mcp where the
+# roles are (MCP_REQUIRED_ROLE), so they render when either side uses OIDC;
+# the app reads a single OIDC_CLAIM_PRESET, hence one set of options.
 ++ optionals (auth.mode != "disabled") (
   [ (plain "AUTH_MODE" auth.mode) ]
   ++ ifSet "OIDC_ISSUER_URL" auth.issuer
   ++ ifSet "OIDC_CLIENT_ID" auth.clientId
   ++ ifSet "OIDC_AUDIENCE" auth.audience
-  ++ [ (plain "OIDC_CLAIM_PRESET" auth.claimPreset) ]
+)
+++ optionals (auth.mode != "disabled" || (mcp.enable && mcp.auth.mode == "oidc")) (
+  [ (plain "OIDC_CLAIM_PRESET" auth.claimPreset) ]
   ++ ifSet "OIDC_ORG_ID_CLAIM" auth.orgIdClaim
   ++ ifSet "OIDC_ROLES_CLAIM" auth.rolesClaim
 )

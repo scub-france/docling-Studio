@@ -74,4 +74,26 @@
       };
     };
   };
+
+  # Docling Serve run by the module, shared by two remote instances; a third
+  # instance converts locally and does not use it.
+  serve = {
+    enable = true;
+    doclingServe = {
+      enable = true;
+      apiKeySecretRef = { name = "docling-serve"; key = "api-key"; };
+      numWorkers = 2;
+      nodeSelector."kubernetes.io/arch" = "amd64";
+    };
+    instances = {
+      main.limits = {
+        maxUploadMb = 100;
+        maxPageCount = 400;
+        conversionTimeoutSeconds = 1800;
+        lockTimeoutSeconds = 600;
+      };
+      staging.limits.maxPageCount = 200;
+      lab.conversion.engine = "local";
+    };
+  };
 }

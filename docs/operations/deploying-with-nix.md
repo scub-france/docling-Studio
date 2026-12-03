@@ -8,9 +8,9 @@ an authenticating proxy, network policies.
 
 | Output | What it is |
 |--------|------------|
-| `kubenixModules.default` (alias `kubenixModules.docling-studio`) | A [kubenix](https://github.com/hall/kubenix) module: options under `docling-studio`, which render a Namespace (optional), a PersistentVolumeClaim, a Deployment and a ClusterIP Service per instance. |
+| `kubenixModules.default` (alias `kubenixModules.docling-studio`) | A [kubenix](https://github.com/hall/kubenix) module: options under `docling-studio`, which render a Namespace (optional), a PersistentVolumeClaim, a Deployment and a ClusterIP Service per instance, plus an optional shared Docling Serve. |
 | `lib.envFor`, `lib.envAttrsFor`, `lib.evalInstance` | The same instance options as a pure function, for NixOS `oci-containers`, Compose generation or anything else that is not kubenix. Needs only nixpkgs `lib`. |
-| `packages.<system>.example-manifests` | The rendered YAML of the examples below. |
+| `packages.<system>.example-manifests`, `example-serve-manifests` | The rendered YAML of the examples below. |
 | `checks.<system>.nix-module` | Evaluation tests of the module: rendered env, limits, and the configurations it must refuse. |
 
 The module renders the single image built by the root `Dockerfile`: nginx on
@@ -86,7 +86,7 @@ because they are the contract.
 | `appVersion` | `APP_VERSION` | the image's |
 | `deploymentMode` | `DEPLOYMENT_MODE` | `self-hosted` |
 | `conversion.engine` | `CONVERSION_ENGINE` | `remote` (also picks the image tag `latest-remote` / `latest-local`) |
-| `conversion.doclingServeUrl` | `DOCLING_SERVE_URL` | required with `remote` |
+| `conversion.doclingServeUrl` | `DOCLING_SERVE_URL` | the module's Docling Serve when `doclingServe.enable`; otherwise required with `remote` |
 | `conversion.apiKeySecretRef` | `DOCLING_SERVE_API_KEY` (secret) | none |
 | `conversion.tableMode` | `DEFAULT_TABLE_MODE` | `accurate` |
 | `limits.maxUploadMb` | `MAX_FILE_SIZE_MB` | `50` |
@@ -106,8 +106,8 @@ because they are the contract.
 | `auth.issuer` | `OIDC_ISSUER_URL` | required with `oidc` |
 | `auth.clientId` | `OIDC_CLIENT_ID` | backend default |
 | `auth.audience` | `OIDC_AUDIENCE` | none |
-| `auth.claimPreset` | `OIDC_CLAIM_PRESET` | `standard` |
-| `auth.orgIdClaim`, `auth.rolesClaim` | `OIDC_ORG_ID_CLAIM`, `OIDC_ROLES_CLAIM` | none |
+| `auth.claimPreset` | `OIDC_CLAIM_PRESET` | `standard`; rendered when `auth.mode` or `mcp.auth.mode` uses OIDC |
+| `auth.orgIdClaim`, `auth.rolesClaim` | `OIDC_ORG_ID_CLAIM`, `OIDC_ROLES_CLAIM` | none; same rule as `claimPreset` |
 | `mcp.enable` | `MCP_ENABLED` | `true` |
 | `mcp.allowedHosts` | `MCP_ALLOWED_HOSTS` | loopback only |
 | `mcp.studioBaseUrl` | `MCP_STUDIO_BASE_URL` | none |
@@ -159,7 +159,8 @@ Evaluation fails, with the instance and the option named, when:
 
 - the request body limit is below `limits.maxUploadMb`, or finite while the upload size is unlimited;
 - the timeouts break `documentTimeoutSeconds < lockTimeoutSeconds < conversionTimeoutSeconds` (the backend would refuse to start);
-- `conversion.engine = "remote"` has no `doclingServeUrl`;
+- `conversion.engine = "remote"` has no Docling Serve: neither `doclingServeUrl` nor `docling-studio.doclingServe.enable` (the backend would fall back to `http://localhost:5001`, where nothing listens in the pod);
+- `doclingServe.maxSyncWaitSeconds` is below the `conversionTimeoutSeconds` of an instance using it, or `doclingServe.maxFileSizeBytes` below its upload size;
 - `auth.mode = "oidc"` has no issuer; `auth.mode = "fake-oidc"` is set without `auth.allowFakeOidc = true` (development only);
 - `mcp.auth.mode = "oidc"` has no `resourceUrl` (absolute `https`, `http` only on localhost, no query or fragment), or no issuer (`mcp.auth.issuer` or `auth.issuer`);
 - with `mcp.auth.mode = "oidc"`, `mcp.allowedHosts` does not contain the `resourceUrl` host exactly: `/mcp` would answer `421` to every valid token. `studio.example.com:*` only matches requests that carry a port, so it does not cover port 443;
@@ -169,13 +170,25 @@ Evaluation fails, with the instance and the option named, when:
 - `featureFlags.rules` has no `flags` attribute set, or both `rules` and `rulesPath` are set;
 - neither `features.ragPipeline` nor `features.studioMode` is on.
 
-It warns (Nix `trace` warnings, and the `docling-studio.warnings` list) when
-`/mcp` is unauthenticated (`mcp.auth.mode = "none"`) while `mcp.allowedHosts`
-accepts a host other than loopback: anyone who reaches it reads every
-document. It also warns on `googleDrive.mode = "fake"` (a development
-fixture). kubenix has no `assertions` option, so the module throws on its own;
-`docling-studio.assertions` and `docling-studio.warnings` hold the same
-checks for a NixOS configuration that wants to forward them.
+It warns when `/mcp` is unauthenticated (`mcp.auth.mode = "none"`) while
+`mcp.allowedHosts` accepts a host other than loopback: anyone who reaches it
+reads every document. It also warns on `googleDrive.mode = "fake"` (a
+development fixture) and on a `doclingServe` no instance uses.
+
+kubenix has no `assertions` or `warnings` options:
+
+- a failed assertion fails the evaluation of the manifests, with every failed message listed;
+- warnings are **not printed** by the module. They are collected in
+  `docling-studio.warnings` (instances and Docling Serve) and the consumer
+  forwards them, so each prints once. In a NixOS configuration that evaluates
+  kubenix:
+
+  ```nix
+  warnings = kubenixEval.config.docling-studio.warnings;
+  assertions = kubenixEval.config.docling-studio.assertions;  # optional: NixOS-style report
+  ```
+
+`lib.envFor` (no module system around it) prints the warnings with `lib.warn` instead.
 
 ## What each instance exports
 
@@ -210,7 +223,65 @@ ingress layer should derive from instead of repeating values:
   `mcp.auth.audienceSecretRef`, `storeSecretKeySecretRef`,
   `googleDrive.clientSecretSecretRef`). Keep `STORE_SECRET_KEY` stable: rotating it
   invalidates every credential sealed with it.
-- **Docling Serve** for the remote engine.
+- **Docling Serve** for the remote engine, unless you enable `doclingServe` (below).
+
+## Docling Serve
+
+The `remote` image converts through [Docling Serve](https://github.com/docling-project/docling-serve).
+If none runs in the cluster, the module can run one:
+
+```nix
+docling-studio = {
+  enable = true;
+  doclingServe = {
+    enable = true;
+    apiKeySecretRef = { name = "docling-serve"; key = "api-key"; };  # optional
+  };
+  instances.main = { };          # remote engine, no doclingServeUrl: uses it
+  instances.staging = { };       # shares the same Serve
+};
+```
+
+It renders `Deployment/docling-serve` and `Service/docling-serve` (port 5001)
+in `docling-studio.namespace`. One Serve for the module rather than one per
+instance: it keeps its models in memory (GiBs) and the requests are
+stateless, so instances share it. An instance with
+`conversion.engine = "remote"` and no `conversion.doclingServeUrl` uses it,
+and gets its URL and, by default, its API key. Setting `doclingServeUrl`
+points an instance elsewhere.
+
+| Option (under `docling-studio.doclingServe`) | Variable | Default |
+|------|------|------|
+| `image` | | `quay.io/docling-project/docling-serve-cpu:v1.37.0`, the version `docker-compose.yml` runs |
+| `replicas` | | `1` (each replica loads its own models) |
+| `resources` | | 1 CPU / 2Gi requested, 4 CPU / 6Gi limit |
+| `numWorkers` | `DOCLING_SERVE_ENG_LOC_NUM_WORKERS` | `2` conversions at once; others queue |
+| `maxSyncWaitSeconds` | `DOCLING_SERVE_MAX_SYNC_WAIT` | the longest `conversionTimeoutSeconds` of the instances using it |
+| `maxDocumentTimeoutSeconds` | `DOCLING_SERVE_MAX_DOCUMENT_TIMEOUT` | `maxSyncWaitSeconds` |
+| `maxFileSizeBytes` | `DOCLING_SERVE_MAX_FILE_SIZE` | the largest `limits.maxUploadMb` of those instances, in bytes; unset if one is unlimited |
+| `maxNumPages` | `DOCLING_SERVE_MAX_NUM_PAGES` | the largest `limits.maxPageCount`; unset if one is unlimited |
+| `loadModelsAtBoot` | `DOCLING_SERVE_LOAD_MODELS_AT_BOOT` | `true` |
+| `artifactsPath` | `DOCLING_SERVE_ARTIFACTS_PATH` | the image's, where its models are baked in |
+| `ompNumThreads` | `OMP_NUM_THREADS` | Docling's default |
+| `apiKeySecretRef` | `DOCLING_SERVE_API_KEY` (secret), also on the instances that use it | none |
+| `name`, `namespace`, `imagePullPolicy`, `nodeSelector`, `tolerations`, `affinity`, `extraEnv` | | |
+
+Why the wait matters: Studio posts to Serve's synchronous
+`/v1/convert/file` and waits up to its `CONVERSION_TIMEOUT`, but Serve gives
+up on a synchronous request after `DOCLING_SERVE_MAX_SYNC_WAIT`, 120 seconds by
+default, and answers `504`. The module aligns the two, and fails evaluation if
+you set the wait lower. Time spent queued behind `numWorkers` counts against
+it.
+
+Probes: the startup and readiness probes run the same check as the
+`docker-compose.yml` healthcheck, an empty `POST /v1/convert/file` (with the
+API key when one is set) that answers `404` until the conversion pipeline is
+ready and `400`/`405`/`422` once it is. The startup probe allows 10 minutes
+for the models to load. Liveness is `GET /livez`. The pod runs as the image's
+non-root user, with every capability dropped.
+
+`docling-studio.doclingServe.outputs` gives `serviceName`, `namespace`,
+`serviceHost`, `servicePort`, `serviceUrl` and `consumers` (the instances using it).
 
 ## Request size, from the edge to the backend
 
@@ -225,6 +296,7 @@ flowchart LR
 | Layer | Limit | Set from |
 |-------|-------|----------|
 | Backend | `MAX_FILE_SIZE_MB` (MiB, per file; `413` with "File too large") | `limits.maxUploadMb` |
+| Docling Serve (remote engine) | `DOCLING_SERVE_MAX_FILE_SIZE`, `DOCLING_SERVE_MAX_NUM_PAGES` | derived from the instances using the module's Serve |
 | nginx in the pod | `client_max_body_size` on `/api/` | `NGINX_MAX_BODY_SIZE` = `outputs.nginxMaxBodySize` (upload + headroom for the multipart envelope) |
 | Auth proxy | its own body or buffer limit, and an upstream timeout (oauth2-proxy: `--upstream-timeout`, 30s by default) | `outputs.requestBodyLimitBytes`, `outputs.proxyTimeoutSeconds` |
 | Ingress | body limit or request buffering (e.g. a buffering middleware's `maxRequestBodyBytes`) | `outputs.requestBodyLimitBytes` |
@@ -263,4 +335,5 @@ in {
 ```bash
 nix flake check                        # evaluation tests
 nix build .#example-manifests && cat result
+nix build .#example-serve-manifests && cat result
 ```

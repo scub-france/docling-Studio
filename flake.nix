@@ -37,6 +37,7 @@
       #   nix build .#example-manifests && cat result
       packages = forAllSystems (system: pkgs: {
         example-manifests = (tests system pkgs).examplesYAML;
+        example-serve-manifests = (tests system pkgs).serveYAML;
       });
 
       checks = forAllSystems (system: pkgs: {
