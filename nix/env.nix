@@ -53,11 +53,18 @@ in
   (bool "RAG_PIPELINE_ENABLED" cfg.features.ragPipeline)
   (bool "STUDIO_MODE_ENABLED" cfg.features.studioMode)
   (bool "ANALYSIS_EDITOR_ENABLED" cfg.analysisEditor)
+  (plain "DOCS_UI_STRATEGY" cfg.docsUiStrategy)
+  (plain "MAX_PASTE_IMAGE_SIZE_MB" lim.maxPasteImageMb)
 ]
+++ lib.concatLists (lib.mapAttrsToList
+  (opt: env: optional (cfg.features.${opt} != null) (bool env cfg.features.${opt}))
+  (import ./feature-switches.nix))
+++ ifSet "FEATURE_FLAGS_RULES_PATH" cfg.outputs.featureFlagsRulesPath
 ++ optionals cfg.reasoning.enable (
   [ (bool "REASONING_ENABLED" true) ]
   ++ ifSet "OLLAMA_HOST" cfg.reasoning.ollamaHost
   ++ ifSet "REASONING_MODEL_ID" cfg.reasoning.modelId
+  ++ ifSet "REASONING_MAX_ITERATIONS" cfg.reasoning.maxIterations
 )
 
 # HTTP surface
@@ -94,6 +101,19 @@ in
     ++ optional (mcp.auth.audienceSecretRef != null) (secret "MCP_OIDC_AUDIENCE" mcp.auth.audienceSecretRef)
     ++ ifSet "MCP_REQUIRED_ROLE" mcp.auth.requiredRole
   )
+)
+
+# Credential sealing and Google Drive
+++ optional (cfg.storeSecretKeySecretRef != null) (secret "STORE_SECRET_KEY" cfg.storeSecretKeySecretRef)
+++ optionals (cfg.googleDrive.mode != "disabled") (
+  [
+    (plain "GOOGLE_DRIVE_MODE" cfg.googleDrive.mode)
+    (bool "GOOGLE_DRIVE_ENABLED" cfg.googleDrive.enable)
+  ]
+  ++ ifSet "GOOGLE_DRIVE_CLIENT_ID" cfg.googleDrive.clientId
+  ++ optional (cfg.googleDrive.clientSecretSecretRef != null)
+    (secret "GOOGLE_DRIVE_CLIENT_SECRET" cfg.googleDrive.clientSecretSecretRef)
+  ++ optional (cfg.googleDrive.scopes != null) (plain "GOOGLE_DRIVE_SCOPES" (concatStringsSep "," cfg.googleDrive.scopes))
 )
 
 ++ cfg.extraEnv

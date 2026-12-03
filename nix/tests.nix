@@ -111,6 +111,49 @@ let
         { secretKeyRef = { name = "docling-studio"; key = "docling-serve-api-key"; }; }
       ];
     };
+    testOidcDriveEnv = {
+      expr = with envMap oidc; [
+        STORE_SECRET_KEY
+        GOOGLE_DRIVE_MODE
+        GOOGLE_DRIVE_ENABLED
+        GOOGLE_DRIVE_CLIENT_ID
+        GOOGLE_DRIVE_CLIENT_SECRET
+        GRAPH_VIEW_ENABLED
+        FEATURE_FLAGS_RULES_PATH
+        DOCS_UI_STRATEGY
+        MAX_PASTE_IMAGE_SIZE_MB
+      ];
+      expected = [
+        { secretKeyRef = { name = "docling-studio"; key = "store-secret-key"; }; }
+        "google"
+        "true"
+        "1234567890-example.apps.googleusercontent.com"
+        { secretKeyRef = { name = "docling-studio"; key = "google-drive-client-secret"; }; }
+        "false"
+        "/etc/docling-studio/feature-flags/rules.json"
+        "unified"
+        "10"
+      ];
+    };
+    testOidcFeatureFlagsConfigMap = {
+      expr = with head (ofKind "ConfigMap" oidc); [ metadata.name (builtins.fromJSON data."rules.json").flags."integrations.google_drive".default ];
+      expected = [ "docling-main-feature-flags" false ];
+    };
+    testOidcFeatureFlagsMounted = {
+      expr = [
+        (lib.last (container oidc).volumeMounts)
+        (lib.last (deployment oidc).spec.template.spec.volumes).configMap.name
+      ];
+      expected = [
+        { name = "feature-flags"; mountPath = "/etc/docling-studio/feature-flags"; readOnly = true; }
+        "docling-main-feature-flags"
+      ];
+    };
+    testMinimalOmitsOptionalSwitches = {
+      expr = builtins.filter (n: lib.hasPrefix "GOOGLE_" n || n == "STORE_SECRET_KEY" || n == "CHUNKING_ENABLED" || n == "FEATURE_FLAGS_RULES_PATH")
+        (builtins.attrNames (envMap minimal));
+      expected = [ ];
+    };
     testOidcBypassPaths = {
       expr = oidcInst.outputs.selfAuthenticatedPaths;
       expected = [ "/mcp" "/.well-known/oauth-protected-resource" "/.well-known/oauth-authorization-server" ];
@@ -243,6 +286,30 @@ let
     testRejectsLiteralSecret = {
       expr = rejects "plain text" (remote // { extraEnv = [{ name = "STORE_SECRET_KEY"; value = "x"; }]; });
       expected = true;
+    };
+    testRejectsDriveWithoutSecrets = {
+      expr = rejects "requires googleDrive.clientId" (remote // { googleDrive = { mode = "google"; clientId = "x"; }; });
+      expected = true;
+    };
+    testRejectsPasteAboveBody = {
+      expr = rejects "maxPasteImageMb" (remote // { limits = { maxUploadMb = 5; requestBodyHeadroomMb = 1; maxPasteImageMb = 10; }; });
+      expected = true;
+    };
+    testRejectsRulesWithoutFlags = {
+      expr = rejects "must have a `flags`" (remote // { featureFlags.rules = { foo = 1; }; });
+      expected = true;
+    };
+    testRejectsRulesAndPath = {
+      expr = rejects "not both" (remote // { featureFlags = { rules.flags = { }; rulesPath = "/x.json"; }; });
+      expected = true;
+    };
+    testRejectsLiteralDriveSecret = {
+      expr = rejects "typed options manage" (remote // { extraEnv = [{ name = "GOOGLE_DRIVE_CLIENT_SECRET"; value = "x"; }]; });
+      expected = true;
+    };
+    testWarnsFakeDrive = {
+      expr = map (hasInfix "in-memory Drive fixture") (warningsFor (remote // { googleDrive.mode = "fake"; }));
+      expected = [ true ];
     };
     testRejectsNoSurface = {
       expr = rejects "at least one of" (remote // { features.ragPipeline = false; });

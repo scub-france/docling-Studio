@@ -12,7 +12,17 @@ let
   prefix = "docling-studio.instances.${name}";
 
   # Every variable a typed option renders; extraEnv must not shadow them.
-  managedEnv = [
+  managedEnv = builtins.attrValues (import ./feature-switches.nix) ++ [
+    "DOCS_UI_STRATEGY"
+    "MAX_PASTE_IMAGE_SIZE_MB"
+    "FEATURE_FLAGS_RULES_PATH"
+    "REASONING_MAX_ITERATIONS"
+    "STORE_SECRET_KEY"
+    "GOOGLE_DRIVE_MODE"
+    "GOOGLE_DRIVE_ENABLED"
+    "GOOGLE_DRIVE_CLIENT_ID"
+    "GOOGLE_DRIVE_CLIENT_SECRET"
+    "GOOGLE_DRIVE_SCOPES"
     "UPLOAD_DIR"
     "DB_PATH"
     "DEPLOYMENT_MODE"
@@ -125,6 +135,23 @@ in
       message = "${prefix}: conversion.engine = \"remote\" requires conversion.doclingServeUrl (the backend default, localhost:5001, is never right in a pod).";
     }
     {
+      assertion = lim.maxPasteImageMb == 0 || bodyMb == 0 || bodyMb >= lim.maxPasteImageMb;
+      message = "${prefix}: limits.maxPasteImageMb (${toString lim.maxPasteImageMb} MiB) is above the request body limit (${toString bodyMb} MiB): nginx would reject pasted images the backend accepts.";
+    }
+    {
+      assertion = cfg.googleDrive.mode != "google"
+        || (cfg.googleDrive.clientId != null && cfg.googleDrive.clientSecretSecretRef != null && cfg.storeSecretKeySecretRef != null);
+      message = "${prefix}: googleDrive.mode = \"google\" requires googleDrive.clientId, googleDrive.clientSecretSecretRef and storeSecretKeySecretRef (Drive tokens are sealed with STORE_SECRET_KEY).";
+    }
+    {
+      assertion = cfg.featureFlags.rules == null || builtins.isAttrs (cfg.featureFlags.rules.flags or null);
+      message = "${prefix}: featureFlags.rules must have a `flags` attribute set ({ flags.<key> = { default; rules = [ ... ]; }; }).";
+    }
+    {
+      assertion = cfg.featureFlags.rules == null || cfg.featureFlags.rulesPath == null;
+      message = "${prefix}: set featureFlags.rules or featureFlags.rulesPath, not both.";
+    }
+    {
       assertion = cfg.features.ragPipeline || cfg.features.studioMode;
       message = "${prefix}: at least one of features.ragPipeline / features.studioMode must be true.";
     }
@@ -167,6 +194,11 @@ in
   ];
 
   warnings =
+    lib.optional (cfg.googleDrive.mode == "fake")
+      "${prefix}: googleDrive.mode = \"fake\" is an in-memory Drive fixture for development, not a real integration."
+    ++ lib.optional (cfg.googleDrive.mode == "disabled" && cfg.googleDrive.enable)
+      "${prefix}: googleDrive.enable has no effect while googleDrive.mode = \"disabled\"."
+    ++
     lib.optional (cfg.mcp.enable && cfg.mcp.auth.mode == "none" && exposedHosts != [ ])
       "${prefix}: /mcp is unauthenticated (mcp.auth.mode = \"none\") but mcp.allowedHosts accepts non-loopback hosts (${concatStringsSep ", " exposedHosts}). Anyone who reaches it reads every document: put an authenticating proxy in front of /mcp or set mcp.auth.mode = \"oidc\"."
     ++ lib.optional (cfg.mcp.auth.mode == "oidc" && !cfg.mcp.enable)

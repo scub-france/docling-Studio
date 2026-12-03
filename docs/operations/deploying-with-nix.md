@@ -98,6 +98,7 @@ because they are the contract.
 | `limits.documentTimeoutSeconds` | `DOCUMENT_TIMEOUT` | `120` |
 | `limits.maxConcurrentAnalyses` | `MAX_CONCURRENT_ANALYSES` | `3` |
 | `limits.batchPageSize` | `BATCH_PAGE_SIZE` | `0` |
+| `limits.maxPasteImageMb` | `MAX_PASTE_IMAGE_SIZE_MB` | `10` |
 | `limits.mcp.maxReadTokens` | `MCP_MAX_READ_TOKENS` | `4000` |
 | `limits.mcp.maxRounds` | `MCP_MAX_ROUNDS` | `5` |
 | `limits.resources` | container `resources` | 50m / 256Mi requested, 1 CPU / 2Gi limit |
@@ -117,9 +118,19 @@ because they are the contract.
 | `mcp.auth.audience` or `mcp.auth.audienceSecretRef` | `MCP_OIDC_AUDIENCE` | none |
 | `mcp.auth.requiredRole` | `MCP_REQUIRED_ROLE` | none |
 | `askMode` | `ASK_MODE` | `hidden` |
-| `reasoning.enable`, `reasoning.ollamaHost`, `reasoning.modelId` | `REASONING_ENABLED`, `OLLAMA_HOST`, `REASONING_MODEL_ID` | off |
+| `reasoning.enable`, `reasoning.ollamaHost`, `reasoning.modelId`, `reasoning.maxIterations` | `REASONING_ENABLED`, `OLLAMA_HOST`, `REASONING_MODEL_ID`, `REASONING_MAX_ITERATIONS` | off |
 | `analysisEditor` | `ANALYSIS_EDITOR_ENABLED` | `true` |
 | `features.ragPipeline`, `features.studioMode` | `RAG_PIPELINE_ENABLED`, `STUDIO_MODE_ENABLED` | `true`, `false` |
+| `features.{inspectMode, linkedMode, chunking, ingestion, graphView, analysisImport, pasteImage, adminConfigWrite, disclaimerBanner}` | `INSPECT_MODE_ENABLED`, `LINKED_MODE_ENABLED`, `CHUNKING_ENABLED`, `INGESTION_ENABLED`, `GRAPH_VIEW_ENABLED`, `ANALYSIS_IMPORT_ENABLED`, `PASTE_IMAGE_ENABLED`, `ADMIN_CONFIG_WRITE_ENABLED`, `DISCLAIMER_BANNER_ENABLED` | `null`: backend default |
+| `featureFlags.rules` | `FEATURE_FLAGS_RULES_PATH` | none; rendered as ConfigMap `<fullname>-feature-flags`, mounted read-only at `/etc/docling-studio/feature-flags/rules.json` |
+| `featureFlags.rulesPath` | `FEATURE_FLAGS_RULES_PATH` | none; a file you mount yourself |
+| `docsUiStrategy` | `DOCS_UI_STRATEGY` | `unified` |
+| `storeSecretKeySecretRef` | `STORE_SECRET_KEY` (secret) | none |
+| `googleDrive.mode` | `GOOGLE_DRIVE_MODE` | `disabled` (the other Drive variables render only when it is not) |
+| `googleDrive.enable` | `GOOGLE_DRIVE_ENABLED` | `false` |
+| `googleDrive.clientId` | `GOOGLE_DRIVE_CLIENT_ID` | none |
+| `googleDrive.clientSecretSecretRef` | `GOOGLE_DRIVE_CLIENT_SECRET` (secret) | none |
+| `googleDrive.scopes` | `GOOGLE_DRIVE_SCOPES` | backend default |
 | `apiAllowedHosts` | `API_ALLOWED_HOSTS` | none (no check) |
 | `corsOrigins` | `CORS_ORIGINS` | backend default |
 | — | `UPLOAD_DIR`, `DB_PATH` | `/app/uploads`, `/app/data/docling_studio.db` on the PVC |
@@ -129,6 +140,13 @@ the PVC is `<fullname>-data`), `namespace`, `servicePort` (80),
 `storage.size` (10Gi), `storage.storageClass`, `securityContext`,
 `podSecurityContext`, `extraPodSpec` (node selectors, tolerations) and
 `extraEnv`.
+
+No typed option, set them with `extraEnv` if you need them:
+`PASTE_ALLOWED_IMAGE_TYPES`, `MAX_FILE_SIZE` (Docling-level byte cap),
+`LLM_PROVIDER_TYPE` (only `ollama` works), `DEFAULT_EMBEDDER`, and the
+deprecated ingestion variables `EMBEDDING_URL`, `EMBEDDING_DIMENSION`,
+`OPENSEARCH_URL`, `NEO4J_URI`, `NEO4J_USER` and `NEO4J_PASSWORD` (the password
+through `valueFrom.secretKeyRef`).
 
 Secrets are only accepted as references (`{ name; key; }`, rendered as
 `valueFrom.secretKeyRef`). `extraEnv` takes any other variable, but evaluation
@@ -146,12 +164,16 @@ Evaluation fails, with the instance and the option named, when:
 - `mcp.auth.mode = "oidc"` has no `resourceUrl` (absolute `https`, `http` only on localhost, no query or fragment), or no issuer (`mcp.auth.issuer` or `auth.issuer`);
 - with `mcp.auth.mode = "oidc"`, `mcp.allowedHosts` does not contain the `resourceUrl` host exactly: `/mcp` would answer `421` to every valid token. `studio.example.com:*` only matches requests that carry a port, so it does not cover port 443;
 - both `mcp.auth.audience` and `mcp.auth.audienceSecretRef` are set;
+- `limits.maxPasteImageMb` is above the request body limit;
+- `googleDrive.mode = "google"` lacks `clientId`, `clientSecretSecretRef` or `storeSecretKeySecretRef` (Drive tokens are sealed with `STORE_SECRET_KEY`);
+- `featureFlags.rules` has no `flags` attribute set, or both `rules` and `rulesPath` are set;
 - neither `features.ragPipeline` nor `features.studioMode` is on.
 
 It warns (Nix `trace` warnings, and the `docling-studio.warnings` list) when
 `/mcp` is unauthenticated (`mcp.auth.mode = "none"`) while `mcp.allowedHosts`
 accepts a host other than loopback: anyone who reaches it reads every
-document. kubenix has no `assertions` option, so the module throws on its own;
+document. It also warns on `googleDrive.mode = "fake"` (a development
+fixture). kubenix has no `assertions` option, so the module throws on its own;
 `docling-studio.assertions` and `docling-studio.warnings` hold the same
 checks for a NixOS configuration that wants to forward them.
 
@@ -184,7 +206,10 @@ ingress layer should derive from instead of repeating values:
   of `<path>/`, so `/mcp` does not also match `/mcpfoo`.
 - **The public host in `mcp.allowedHosts`** (and in `apiAllowedHosts` if you
   turn that check on), and `mcp.studioBaseUrl` for citation links.
-- **The Secrets** that `conversion.apiKeySecretRef` and `mcp.auth.audienceSecretRef` point to.
+- **The Secrets** the `*SecretRef` options point to (`conversion.apiKeySecretRef`,
+  `mcp.auth.audienceSecretRef`, `storeSecretKeySecretRef`,
+  `googleDrive.clientSecretSecretRef`). Keep `STORE_SECRET_KEY` stable: rotating it
+  invalidates every credential sealed with it.
 - **Docling Serve** for the remote engine.
 
 ## Request size, from the edge to the backend

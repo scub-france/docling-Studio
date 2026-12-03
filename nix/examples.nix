@@ -24,6 +24,18 @@
         claimPreset = "zitadel";
       };
       apiAllowedHosts = [ "studio.example.com" ];
+      storeSecretKeySecretRef = { name = "docling-studio"; key = "store-secret-key"; };
+      googleDrive = {
+        mode = "google";
+        enable = true;
+        clientId = "1234567890-example.apps.googleusercontent.com";
+        clientSecretSecretRef = { name = "docling-studio"; key = "google-drive-client-secret"; };
+      };
+      features.graphView = false;
+      featureFlags.rules.flags."integrations.google_drive" = {
+        default = false;
+        rules = [{ when.role = "admin"; value = true; }];
+      };
       mcp = {
         allowedHosts = [ "studio.example.com" "127.0.0.1:*" "localhost:*" "[::1]:*" ];
         studioBaseUrl = "https://studio.example.com";

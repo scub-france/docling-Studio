@@ -76,7 +76,11 @@ let
                   inherit (inst) image imagePullPolicy securityContext;
                   ports = [{ name = "http"; containerPort = o.containerPort; protocol = "TCP"; }];
                   inherit (o) env;
-                  volumeMounts = storageMounts;
+                  volumeMounts = storageMounts ++ lib.optional (o.featureFlagsConfigMap != null) {
+                    name = "feature-flags";
+                    mountPath = o.featureFlagsMountPath;
+                    readOnly = true;
+                  };
                   startupProbe = probe inst 5 5 // { failureThreshold = 60; };
                   readinessProbe = probe inst 0 10;
                   livenessProbe = probe inst 0 20 // { failureThreshold = 3; };
@@ -84,7 +88,11 @@ let
                   inherit (inst.limits) resources;
                 })
               ];
-              volumes = [{ name = "storage"; persistentVolumeClaim.claimName = o.pvcName; }];
+              volumes = [{ name = "storage"; persistentVolumeClaim.claimName = o.pvcName; }]
+                ++ lib.optional (o.featureFlagsConfigMap != null) {
+                name = "feature-flags";
+                configMap.name = o.featureFlagsConfigMap;
+              };
             }
             inst.extraPodSpec;
         };
@@ -147,6 +155,13 @@ in
             };
           })
           instances;
+
+        configMaps = mapAttrs'
+          (_: inst: nameValuePair inst.outputs.featureFlagsConfigMap {
+            metadata = { name = inst.outputs.featureFlagsConfigMap; inherit (inst.outputs) namespace labels; };
+            data."rules.json" = builtins.toJSON inst.featureFlags.rules;
+          })
+          (filterAttrs (_: inst: inst.featureFlags.rules != null) instances);
 
         deployments = mapAttrs' (name: inst: nameValuePair inst.outputs.serviceName (mkDeployment name inst)) instances;
 

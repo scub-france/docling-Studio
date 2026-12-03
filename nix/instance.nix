@@ -165,6 +165,11 @@ in
         default = 3;
         description = "MAX_CONCURRENT_ANALYSES.";
       };
+      maxPasteImageMb = mkOption {
+        type = types.ints.unsigned;
+        default = 10;
+        description = "MAX_PASTE_IMAGE_SIZE_MB: clipboard-paste image limit in MiB. 0 = unlimited. Must fit in the request body limit.";
+      };
       batchPageSize = mkOption {
         type = types.ints.unsigned;
         default = 0;
@@ -298,6 +303,65 @@ in
       };
       ollamaHost = mkNullStr "OLLAMA_HOST.";
       modelId = mkNullStr "REASONING_MODEL_ID.";
+      maxIterations = mkOption {
+        type = types.nullOr (types.ints.between 1 20);
+        default = null;
+        description = "REASONING_MAX_ITERATIONS (bootstrap default, Settings can override).";
+      };
+    };
+
+    docsUiStrategy = mkOption {
+      type = types.enum [ "unified" "separated" ];
+      default = "unified";
+      description = "DOCS_UI_STRATEGY: Documents/Analyses UI layout.";
+    };
+
+    storeSecretKeySecretRef = mkSecretRefOption "STORE_SECRET_KEY" // {
+      description = ''
+        Secret holding STORE_SECRET_KEY, the Fernet key that seals stored
+        credentials (store passwords, Google Drive tokens). Required with
+        `googleDrive.mode = "google"`; it must never change once used.
+      '';
+    };
+
+    googleDrive = {
+      mode = mkOption {
+        type = types.enum [ "disabled" "fake" "google" ];
+        default = "disabled";
+        description = ''
+          GOOGLE_DRIVE_MODE. `google` uses the live Drive API and needs
+          `clientId`, `clientSecretSecretRef` and `storeSecretKeySecretRef`;
+          `fake` is an in-memory fixture for development.
+        '';
+      };
+      enable = mkOption {
+        type = types.bool;
+        default = false;
+        description = "GOOGLE_DRIVE_ENABLED: bootstrap default of the `integrations.google_drive` flag.";
+      };
+      clientId = mkNullStr "GOOGLE_DRIVE_CLIENT_ID (OAuth client ID, not a secret).";
+      clientSecretSecretRef = mkSecretRefOption "GOOGLE_DRIVE_CLIENT_SECRET";
+      scopes = mkOption {
+        type = types.nullOr (types.listOf types.str);
+        default = null;
+        description = "GOOGLE_DRIVE_SCOPES. Null keeps the backend default (drive.readonly, openid, email, profile).";
+      };
+    };
+
+    featureFlags = {
+      rules = mkOption {
+        type = types.nullOr types.attrs;
+        default = null;
+        description = ''
+          OpenFeature per-org/user/role targeting rules. Rendered as a
+          ConfigMap `<fullname>-feature-flags`, mounted read-only, and passed
+          as FEATURE_FLAGS_RULES_PATH.
+        '';
+      };
+      rulesPath = mkNullStr ''
+        FEATURE_FLAGS_RULES_PATH to a file you mount yourself. Use `rules`
+        instead to let the module render and mount it.
+      '';
     };
 
     analysisEditor = mkOption {
@@ -317,7 +381,13 @@ in
         default = false;
         description = "STUDIO_MODE_ENABLED: the older Studio pages (deprecated).";
       };
-    };
+    } // lib.mapAttrs
+      (opt: env: mkOption {
+        type = types.nullOr types.bool;
+        default = null;
+        description = "${env} (bootstrap default of an OpenFeature switch). Null keeps the backend default.";
+      })
+      (import ./feature-switches.nix);
 
     apiAllowedHosts = mkOption {
       type = types.listOf types.str;
@@ -393,6 +463,7 @@ in
 
     maxUploadBytes = lim.maxUploadMb * mib;
     requestBodyLimitMb = bodyLimitMb;
+    maxPasteImageBytes = lim.maxPasteImageMb * mib;
     # 0 means unlimited, as in nginx.
     requestBodyLimitBytes = bodyLimitMb * mib;
     nginxMaxBodySize = if bodyLimitMb == 0 then "0" else "${toString bodyLimitMb}M";
@@ -407,6 +478,13 @@ in
       "/.well-known/oauth-protected-resource"
       "/.well-known/oauth-authorization-server"
     ];
+
+    # Module-rendered feature-flag rules: ConfigMap name, mount dir, file path.
+    featureFlagsConfigMap = if config.featureFlags.rules == null then null else "${config.fullname}-feature-flags";
+    featureFlagsMountPath = "/etc/docling-studio/feature-flags";
+    featureFlagsRulesPath =
+      if config.featureFlags.rules != null then "${featureFlagsMountPath}/rules.json"
+      else config.featureFlags.rulesPath;
 
     env = import ./env.nix { inherit lib; } config;
     inherit (checks) assertions warnings;
