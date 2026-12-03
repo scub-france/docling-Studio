@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Analysis editor** (#319, #388): correct what Docling extracted without re-running the conversion. On a completed analysis that kept its Docling document, **Edit analysis** lets you replace text, change a heading level, merge paragraphs, delete one or several elements and move elements in the reading order, with a live preview of the tree, the page and the Markdown. Edits are saved as a command history on top of the immutable original analysis, which stays available under **Inspect analysis**. A save made against an outdated history is refused with a conflict (409) instead of overwriting another tab's work. A save the server refuses for another reason, for example a request over the editor's bounds, shows in a banner and keeps the pending edits. Routes: `GET /api/documents/{id}/analysis-editor`, `POST .../analysis-edits/preview`, `POST .../analysis-edits`, `GET .../analysis-edits/history` and `PATCH .../analysis-edits/history/{sequence}`; `GET /api/documents/{id}/export?edited=true` downloads the saved edited Markdown or JSON. `ANALYSIS_EDITOR_ENABLED` (default `true`) turns the editor off. See [docs/analysis-editor.md](docs/analysis-editor.md).
 - **Analysis editor saved history**: saved edits can be reverted and reapplied from the editor history or with Undo and Redo. The original edits stay in the audit trail. Downloads in editor mode use the rebuilt saved result.
 - **Analysis editor reading order**: a page preview toggle shows numbered boxes that match the structure tree and update as elements move.
+- **`docling-studio` command line** (#390): an installable CLI, in `cli/`, converts PDFs on your own machine, on Google Colab or on a Docling Serve server, keeps the PDF and its Docling JSON in a local folder, and can send both to a running Studio. `docling-studio configure` sets a provider up and `docling-studio verify` checks it. Provider credentials stay on your machine. The same Colab conversion exists as scripts in `scripts/`. See [Cloud conversion](docs/cloud-conversion.md).
 
 ### Changed
 
@@ -31,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Import size limit**: **Import analysis** accepts a Docling JSON of 200 MB at most and answers 413 above it. A malformed `Content-Length` on that route answers 400 instead of a server error.
 - **Static files cached and compressed**: nginx now caches the fingerprinted files under `/assets/` for a year and compresses JavaScript, CSS and SVG, not only JSON. The PDF viewer's 1.7 MB of scripts used to be sent uncompressed on every visit. The logo, also used as the favicon, went from 878 kB to 61 kB.
 - **Docker images build the frontend on Node 22**: the PDF viewer's library requires Node 22.13 or later. Use Node 22 to build the frontend from source.
+- **Changing a store's connection address** (stores API): `PATCH /api/stores/{slug}` answers 422 when `connectionUri` changes, a password is stored and `connectionPassword` is absent. Send the new server's password, or an empty string to clear it.
 
 ### Deprecated
 
@@ -53,10 +55,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Analysis editor result id**: the id of an edited result now includes its base analysis, so two analyses of one document no longer return edited results with the same id (#395).
 - **Analysis editor missing resources**: the editor API now answers 404 for an unknown document or analysis instead of 409, so the editor no longer shows an edit conflict for something that does not exist (#395).
 - **PDF export of a document stored under another path**: the export looked for the PDF at the path recorded at upload, while the preview also looked in the current upload folder. A document uploaded under Docker and opened from a host install previewed but answered 404 when downloading the PDF. Both now resolve the path the same way.
+- **Store passwords**: a changed password is used at once. It was ignored until the next restart.
+- **Upload memory**: an uploaded PDF is copied to disk in small reads. It used to be held in memory twice.
+- **Settings from another origin**: the CORS rules now allow `PUT`, which saving the Ask and MCP settings uses. A page served from an origin in `CORS_ORIGINS` was refused.
 
 ### Security
 
 - **Optional `Host` check on `/api`**: new `API_ALLOWED_HOSTS`. When set, a request to `/api/*` whose `Host` header names a host that is not listed, or is malformed, answers 421 with `{"detail": "Invalid Host header"}`; loopback names are always accepted. Entries are host names, without a port: an entry that is not a bare name is ignored and named in the start-up log. It protects an instance running on your own machine against DNS rebinding from a web page. Unset, the default, changes nothing: on a workstation, set it to `localhost,127.0.0.1,[::1]`. See [docs/configuration.md](docs/configuration.md#host-check-on-the-api).
+- **Store passwords stay with their server**: a stored password was sent to the new address when only a store's connection address changed. See the 422 under Changed.
+- **Frontend packages**: Vue, DOMPurify and the build and test tools are updated. `npm audit` goes from 1 critical and 10 high advisories to none; 7 moderate ones remain, all in development tools.
 
 ## [0.7.3] - 2026-11-02
 
