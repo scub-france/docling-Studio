@@ -11,6 +11,7 @@ from domain.app_config import MAX_ITERATIONS_MAX as _MAX_ITERATIONS_MAX
 from domain.app_config import MAX_ITERATIONS_MIN as _MAX_ITERATIONS_MIN
 from domain.mcp_config import MAX_ROUNDS_MAX as _MCP_ROUNDS_MAX
 from domain.mcp_config import MAX_ROUNDS_MIN as _MCP_ROUNDS_MIN
+from domain.mcp_config import validate_resource_url
 
 _DEFAULT_GOOGLE_DRIVE_SCOPES: tuple[str, ...] = (
     "https://www.googleapis.com/auth/drive.readonly",
@@ -134,6 +135,20 @@ class Settings:
     # Empty: citations carry no deep link — a bare path is no link for a
     # reader outside Studio.
     mcp_studio_base_url: str = ""
+    # OAuth 2.1 protection for `/mcp` (MCP authorization spec, RFC 9728).
+    # "none" keeps the surface unauthenticated; "oidc" makes `/mcp` an OAuth
+    # protected resource that only accepts Bearer JWTs from the issuer below.
+    # Independent of `auth_mode`: the web UI may stay gated at the edge.
+    mcp_auth_mode: str = "none"  # "none" or "oidc"
+    # Canonical URL of the protected resource, as clients reach it
+    # (e.g. https://studio.example.com/mcp). Required in oidc mode.
+    mcp_resource_url: str = ""
+    # Authorization server issuer; empty falls back to `oidc_issuer_url`.
+    mcp_oidc_issuer_url: str = ""
+    # Expected `aud` (Zitadel: the project ID). Empty: audience not checked.
+    mcp_oidc_audience: str = ""
+    # Role the token must carry (read through the ClaimMapper). Empty: none.
+    mcp_required_role: str = ""
     # Independent rollout switch for analysis editing; existing installs
     # retain the current enabled-by-default behavior.
     analysis_editor_enabled: bool = True
@@ -172,6 +187,7 @@ class Settings:
             *self._check_modes(),
             *self._check_auth(),
             *self._check_google_drive(),
+            *self._check_mcp_auth(),
             *self._check_timeout_cascade(),
         ]
         if errors:
@@ -277,6 +293,32 @@ class Settings:
                 errors.append(
                     "google_drive_client_secret must not be empty when google_drive_mode is 'google'"
                 )
+        return errors
+
+    @property
+    def mcp_effective_issuer_url(self) -> str:
+        """The MCP authorization server: its own setting, else the app's issuer."""
+        return (self.mcp_oidc_issuer_url or self.oidc_issuer_url).strip()
+
+    def _check_mcp_auth(self) -> list[str]:
+        if self.mcp_auth_mode not in ("none", "oidc"):
+            return [f"mcp_auth_mode must be 'none' or 'oidc' (got '{self.mcp_auth_mode}')"]
+        if self.mcp_auth_mode != "oidc":
+            return []
+        errors: list[str] = []
+        if not self.mcp_resource_url.strip():
+            errors.append("MCP_RESOURCE_URL must be set when MCP_AUTH_MODE is 'oidc'")
+        else:
+            url_error = validate_resource_url(self.mcp_resource_url)
+            if url_error is not None:
+                errors.append(url_error)
+        issuer = self.mcp_effective_issuer_url
+        if not issuer:
+            errors.append(
+                "MCP_OIDC_ISSUER_URL (or OIDC_ISSUER_URL) must be set when MCP_AUTH_MODE is 'oidc'"
+            )
+        elif not issuer.startswith(("https://", "http://")):
+            errors.append(f"MCP_OIDC_ISSUER_URL must be an http(s) URL (got '{issuer}')")
         return errors
 
     def _check_timeout_cascade(self) -> list[str]:
@@ -416,6 +458,11 @@ def _read_mcp_env() -> dict[str, Any]:
         "mcp_max_read_tokens": int(os.environ.get("MCP_MAX_READ_TOKENS", "4000")),
         "mcp_max_rounds": int(os.environ.get("MCP_MAX_ROUNDS", "5")),
         "mcp_studio_base_url": os.environ.get("MCP_STUDIO_BASE_URL", ""),
+        "mcp_auth_mode": (os.environ.get("MCP_AUTH_MODE") or "none").strip().lower(),
+        "mcp_resource_url": os.environ.get("MCP_RESOURCE_URL", "").strip(),
+        "mcp_oidc_issuer_url": os.environ.get("MCP_OIDC_ISSUER_URL", "").strip(),
+        "mcp_oidc_audience": os.environ.get("MCP_OIDC_AUDIENCE", "").strip(),
+        "mcp_required_role": os.environ.get("MCP_REQUIRED_ROLE", "").strip(),
     }
 
 

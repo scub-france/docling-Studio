@@ -163,6 +163,12 @@ services:
       MCP_ENABLED: ${MCP_ENABLED:-true}
       MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-}
       MCP_STUDIO_BASE_URL: ${MCP_STUDIO_BASE_URL:-http://localhost:3000}
+      # OAuth for /mcp (docs/mcp-server.md#authentication): none | oidc.
+      MCP_AUTH_MODE: ${MCP_AUTH_MODE:-none}
+      MCP_RESOURCE_URL: ${MCP_RESOURCE_URL:-}
+      MCP_OIDC_ISSUER_URL: ${MCP_OIDC_ISSUER_URL:-}
+      MCP_OIDC_AUDIENCE: ${MCP_OIDC_AUDIENCE:-}
+      MCP_REQUIRED_ROLE: ${MCP_REQUIRED_ROLE:-}
       AUTH_MODE: ${AUTH_MODE:-disabled}
       OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-docling-studio}

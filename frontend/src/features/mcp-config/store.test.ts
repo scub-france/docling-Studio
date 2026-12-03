@@ -33,6 +33,8 @@ const SERVER: McpServerView = {
   allowedHosts: ['localhost:*'],
   appsEnabled: true,
   citationCard: false,
+  authMode: 'none',
+  resourceUrl: '',
   tools: [{ name: 'read_element', visibility: ['model', 'app'], card: false }],
   prompts: ['chunkless_rag'],
 }

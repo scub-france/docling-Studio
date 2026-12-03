@@ -121,6 +121,7 @@ These compose settings are for a laptop: OpenSearch runs without security and Ne
 | Variable | Default | What it does |
 |----------|---------|--------------|
 | `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes **Settings** › **Reasoning** read-only. |
+| `MCP_AUTH_MODE` | `none` | `oidc` makes `/mcp` an OAuth 2.1 protected resource: every request needs a JWT access token from `MCP_OIDC_ISSUER_URL` (default `OIDC_ISSUER_URL`). Also `MCP_RESOURCE_URL` (required), `MCP_OIDC_AUDIENCE`, `MCP_REQUIRED_ROLE`. Independent of `AUTH_MODE`. See [MCP authentication](mcp-server.md#authentication). |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Browser origins allowed to call the API, comma-separated. Only needed when the UI is served from another address. |
 | `API_ALLOWED_HOSTS` | empty | `Host` names `/api` answers, comma-separated. Empty: no check. See [Host check on the API](#host-check-on-the-api). |
 | `UPLOAD_DIR` | `/app/uploads` in the images, `./uploads` from source | Folder for uploaded PDFs. |
@@ -140,7 +141,7 @@ API_ALLOWED_HOSTS=localhost,127.0.0.1,[::1]
 - List host names only, without a port: against DNS rebinding the port does not matter, and the bundled nginx forwards `Host` without it. An entry that is not a bare name (`name:3000`, a URL, `*`) is ignored, and the start-up log names it. To turn the check off, leave the variable empty: a list made only of ignored entries, such as `*`, keeps the check on for loopback alone, unlike `MCP_ALLOWED_HOSTS=*`.
 - `localhost`, `127.0.0.1` and `[::1]` are always accepted once the check is on, so health checks such as `curl http://localhost:8000/api/health` keep working.
 - If people open Studio by a LAN name, an IP address or a domain, list it: `API_ALLOWED_HOSTS=localhost,studio.lan`. Behind your own proxy, list the name the proxy forwards in `Host`.
-- Only `/api/*` is checked. `/mcp` has its own list; the web app itself is static.
+- Only `/api/*` is checked. `/mcp` has its own list (`MCP_ALLOWED_HOSTS`), which must name the public host when `MCP_AUTH_MODE=oidc` serves it on a domain; the web app itself is static.
 - At start-up, the backend logs one line saying whether the check is on and for which hosts.
 
 ### Behind your own proxy
