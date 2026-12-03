@@ -12,9 +12,11 @@ vi.mock('../features/analysis/api', () => ({
   fetchAnalysisSummaries: vi.fn(),
 }))
 vi.mock('../features/document/api', () => ({ fetchDocumentPages: vi.fn() }))
+const mockRouterPush = vi.fn()
 vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
   onBeforeRouteLeave: vi.fn(),
+  useRouter: () => ({ push: mockRouterPush }),
 }))
 
 describe('AnalysisDetailPage analysis editor flag', () => {
@@ -181,6 +183,87 @@ describe('AnalysisDetailPage analysis editor flag', () => {
     flags.docsStrategy = 'separated'
     await flushPromises()
     expect(wrapper.get('[data-e2e="analysis-back-link"]').text()).toContain('Analyses')
+    wrapper.unmount()
+  })
+
+  it('caps the header title with native hover title and puts id, status, and datetime inside the info popover', async () => {
+    const longFilename =
+      '2019 - EAACI - Romano et al - Towards a more precise diagnosis of hypersensitivity to betalactams.pdf'
+    vi.mocked(fetchAnalysis).mockResolvedValueOnce({
+      id: '4ade92a3-5c8c-4179-8d6e-5d6771a01db4',
+      documentId: 'doc-1',
+      documentFilename: longFilename,
+      status: 'COMPLETED',
+      hasDocumentJson: true,
+      createdAt: '2025-01-01T00:00:00Z',
+    } as never)
+
+    const wrapper = await render()
+    const title = wrapper.get('[data-e2e="analysis-detail-title"]')
+    expect(title.text()).toBe(longFilename)
+    expect(title.attributes('title')).toBe(longFilename)
+
+    const infoBtn = wrapper.get('[data-e2e="analysis-info-btn"]')
+    const popover = wrapper.get('[data-e2e="analysis-info-popover"]')
+    expect(infoBtn.attributes('aria-describedby')).toBe(popover.attributes('id'))
+    expect(popover.text()).toContain('4ade92a3-5c8c-4179-8d6e-5d6771a01db4')
+    expect(popover.text()).toContain('COMPLETED')
+    expect(wrapper.find('[data-e2e="analysis-edit-unavailable-tooltip"]').exists()).toBe(false)
+
+    vi.mocked(fetchAnalysis).mockResolvedValueOnce({
+      id: '4ade92a3-5c8c-4179-8d6e-5d6771a01db4',
+      documentId: 'doc-1',
+      documentFilename: longFilename,
+      status: 'COMPLETED',
+      hasDocumentJson: false,
+      createdAt: '2025-01-01T00:00:00Z',
+    } as never)
+    const flags = useFeatureFlagStore()
+    flags.loaded = true
+    flags.analysisEditorEnabled = true
+    const noJsonWrapper = await render()
+    const unavailable = noJsonWrapper.get('[data-e2e="analysis-edit-unavailable-tooltip"]')
+    expect(unavailable.text()).toContain('DoclingDocument')
+    noJsonWrapper.unmount()
+    wrapper.unmount()
+  })
+
+  it('replaces Open document with Switch analysis and navigates to the chosen analysis', async () => {
+    vi.mocked(fetchAnalysisSummaries).mockResolvedValue([
+      {
+        id: 'analysis-1',
+        documentId: 'doc-1',
+        documentFilename: 'fixture.pdf',
+        status: 'COMPLETED',
+        createdAt: '2025-01-01T00:00:00Z',
+      } as never,
+      {
+        id: 'analysis-2',
+        documentId: 'doc-1',
+        documentFilename: 'fixture.pdf',
+        status: 'COMPLETED',
+        createdAt: '2025-01-02T00:00:00Z',
+      } as never,
+    ])
+    vi.mocked(fetchDocumentPages).mockResolvedValue([
+      { page_number: 1, width: 612, height: 792, elements: [] },
+    ])
+
+    const wrapper = await render()
+    expect(wrapper.find('[data-e2e="analysis-open-document"]').exists()).toBe(false)
+
+    const switchBtn = wrapper.get('[data-e2e="analysis-switch-btn"]')
+    expect(switchBtn.attributes('disabled')).toBeUndefined()
+    await switchBtn.trigger('click')
+
+    const pickerOptions = wrapper.findAll('[data-e2e="analysis-picker-option"]')
+    expect(pickerOptions).toHaveLength(2)
+    await wrapper.get('[data-analysis-id="analysis-2"]').trigger('click')
+
+    expect(mockRouterPush).toHaveBeenCalledWith({
+      name: 'analysis-detail',
+      params: { id: 'analysis-2' },
+    })
     wrapper.unmount()
   })
 })

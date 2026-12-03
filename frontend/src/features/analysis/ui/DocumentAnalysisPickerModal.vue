@@ -38,12 +38,18 @@
           <button
             type="button"
             class="picker-option"
+            :class="{ active: analysis.id === currentAnalysisId }"
             data-e2e="analysis-picker-option"
             :data-analysis-id="analysis.id"
             @click="emit('select', analysis.id)"
           >
             <div class="option-main">
-              <span class="option-date">{{ formatDate(analysis.createdAt) }}</span>
+              <div class="option-date-row">
+                <span class="option-date">{{ formatDate(analysis.createdAt) }}</span>
+                <span v-if="analysis.id === currentAnalysisId" class="option-current">{{
+                  t('analyses.currentAnalysisBadge')
+                }}</span>
+              </div>
               <span class="option-id">{{ shortenId(analysis.id) }}</span>
             </div>
             <div class="option-right">
@@ -77,6 +83,7 @@ const props = defineProps<{
   open: boolean
   filename: string
   analyses: AnalysisSummary[]
+  currentAnalysisId?: string
 }>()
 
 const emit = defineEmits<{
@@ -226,7 +233,8 @@ onBeforeUnmount(() => {
     background var(--transition);
 }
 
-.picker-option:hover {
+.picker-option:hover,
+.picker-option.active {
   border-color: var(--accent);
   background: var(--bg-hover);
 }
@@ -236,6 +244,19 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 3px;
   min-width: 0;
+}
+
+.option-date-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.option-current {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
 }
 
 .option-date {

@@ -1,9 +1,13 @@
 <template>
   <div class="parse-tab" data-e2e="parse-tab">
     <LayersBar
+      v-if="layersOpen"
+      id="parse-layers-bar"
+      closable
       :elements="allPageElements"
       :hidden-types="hiddenTypes"
       @update:hidden-types="(next) => (hiddenTypes = next)"
+      @close="layersOpen = false"
     >
       <template #action>
         <button
@@ -19,14 +23,22 @@
       </template>
     </LayersBar>
     <div class="parse-body" :class="{ 'properties-open': propertiesOpen }">
-      <aside class="parse-structure" :class="{ 'parse-drawer--closed': !structureOpen }">
+      <aside
+        class="parse-structure"
+        :class="{ 'parse-drawer--closed': !structureOpen }"
+        data-e2e="parse-structure"
+      >
         <header class="parse-structure-header">
           <h2 v-if="structureOpen" class="parse-structure-title">
             {{ t('parse.structureTitle') }}
           </h2>
           <button
+            type="button"
             class="drawer-toggle"
+            :aria-expanded="structureOpen"
             :aria-label="t('parse.structureTitle')"
+            :title="t('parse.structureTitle')"
+            data-e2e="structure-drawer-toggle"
             @click="structureOpen = !structureOpen"
           >
             {{ structureOpen ? '‹' : '›' }}
@@ -49,6 +61,16 @@
             </button>
           </div>
         </header>
+        <button
+          v-if="!structureOpen"
+          type="button"
+          class="collapsed-rail-label"
+          tabindex="-1"
+          aria-hidden="true"
+          @click="structureOpen = true"
+        >
+          {{ t('parse.structureTitle') }}
+        </button>
         <input
           v-if="structureOpen"
           v-model="filter"
@@ -74,6 +96,28 @@
         />
       </aside>
       <div class="parse-stage">
+        <div v-if="!documentStore.workspacePages.length" class="parse-stage-tools">
+          <button
+            type="button"
+            class="layers-open-btn"
+            :class="{ active: layersOpen || hiddenTypes.size > 0 }"
+            :aria-expanded="layersOpen"
+            aria-controls="parse-layers-bar"
+            :title="t('layers.toggleBarHint')"
+            data-e2e="layers-bar-toggle"
+            @click="layersOpen = !layersOpen"
+          >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M10 3 2.5 7 10 11l7.5-4L10 3Z" />
+              <path d="M2.5 10.5 10 14.5l7.5-4" />
+              <path d="M2.5 14 10 18l7.5-4" />
+            </svg>
+            <span>{{ t('layers.toggleBar') }}</span>
+            <span v-if="hiddenTypes.size > 0" class="layers-open-badge">{{
+              hiddenTypes.size
+            }}</span>
+          </button>
+        </div>
         <div class="parse-preview">
           <PagePreviewWithOverlay
             v-if="documentStore.workspacePages.length"
@@ -87,7 +131,30 @@
             @update:current-page="(p) => (currentPage = p)"
             @hover-element="onHoverElement"
             @click-element="onClickElement"
-          />
+          >
+            <template #actions>
+              <button
+                type="button"
+                class="layers-open-btn"
+                :class="{ active: layersOpen || hiddenTypes.size > 0 }"
+                :aria-expanded="layersOpen"
+                aria-controls="parse-layers-bar"
+                :title="t('layers.toggleBarHint')"
+                data-e2e="layers-bar-toggle"
+                @click="layersOpen = !layersOpen"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M10 3 2.5 7 10 11l7.5-4L10 3Z" />
+                  <path d="M2.5 10.5 10 14.5l7.5-4" />
+                  <path d="M2.5 14 10 18l7.5-4" />
+                </svg>
+                <span>{{ t('layers.toggleBar') }}</span>
+                <span v-if="hiddenTypes.size > 0" class="layers-open-badge">{{
+                  hiddenTypes.size
+                }}</span>
+              </button>
+            </template>
+          </PagePreviewWithOverlay>
           <div v-else class="parse-state parse-state--empty">
             <p>{{ t('parse.noAnalysis') }}</p>
           </div>
@@ -102,13 +169,31 @@
           @select-step="reasoningStore.selectStep"
         />
       </div>
-      <aside class="properties-drawer" :class="{ 'properties-drawer--closed': !propertiesOpen }">
+      <aside
+        class="properties-drawer"
+        :class="{ 'properties-drawer--closed': !propertiesOpen }"
+        data-e2e="properties-drawer"
+      >
         <button
+          type="button"
           class="drawer-toggle properties-toggle"
+          :aria-expanded="propertiesOpen"
           :aria-label="t('parse.propertiesTitle')"
+          :title="t('parse.propertiesTitle')"
+          data-e2e="properties-drawer-toggle"
           @click="propertiesOpen = !propertiesOpen"
         >
           {{ propertiesOpen ? '›' : '‹' }}
+        </button>
+        <button
+          v-if="!propertiesOpen"
+          type="button"
+          class="collapsed-rail-label"
+          tabindex="-1"
+          aria-hidden="true"
+          @click="propertiesOpen = true"
+        >
+          {{ t('parse.propertiesTitle') }}
         </button>
         <div v-if="propertiesOpen && reasoningAvailable" class="parse-tabs">
           <button
@@ -231,8 +316,9 @@ function extractAnalysisChunks(analysis: Analysis): DocChunk[] {
 }
 
 const currentPage = ref(1)
-const structureOpen = ref(true)
-const propertiesOpen = ref(true)
+const structureOpen = ref(false)
+const propertiesOpen = ref(false)
+const layersOpen = ref(false)
 const hiddenTypes = ref<Set<string>>(new Set())
 
 // Expand/Collapse all — bumping `treeRemountKey` re-keys the rail so every
@@ -380,6 +466,15 @@ watch(
 )
 
 watch(
+  () => props.analysis.id,
+  () => {
+    structureOpen.value = false
+    propertiesOpen.value = false
+    layersOpen.value = false
+  },
+)
+
+watch(
   () => props.docId,
   async (id) => {
     filter.value = ''
@@ -456,21 +551,12 @@ function findPageOfRef(
 
 .parse-body {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   flex: 1;
   min-height: 0;
 }
 
 .parse-drawer--closed {
-  width: 38px;
-}
-
-.parse-structure {
-  width: 320px;
-  transition: width 180ms ease;
-}
-
-.parse-structure.parse-drawer--closed {
   width: 38px;
 }
 
@@ -495,6 +581,26 @@ function findPageOfRef(
 .drawer-toggle:hover {
   color: var(--accent);
   border-color: var(--accent);
+}
+
+.collapsed-rail-label {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  align-self: center;
+  margin-top: 10px;
+  padding: 6px 2px;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: color var(--transition);
+}
+
+.collapsed-rail-label:hover {
+  color: var(--accent);
 }
 
 .properties-drawer {
@@ -526,6 +632,7 @@ function findPageOfRef(
 
 .properties-drawer--closed {
   width: 38px;
+  align-items: center;
 }
 
 .parse-body.properties-open {
@@ -534,6 +641,10 @@ function findPageOfRef(
 
 .properties-toggle {
   margin: 10px;
+}
+
+.properties-drawer--closed .properties-toggle {
+  margin: 10px 0 4px;
 }
 
 .properties-drawer:not(.properties-drawer--closed) .properties-toggle {
@@ -549,6 +660,67 @@ function findPageOfRef(
   overflow: hidden;
   width: 320px;
   transition: width 180ms ease;
+}
+
+.parse-structure.parse-drawer--closed {
+  width: 38px;
+}
+
+.parse-stage-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+
+.layers-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.layers-open-btn:hover {
+  color: var(--text);
+  border-color: var(--border-light);
+}
+
+.layers-open-btn.active {
+  background: var(--accent-muted);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.layers-open-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.layers-open-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .parse-structure-header {

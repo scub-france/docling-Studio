@@ -17,6 +17,10 @@ Feature: UI — Parse view: Show all clears the element focus (#338)
 
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitFor('[data-e2e=parse-tab]')
+    * waitFor('[data-e2e=layers-bar-toggle]')
+    * click('[data-e2e=layers-bar-toggle]')
+    * click('[data-e2e=structure-drawer-toggle]')
+    * click('[data-e2e=properties-drawer-toggle]')
     * waitFor('[data-e2e=element-properties-empty]')
 
     # Nothing is focused yet, so there is nothing to clear.

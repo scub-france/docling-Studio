@@ -264,4 +264,34 @@ describe('AnalysisEditor accessibility', () => {
     expect(preview.props('readingOrderByRef')).toBeUndefined()
     wrapper.unmount()
   })
+
+  it('starts with Reading order and edit panel drawers folded by default and toggles them open', async () => {
+    vi.mocked(fetchAnalysisEditor).mockResolvedValue(editorResponse as never)
+    vi.mocked(fetchAnalysisEditHistory).mockResolvedValue([])
+
+    const wrapper = mount(AnalysisEditor, {
+      props: { documentId: 'doc-1', analysisId: 'analysis-1' },
+      global: { plugins: [createPinia()], stubs: { PagePreviewWithOverlay: true } },
+    })
+    await flushPromises()
+
+    const structureDrawer = wrapper.get('[data-e2e="editor-structure-drawer"]')
+    const structureToggle = wrapper.get('[data-e2e="editor-structure-toggle"]')
+    const editPanel = wrapper.get('[data-e2e="editor-edit-panel"]')
+    const propertiesToggle = wrapper.get('[data-e2e="editor-properties-toggle"]')
+
+    expect(structureDrawer.classes()).toContain('parse-drawer--closed')
+    expect(structureToggle.attributes('aria-expanded')).toBe('false')
+    expect(editPanel.classes()).toContain('edit-panel--closed')
+    expect(propertiesToggle.attributes('aria-expanded')).toBe('false')
+
+    await structureToggle.trigger('click')
+    expect(structureDrawer.classes()).not.toContain('parse-drawer--closed')
+    expect(structureToggle.attributes('aria-expanded')).toBe('true')
+
+    await propertiesToggle.trigger('click')
+    expect(editPanel.classes()).not.toContain('edit-panel--closed')
+    expect(propertiesToggle.attributes('aria-expanded')).toBe('true')
+    wrapper.unmount()
+  })
 })

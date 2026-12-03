@@ -62,7 +62,7 @@ Feature: UI — Saved analysis detail page
     * waitFor('[data-e2e=parse-tab]')
     # Read-only: the action that starts an analysis lives on the document page.
     * assert !exists('[data-e2e=document-actions-trigger]')
-    * click('[data-e2e=analysis-open-document]')
+    * click('[data-e2e=analysis-back-link]')
     * waitForUrl('/docs/' + docId)
     * waitFor('[data-e2e=document-viewer]')
 

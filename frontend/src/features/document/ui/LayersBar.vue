@@ -32,6 +32,19 @@
     </div>
     <div class="layers-action">
       <slot name="action" />
+      <button
+        v-if="closable"
+        type="button"
+        class="layers-close-btn"
+        :title="t('layers.closeBar')"
+        :aria-label="t('layers.closeBar')"
+        data-e2e="layers-bar-close"
+        @click="emit('close')"
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M6 6l8 8M14 6l-8 8" />
+        </svg>
+      </button>
     </div>
   </div>
 </template>
@@ -56,10 +69,12 @@ import { areAllLayersHidden, toggleAllLayers } from '../layerVisibility'
 const props = defineProps<{
   elements: readonly PageElement[]
   hiddenTypes: ReadonlySet<string>
+  closable?: boolean
 }>()
 
 const emit = defineEmits<{
   'update:hiddenTypes': [next: Set<string>]
+  close: []
 }>()
 
 const { t } = useI18n()
@@ -105,9 +120,9 @@ function onToggleAll(): void {
 }
 
 .layers-label {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   letter-spacing: 0.08em;
   font-family: 'IBM Plex Mono', monospace;
 }
@@ -178,13 +193,43 @@ function onToggleAll(): void {
 }
 
 .chip-count {
-  color: var(--text-muted);
-  font-size: 10px;
+  color: var(--text-secondary);
+  font-size: 11px;
 }
 
 .layers-action {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
+  gap: 8px;
+}
+
+.layers-close-btn {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all var(--transition);
+}
+
+.layers-close-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.layers-close-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
 }
 </style>

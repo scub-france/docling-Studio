@@ -16,6 +16,7 @@ const messages: Messages = {
     'nav.featureFlags': 'Feature flags',
     'nav.collapse': 'Réduire la barre latérale',
     'nav.expand': 'Développer la barre latérale',
+    'nav.resize': 'Faire glisser pour redimensionner ou replier la barre latérale',
     // Legacy nav labels — kept because the legacy pages (/studio, /documents,
     // /history, /search, /reasoning) still render headings using them. They
     // are no longer surfaced in the sidebar.
@@ -232,6 +233,11 @@ const messages: Messages = {
     'analyses.analysisId': 'ID analyse',
     'analyses.status': 'Statut',
     'analyses.openDocument': 'Ouvrir le document',
+    'analyses.switchAnalysis': 'Changer d\u2019analyse',
+    'analyses.switchAnalysisCount': 'Changer d\u2019analyse ({n})',
+    'analyses.switchAnalysisSingle': 'Une seule analyse disponible pour ce document',
+    'analyses.currentAnalysisBadge': 'Active',
+    'analyses.infoLabel': 'D\u00e9tails de l\u2019analyse',
     'analyses.progressPages': '{percent} % · page {done} / {total}',
     'analyses.progressElapsed': 'Analyse en cours · {elapsed}',
     'analyses.statusPercent': '{percent} %',
@@ -418,6 +424,8 @@ const messages: Messages = {
     'workspace.backToLibrary': 'Retour \u00e0 la biblioth\u00e8que',
     'workspace.previewUnavailable': 'Aper\u00e7u indisponible : le PDF ne peut pas \u00eatre lu.',
     'workspace.editAnalysis': "Modifier l'analyse",
+    'workspace.editAnalysisUnavailable':
+      'Indisponible : le DoclingDocument JSON complet n’est pas disponible pour cette analyse.',
     'workspace.inspectAnalysis': "Voir l'analyse",
     'analysisEditor.title': "Editeur d'analyse",
     'analysisEditor.unsaved': 'Modifications non enregistrées',
@@ -542,6 +550,9 @@ const messages: Messages = {
     'layers.showBoxes': 'Afficher les bo\u00eetes',
     'layers.hideBoxesHint': 'Masque toutes les bbox pour voir la page seule',
     'layers.showBoxesHint': 'R\u00e9affiche toutes les bbox',
+    'layers.toggleBar': 'Calques',
+    'layers.toggleBarHint': 'Afficher ou masquer la barre des calques',
+    'layers.closeBar': 'Masquer la barre des calques',
 
     // Doc tree rail (#217)
     'tree.empty': "Aucun n\u0153ud dans l'arbre.",
@@ -616,6 +627,12 @@ const messages: Messages = {
     'flagAdmin.unlimitedHint': '0 = illimit\u00e9',
     'flagAdmin.emptySearch': 'Aucun feature flag ne correspond \u00e0 votre filtre.',
     'flagAdmin.clearFilters': 'Effacer les filtres',
+    'flagAdmin.collapseAll': 'Tout replier',
+    'flagAdmin.expandAll': 'Tout d\u00e9plier',
+    'flagAdmin.groupOverriddenOne': '1 surcharg\u00e9',
+    'flagAdmin.groupOverriddenMany': '{n} surcharg\u00e9s',
+    'flagAdmin.groupBlockedOne': '1 bloqu\u00e9',
+    'flagAdmin.groupBlockedMany': '{n} bloqu\u00e9s',
 
     // Google Drive viewer
     'drive.title': 'Google Drive',
@@ -673,6 +690,7 @@ const messages: Messages = {
     'nav.featureFlags': 'Feature Flags',
     'nav.collapse': 'Collapse sidebar',
     'nav.expand': 'Expand sidebar',
+    'nav.resize': 'Drag to resize or collapse sidebar',
     // Legacy nav labels — kept because legacy pages still use them.
     'nav.studio': 'Studio',
     'nav.documents': 'Documents',
@@ -877,6 +895,11 @@ const messages: Messages = {
     'analyses.analysisId': 'Analysis ID',
     'analyses.status': 'Status',
     'analyses.openDocument': 'Open document',
+    'analyses.switchAnalysis': 'Switch analysis',
+    'analyses.switchAnalysisCount': 'Switch analysis ({n})',
+    'analyses.switchAnalysisSingle': 'Only one analysis exists for this document',
+    'analyses.currentAnalysisBadge': 'Current',
+    'analyses.infoLabel': 'Analysis details',
     'analyses.progressPages': '{percent}% · page {done} / {total}',
     'analyses.progressElapsed': 'Analyzing · {elapsed}',
     'analyses.statusPercent': '{percent}%',
@@ -1056,6 +1079,8 @@ const messages: Messages = {
     'workspace.backToLibrary': 'Back to library',
     'workspace.previewUnavailable': 'Preview unavailable: the PDF cannot be read.',
     'workspace.editAnalysis': 'Edit analysis',
+    'workspace.editAnalysisUnavailable':
+      'Unavailable: the full DoclingDocument JSON is not available for this analysis.',
     'workspace.inspectAnalysis': 'Inspect analysis',
     'analysisEditor.title': 'Analysis editor',
     'analysisEditor.unsaved': 'Unsaved changes',
@@ -1174,6 +1199,9 @@ const messages: Messages = {
     'layers.showBoxes': 'Show boxes',
     'layers.hideBoxesHint': 'Hide every bbox to see the bare page',
     'layers.showBoxesHint': 'Show every bbox again',
+    'layers.toggleBar': 'Layers',
+    'layers.toggleBarHint': 'Show or hide the bounding-box layers bar',
+    'layers.closeBar': 'Hide layers bar',
 
     // Doc tree rail (#217)
     'tree.empty': 'No nodes in tree.',
@@ -1247,6 +1275,12 @@ const messages: Messages = {
     'flagAdmin.unlimitedHint': '0 = unlimited',
     'flagAdmin.emptySearch': 'No feature flags match your current filter.',
     'flagAdmin.clearFilters': 'Clear filters',
+    'flagAdmin.collapseAll': 'Collapse all',
+    'flagAdmin.expandAll': 'Expand all',
+    'flagAdmin.groupOverriddenOne': '1 overridden',
+    'flagAdmin.groupOverriddenMany': '{n} overridden',
+    'flagAdmin.groupBlockedOne': '1 blocked',
+    'flagAdmin.groupBlockedMany': '{n} blocked',
 
     // Google Drive viewer
     'drive.title': 'Google Drive',
