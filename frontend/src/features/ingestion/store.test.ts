@@ -39,7 +39,7 @@ describe('useIngestionStore', () => {
         embeddingDimension: 384,
       })
       const store = useIngestionStore()
-      const result = await store.ingest('job-1')
+      const result = await store.ingest('analysis-1')
       expect(result?.chunksIndexed).toBe(5)
       expect(store.ingestedDocs['doc-1']).toBe(5)
       expect(store.ingesting).toBe(false)
@@ -48,7 +48,7 @@ describe('useIngestionStore', () => {
     it('sets error on failure', async () => {
       vi.mocked(api.ingestAnalysis).mockRejectedValue(new Error('fail'))
       const store = useIngestionStore()
-      const result = await store.ingest('job-1')
+      const result = await store.ingest('analysis-1')
       expect(result).toBeNull()
       expect(store.error).toBe('fail')
     })

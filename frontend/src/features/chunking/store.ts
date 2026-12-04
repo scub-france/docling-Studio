@@ -9,11 +9,11 @@ export const useChunkingStore = defineStore('chunking', () => {
   const deleting = ref(false)
   const error = ref<string | null>(null)
 
-  async function rechunk(jobId: string, chunkingOptions: ChunkingOptions): Promise<Chunk[]> {
+  async function rechunk(analysisId: string, chunkingOptions: ChunkingOptions): Promise<Chunk[]> {
     rechunking.value = true
     error.value = null
     try {
-      return await api.rechunkAnalysis(jobId, chunkingOptions)
+      return await api.rechunkAnalysis(analysisId, chunkingOptions)
     } catch (e) {
       error.value = (e as Error).message || 'Failed to rechunk'
       console.error('Failed to rechunk', e)
@@ -24,14 +24,14 @@ export const useChunkingStore = defineStore('chunking', () => {
   }
 
   async function updateChunkText(
-    jobId: string,
+    analysisId: string,
     chunkIndex: number,
     text: string,
   ): Promise<Chunk[]> {
     saving.value = true
     error.value = null
     try {
-      return await api.updateChunkText(jobId, chunkIndex, text)
+      return await api.updateChunkText(analysisId, chunkIndex, text)
     } catch (e) {
       error.value = (e as Error).message || 'Failed to update chunk'
       console.error('Failed to update chunk', e)
@@ -41,11 +41,11 @@ export const useChunkingStore = defineStore('chunking', () => {
     }
   }
 
-  async function deleteChunk(jobId: string, chunkIndex: number): Promise<Chunk[]> {
+  async function deleteChunk(analysisId: string, chunkIndex: number): Promise<Chunk[]> {
     deleting.value = true
     error.value = null
     try {
-      return await api.deleteChunk(jobId, chunkIndex)
+      return await api.deleteChunk(analysisId, chunkIndex)
     } catch (e) {
       error.value = (e as Error).message || 'Failed to delete chunk'
       console.error('Failed to delete chunk', e)

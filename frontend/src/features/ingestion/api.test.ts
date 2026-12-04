@@ -9,15 +9,15 @@ beforeEach(() => {
 })
 
 describe('ingestAnalysis', () => {
-  it('posts to /api/ingestion/:jobId', async () => {
+  it('posts to /api/ingestion/:analysisId', async () => {
     mockFetch.mockResolvedValue({
       ok: true,
       status: 200,
       json: () => Promise.resolve({ docId: 'doc-1', chunksIndexed: 5, embeddingDimension: 384 }),
     })
-    const result = await ingestAnalysis('job-1')
+    const result = await ingestAnalysis('analysis-1')
     expect(mockFetch).toHaveBeenCalledWith(
-      '/api/ingestion/job-1',
+      '/api/ingestion/analysis-1',
       expect.objectContaining({ method: 'POST' }),
     )
     expect(result.chunksIndexed).toBe(5)
