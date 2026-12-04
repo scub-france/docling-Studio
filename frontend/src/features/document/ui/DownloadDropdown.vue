@@ -53,9 +53,7 @@ import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 
 import { useI18n } from '../../../shared/i18n'
-import { getExportUrl } from '../api'
-
-type ExportFormat = 'pdf' | 'md' | 'json'
+import { downloadExport, type ExportFormat } from '../api'
 
 const props = withDefaults(
   defineProps<{
@@ -168,20 +166,17 @@ function clickDownloadLink(downloadUrl: string, filename: string) {
 
 async function downloadFormat(format: ExportFormat) {
   try {
-    const url = getExportUrl(props.docId, format, props.analysisId, props.edited)
-    const response = await fetch(url)
+    const download = await downloadExport(props.docId, format, props.analysisId, props.edited)
 
-    if (!response.ok) {
-      alertDownloadFailure(response.status, format)
+    if (!download.ok) {
+      alertDownloadFailure(download.status, format)
       close()
       return
     }
 
-    const blob = await response.blob()
-    const downloadUrl = window.URL.createObjectURL(blob)
+    const downloadUrl = window.URL.createObjectURL(download.blob)
 
-    const disposition = response.headers.get('content-disposition')
-    const filename = resolveFilename(disposition, `${props.docId}.${format}`)
+    const filename = resolveFilename(download.contentDisposition, `${props.docId}.${format}`)
 
     clickDownloadLink(downloadUrl, filename)
     close()
