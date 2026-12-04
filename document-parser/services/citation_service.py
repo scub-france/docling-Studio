@@ -42,7 +42,7 @@ MIN_QUOTE_CHARS = 10
 if TYPE_CHECKING:
     from domain.navigation import ResolvedElement
     from services.navigation_config import NavigationConfig
-    from services.parse_loader import LoadedParse, ParseLoader
+    from services.parse_loader import LoadedParse, ParseLoader, ParseMemo
 
 
 class CitationService:
@@ -97,17 +97,20 @@ class CitationService:
         quote: str,
         *,
         current_parse_ids: dict[str, str] | None = None,
+        parses: ParseMemo | None = None,
     ) -> CitationCheck:
         """Re-resolve an anchor server-side and check the claimed quote.
 
-        `current_parse_ids` (document id to current parse id) lets a caller
-        checking many citations resolve the current parses once; without it
-        they are resolved here.
+        `current_parse_ids` (document id to current parse id) and `parses` (the
+        parses already loaded) let a caller checking many citations resolve
+        each once; without them they are resolved here.
         """
         self.check_quote(quote)
         anchor = DocumentAnchor.parse(uri)
         try:
-            parse = await self._parses.load(anchor.document_id, anchor.version_id)
+            parse = await self._parses.load_once(
+                {} if parses is None else parses, anchor.document_id, anchor.version_id
+            )
         except NavigationServiceError as exc:
             return CitationCheck(
                 valid=False, status=CitationStatus.UNKNOWN_VERSION, detail=str(exc)
