@@ -52,7 +52,7 @@ The other values are starting values. **Settings** › **Reasoning** in the app 
 | Variable | Default | What it does |
 |----------|---------|--------------|
 | `RAG_PIPELINE_ENABLED` | `true` | The Docs and Runs pages. |
-| `STUDIO_MODE_ENABLED` | `false` | The older Studio pages (`/studio`, `/history`, `/documents`, `/search`), which still hold chunking and ingestion (deprecated). |
+| `STUDIO_MODE_ENABLED` | `false` | The older Studio pages (`/studio`, `/history`, `/documents`, `/search`), which still hold chunking and ingestion (both deprecated, removed in 0.8.0). |
 | `ANALYSIS_EDITOR_ENABLED` | `true` | The [analysis editor](analysis-editor.md): its screens, its API and the `edited=true` exports. `false` hides editing; the editor routes and `edited=true` exports answer `404`, and you can still inspect analyses. Edits saved before keep applying to the active result: default exports, document tree and rechunking still include them. |
 | `INSPECT_MODE_ENABLED` | `true` | The document page opened from **Docs** (`/docs/{id}`). `false` sends that page back to the Docs list. Only with `RAG_PIPELINE_ENABLED=true`. |
 | `LINKED_MODE_ENABLED` | `true` | `/api/health` reports it, but no screen reads it. |
