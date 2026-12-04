@@ -45,6 +45,8 @@ class Settings:
     # key is missing. Generate with:
     #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     store_secret_key: str = ""
+    # Embedder recorded on the seeded `default` store (deprecated, #421).
+    default_embedder: str = "bge-m3"
     # Live reasoning via docling-agent — off by default (heavy deps, needs an
     # Ollama host reachable from the backend). Toggle REASONING_ENABLED=true +
     # point OLLAMA_HOST at a running instance (default http://localhost:11434).
@@ -288,10 +290,17 @@ def _read_storage_env() -> dict[str, Any]:
         "neo4j_uri": os.environ.get("NEO4J_URI", ""),
         "neo4j_user": os.environ.get("NEO4J_USER", "neo4j"),
         "neo4j_password": os.environ.get("NEO4J_PASSWORD", "changeme"),
-        "store_secret_key": os.environ.get("STORE_SECRET_KEY", ""),
+        "store_secret_key": read_store_secret_key(),
+        "default_embedder": os.environ.get("DEFAULT_EMBEDDER", "bge-m3"),
         "upload_dir": os.environ.get("UPLOAD_DIR", "./uploads"),
         "db_path": os.environ.get("DB_PATH", "./data/docling_studio.db"),
     }
+
+
+def read_store_secret_key() -> str:
+    """`STORE_SECRET_KEY`, read when asked rather than from the `settings`
+    snapshot, so that the Fernet box sees a key set after import (tests)."""
+    return os.environ.get("STORE_SECRET_KEY", "")
 
 
 def _read_reasoning_env() -> dict[str, Any]:

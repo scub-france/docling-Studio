@@ -19,7 +19,22 @@ import aiosqlite
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = os.environ.get("DB_PATH", "./data/docling_studio.db")
+# Set at boot by `configure_database()` from `infra.settings`: persistence does
+# not read the environment. Module attributes, so tests point them elsewhere
+# with `monkeypatch.setattr`.
+DB_PATH = "./data/docling_studio.db"
+_DEFAULT_EMBEDDER = "bge-m3"
+
+
+def configure_database(db_path: str, default_embedder: str) -> None:
+    """Point the module at the database file and the default store's embedder.
+
+    Called once by the composition root before `init_db()`.
+    """
+    global DB_PATH, _DEFAULT_EMBEDDER
+    DB_PATH = db_path
+    _DEFAULT_EMBEDDER = default_embedder
+
 
 # Schema is authoritative. Every enum-shaped TEXT column carries a
 # CHECK constraint mirroring the domain enum it stores — see
@@ -334,12 +349,12 @@ async def _seed_default_store(db: aiosqlite.Connection) -> None:
     """Insert the canonical `default` store on first boot.
 
     Idempotent — uses INSERT OR IGNORE keyed on the unique slug. The
-    embedder is read from the DEFAULT_EMBEDDER env var with a sensible
-    fallback so existing single-index deployments keep working. No
+    embedder is the one `configure_database()` received (`DEFAULT_EMBEDDER`,
+    `bge-m3` by default) so existing single-index deployments keep working. No
     connection_* values are seeded — the operator either fills them
     via the API/UI or sets env-var fallbacks (covered in #279 wiring).
     """
-    embedder = os.environ.get("DEFAULT_EMBEDDER", "bge-m3")
+    embedder = _DEFAULT_EMBEDDER
     # Connection columns are intentionally left NULL — the default
     # store seeds happily on any backend (with or without
     # STORE_SECRET_KEY). The operator fills them via the API / UI when

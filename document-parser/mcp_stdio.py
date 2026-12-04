@@ -51,15 +51,15 @@ def resolve_db_path() -> Path:
 
 
 async def _serve() -> None:
-    # Imported once DB_PATH is pinned: `persistence` and `settings` read it at
-    # import time.
+    # Imported once DB_PATH is pinned: `settings` reads it at import time.
     from bootstrap.factories import build_env_mcp_config
     from infra.settings import settings
     from mcp_adapter.server import McpSurface, build_mcp_server
     from persistence.app_settings_repo import SqliteAppSettingsRepository
-    from persistence.database import init_db
+    from persistence.database import configure_database, init_db
     from services.mcp_config_service import load_effective_mcp_config
 
+    configure_database(settings.db_path, settings.default_embedder)
     # Applies pending migrations; idempotent against an up-to-date database.
     await init_db()
 

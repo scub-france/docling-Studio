@@ -53,7 +53,7 @@ from persistence.analysis_repo import SqliteAnalysisRepository
 from persistence.app_settings_repo import SqliteAppSettingsRepository
 from persistence.chunk_push_repo import SqliteChunkPushRepository
 from persistence.chunk_repo import SqliteChunkRepository
-from persistence.database import init_db
+from persistence.database import configure_database, init_db
 from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
 from persistence.document_repo import SqliteDocumentRepository
 from persistence.document_store_link_repo import SqliteDocumentStoreLinkRepository
@@ -114,6 +114,7 @@ class AppStateBuilder:
         return self._state
 
     async def build(self) -> AppState:
+        configure_database(settings.db_path, settings.default_embedder)
         await init_db()
         await check_store_secret_key()
         repos = _build_repositories()
