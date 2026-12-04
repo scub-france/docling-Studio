@@ -77,19 +77,20 @@ class DocumentConverter(Protocol):
         page_range: tuple[int, int] | None = None,
     ) -> ConversionResult: ...
 
-    @property
-    def supports_page_batching(self) -> bool:
-        """True if the orchestrator may slice a long document into page
-        batches (calling `convert` with a `page_range`) and merge the
-        results. Local in-process converters set this to True; remote
-        converters that handle batching themselves return False so the
-        orchestrator passes the full document through in one call."""
-        ...
+
+@runtime_checkable
+class PageBatchMerger(Protocol):
+    """Optional port of a `DocumentConverter` that may convert a long document
+    in page batches.
+
+    The orchestrator slices such a document, calls `convert` with a
+    `page_range` per batch, then asks the converter to merge the results. A
+    converter that does not implement it (Docling Serve manages its own
+    resources) converts the whole document in one call (#344)."""
 
     async def merge_batches(self, results: list[ConversionResult]) -> ConversionResult:
         """Merge the results of page-batched `convert` calls, in page order,
-        into the result a single call would have produced. Only called when
-        `supports_page_batching` is True."""
+        into the result a single call would have produced."""
         ...
 
 

@@ -21,7 +21,6 @@ from pathlib import Path
 import httpx
 from docling_core.types.doc.base import BoundingBox, CoordOrigin
 
-from domain.services import merge_results
 from domain.value_objects import (
     DEFAULT_PAGE_HEIGHT,
     DEFAULT_PAGE_WIDTH,
@@ -69,12 +68,12 @@ _LABEL_MAP = {
 
 
 class ServeConverter:
-    """Adapter that delegates document conversion to a remote Docling Serve instance."""
+    """Adapter that delegates document conversion to a remote Docling Serve instance.
 
-    # Docling Serve handles batching server-side; slicing into page batches
-    # client-side would just multiply HTTP roundtrips for no benefit, so
-    # the orchestrator passes the full document through in a single call.
-    supports_page_batching: bool = False
+    Not a `PageBatchMerger`: Docling Serve manages its own resources, and
+    slicing into page batches client-side would only multiply HTTP round
+    trips, so the orchestrator passes the full document in a single call.
+    """
 
     def __init__(
         self,
@@ -91,11 +90,6 @@ class ServeConverter:
         if self._api_key:
             headers["X-Api-Key"] = self._api_key
         return headers
-
-    async def merge_batches(self, results: list[ConversionResult]) -> ConversionResult:
-        """Not reached while `supports_page_batching` is False: Docling Serve
-        converts the whole document in one call."""
-        return merge_results(results)
 
     async def convert(
         self,

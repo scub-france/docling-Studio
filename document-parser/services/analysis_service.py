@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from domain.exceptions import InvalidLifecycleTransitionError
 from domain.models import AnalysisJob, AnalysisOutput, AnalysisStatus
+from domain.ports import PageBatchMerger
 from domain.services import classify_error
 from domain.value_objects import (
     ChunkingOptions,
@@ -305,6 +306,7 @@ class AnalysisService:
 
     async def _run_batched_conversion(
         self,
+        merger: PageBatchMerger,
         job_id: str,
         file_path: str,
         options: ConversionOptions,
@@ -337,7 +339,7 @@ class AnalysisService:
             await self._analysis_repo.update_progress(job_id, end, batching.total_pages)
             logger.info("Batch %s done (pages %d-%d) for job %s", batch_label, start, end, job_id)
 
-        return await self._converter.merge_batches(results)
+        return await merger.merge_batches(results)
 
     async def _convert_batch(
         self,
@@ -461,16 +463,18 @@ class AnalysisService:
     ) -> ConversionResult | None:
         """Run batched or single conversion. Returns None if the job was deleted mid-batch.
 
-        Batching is only used for local mode — it limits memory usage when
-        Docling runs in-process, and reports progress after each batch. The
-        converter merges the batches back into one document (#344). In remote
-        mode the Serve instance manages its own resources.
+        Batching is only used by a converter that is a `PageBatchMerger` (local
+        mode): it limits memory usage when Docling runs in-process, and reports
+        progress after each batch. The converter merges the batches back into
+        one document (#344). In remote mode the Serve instance manages its own
+        resources.
         """
         total_pages = await self._count_pages(file_path)
         batch_size = self._config.batch_page_size
-        if batch_size > 0 and total_pages > batch_size and self._converter.supports_page_batching:
+        merger = self._converter
+        if batch_size > 0 and total_pages > batch_size and isinstance(merger, PageBatchMerger):
             return await self._run_batched_conversion(
-                job_id, file_path, options, PageBatching(total_pages, batch_size)
+                merger, job_id, file_path, options, PageBatching(total_pages, batch_size)
             )
         return await asyncio.wait_for(
             self._converter.convert(file_path, options),
