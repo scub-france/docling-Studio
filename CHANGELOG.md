@@ -59,6 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Store passwords**: a changed password is used at once. It was ignored until the next restart.
 - **Upload memory**: an uploaded PDF is copied to disk in small reads. It used to be held in memory twice. A failed database write no longer leaves the PDF on disk.
 - **Settings from another origin**: the CORS rules now allow `PUT`, which saving the Ask and MCP settings uses. A page served from an origin in `CORS_ORIGINS` was refused.
+- **Graph node colours**: the graph, its legend and the node details panel read one colour table. Six kinds the graph lacked, such as page headers and footers, showed in the text blue on the graph and in their own colour in the panel; they now match.
 
 ### Security
 
