@@ -237,13 +237,28 @@ class AnalysisService:
             logger.info("Cancelled running task for job %s", job_id)
         return await self._analysis_repo.delete(job_id)
 
-    async def rechunk(self, job_id: str, chunking_options: dict) -> list[ChunkResult]:
-        """Re-chunk an existing completed analysis with new options."""
+    async def _load_completed_job(self, job_id: str) -> AnalysisJob:
+        """The analysis, refused unless it exists and has completed."""
         job = await self._analysis_repo.find_by_id(job_id)
         if not job:
             raise ValueError(f"Analysis not found: {job_id}")
         if job.status != AnalysisStatus.COMPLETED:
             raise ValueError(f"Analysis is not completed: {job_id}")
+        return job
+
+    async def _load_chunks(self, job_id: str, chunk_index: int) -> list[dict]:
+        """A completed analysis's chunks, refused unless `chunk_index` is one."""
+        job = await self._load_completed_job(job_id)
+        if not job.chunks_json:
+            raise ValueError(f"No chunks available: {job_id}")
+        chunks = json.loads(job.chunks_json)
+        if chunk_index < 0 or chunk_index >= len(chunks):
+            raise ValueError(f"Chunk index out of range: {chunk_index}")
+        return chunks
+
+    async def rechunk(self, job_id: str, chunking_options: dict) -> list[ChunkResult]:
+        """Re-chunk an existing completed analysis with new options."""
+        job = await self._load_completed_job(job_id)
         if not job.document_json:
             raise ValueError(f"No document data available for re-chunking: {job_id}")
         if not self._chunker:
@@ -263,17 +278,7 @@ class AnalysisService:
 
     async def update_chunk_text(self, job_id: str, chunk_index: int, text: str) -> list[dict]:
         """Update the text of a single chunk by index. Returns the full updated chunks list."""
-        job = await self._analysis_repo.find_by_id(job_id)
-        if not job:
-            raise ValueError(f"Analysis not found: {job_id}")
-        if job.status != AnalysisStatus.COMPLETED:
-            raise ValueError(f"Analysis is not completed: {job_id}")
-        if not job.chunks_json:
-            raise ValueError(f"No chunks available: {job_id}")
-
-        chunks = json.loads(job.chunks_json)
-        if chunk_index < 0 or chunk_index >= len(chunks):
-            raise ValueError(f"Chunk index out of range: {chunk_index}")
+        chunks = await self._load_chunks(job_id, chunk_index)
 
         chunks[chunk_index]["text"] = text
         chunks[chunk_index]["modified"] = True
@@ -285,17 +290,7 @@ class AnalysisService:
 
     async def delete_chunk(self, job_id: str, chunk_index: int) -> list[dict]:
         """Soft-delete a chunk by index. Returns the full updated chunks list."""
-        job = await self._analysis_repo.find_by_id(job_id)
-        if not job:
-            raise ValueError(f"Analysis not found: {job_id}")
-        if job.status != AnalysisStatus.COMPLETED:
-            raise ValueError(f"Analysis is not completed: {job_id}")
-        if not job.chunks_json:
-            raise ValueError(f"No chunks available: {job_id}")
-
-        chunks = json.loads(job.chunks_json)
-        if chunk_index < 0 or chunk_index >= len(chunks):
-            raise ValueError(f"Chunk index out of range: {chunk_index}")
+        chunks = await self._load_chunks(job_id, chunk_index)
 
         chunks[chunk_index]["deleted"] = True
 
