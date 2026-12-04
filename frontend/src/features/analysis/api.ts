@@ -1,7 +1,6 @@
 import type {
   Analysis,
   AnalysisSummary,
-  Chunk,
   ChunkingOptions,
   PipelineOptions,
 } from '../../shared/types'
@@ -33,13 +32,6 @@ export function createAnalysis(
   return apiFetch<Analysis>('/api/analyses', {
     method: 'POST',
     body: JSON.stringify(body),
-  })
-}
-
-export function rechunkAnalysis(jobId: string, chunkingOptions: ChunkingOptions): Promise<Chunk[]> {
-  return apiFetch<Chunk[]>(`/api/analyses/${jobId}/rechunk`, {
-    method: 'POST',
-    body: JSON.stringify({ chunkingOptions }),
   })
 }
 

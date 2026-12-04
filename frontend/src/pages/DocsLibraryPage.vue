@@ -105,13 +105,7 @@
                   />
                 </td>
                 <td class="col-name">
-                  <svg class="doc-icon" viewBox="0 0 20 20" fill="currentColor">
-                    <path
-                      fill-rule="evenodd"
-                      d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z"
-                      clip-rule="evenodd"
-                    />
-                  </svg>
+                  <DocumentIcon class="doc-icon" />
                   <span class="doc-filename" :title="doc.filename">{{ doc.filename }}</span>
                 </td>
                 <td class="col-updated">
@@ -218,6 +212,7 @@ import { ROUTES } from '../shared/routing/names'
 import type { Document } from '../shared/types'
 import { formatRelativeTime } from '../shared/format'
 import { appLocale } from '../shared/appConfig'
+import { DocumentIcon } from '@/shared/ui/icons'
 
 const docStore = useDocumentStore()
 const analysisStore = useAnalysisStore()
@@ -492,12 +487,6 @@ onMounted(() => {
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.6s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 /* Table */

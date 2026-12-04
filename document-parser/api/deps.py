@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query
 
 from api.state import AppState, get_app_state, require
 from domain.ports import CurrentAnalysisReader
@@ -28,6 +28,10 @@ from services.preview_service import PreviewService
 from services.reasoning_service import ReasoningService
 from services.store_service import StoreService
 from services.version_service import VersionService
+
+# `?analysisId=` on a document route: the analysis to read, or None for the
+# document's current one.
+AnalysisIdQuery = Annotated[str | None, Query(alias="analysisId")]
 
 AppStateDep = Annotated[AppState, Depends(get_app_state)]
 

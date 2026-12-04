@@ -48,13 +48,7 @@
         :class="`upload-item--${item.status}`"
         data-e2e="upload-item"
       >
-        <svg class="upload-item-icon" viewBox="0 0 20 20" fill="currentColor">
-          <path
-            fill-rule="evenodd"
-            d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z"
-            clip-rule="evenodd"
-          />
-        </svg>
+        <DocumentIcon class="upload-item-icon" />
         <span class="upload-item-name" :title="item.file.name">{{ item.file.name }}</span>
         <span class="upload-item-status">{{ getStatusLabel(item.status) }}</span>
         <span v-if="item.status === 'uploading'" class="upload-spinner" />
@@ -87,6 +81,7 @@ import { uploadDocument } from '../features/document/api'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import { appMaxFileSizeMb } from '../shared/appConfig'
+import { DocumentIcon } from '@/shared/ui/icons'
 
 type UploadStatus = 'queued' | 'uploading' | 'done' | 'failed'
 
@@ -321,12 +316,6 @@ async function uploadOne(item: UploadItem): Promise<void> {
   border-radius: 50%;
   animation: spin 0.6s linear infinite;
   flex-shrink: 0;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .upload-item-link {

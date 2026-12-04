@@ -73,7 +73,7 @@
           >
             <span
               class="nd-child-chip"
-              :style="{ background: getKindColor(child) }"
+              :style="{ background: graphNodeColor(child) }"
               :title="child.label ?? child.group"
             >
               {{ getKindLabel(child) }}
@@ -91,6 +91,7 @@ import { computed } from 'vue'
 
 import { useI18n } from '../../../shared/i18n'
 import type { GraphNode, GraphProvenance } from '../graphApi'
+import { graphNodeColor } from '../graphColors'
 
 const props = defineProps<{
   node: GraphNode | null
@@ -109,29 +110,6 @@ defineEmits<{
 
 const { t } = useI18n()
 
-// Centralised colour map, mirrors NODE_COLORS in GraphView — keeping a copy
-// here avoids coupling the detail panel to GraphView's internal state.
-const KIND_COLORS: Record<string, string> = {
-  document: '#1E293B',
-  SectionHeader: '#F97316',
-  Paragraph: '#3B82F6',
-  TextElement: '#3B82F6',
-  Table: '#8B5CF6',
-  Figure: '#22C55E',
-  List: '#06B6D4',
-  ListItem: '#06B6D4',
-  Formula: '#EC4899',
-  Code: '#14B8A6',
-  Caption: '#EAB308',
-  PageHeader: '#64748B',
-  PageFooter: '#64748B',
-  KeyValueArea: '#D946EF',
-  FormArea: '#D946EF',
-  DocumentIndex: '#0EA5E9',
-  Page: '#94A3B8',
-  Chunk: '#DC2626',
-}
-
 const kindLabel = computed<string>(() => {
   const n = props.node
   if (!n) return ''
@@ -141,14 +119,7 @@ const kindLabel = computed<string>(() => {
   return n.label ?? 'Element'
 })
 
-const kindColor = computed<string>(() => {
-  const n = props.node
-  if (!n) return '#64748B'
-  if (n.group === 'document') return KIND_COLORS.document
-  if (n.group === 'page') return KIND_COLORS.Page
-  if (n.group === 'chunk') return KIND_COLORS.Chunk
-  return KIND_COLORS[n.label ?? ''] || KIND_COLORS.TextElement
-})
+const kindColor = computed<string>(() => (props.node ? graphNodeColor(props.node) : '#64748B'))
 
 const selfRef = computed(() => props.node?.self_ref ?? null)
 const doclingLabel = computed(() => (props.node?.docling_label as string | undefined) ?? null)
@@ -172,20 +143,13 @@ function formatCoord(n: number | null | undefined): string {
   return n.toFixed(1)
 }
 
-// Label + color helpers factored so they work for children too, not just the
-// currently-selected node. Keep them consistent with the chips above.
+// Label helper factored so it works for children too, not just the
+// currently-selected node. Keep it consistent with the chips above.
 function getKindLabel(n: GraphNode): string {
   if (n.group === 'document') return 'Document'
   if (n.group === 'page') return 'Page'
   if (n.group === 'chunk') return 'Chunk'
   return n.label ?? 'Element'
-}
-
-function getKindColor(n: GraphNode): string {
-  if (n.group === 'document') return KIND_COLORS.document
-  if (n.group === 'page') return KIND_COLORS.Page
-  if (n.group === 'chunk') return KIND_COLORS.Chunk
-  return KIND_COLORS[n.label ?? ''] || KIND_COLORS.TextElement
 }
 
 /**

@@ -35,7 +35,7 @@ from mcp.types import CallToolResult, ToolAnnotations
 
 from domain.anchors import AnchorParseError
 from domain.navigation import Citation, estimate_tokens
-from mcp_adapter.page_image import CitationImageOut, to_image_out
+from mcp_adapter.page_image import CitationImageOut, clamp_image_width, to_image_out
 from mcp_adapter.results import to_compact_result
 from mcp_adapter.sources_view import SOURCES_APP_HTML, register_sources_view
 from mcp_adapter.wire import neutralise
@@ -225,10 +225,9 @@ def _register_get_citation_image(apps: Apps, tools: Callable[[], DocumentTools])
         # App-only (`visibility: ["app"]`): the spec requires a host to keep it
         # out of the agent's tool list. The SDK adds no server-side filter, so
         # on a host that ignores it the worst case is a wasteful read-only call.
-        # Clamped so a caller cannot ask for a raster nobody can use: the dpi
-        # ladder bounds the bytes, this bounds the work.
+        # Clamped so a caller cannot ask for a raster nobody can use.
         try:
-            image = await tools().images.render_page(uri, max_width=max(120, min(max_width, 1600)))
+            image = await tools().images.render_page(uri, max_width=clamp_image_width(max_width))
         except AnchorParseError as exc:
             raise ToolError(str(exc)) from exc
         except NavigationServiceError as exc:

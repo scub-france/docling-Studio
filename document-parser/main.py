@@ -40,7 +40,7 @@ from infra.body_limit import BodySizeLimitMiddleware
 from infra.host_guard import ApiHostGuardMiddleware, log_host_check
 from infra.rate_limiter import RateLimiterMiddleware
 from infra.settings import settings
-from persistence.database import get_connection
+from persistence.database import probe_database
 
 logging.basicConfig(
     level=logging.INFO,
@@ -184,8 +184,7 @@ async def _probe_database() -> str:
     """`"ok"` when the database answers a trivial query, else `"error"`."""
     db_status = "ok"
     try:
-        async with get_connection() as db:
-            await db.execute("SELECT 1")
+        await probe_database()
     except Exception:
         db_status = "error"
         logger.warning("Health check: database unreachable", exc_info=True)

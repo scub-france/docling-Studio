@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from services.citation_service import CitationService
     from services.navigation_config import NavigationConfig
     from services.navigation_service import NavigationService
-    from services.parse_loader import LoadedParse, ParseLoader
+    from services.parse_loader import LoadedParse, ParseLoader, ParseMemo
 
 # The whole map: a source is wherever the agent read, however deep, and the
 # card's tree folds what the reader does not open.
@@ -100,12 +100,13 @@ class SourceService:
         unknown: list[str] = []
         read_anchors = [(a, w, f) for uri, w, f in reads if (a := _parse_anchor(uri, unknown))]
         current_parses = await self._find_current_parses(cited)
-        checked = [await self._check(uri, quote, current_parses) for uri, quote in cited]
+        loaded: ParseMemo = {}
+        checked = [await self._check(uri, quote, current_parses, loaded) for uri, quote in cited]
         cited_anchors = [(a, q, st) for uri, q, st in checked if (a := _parse_anchor(uri, unknown))]
         anchors = [a for a, *_ in read_anchors] + [a for a, *_ in cited_anchors]
         document_id, version_id = _require_single_pin(anchors)
 
-        parse = await self._parses.load(document_id, version_id)
+        parse = await self._parses.load_once(loaded, document_id, version_id)
         outline = await self._navigation.get_outline(
             document_id, version_id=version_id, depth=_MAP_DEPTH
         )
@@ -174,7 +175,7 @@ class SourceService:
         return await self._parses.find_current_parse_ids(sorted(document_ids))
 
     async def _check(
-        self, uri: str, quote: str, current_parses: dict[str, str]
+        self, uri: str, quote: str, current_parses: dict[str, str], loaded: ParseMemo
     ) -> tuple[str, str, str | None]:
         """The anchor to show for one citation, and the server's word on its quote.
 
@@ -189,7 +190,7 @@ class SourceService:
             return uri, "", None
         try:
             check = await self._citations.verify_citation(
-                uri, quote, current_parse_ids=current_parses
+                uri, quote, current_parse_ids=current_parses, parses=loaded
             )
         except (AnchorParseError, NavigationServiceError):
             return uri, quote, None

@@ -1,13 +1,7 @@
 <template>
   <header class="workspace-header" data-e2e="workspace-header">
     <div class="workspace-header-main">
-      <svg class="doc-icon" viewBox="0 0 20 20" fill="currentColor">
-        <path
-          fill-rule="evenodd"
-          d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z"
-          clip-rule="evenodd"
-        />
-      </svg>
+      <DocumentIcon class="doc-icon" />
       <h1 class="workspace-title" :title="doc.filename">{{ doc.filename }}</h1>
       <div class="workspace-header-actions">
         <slot name="actions" />
@@ -23,6 +17,7 @@
 <script setup lang="ts">
 import type { Document } from '../../../shared/types'
 import { formatSize, formatRelativeTime } from '../../../shared/format'
+import { DocumentIcon } from '@/shared/ui/icons'
 
 defineProps<{
   doc: Document

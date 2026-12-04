@@ -594,3 +594,11 @@ class TestHostContract:
     def test_a_failed_or_cancelled_call_does_not_leave_it_waiting(self, html):
         assert 'data?.method === "ui/notifications/tool-result" && data.params?.isError' in html
         assert "ui/notifications/tool-cancelled" in html
+
+
+def test_a_requested_width_is_held_between_the_bounds():
+    from mcp_adapter.page_image import MAX_IMAGE_WIDTH, MIN_IMAGE_WIDTH, clamp_image_width
+
+    assert clamp_image_width(10) == MIN_IMAGE_WIDTH
+    assert clamp_image_width(500) == 500
+    assert clamp_image_width(10_000) == MAX_IMAGE_WIDTH

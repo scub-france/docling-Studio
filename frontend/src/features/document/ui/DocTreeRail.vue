@@ -143,12 +143,6 @@ watch(
   animation: spin 0.6s linear infinite;
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .tree-rail-empty {
   font-size: 12px;
   color: var(--text-muted);

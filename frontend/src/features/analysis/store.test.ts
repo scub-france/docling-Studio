@@ -59,16 +59,16 @@ describe('useAnalysisStore', () => {
   })
 
   it('run() creates analysis, sets current, and starts polling', async () => {
-    const job = { id: 'j1', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
-    api.fetchAnalysis.mockResolvedValue({ ...job, status: 'COMPLETED' })
+    const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
+    api.fetchAnalysis.mockResolvedValue({ ...analysis, status: 'COMPLETED' })
 
     const store = useAnalysisStore()
     const result = await store.run('d1')
 
-    expect(result).toEqual(job)
-    expect(store.currentAnalysis).toEqual(job)
-    expect(store.analyses[0]).toEqual(job)
+    expect(result).toEqual(analysis)
+    expect(store.currentAnalysis).toEqual(analysis)
+    expect(store.analyses[0]).toEqual(analysis)
     expect(store.running).toBe(true)
     expect(api.createAnalysis).toHaveBeenCalledWith('d1', null, null)
 
@@ -82,9 +82,9 @@ describe('useAnalysisStore', () => {
   })
 
   it('run() forwards pipeline options to API', async () => {
-    const job = { id: 'j2', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
-    api.fetchAnalysis.mockResolvedValue({ ...job, status: 'COMPLETED' })
+    const analysis = { id: 'j2', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
+    api.fetchAnalysis.mockResolvedValue({ ...analysis, status: 'COMPLETED' })
 
     const store = useAnalysisStore()
     const options = { do_ocr: false, table_mode: 'fast' }
@@ -106,13 +106,13 @@ describe('useAnalysisStore', () => {
   })
 
   it('select() fetches and sets current analysis', async () => {
-    const job = { id: '42', status: 'COMPLETED' }
-    api.fetchAnalysis.mockResolvedValue(job)
+    const analysis = { id: '42', status: 'COMPLETED' }
+    api.fetchAnalysis.mockResolvedValue(analysis)
 
     const store = useAnalysisStore()
     await store.select('42')
 
-    expect(store.currentAnalysis).toEqual(job)
+    expect(store.currentAnalysis).toEqual(analysis)
   })
 
   it('remove() deletes and removes from list', async () => {
@@ -141,9 +141,9 @@ describe('useAnalysisStore', () => {
   })
 
   it('polling stops on FAILED status', async () => {
-    const job = { id: 'j1', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
-    api.fetchAnalysis.mockResolvedValue({ ...job, status: 'FAILED', errorMessage: 'oops' })
+    const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
+    api.fetchAnalysis.mockResolvedValue({ ...analysis, status: 'FAILED', errorMessage: 'oops' })
 
     const store = useAnalysisStore()
     await store.run('d1')
@@ -155,8 +155,8 @@ describe('useAnalysisStore', () => {
   })
 
   it('polling retries on transient errors and stops after MAX_POLL_RETRIES', async () => {
-    const job = { id: 'j1', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
+    const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
     api.fetchAnalysis.mockRejectedValue(new Error('network'))
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -176,16 +176,16 @@ describe('useAnalysisStore', () => {
   })
 
   it('polling resets error count on successful fetch', async () => {
-    const job = { id: 'j1', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
+    const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
     vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     // Fail once, succeed, fail once — should NOT stop polling
     api.fetchAnalysis
       .mockRejectedValueOnce(new Error('network'))
-      .mockResolvedValueOnce({ ...job, status: 'RUNNING' })
+      .mockResolvedValueOnce({ ...analysis, status: 'RUNNING' })
       .mockRejectedValueOnce(new Error('network'))
-      .mockResolvedValueOnce({ ...job, status: 'COMPLETED' })
+      .mockResolvedValueOnce({ ...analysis, status: 'COMPLETED' })
 
     const store = useAnalysisStore()
     await store.run('d1')
@@ -202,9 +202,9 @@ describe('useAnalysisStore', () => {
 
   // #342 — the doc workspace reacts to how a run ends, whatever ended it.
   it('run() records a completed outcome once the analysis completes', async () => {
-    const job = { id: 'j1', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
-    api.fetchAnalysis.mockResolvedValue({ ...job, status: 'COMPLETED' })
+    const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
+    api.fetchAnalysis.mockResolvedValue({ ...analysis, status: 'COMPLETED' })
 
     const store = useAnalysisStore()
     await store.run('d1')
@@ -216,9 +216,9 @@ describe('useAnalysisStore', () => {
   })
 
   it('run() records the error message when the analysis fails', async () => {
-    const job = { id: 'j1', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
-    api.fetchAnalysis.mockResolvedValue({ ...job, status: 'FAILED', errorMessage: 'oops' })
+    const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
+    api.fetchAnalysis.mockResolvedValue({ ...analysis, status: 'FAILED', errorMessage: 'oops' })
 
     const store = useAnalysisStore()
     await store.run('d1')
@@ -228,8 +228,8 @@ describe('useAnalysisStore', () => {
   })
 
   it('run() records a failed outcome when polling gives up', async () => {
-    const job = { id: 'j1', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
+    const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
     api.fetchAnalysis.mockRejectedValue(new Error('network'))
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -242,9 +242,9 @@ describe('useAnalysisStore', () => {
   })
 
   it('run() records a failed outcome when the analysis times out', async () => {
-    const job = { id: 'j1', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
-    api.fetchAnalysis.mockResolvedValue({ ...job, status: 'RUNNING' })
+    const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
+    api.fetchAnalysis.mockResolvedValue({ ...analysis, status: 'RUNNING' })
 
     const store = useAnalysisStore()
     await store.run('d1')

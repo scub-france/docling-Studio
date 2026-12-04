@@ -17,9 +17,9 @@ describe('chunking API', () => {
     apiFetch.mockResolvedValue(chunks)
 
     const opts = { chunker_type: 'hybrid' as const, max_tokens: 512 }
-    const result = await rechunkAnalysis('job-1', opts)
+    const result = await rechunkAnalysis('analysis-1', opts)
 
-    expect(apiFetch).toHaveBeenCalledWith('/api/analyses/job-1/rechunk', {
+    expect(apiFetch).toHaveBeenCalledWith('/api/analyses/analysis-1/rechunk', {
       method: 'POST',
       body: JSON.stringify({ chunkingOptions: opts }),
     })
@@ -32,9 +32,9 @@ describe('chunking API', () => {
     ]
     apiFetch.mockResolvedValue(chunks)
 
-    const result = await updateChunkText('job-1', 0, 'updated')
+    const result = await updateChunkText('analysis-1', 0, 'updated')
 
-    expect(apiFetch).toHaveBeenCalledWith('/api/analyses/job-1/chunks/0', {
+    expect(apiFetch).toHaveBeenCalledWith('/api/analyses/analysis-1/chunks/0', {
       method: 'PATCH',
       body: JSON.stringify({ text: 'updated' }),
     })
@@ -47,9 +47,9 @@ describe('chunking API', () => {
     ]
     apiFetch.mockResolvedValue(chunks)
 
-    const result = await deleteChunk('job-1', 0)
+    const result = await deleteChunk('analysis-1', 0)
 
-    expect(apiFetch).toHaveBeenCalledWith('/api/analyses/job-1/chunks/0', {
+    expect(apiFetch).toHaveBeenCalledWith('/api/analyses/analysis-1/chunks/0', {
       method: 'DELETE',
     })
     expect(result).toEqual(chunks)

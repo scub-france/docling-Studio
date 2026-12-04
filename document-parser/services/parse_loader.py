@@ -22,7 +22,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from domain.parse_index import build_index
-from services.navigation_errors import DocumentNotFoundError, NoParseError
+from services.navigation_errors import (
+    DocumentNotFoundError,
+    NavigationServiceError,
+    NoParseError,
+)
 
 if TYPE_CHECKING:
     from domain.models import Document
@@ -45,6 +49,11 @@ class LoadedParse:
     document: Document
     version_id: str
     index: DocumentIndex
+
+
+# One request's loads, keyed by (document id, version id or None for the
+# current one): a parse, or the error loading it raised.
+ParseMemo = dict[tuple[str, str | None], "LoadedParse | NavigationServiceError"]
 
 
 class ParseLoader:
@@ -107,6 +116,23 @@ class ParseLoader:
 
         index = await self._load_index(version_id)
         return LoadedParse(document=doc, version_id=version_id, index=index)
+
+    async def load_once(
+        self, memo: ParseMemo, document_id: str, version_id: str | None = None
+    ) -> LoadedParse:
+        """`load`, at most once per (document, version) for the request `memo`
+        belongs to: a card citing ten passages of one parse looks it up once.
+        A failed load is remembered too, and raised again."""
+        key = (document_id, version_id)
+        if key not in memo:
+            try:
+                memo[key] = await self.load(document_id, version_id)
+            except NavigationServiceError as exc:
+                memo[key] = exc
+        loaded = memo[key]
+        if isinstance(loaded, NavigationServiceError):
+            raise loaded
+        return loaded
 
     async def _load_index(self, version_id: str) -> DocumentIndex:
         cached = self._cache.get(version_id)

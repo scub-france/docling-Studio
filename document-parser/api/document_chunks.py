@@ -175,7 +175,7 @@ async def rechunk_document(
 async def get_tree(
     doc_id: str,
     service: deps.DocumentTreeServiceDep,
-    analysis_id: str | None = Query(default=None, alias="analysisId"),
+    analysis_id: deps.AnalysisIdQuery = None,
 ) -> list[DocTreeNodeResponse]:
     """Outline of the document built from the requested analysis, or else from
     its current analysis with its saved edits.
