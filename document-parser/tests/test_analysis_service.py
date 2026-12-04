@@ -50,7 +50,7 @@ class TestOnTaskDone:
         await asyncio.sleep(0)
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, job_id=job_id)
+            service._on_task_done(task, analysis_id=job_id)
             await asyncio.sleep(0)
 
         mock_mark.assert_called_once_with(job_id, "unexpected failure")
@@ -68,7 +68,7 @@ class TestOnTaskDone:
         await asyncio.sleep(0)
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, job_id=job_id)
+            service._on_task_done(task, analysis_id=job_id)
             await asyncio.sleep(0)
 
         mock_mark.assert_called_once_with(
@@ -92,7 +92,7 @@ class TestOnTaskDone:
             await task
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, job_id=job_id)
+            service._on_task_done(task, analysis_id=job_id)
             await asyncio.sleep(0)
 
         mock_mark.assert_called_once_with(job_id, "Task was cancelled")
@@ -110,7 +110,7 @@ class TestOnTaskDone:
         await task
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, job_id=job_id)
+            service._on_task_done(task, analysis_id=job_id)
             await asyncio.sleep(0)
 
         mock_mark.assert_not_called()
@@ -161,7 +161,7 @@ class TestAnalysisServiceCancellation:
 
         task = asyncio.create_task(instant())
         service._running_tasks["j1"] = task
-        task.add_done_callback(functools.partial(service._on_task_done, job_id="j1"))
+        task.add_done_callback(functools.partial(service._on_task_done, analysis_id="j1"))
         await asyncio.gather(task)
 
         assert "j1" not in service._running_tasks

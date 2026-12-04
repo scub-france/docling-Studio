@@ -73,7 +73,7 @@ class InvalidDoclingDocumentError(ServiceError):
 class AnalysisRun:
     """An analysis to run: the job, the file and its options."""
 
-    job_id: str
+    analysis_id: str
     file_path: str
     filename: str
     pipeline_options: dict | None = None
@@ -173,7 +173,7 @@ class AnalysisService:
             )
         )
         self._running_tasks[job.id] = task
-        task.add_done_callback(functools.partial(self._on_task_done, job_id=job.id))
+        task.add_done_callback(functools.partial(self._on_task_done, analysis_id=job.id))
 
         return job
 
@@ -225,42 +225,42 @@ class AnalysisService:
         """Return analysis jobs for a given document, newest first."""
         return await self._analysis_repo.find_by_document(document_id)
 
-    async def find_by_id(self, job_id: str) -> AnalysisJob | None:
+    async def find_by_id(self, analysis_id: str) -> AnalysisJob | None:
         """Find an analysis job by ID, or return None."""
-        return await self._analysis_repo.find_by_id(job_id)
+        return await self._analysis_repo.find_by_id(analysis_id)
 
-    async def delete(self, job_id: str) -> bool:
+    async def delete(self, analysis_id: str) -> bool:
         """Delete an analysis job, cancelling any running task. Returns True if it existed."""
-        task = self._running_tasks.pop(job_id, None)
+        task = self._running_tasks.pop(analysis_id, None)
         if task and not task.done():
             task.cancel()
-            logger.info("Cancelled running task for job %s", job_id)
-        return await self._analysis_repo.delete(job_id)
+            logger.info("Cancelled running task for job %s", analysis_id)
+        return await self._analysis_repo.delete(analysis_id)
 
-    async def _load_completed_job(self, job_id: str) -> AnalysisJob:
+    async def _load_completed_job(self, analysis_id: str) -> AnalysisJob:
         """The analysis, refused unless it exists and has completed."""
-        job = await self._analysis_repo.find_by_id(job_id)
+        job = await self._analysis_repo.find_by_id(analysis_id)
         if not job:
-            raise ValueError(f"Analysis not found: {job_id}")
+            raise ValueError(f"Analysis not found: {analysis_id}")
         if job.status != AnalysisStatus.COMPLETED:
-            raise ValueError(f"Analysis is not completed: {job_id}")
+            raise ValueError(f"Analysis is not completed: {analysis_id}")
         return job
 
-    async def _load_chunks(self, job_id: str, chunk_index: int) -> list[dict]:
+    async def _load_chunks(self, analysis_id: str, chunk_index: int) -> list[dict]:
         """A completed analysis's chunks, refused unless `chunk_index` is one."""
-        job = await self._load_completed_job(job_id)
+        job = await self._load_completed_job(analysis_id)
         if not job.chunks_json:
-            raise ValueError(f"No chunks available: {job_id}")
+            raise ValueError(f"No chunks available: {analysis_id}")
         chunks = json.loads(job.chunks_json)
         if chunk_index < 0 or chunk_index >= len(chunks):
             raise ValueError(f"Chunk index out of range: {chunk_index}")
         return chunks
 
-    async def rechunk(self, job_id: str, chunking_options: dict) -> list[ChunkResult]:
+    async def rechunk(self, analysis_id: str, chunking_options: dict) -> list[ChunkResult]:
         """Re-chunk an existing completed analysis with new options."""
-        job = await self._load_completed_job(job_id)
+        job = await self._load_completed_job(analysis_id)
         if not job.document_json:
-            raise ValueError(f"No document data available for re-chunking: {job_id}")
+            raise ValueError(f"No document data available for re-chunking: {analysis_id}")
         if not self._chunker:
             raise ValueError("Chunking is not available")
 
@@ -268,7 +268,7 @@ class AnalysisService:
         chunks = await self._chunker.chunk(job.document_json, options)
 
         chunks_json = json.dumps([_chunk_to_dict(c) for c in chunks])
-        await self._analysis_repo.update_chunks(job_id, chunks_json)
+        await self._analysis_repo.update_chunks(analysis_id, chunks_json)
 
         # Re-chunk drives the document into Chunked (idempotent if already
         # Chunked; #204 will mark per-store links Stale separately).
@@ -276,33 +276,33 @@ class AnalysisService:
 
         return chunks
 
-    async def update_chunk_text(self, job_id: str, chunk_index: int, text: str) -> list[dict]:
+    async def update_chunk_text(self, analysis_id: str, chunk_index: int, text: str) -> list[dict]:
         """Update the text of a single chunk by index. Returns the full updated chunks list."""
-        chunks = await self._load_chunks(job_id, chunk_index)
+        chunks = await self._load_chunks(analysis_id, chunk_index)
 
         chunks[chunk_index]["text"] = text
         chunks[chunk_index]["modified"] = True
 
         chunks_json = json.dumps(chunks)
-        await self._analysis_repo.update_chunks(job_id, chunks_json)
+        await self._analysis_repo.update_chunks(analysis_id, chunks_json)
 
         return chunks
 
-    async def delete_chunk(self, job_id: str, chunk_index: int) -> list[dict]:
+    async def delete_chunk(self, analysis_id: str, chunk_index: int) -> list[dict]:
         """Soft-delete a chunk by index. Returns the full updated chunks list."""
-        chunks = await self._load_chunks(job_id, chunk_index)
+        chunks = await self._load_chunks(analysis_id, chunk_index)
 
         chunks[chunk_index]["deleted"] = True
 
         chunks_json = json.dumps(chunks)
-        await self._analysis_repo.update_chunks(job_id, chunks_json)
+        await self._analysis_repo.update_chunks(analysis_id, chunks_json)
 
         return chunks
 
     async def _run_batched_conversion(
         self,
         merger: PageBatchMerger,
-        job_id: str,
+        analysis_id: str,
         file_path: str,
         options: ConversionOptions,
         batching: PageBatching,
@@ -314,25 +314,27 @@ class AnalysisService:
         """
         page_ranges = _plan_batches(batching)
         num_batches = len(page_ranges)
-        await self._analysis_repo.update_progress(job_id, 0, batching.total_pages)
+        await self._analysis_repo.update_progress(analysis_id, 0, batching.total_pages)
         logger.info(
             "Batched conversion: %d pages in %d batches of %d for job %s",
             batching.total_pages,
             num_batches,
             batching.batch_size,
-            job_id,
+            analysis_id,
         )
         results: list[ConversionResult] = []
         for number, page_range in enumerate(page_ranges, start=1):
             batch_label = f"{number}/{num_batches}"
-            if not await self._analysis_repo.find_by_id(job_id):
-                logger.info("Job %s deleted during batch %s, aborting", job_id, batch_label)
+            if not await self._analysis_repo.find_by_id(analysis_id):
+                logger.info("Job %s deleted during batch %s, aborting", analysis_id, batch_label)
                 return None
 
             results.append(await self._convert_batch(file_path, options, page_range, batch_label))
             start, end = page_range
-            await self._analysis_repo.update_progress(job_id, end, batching.total_pages)
-            logger.info("Batch %s done (pages %d-%d) for job %s", batch_label, start, end, job_id)
+            await self._analysis_repo.update_progress(analysis_id, end, batching.total_pages)
+            logger.info(
+                "Batch %s done (pages %d-%d) for job %s", batch_label, start, end, analysis_id
+            )
 
         return await merger.merge_batches(results)
 
@@ -353,36 +355,38 @@ class AnalysisService:
         except Exception as exc:
             raise RuntimeError(f"Batch {batch_label} (pages {start}-{end}) failed: {exc}") from exc
 
-    def _on_task_done(self, task: asyncio.Task, *, job_id: str) -> None:
+    def _on_task_done(self, task: asyncio.Task, *, analysis_id: str) -> None:
         """Cleanup running tasks and handle failures."""
-        self._running_tasks.pop(job_id, None)
+        self._running_tasks.pop(analysis_id, None)
         if task.cancelled():
-            logger.warning("Analysis task was cancelled: %s", job_id)
-            self._schedule_mark_failed(job_id, "Task was cancelled")
+            logger.warning("Analysis task was cancelled: %s", analysis_id)
+            self._schedule_mark_failed(analysis_id, "Task was cancelled")
             return
         exc = task.exception()
         if exc:
-            logger.error("Unhandled exception in analysis task %s: %s", job_id, exc, exc_info=True)
-            self._schedule_mark_failed(job_id, classify_error(exc))
+            logger.error(
+                "Unhandled exception in analysis task %s: %s", analysis_id, exc, exc_info=True
+            )
+            self._schedule_mark_failed(analysis_id, classify_error(exc))
 
-    def _schedule_mark_failed(self, job_id: str, error: str) -> None:
+    def _schedule_mark_failed(self, analysis_id: str, error: str) -> None:
         """Schedule _mark_failed as a tracked background task."""
-        t = asyncio.ensure_future(self._mark_failed(job_id, error))
+        t = asyncio.ensure_future(self._mark_failed(analysis_id, error))
         self._background_tasks.add(t)
         t.add_done_callback(self._background_tasks.discard)
 
-    async def _mark_failed(self, job_id: str, error: str) -> None:
+    async def _mark_failed(self, analysis_id: str, error: str) -> None:
         """Safely mark a job as failed, handling DB errors gracefully."""
         try:
-            job = await self._analysis_repo.find_by_id(job_id)
+            job = await self._analysis_repo.find_by_id(analysis_id)
             if job:
                 job.mark_failed(error)
                 await self._analysis_repo.update_status(job)
                 await self._transition_document(job.document_id, DocumentLifecycleState.FAILED)
         except OSError:
-            logger.exception("Database I/O error marking job %s as failed", job_id)
+            logger.exception("Database I/O error marking job %s as failed", analysis_id)
         except Exception:
-            logger.exception("Unexpected error marking job %s as failed", job_id)
+            logger.exception("Unexpected error marking job %s as failed", analysis_id)
 
     async def _transition_document(
         self,
@@ -452,7 +456,7 @@ class AnalysisService:
 
     async def _run_conversion(
         self,
-        job_id: str,
+        analysis_id: str,
         file_path: str,
         options: ConversionOptions,
     ) -> ConversionResult | None:
@@ -469,7 +473,7 @@ class AnalysisService:
         merger = self._converter
         if batch_size > 0 and total_pages > batch_size and isinstance(merger, PageBatchMerger):
             return await self._run_batched_conversion(
-                merger, job_id, file_path, options, PageBatching(total_pages, batch_size)
+                merger, analysis_id, file_path, options, PageBatching(total_pages, batch_size)
             )
         return await asyncio.wait_for(
             self._converter.convert(file_path, options),
@@ -478,17 +482,17 @@ class AnalysisService:
 
     async def _finalize_analysis(
         self,
-        job_id: str,
+        analysis_id: str,
         result: ConversionResult,
         chunking_options: dict | None,
     ) -> None:
         """Serialize results, optionally chunk, mark job completed, update page count."""
         pages_json = json.dumps([asdict(p) for p in result.pages])
-        chunks_json = await self._chunk_result(job_id, result, chunking_options)
+        chunks_json = await self._chunk_result(analysis_id, result, chunking_options)
 
         # Re-read the job so we don't lose progress_current/progress_total
         # written to the DB during batched conversion.
-        job = await self._analysis_repo.find_by_id(job_id)
+        job = await self._analysis_repo.find_by_id(analysis_id)
         if not job:
             return
         job.mark_completed(
@@ -505,11 +509,11 @@ class AnalysisService:
         # workspace History timeline (#267). Done BEFORE the status flip
         # to COMPLETED so the frontend polling never observes a
         # completed analysis without its version row in the DB.
-        await self._record_analysis_version(job.document_id, job_id)
+        await self._record_analysis_version(job.document_id, analysis_id)
 
         await self._analysis_repo.complete_and_select(job)
         await self._update_document_after_analysis(job, result, chunks_json)
-        logger.info("Analysis completed: %s (%d pages)", job_id, result.page_count)
+        logger.info("Analysis completed: %s (%d pages)", analysis_id, result.page_count)
 
     async def _update_document_after_analysis(
         self, job: AnalysisJob, result: ConversionResult, chunks_json: str | None
@@ -535,7 +539,7 @@ class AnalysisService:
 
     async def _chunk_result(
         self,
-        job_id: str,
+        analysis_id: str,
         result: ConversionResult,
         chunking_options: dict | None,
     ) -> str | None:
@@ -546,10 +550,10 @@ class AnalysisService:
         chunk_opts = ChunkingOptions(**chunking_options)
         chunks = await self._chunker.chunk(result.document_json, chunk_opts)
         chunks_json = json.dumps([_chunk_to_dict(c) for c in chunks])
-        logger.info("Chunking produced %d chunks for job %s", len(chunks), job_id)
+        logger.info("Chunking produced %d chunks for job %s", len(chunks), analysis_id)
         return chunks_json
 
-    async def _record_analysis_version(self, document_id: str, job_id: str) -> None:
+    async def _record_analysis_version(self, document_id: str, analysis_id: str) -> None:
         """Snapshot the LIVE chunks with the new analysis in History (#267).
 
         Snapshots the chunks at this moment so user edits since the previous
@@ -558,14 +562,14 @@ class AnalysisService:
         if self._version_recorder is None:
             return
         try:
-            await self._version_recorder.record_on_analysis(document_id, job_id)
+            await self._version_recorder.record_on_analysis(document_id, analysis_id)
         except Exception:
             # Versioning is a best-effort side hook — never fail the
             # analysis itself if the snapshot write hits a snag.
             logger.exception(
                 "Version snapshot failed for doc %s after analysis %s",
                 document_id,
-                job_id,
+                analysis_id,
             )
 
     async def _write_tree_to_graph(self, job, document_json: str | None) -> None:
@@ -590,32 +594,32 @@ class AnalysisService:
 
     async def _run_analysis_inner(self, run: AnalysisRun) -> None:
         """Inner analysis logic — called under the concurrency semaphore."""
-        job_id = run.job_id
+        analysis_id = run.analysis_id
         try:
-            job = await self._analysis_repo.find_by_id(job_id)
+            job = await self._analysis_repo.find_by_id(analysis_id)
             if not job:
-                logger.error("Analysis job %s not found", job_id)
+                logger.error("Analysis job %s not found", analysis_id)
                 return
 
             job.mark_running()
             await self._analysis_repo.update_status(job)
-            logger.info("Analysis started: %s (file: %s)", job_id, run.filename)
+            logger.info("Analysis started: %s (file: %s)", analysis_id, run.filename)
 
             options = self._build_conversion_options(run.pipeline_options)
-            result = await self._run_conversion(job_id, run.file_path, options)
+            result = await self._run_conversion(analysis_id, run.file_path, options)
             if result is None:
                 return  # job was deleted mid-batch
 
-            await self._finalize_analysis(job_id, result, run.chunking_options)
+            await self._finalize_analysis(analysis_id, result, run.chunking_options)
 
         except TimeoutError:
             logger.error(
-                "Analysis timed out after %ds: %s", self._config.conversion_timeout, job_id
+                "Analysis timed out after %ds: %s", self._config.conversion_timeout, analysis_id
             )
             await self._mark_failed(
-                job_id, f"Conversion timed out after {self._config.conversion_timeout}s"
+                analysis_id, f"Conversion timed out after {self._config.conversion_timeout}s"
             )
 
         except Exception as e:
-            logger.exception("Analysis failed: %s", job_id)
-            await self._mark_failed(job_id, classify_error(e))
+            logger.exception("Analysis failed: %s", analysis_id)
+            await self._mark_failed(analysis_id, classify_error(e))

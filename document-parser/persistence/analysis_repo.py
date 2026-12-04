@@ -112,10 +112,10 @@ class SqliteAnalysisRepository:
             rows = await cursor.fetchall()
             return [_row_to_job(r) for r in rows]
 
-    async def find_by_id(self, job_id: str) -> AnalysisJob | None:
+    async def find_by_id(self, analysis_id: str) -> AnalysisJob | None:
         """Find an analysis job by ID (with document filename), or return None."""
         async with get_connection() as db:
-            cursor = await db.execute(f"{_SELECT_WITH_DOC} WHERE aj.id = ?", (job_id,))
+            cursor = await db.execute(f"{_SELECT_WITH_DOC} WHERE aj.id = ?", (analysis_id,))
             row = await cursor.fetchone()
             return _row_to_job(row) if row else None
 
@@ -130,34 +130,34 @@ class SqliteAnalysisRepository:
         async with get_connection() as db:
             return await _find_latest_parsed_ids(db, document_ids)
 
-    async def find_parsed_document_id(self, job_id: str) -> str | None:
+    async def find_parsed_document_id(self, analysis_id: str) -> str | None:
         """The document an analysis with a parse belongs to, or None."""
         async with get_connection() as db:
             cursor = await db.execute(
                 "SELECT document_id FROM analysis_jobs WHERE id = ? AND document_json IS NOT NULL",
-                (job_id,),
+                (analysis_id,),
             )
             row = await cursor.fetchone()
             return row["document_id"] if row else None
 
-    async def find_parsed_ids(self, job_ids: list[str]) -> set[str]:
-        """The ids among `job_ids` of analyses that kept a parse."""
-        if not job_ids:
+    async def find_parsed_ids(self, analysis_ids: list[str]) -> set[str]:
+        """The ids among `analysis_ids` of analyses that kept a parse."""
+        if not analysis_ids:
             return set()
-        placeholders = ",".join("?" for _ in job_ids)
+        placeholders = ",".join("?" for _ in analysis_ids)
         async with get_connection() as db:
             cursor = await db.execute(
                 f"SELECT id FROM analysis_jobs WHERE id IN ({placeholders}) "
                 "AND document_json IS NOT NULL",
-                tuple(job_ids),
+                tuple(analysis_ids),
             )
             return {row["id"] for row in await cursor.fetchall()}
 
-    async def parse_json(self, job_id: str) -> str | None:
+    async def parse_json(self, analysis_id: str) -> str | None:
         """The stored docling JSON of an analysis — the one heavy column, alone."""
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT document_json FROM analysis_jobs WHERE id = ?", (job_id,)
+                "SELECT document_json FROM analysis_jobs WHERE id = ?", (analysis_id,)
             )
             row = await cursor.fetchone()
             return row["document_json"] if row else None
@@ -184,26 +184,26 @@ class SqliteAnalysisRepository:
             await write_selection(db, job.document_id, job.id)
             await db.commit()
 
-    async def update_progress(self, job_id: str, current: int, total: int) -> None:
+    async def update_progress(self, analysis_id: str, current: int, total: int) -> None:
         """Update only the progress columns for a running analysis."""
         async with get_connection() as db:
             await db.execute(
                 "UPDATE analysis_jobs SET progress_current = ?, progress_total = ? WHERE id = ?",
-                (current, total, job_id),
+                (current, total, analysis_id),
             )
             await db.commit()
 
-    async def update_chunks(self, job_id: str, chunks_json: str) -> bool:
+    async def update_chunks(self, analysis_id: str, chunks_json: str) -> bool:
         """Update only the chunks_json column for a completed analysis."""
         async with get_connection() as db:
             cursor = await db.execute(
                 "UPDATE analysis_jobs SET chunks_json = ? WHERE id = ?",
-                (chunks_json, job_id),
+                (chunks_json, analysis_id),
             )
             await db.commit()
             return cursor.rowcount > 0
 
-    async def delete(self, job_id: str) -> bool:
+    async def delete(self, analysis_id: str) -> bool:
         """Delete an analysis job by ID. Returns True if a row was removed.
 
         Deleting the document's active analysis hands the selection to the
@@ -217,7 +217,7 @@ class SqliteAnalysisRepository:
             # when the delete and the new selection are written.
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
-                "SELECT document_id FROM analysis_jobs WHERE id = ?", (job_id,)
+                "SELECT document_id FROM analysis_jobs WHERE id = ?", (analysis_id,)
             )
             row = await cursor.fetchone()
             if row is None:
@@ -225,13 +225,13 @@ class SqliteAnalysisRepository:
                 return False
             document_id = row["document_id"]
             state = await read_document_analysis_state(db, document_id)
-            await db.execute("DELETE FROM analysis_jobs WHERE id = ?", (job_id,))
-            if state is not None and state.active_analysis_id == job_id:
+            await db.execute("DELETE FROM analysis_jobs WHERE id = ?", (analysis_id,))
+            if state is not None and state.active_analysis_id == analysis_id:
                 latest = await _find_latest_parsed_ids(db, [document_id])
                 await write_selection(
                     db,
                     document_id,
-                    state.resolve_selection_after_deleting(job_id, latest.get(document_id)),
+                    state.resolve_selection_after_deleting(analysis_id, latest.get(document_id)),
                 )
             await db.commit()
             return True
