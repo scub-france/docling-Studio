@@ -386,3 +386,9 @@ async def get_connection() -> AsyncIterator[aiosqlite.Connection]:
         yield db
     finally:
         await db.close()
+
+
+async def probe_database() -> None:
+    """Run a trivial query; raises when the database does not answer."""
+    async with get_connection() as db:
+        await db.execute("SELECT 1")

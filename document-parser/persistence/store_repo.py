@@ -55,6 +55,15 @@ def _row_to_store(row) -> Store:
 class SqliteStoreRepository:
     """SQLite implementation of the StoreRepository port."""
 
+    async def count_sealed_passwords(self) -> int:
+        """Stores holding a sealed password: the boot check needs the key for them."""
+        async with get_connection() as db:
+            cursor = await db.execute(
+                "SELECT COUNT(*) AS n FROM stores WHERE connection_password_sealed IS NOT NULL"
+            )
+            row = await cursor.fetchone()
+        return row["n"] if row else 0
+
     async def insert(self, store: Store, *, password: str | None = None) -> None:
         """Persist a new store.
 
