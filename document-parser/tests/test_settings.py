@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from infra.settings import Settings
 
 
@@ -306,6 +308,15 @@ class TestSettingsFromEnv:
         assert s.conversion_engine == "local"
         assert s.conversion_timeout == 900
         assert s.max_page_count == 0
+
+    def test_an_empty_environment_gives_the_dataclass_defaults(self, monkeypatch):
+        """Each default is declared once, on the field (audit 5.3)."""
+        monkeypatch.setattr(os, "environ", {})
+        assert Settings.from_env() == Settings()
+
+    def test_the_space_turns_mcp_off_by_default(self, monkeypatch):
+        monkeypatch.setattr(os, "environ", {"DEPLOYMENT_MODE": "huggingface"})
+        assert Settings.from_env().mcp_enabled is False
 
     def test_default_embedder_from_env(self, monkeypatch):
         monkeypatch.setenv("DEFAULT_EMBEDDER", "e5-large")

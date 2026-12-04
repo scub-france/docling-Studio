@@ -14,7 +14,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import TypeAdapter
 
 from domain.anchors import AnchorParseError
-from mcp_adapter.page_image import CitationImageOut, to_image_out
+from mcp_adapter.page_image import CitationImageOut, clamp_image_width, to_image_out
 from mcp_adapter.sources_card import SourcesCard, build_sources_card
 from mcp_adapter.sources_text import render_sources_text
 from services.navigation_errors import NavigationServiceError
@@ -85,7 +85,7 @@ def _register_get_source_page(apps: Apps, tools: Callable[[], DocumentTools], ur
     ) -> CitationImageOut:
         try:
             image = await tools().images.render_page(
-                uri, max_width=max(120, min(max_width, 1600)), page=page
+                uri, max_width=clamp_image_width(max_width), page=page
             )
         except (AnchorParseError, NavigationServiceError) as exc:
             raise ToolError(str(exc)) from exc
