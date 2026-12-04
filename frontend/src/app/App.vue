@@ -296,6 +296,15 @@ body {
   background: var(--bg);
 }
 
+/* Shared by every spinner. Declared here, unscoped, because a scoped
+   `@keyframes` gets a per-component name: the components only reference
+   `spin` and must not redeclare it. */
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* Scrollbar styling */
 ::-webkit-scrollbar {
   width: 6px;

@@ -86,10 +86,4 @@ const label = computed(() => {
 .progress-label {
   font-family: 'IBM Plex Mono', monospace;
 }
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 </style>

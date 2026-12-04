@@ -42,13 +42,7 @@
             @click="mode = 'verify'"
             :disabled="!analysisStore.currentAnalysis"
           >
-            <svg class="toggle-icon" viewBox="0 0 20 20" fill="currentColor">
-              <path
-                fill-rule="evenodd"
-                d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-                clip-rule="evenodd"
-              />
-            </svg>
+            <CheckIcon class="toggle-icon" />
             {{ t('studio.verify') }}
           </button>
           <button
@@ -75,13 +69,7 @@
             :disabled="!canIngest"
             :title="!canIngest ? t('ingestion.unavailable') : ''"
           >
-            <svg class="toggle-icon" viewBox="0 0 20 20" fill="currentColor">
-              <path
-                fill-rule="evenodd"
-                d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM6.293 6.707a1 1 0 010-1.414l3-3a1 1 0 011.414 0l3 3a1 1 0 01-1.414 1.414L11 5.414V13a1 1 0 11-2 0V5.414L7.707 6.707a1 1 0 01-1.414 0z"
-                clip-rule="evenodd"
-              />
-            </svg>
+            <UploadIcon class="toggle-icon" />
             {{ t('studio.ingest') }}
           </button>
           <button
@@ -139,13 +127,7 @@
     <!-- Document info bar -->
     <div class="doc-infobar">
       <div class="doc-info-left">
-        <svg class="doc-icon" viewBox="0 0 20 20" fill="currentColor">
-          <path
-            fill-rule="evenodd"
-            d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z"
-            clip-rule="evenodd"
-          />
-        </svg>
+        <DocumentIcon class="doc-icon" />
         <span class="doc-filename">{{ selectedDoc.filename }}</span>
         <span class="doc-status-chip loaded">{{ t('studio.loaded') }}</span>
       </div>
@@ -224,13 +206,7 @@
             :disabled="!selectedDoc.pageCount || currentPage >= selectedDoc.pageCount"
             @click="currentPage++"
           >
-            <svg viewBox="0 0 20 20" fill="currentColor">
-              <path
-                fill-rule="evenodd"
-                d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z"
-                clip-rule="evenodd"
-              />
-            </svg>
+            <ChevronRightIcon />
           </button>
           <span class="pdf-separator" />
           <span class="pdf-zoom">100%</span>
@@ -298,33 +274,17 @@
           <div class="config-section">
             <label class="config-label">{{ t('config.pipeline') }}</label>
 
-            <div class="config-toggle-row">
-              <label class="toggle-label" data-e2e="toggle-label">
-                <input type="checkbox" v-model="pipelineOptions.do_ocr" class="toggle-input" />
-                <span class="toggle-switch" data-e2e="toggle-switch" />
-                <span class="toggle-text">{{ t('config.ocr') }}</span>
-              </label>
-              <span class="config-hint"
-                ><span class="config-tooltip">{{ t('config.ocrHint') }}</span
-                >?</span
-              >
-            </div>
+            <PipelineOptionToggle
+              v-model="pipelineOptions.do_ocr"
+              :label="t('config.ocr')"
+              :hint="t('config.ocrHint')"
+            />
 
-            <div class="config-toggle-row">
-              <label class="toggle-label" data-e2e="toggle-label">
-                <input
-                  type="checkbox"
-                  v-model="pipelineOptions.do_table_structure"
-                  class="toggle-input"
-                />
-                <span class="toggle-switch" data-e2e="toggle-switch" />
-                <span class="toggle-text">{{ t('config.tableStructure') }}</span>
-              </label>
-              <span class="config-hint"
-                ><span class="config-tooltip">{{ t('config.tableStructureHint') }}</span
-                >?</span
-              >
-            </div>
+            <PipelineOptionToggle
+              v-model="pipelineOptions.do_table_structure"
+              :label="t('config.tableStructure')"
+              :hint="t('config.tableStructureHint')"
+            />
 
             <div class="config-sub-option" v-if="pipelineOptions.do_table_structure">
               <label class="config-label-sm">{{ t('config.tableMode') }}</label>
@@ -343,106 +303,46 @@
           <div class="config-section">
             <label class="config-label">{{ t('config.enrichment') }}</label>
 
-            <div class="config-toggle-row">
-              <label class="toggle-label" data-e2e="toggle-label">
-                <input
-                  type="checkbox"
-                  v-model="pipelineOptions.do_code_enrichment"
-                  class="toggle-input"
-                />
-                <span class="toggle-switch" data-e2e="toggle-switch" />
-                <span class="toggle-text">{{ t('config.codeEnrichment') }}</span>
-              </label>
-              <span class="config-hint"
-                ><span class="config-tooltip">{{ t('config.codeEnrichmentHint') }}</span
-                >?</span
-              >
-            </div>
+            <PipelineOptionToggle
+              v-model="pipelineOptions.do_code_enrichment"
+              :label="t('config.codeEnrichment')"
+              :hint="t('config.codeEnrichmentHint')"
+            />
 
-            <div class="config-toggle-row">
-              <label class="toggle-label" data-e2e="toggle-label">
-                <input
-                  type="checkbox"
-                  v-model="pipelineOptions.do_formula_enrichment"
-                  class="toggle-input"
-                />
-                <span class="toggle-switch" data-e2e="toggle-switch" />
-                <span class="toggle-text">{{ t('config.formulaEnrichment') }}</span>
-              </label>
-              <span class="config-hint"
-                ><span class="config-tooltip">{{ t('config.formulaEnrichmentHint') }}</span
-                >?</span
-              >
-            </div>
+            <PipelineOptionToggle
+              v-model="pipelineOptions.do_formula_enrichment"
+              :label="t('config.formulaEnrichment')"
+              :hint="t('config.formulaEnrichmentHint')"
+            />
           </div>
 
           <!-- Picture options -->
           <div class="config-section">
             <label class="config-label">{{ t('config.pictures') }}</label>
 
-            <div class="config-toggle-row">
-              <label class="toggle-label" data-e2e="toggle-label">
-                <input
-                  type="checkbox"
-                  v-model="pipelineOptions.do_picture_classification"
-                  class="toggle-input"
-                />
-                <span class="toggle-switch" data-e2e="toggle-switch" />
-                <span class="toggle-text">{{ t('config.pictureClassification') }}</span>
-              </label>
-              <span class="config-hint"
-                ><span class="config-tooltip">{{ t('config.pictureClassificationHint') }}</span
-                >?</span
-              >
-            </div>
+            <PipelineOptionToggle
+              v-model="pipelineOptions.do_picture_classification"
+              :label="t('config.pictureClassification')"
+              :hint="t('config.pictureClassificationHint')"
+            />
 
-            <div class="config-toggle-row">
-              <label class="toggle-label" data-e2e="toggle-label">
-                <input
-                  type="checkbox"
-                  v-model="pipelineOptions.do_picture_description"
-                  class="toggle-input"
-                />
-                <span class="toggle-switch" data-e2e="toggle-switch" />
-                <span class="toggle-text">{{ t('config.pictureDescription') }}</span>
-              </label>
-              <span class="config-hint"
-                ><span class="config-tooltip">{{ t('config.pictureDescriptionHint') }}</span
-                >?</span
-              >
-            </div>
+            <PipelineOptionToggle
+              v-model="pipelineOptions.do_picture_description"
+              :label="t('config.pictureDescription')"
+              :hint="t('config.pictureDescriptionHint')"
+            />
 
-            <div class="config-toggle-row">
-              <label class="toggle-label" data-e2e="toggle-label">
-                <input
-                  type="checkbox"
-                  v-model="pipelineOptions.generate_picture_images"
-                  class="toggle-input"
-                />
-                <span class="toggle-switch" data-e2e="toggle-switch" />
-                <span class="toggle-text">{{ t('config.generatePictureImages') }}</span>
-              </label>
-              <span class="config-hint"
-                ><span class="config-tooltip">{{ t('config.generatePictureImagesHint') }}</span
-                >?</span
-              >
-            </div>
+            <PipelineOptionToggle
+              v-model="pipelineOptions.generate_picture_images"
+              :label="t('config.generatePictureImages')"
+              :hint="t('config.generatePictureImagesHint')"
+            />
 
-            <div class="config-toggle-row">
-              <label class="toggle-label" data-e2e="toggle-label">
-                <input
-                  type="checkbox"
-                  v-model="pipelineOptions.generate_page_images"
-                  class="toggle-input"
-                />
-                <span class="toggle-switch" data-e2e="toggle-switch" />
-                <span class="toggle-text">{{ t('config.generatePageImages') }}</span>
-              </label>
-              <span class="config-hint"
-                ><span class="config-tooltip">{{ t('config.generatePageImagesHint') }}</span
-                >?</span
-              >
-            </div>
+            <PipelineOptionToggle
+              v-model="pipelineOptions.generate_page_images"
+              :label="t('config.generatePageImages')"
+              :hint="t('config.generatePageImagesHint')"
+            />
 
             <div
               class="config-sub-option"
@@ -514,11 +414,13 @@ import { DocumentUpload, DocumentList, PdfPagePreview } from '../features/docume
 import { ResultTabs } from '../features/analysis/index'
 import BboxOverlay from '../features/analysis/ui/BboxOverlay.vue'
 import GraphView from '../features/analysis/ui/GraphView.vue'
+import PipelineOptionToggle from '../features/analysis/ui/PipelineOptionToggle.vue'
 import { ChunkPanel } from '../features/chunking'
 import { IngestPanel } from '../features/ingestion'
 import { useFeatureFlag } from '../features/feature-flags'
 import { useI18n } from '../shared/i18n'
 import type { ChunkBbox, PipelineOptions } from '../shared/types'
+import { CheckIcon, ChevronRightIcon, DocumentIcon, UploadIcon } from '@/shared/ui/icons'
 
 const route = useRoute()
 const router = useRouter()
@@ -1228,57 +1130,6 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 
-.config-hint {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 1px solid var(--border-light);
-  font-size: 10px;
-  color: var(--text-muted);
-  cursor: help;
-  flex-shrink: 0;
-}
-
-.config-hint:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.config-tooltip {
-  display: none;
-  position: absolute;
-  bottom: calc(100% + 8px);
-  right: -8px;
-  width: 240px;
-  padding: 8px 10px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-light);
-  border-radius: 6px;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-  box-shadow: var(--shadow-lg);
-  z-index: 100;
-  pointer-events: none;
-}
-
-.config-tooltip::after {
-  content: '';
-  position: absolute;
-  top: 100%;
-  right: 12px;
-  border: 5px solid transparent;
-  border-top-color: var(--border-light);
-}
-
-.config-hint:hover .config-tooltip {
-  display: block;
-}
-
 .config-select-display {
   display: flex;
   flex-direction: column;
@@ -1345,67 +1196,6 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 
-/* Toggle rows */
-.config-toggle-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 0;
-}
-
-.toggle-label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.toggle-input {
-  position: absolute;
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-
-.toggle-switch {
-  position: relative;
-  width: 36px;
-  height: 20px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  transition: all var(--transition);
-  flex-shrink: 0;
-}
-
-.toggle-switch::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  background: var(--text-muted);
-  border-radius: 50%;
-  transition: all var(--transition);
-}
-
-.toggle-input:checked + .toggle-switch {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.toggle-input:checked + .toggle-switch::after {
-  left: 18px;
-  background: var(--on-accent);
-}
-
-.toggle-text {
-  font-size: 13px;
-  color: var(--text);
-}
-
 .config-sub-option {
   padding-left: 46px;
   display: flex;
@@ -1434,11 +1224,5 @@ onBeforeUnmount(() => {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 </style>

@@ -1,5 +1,6 @@
 import type { Document, DocTreeNode, Page } from '../../shared/types'
 import { apiFetch } from '@/shared/api/http'
+import { analysisIdQuery } from '@/shared/api/query'
 
 export function fetchDocuments(): Promise<Document[]> {
   return apiFetch<Document[]>('/api/documents')
@@ -85,6 +86,6 @@ export async function downloadExport(
 }
 
 export function fetchDocumentTree(id: string, analysisId?: string): Promise<DocTreeNode[]> {
-  const query = analysisId ? `?analysisId=${encodeURIComponent(analysisId)}` : ''
+  const query = analysisIdQuery(analysisId)
   return apiFetch<DocTreeNode[]>(`/api/documents/${id}/tree${query}`)
 }

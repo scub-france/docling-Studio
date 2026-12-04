@@ -9,13 +9,7 @@
       @click="store.select(doc.id)"
     >
       <div class="doc-info">
-        <svg class="doc-icon" viewBox="0 0 20 20" fill="currentColor">
-          <path
-            fill-rule="evenodd"
-            d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z"
-            clip-rule="evenodd"
-          />
-        </svg>
+        <DocumentIcon class="doc-icon" />
         <div class="doc-meta">
           <span class="doc-name" data-e2e="doc-name">{{ doc.filename }}</span>
           <span class="doc-size"
@@ -45,6 +39,7 @@
 <script setup lang="ts">
 import { useDocumentStore } from '../store'
 import { formatSize } from '../../../shared/format'
+import { DocumentIcon } from '@/shared/ui/icons'
 const store = useDocumentStore()
 </script>
 
