@@ -330,6 +330,11 @@ in {
 }
 ```
 
+## Public access with Zitadel
+
+For a public host with oauth2-proxy in front of the UI and OAuth-protected
+`/mcp`, see [Deploy with Zitadel](deploying-with-zitadel.md).
+
 ## Check and render
 
 ```bash

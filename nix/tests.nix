@@ -319,6 +319,39 @@ let
       expected = [ "main" ];
     };
 
+    # --- hosts, CORS and Serve overrides ------------------------------------
+    testApiHostsAndCorsEnv = {
+      expr = let e = (dsLib.envAttrsFor { settings = remote // {
+        apiAllowedHosts = [ "studio.example.com" "studio.internal" ];
+        corsOrigins = [ "https://studio.example.com" ];
+      }; }).plain; in [ e.API_ALLOWED_HOSTS e.CORS_ORIGINS ];
+      expected = [ "studio.example.com,studio.internal" "https://studio.example.com" ];
+    };
+    testNoApiHostsNoCorsByDefault = {
+      expr = let e = (dsLib.envAttrsFor { settings = remote; }).plain; in [ (e ? API_ALLOWED_HOSTS) (e ? CORS_ORIGINS) ];
+      expected = [ false false ];
+    };
+    testServeOverrides = {
+      expr =
+        let
+          cfg = lib.recursiveUpdate serve {
+            doclingServe = {
+              ompNumThreads = 2;
+              resources = { requests = { cpu = "1"; memory = "2Gi"; }; limits = { cpu = "4"; memory = "8Gi"; }; };
+              nodeSelector."kubernetes.io/hostname" = "worker-1";
+            };
+          };
+          dep = head (filter (o: o.metadata.name == "docling-serve") (ofKind "Deployment" cfg));
+          c = head dep.spec.template.spec.containers;
+          env = builtins.listToAttrs (map (e: { inherit (e) name; value = e.value or e.valueFrom; }) c.env);
+        in [ env.OMP_NUM_THREADS c.resources.limits dep.spec.template.spec.nodeSelector."kubernetes.io/hostname" ];
+      expected = [ "2" { cpu = "4"; memory = "8Gi"; } "worker-1" ];
+    };
+    testServeOmitsOmpByDefault = {
+      expr = serveEnv ? OMP_NUM_THREADS;
+      expected = false;
+    };
+
     # --- claim preset follows MCP OAuth even with app auth disabled ----------
     testClaimPresetForMcpOnly = {
       expr = let e = (dsLib.envAttrsFor { settings = lib.recursiveUpdate mcpOidc { auth = { claimPreset = "zitadel"; rolesClaim = "roles"; }; }; }).plain; in

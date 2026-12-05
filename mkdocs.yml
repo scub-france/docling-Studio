@@ -40,6 +40,7 @@ nav:
   - Cloud conversion: cloud-conversion.md
   - MCP server: mcp-server.md
   - Deploy with Nix: operations/deploying-with-nix.md
+  - Deploy with Zitadel: operations/deploying-with-zitadel.md
   - Troubleshooting: troubleshooting.md
   - Contribute:
       - Contributing: https://github.com/scub-france/Docling-Studio/blob/main/CONTRIBUTING.md
