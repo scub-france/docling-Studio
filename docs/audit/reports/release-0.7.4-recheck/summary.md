@@ -158,3 +158,28 @@ Corrigé sur `claude/nifty-turing-fmn3wo`, dans le commit qui suit ce rapport. R
   - `e2e/CONVENTIONS.md` décrit le périmètre du gate de #382 ;
   - le CHANGELOG ne contient plus de consigne (libxml2).
 - **Version de docling pour Pillow 13** (MIN 08) : #361 vise docling 2.140.0. Or `docling-slim` 2.140.0 plafonne encore `pillow<13`, et c'est la version 2.142.0 qui passe à `pillow<14` (vérifié sur PyPI). `.trivyignore.yaml` et le CHANGELOG disent maintenant « docling 2.142 ou plus récent ». Il faut recadrer #361.
+
+---
+
+## Décision de release (2026-12-06)
+
+**Freeze fait** (#434) : `[0.7.4] - 2026-12-06` dans le CHANGELOG, `frontend` en 0.7.4. 11.1.1 (CRIT) et 11.2.1 (MAJ) sont levés : 11 passe à **100**.
+
+**État après #433 et #434** :
+- 0 CRIT.
+- Score global ≈ **93** (92,75).
+- 6 MAJ :
+  - 01 1.2.3, 01 1.3.3 et 07 7.4.2, tous trois dans du code déprécié ;
+  - 02 2.3.1 ;
+  - 05 5.1 ;
+  - 09 9.1.3, qui attend le Release Gate de la PR vers `main`.
+
+**Décision du mainteneur** : les 3 MAJ du code déprécié ne bloquent pas la release. Ce code (ingestion, stores, graphe, chunking) est retiré en 0.8.0 (#421, #422). C'est l'option (b) du chemin vers GO.
+
+Avec cette décision :
+- score ≈ **94** (94,3), avec 01 à 97 et 07 à 100 ;
+- 0 CRIT ;
+- 3 MAJ : 2.3.1, 5.1 et 9.1.3 ;
+- **GO**, au seuil de 3 MAJ.
+
+9.1.3 tombe si le job `@critical,@regression` du gate passe. 2.3.1 et 5.1 restent en dette pour 0.8.0.
