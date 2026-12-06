@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import threading
 import types
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -278,6 +279,25 @@ class TestRunHappyPath:
         await runner.run(document_json="{}", query="Q")
 
         assert stub_fork.agent_instance.run_with_trace in calls
+
+    @pytest.mark.asyncio
+    async def test_parses_the_document_off_the_event_loop(self, stub_fork, monkeypatch) -> None:
+        """Validating a whole DoclingDocument takes about a second at 300
+        pages: on the loop it would stall every other request (audit 12.1.4)."""
+        loop_thread = threading.get_ident()
+        parse_threads: list[int] = []
+
+        def parse(document_json: str) -> str:
+            parse_threads.append(threading.get_ident())
+            return "fake-doc-instance"
+
+        monkeypatch.setattr(stub_fork.doc_class, "model_validate_json", parse)
+        runner = _make_runner()
+
+        await runner.run(document_json="{}", query="Q")
+
+        assert parse_threads
+        assert parse_threads[0] != loop_thread
 
 
 class TestRunUpstreamFailure:

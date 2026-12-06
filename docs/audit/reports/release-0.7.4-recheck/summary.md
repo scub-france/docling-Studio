@@ -145,3 +145,16 @@ Après les étapes 1 à 5 :
 Pour passer sous le seuil, deux voies :
 - **(a)** corriger 2.3.1 : renommer `AnalysisJob` et `_load_completed_job`, choisir entre *current* et *active*, renommer `version_id` dans `parse_loader` et MCP. Effort M.
 - **(b)** acter par écrit que le code déprécié et retiré en 0.8.0 sort du périmètre de l'audit, comme cela avait été proposé pour `infra/neo4j/` au contrôle final. Avec cette décision : 1 MAJ, GO, score ≈ 98 (01 à 97, 07 à 100).
+
+---
+
+## Après l'audit (même jour)
+
+Corrigé sur `claude/nifty-turing-fmn3wo`, dans le commit qui suit ce rapport. Re-vérifié item par item, sans refaire les audits :
+
+- **12.1.4 (CRIT)** : `_parse_document` passe dans `asyncio.to_thread` (`infra/docling_agent_reasoning.py`). Le test `test_parses_the_document_off_the_event_loop` échoue sans la correction et passe avec. L'audit 12 passe à **95** (20 / 21), le global à ≈ **90** (90,4). Il reste 1 CRIT, le freeze.
+- **Textes corrigés** (INFO 02, 06, 09 et 11) :
+  - le docstring de `domain/chunk_serialization.py` et `docs/architecture/coding-standards.md` ne disent plus que le format JSON des chunks est « lu uniquement » dans ce module ; ils nomment les lecteurs dépréciés et `AnalysisResponse.chunksJson` ;
+  - `e2e/CONVENTIONS.md` décrit le périmètre du gate de #382 ;
+  - le CHANGELOG ne contient plus de consigne (libxml2).
+- **Version de docling pour Pillow 13** (MIN 08) : #361 vise docling 2.140.0. Or `docling-slim` 2.140.0 plafonne encore `pillow<13`, et c'est la version 2.142.0 qui passe à `pillow<14` (vérifié sur PyPI). `.trivyignore.yaml` et le CHANGELOG disent maintenant « docling 2.142 ou plus récent ». Il faut recadrer #361.
