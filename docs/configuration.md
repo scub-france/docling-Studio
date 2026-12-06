@@ -122,24 +122,21 @@ These compose settings are for a laptop: OpenSearch runs without security and Ne
 |----------|---------|--------------|
 | `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes **Settings** › **Reasoning** read-only. |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Browser origins allowed to call the API, comma-separated. Only needed when the UI is served from another address. |
-| `API_ALLOWED_HOSTS` | empty | `Host` names `/api` answers, comma-separated. Empty: no check. See [Host check on the API](#host-check-on-the-api). |
+| `API_ALLOWED_HOSTS` | loopback only (`*` when `DEPLOYMENT_MODE=huggingface`) | `Host` names `/api` answers, comma-separated. `*`: no check. See [Host check on the API](#host-check-on-the-api). |
 | `UPLOAD_DIR` | `/app/uploads` in the images, `./uploads` from source | Folder for uploaded PDFs. |
 | `DB_PATH` | `/app/data/docling_studio.db` in the images, `./data/docling_studio.db` from source | SQLite database: documents, analyses, edits, stores and settings saved in the app. |
 | `APP_VERSION` | `dev` | Version shown in the app. The release build sets it. |
 
 ### Host check on the API
 
-`API_ALLOWED_HOSTS` is empty by default, and then `/api` answers whatever `Host` header a request carries. **On a workstation, that leaves `/api` open to DNS rebinding**: a web page you visit can point its own domain name at `127.0.0.1` and then read and change your documents through your browser. CORS does not stop it, because the browser takes those calls as same-origin.
+`/api` checks the `Host` header of every request. **It protects an instance on your own machine against DNS rebinding**: without it, a web page you visit could point its own domain name at `127.0.0.1` and then read and change your documents through your browser. CORS does not stop that, because the browser takes those calls as same-origin.
 
-Set `API_ALLOWED_HOSTS` to turn the check on. A request to `/api/*` whose `Host` is not listed, or is malformed, then gets `421` with `{"detail": "Invalid Host header"}`. For a local install:
+By default only the loopback names are accepted: `localhost`, `127.0.0.1` and `[::1]`. A request to `/api/*` whose `Host` is not accepted, or is malformed, gets `421` with `{"detail": "Invalid Host header"}`.
 
-```
-API_ALLOWED_HOSTS=localhost,127.0.0.1,[::1]
-```
-
-- List host names only, without a port: against DNS rebinding the port does not matter, and the bundled nginx forwards `Host` without it. An entry that is not a bare name (`name:3000`, a URL, `*`) is ignored, and the start-up log names it. To turn the check off, leave the variable empty: a list made only of ignored entries, such as `*`, keeps the check on for loopback alone, unlike `MCP_ALLOWED_HOSTS=*`.
-- `localhost`, `127.0.0.1` and `[::1]` are always accepted once the check is on, so health checks such as `curl http://localhost:8000/api/health` keep working.
-- If people open Studio by a LAN name, an IP address or a domain, list it: `API_ALLOWED_HOSTS=localhost,studio.lan`. Behind your own proxy, list the name the proxy forwards in `Host`.
+- **If people open Studio by a LAN name, an IP address or a domain, list it**: `API_ALLOWED_HOSTS=studio.lan,192.168.1.20`. Behind your own proxy, list the name the proxy forwards in `Host`. Loopback stays accepted, so health checks such as `curl http://localhost:8000/api/health` keep working. A health check that calls `/api/health` by another name, such as a container IP, needs that name listed too.
+- List host names only, without a port: against DNS rebinding the port does not matter, and the bundled nginx forwards `Host` without it. An entry that is not a bare name (`name:3000`, a URL, `*.example.com`) is ignored, and the start-up log names it.
+- `API_ALLOWED_HOSTS=*` turns the check off. It is the default on a Hugging Face Space (`DEPLOYMENT_MODE=huggingface`), which is reached by its own domain through Hugging Face's proxy. An empty value counts as unset: the default applies.
+- `docker-compose.dev.yml` adds `document-parser`, the name the Vite dev server's proxy sends.
 - Only `/api/*` is checked. `/mcp` has its own list; the web app itself is static.
 - At start-up, the backend logs one line saying whether the check is on and for which hosts.
 

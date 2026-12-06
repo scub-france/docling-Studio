@@ -63,9 +63,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Security
 
-- **Optional `Host` check on `/api`**: new `API_ALLOWED_HOSTS`. When set, a request to `/api/*` whose `Host` header names a host that is not listed, or is malformed, answers 421 with `{"detail": "Invalid Host header"}`; loopback names are always accepted. Entries are host names, without a port: an entry that is not a bare name is ignored and named in the start-up log. It protects an instance running on your own machine against DNS rebinding from a web page. Unset, the default, changes nothing: on a workstation, set it to `localhost,127.0.0.1,[::1]`. See [docs/configuration.md](docs/configuration.md#host-check-on-the-api).
+- **`Host` check on `/api`** (#380): new `API_ALLOWED_HOSTS`, on by default with the loopback names (`localhost`, `127.0.0.1`, `[::1]`). A request to `/api/*` whose `Host` header names another host, or is malformed, answers 421 with `{"detail": "Invalid Host header"}`. It protects an instance running on your own machine against DNS rebinding from a web page. Entries are host names, without a port: an entry that is not a bare name is ignored and named in the start-up log. `*` turns the check off; it is the default when `DEPLOYMENT_MODE=huggingface`. See [docs/configuration.md](docs/configuration.md#host-check-on-the-api).
 - **Store passwords stay with their server**: a stored password was sent to the new address when only a store's connection address, or its kind, changed. See the 422 under Changed.
 - **Frontend packages**: Vue, DOMPurify and the build and test tools are updated. `npm audit` goes from 1 critical and 10 high advisories to none; 7 moderate ones remain, all in development tools.
+
+### BREAKING CHANGES
+
+- **`/api` answers only the loopback names by default** (#380): an instance opened by a LAN name, an IP address or a domain, or reached through a proxy that forwards another `Host`, gets 421 on every API call until that name is listed: `API_ALLOWED_HOSTS=studio.lan`. The same goes for a health check that calls `/api/health` by a container IP. `API_ALLOWED_HOSTS=*` restores the 0.7.3 behaviour. A Hugging Face Space (`DEPLOYMENT_MODE=huggingface`) keeps working unchanged. See [docs/configuration.md](docs/configuration.md#host-check-on-the-api).
 
 ## [0.7.3] - 2026-11-02
 
