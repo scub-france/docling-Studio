@@ -25,8 +25,9 @@ Feature: UI — Parse view Properties panel (#265)
     Then status 200
     And match response.status == 'COMPLETED'
 
-    # Parse view is the default mode.
-    * driver uiBaseUrl + '/docs/' + docId
+    # The Parse view is on the analysis page: /docs/:id shows the document
+    # viewer, without the tree or the Properties panel, since #352.
+    * driver uiBaseUrl + '/analyses/' + analysisId
     * waitFor('[data-e2e=parse-tab]')
     * waitFor('[data-e2e=element-properties]')
 
@@ -34,9 +35,11 @@ Feature: UI — Parse view Properties panel (#265)
     * waitFor('[data-e2e=element-properties-empty]')
 
     # Click the first tree node — Properties should populate, empty
-    # state should disappear.
-    * click('[data-e2e=tree-rail] .tree-node-row')
-    * retry().until(!exists('[data-e2e=element-properties-empty]'))
+    # state should disappear. waitUntil(js), not retry().until(...): see
+    # e2e/CONVENTIONS.md.
+    * waitFor('[data-e2e=tree-node-row]')
+    * click('[data-e2e=tree-node-row]')
+    * waitUntil("!document.querySelector('[data-e2e=element-properties-empty]')")
     * waitFor('[data-e2e=properties-extracted-text]')
 
     * call read('classpath:common/helpers/cleanup-by-name.feature') { filename: 'small.pdf' }
