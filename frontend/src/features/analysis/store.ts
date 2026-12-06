@@ -1,6 +1,14 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { Analysis, Chunk, ChunkingOptions, Page, PipelineOptions } from '../../shared/types'
+import type {
+  Analysis,
+  AnalysisSummary,
+  Chunk,
+  ChunkingOptions,
+  Page,
+  PipelineOptions,
+} from '../../shared/types'
+import { parseAnalysisPages } from '../../shared/analysisPages'
 import * as api from './api'
 import { hasActive, mergeSummaries } from './batch'
 
@@ -20,7 +28,7 @@ export interface BatchLaunch {
 }
 
 export const useAnalysisStore = defineStore('analysis', () => {
-  const analyses = ref<Analysis[]>([])
+  const analyses = ref<AnalysisSummary[]>([])
   const currentAnalysis = ref<Analysis | null>(null)
   const running = ref(false)
   const lastOutcome = ref<AnalysisOutcome | null>(null)
@@ -33,14 +41,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
   const following = ref<ReturnType<typeof setInterval> | null>(null)
   const FOLLOW_INTERVAL = 3000
 
-  const currentPages = computed<Page[]>(() => {
-    if (!currentAnalysis.value?.pagesJson) return []
-    try {
-      return JSON.parse(currentAnalysis.value.pagesJson) as Page[]
-    } catch {
-      return []
-    }
-  })
+  const currentPages = computed<Page[]>(() => parseAnalysisPages(currentAnalysis.value))
 
   function clearError(): void {
     error.value = null
@@ -51,7 +52,7 @@ export const useAnalysisStore = defineStore('analysis', () => {
     loading.value = true
     try {
       error.value = null
-      analyses.value = await api.fetchAnalyses()
+      analyses.value = await api.fetchAnalysisSummaries()
     } catch (e) {
       error.value = (e as Error).message || 'Failed to load analyses'
       console.error('Failed to load analyses', e)
@@ -97,6 +98,23 @@ export const useAnalysisStore = defineStore('analysis', () => {
     lastOutcome.value = outcome
   }
 
+  function applyPolledAnalysis(updated: Analysis, id: string, documentId: string): void {
+    currentAnalysis.value = updated
+    const idx = analyses.value.findIndex((a) => a.id === id)
+    if (idx !== -1) analyses.value[idx] = updated
+    if (updated.status === 'COMPLETED') {
+      finishRun({ kind: 'completed', documentId, analysisId: id })
+    } else if (updated.status === 'FAILED') {
+      finishRun({ kind: 'failed', documentId, error: updated.errorMessage })
+    }
+  }
+
+  function abandonPolling(e: unknown, documentId: string): void {
+    error.value = (e as Error).message || 'Polling error'
+    console.error('Polling abandoned after retries', e)
+    finishRun({ kind: 'failed', documentId, error: error.value })
+  }
+
   function startPolling(id: string, documentId: string): void {
     stopPolling()
     let consecutiveErrors = 0
@@ -104,22 +122,11 @@ export const useAnalysisStore = defineStore('analysis', () => {
       try {
         const updated = await api.fetchAnalysis(id)
         consecutiveErrors = 0
-        currentAnalysis.value = updated
-        const idx = analyses.value.findIndex((a) => a.id === id)
-        if (idx !== -1) analyses.value[idx] = updated
-        if (updated.status === 'COMPLETED') {
-          finishRun({ kind: 'completed', documentId, analysisId: id })
-        } else if (updated.status === 'FAILED') {
-          finishRun({ kind: 'failed', documentId, error: updated.errorMessage })
-        }
+        applyPolledAnalysis(updated, id, documentId)
       } catch (e) {
         consecutiveErrors++
         console.warn(`Polling error (${consecutiveErrors}/${MAX_POLL_RETRIES})`, e)
-        if (consecutiveErrors >= MAX_POLL_RETRIES) {
-          error.value = (e as Error).message || 'Polling error'
-          console.error('Polling abandoned after retries', e)
-          finishRun({ kind: 'failed', documentId, error: error.value })
-        }
+        if (consecutiveErrors >= MAX_POLL_RETRIES) abandonPolling(e, documentId)
       }
     }, 2000)
     pollingTimeout.value = setTimeout(() => {

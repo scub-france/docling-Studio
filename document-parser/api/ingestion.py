@@ -13,6 +13,8 @@ from api.schemas import (
     SearchResponse,
     SearchResultItem,
 )
+from domain.models import AnalysisStatus
+from domain.value_objects import IngestionSource
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/ingestion", tags=["ingestion"])
@@ -32,17 +34,16 @@ async def ingest_analysis(
     job = await analysis.find_by_id(analysis_id)
     if not job:
         raise HTTPException(status_code=404, detail="Analysis not found")
-    if job.status.value != "COMPLETED":
+    if job.status != AnalysisStatus.COMPLETED:
         raise HTTPException(status_code=400, detail="Analysis is not completed")
     if not job.chunks_json:
         raise HTTPException(status_code=400, detail="Analysis has no chunks — run chunking first")
 
     try:
-        result = await ingestion.ingest(
-            doc_id=job.document_id,
-            filename=job.document_filename or "unknown",
-            chunks_json=job.chunks_json,
+        source = IngestionSource(
+            doc_id=job.document_id, filename=job.document_filename or "unknown"
         )
+        result = await ingestion.ingest(source, job.chunks_json)
     except Exception as e:
         logger.exception("Ingestion failed for analysis %s", analysis_id)
         raise HTTPException(status_code=500, detail=f"Ingestion failed: {e}") from e

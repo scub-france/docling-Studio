@@ -37,13 +37,7 @@
       <div v-else class="doc-items">
         <div v-for="doc in filteredDocs" :key="doc.id" class="doc-row">
           <div class="doc-row-info">
-            <svg class="doc-row-icon" viewBox="0 0 20 20" fill="currentColor">
-              <path
-                fill-rule="evenodd"
-                d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z"
-                clip-rule="evenodd"
-              />
-            </svg>
+            <DocumentIcon class="doc-row-icon" />
             <div class="doc-row-meta">
               <span class="doc-row-name">{{ doc.filename }}</span>
               <span class="doc-row-detail">
@@ -97,22 +91,10 @@
               :title="t('ingestion.deleteIndex')"
               @click="confirmRemoveFromIndex(doc.id)"
             >
-              <svg viewBox="0 0 20 20" fill="currentColor">
-                <path
-                  fill-rule="evenodd"
-                  d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM6.293 6.707a1 1 0 010-1.414l3-3a1 1 0 011.414 0l3 3a1 1 0 01-1.414 1.414L11 5.414V13a1 1 0 11-2 0V5.414L7.707 6.707a1 1 0 01-1.414 0z"
-                  clip-rule="evenodd"
-                />
-              </svg>
+              <UploadIcon />
             </button>
             <button class="action-btn delete" @click="handleDelete(doc.id)">
-              <svg viewBox="0 0 20 20" fill="currentColor">
-                <path
-                  fill-rule="evenodd"
-                  d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z"
-                  clip-rule="evenodd"
-                />
-              </svg>
+              <TrashIcon />
             </button>
           </div>
         </div>
@@ -131,6 +113,7 @@ import { AnalysisImportButton, useAnalysisStore } from '../features/analysis'
 import { useI18n } from '../shared/i18n'
 import { formatSize } from '../shared/format'
 import type { Document } from '../shared/types'
+import { DocumentIcon, TrashIcon, UploadIcon } from '@/shared/ui/icons'
 
 const docStore = useDocumentStore()
 const featureStore = useFeatureFlagStore()
@@ -289,7 +272,7 @@ onMounted(() => {
 .filter-btn.active,
 .sort-btn.active {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
 }
 
 .page-content {
@@ -384,12 +367,12 @@ onMounted(() => {
 }
 
 .status-badge.indexed {
-  background: rgba(34, 197, 94, 0.15);
+  background: color-mix(in srgb, var(--success) 15%, transparent);
   color: var(--success);
 }
 
 .status-badge.not-indexed {
-  background: rgba(156, 163, 175, 0.15);
+  background: color-mix(in srgb, var(--text-muted) 15%, transparent);
   color: var(--text-muted);
 }
 
@@ -416,17 +399,17 @@ onMounted(() => {
 
 .action-btn:hover {
   color: var(--accent);
-  background: rgba(249, 115, 22, 0.1);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
 .action-btn.delete:hover {
   color: var(--error);
-  background: rgba(239, 68, 68, 0.1);
+  background: color-mix(in srgb, var(--error) 10%, transparent);
 }
 
 .action-btn.unindex:hover {
-  color: var(--warning, #f59e0b);
-  background: rgba(245, 158, 11, 0.1);
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
 }
 
 .action-btn svg {

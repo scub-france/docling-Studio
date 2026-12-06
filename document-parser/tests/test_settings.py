@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from infra.settings import Settings
 
 
@@ -21,7 +23,7 @@ class TestSettingsDefaults:
         assert s.max_paste_image_size_mb == 10
         assert s.paste_allowed_image_types == ["image/png", "image/jpeg", "image/webp"]
         assert s.batch_page_size == 0
-        assert s.opensearch_default_limit == 1000
+        assert s.analysis_editor_enabled is True
         assert s.upload_dir == "./uploads"
         assert s.db_path == "./data/docling_studio.db"
         assert "http://localhost:3000" in s.cors_origins
@@ -118,12 +120,6 @@ class TestSettingsValidation:
         with pytest.raises(ValueError, match="lock_timeout must be > 0"):
             Settings(lock_timeout=0)
 
-    def test_zero_opensearch_default_limit_rejected(self):
-        import pytest
-
-        with pytest.raises(ValueError, match="opensearch_default_limit must be >= 1"):
-            Settings(opensearch_default_limit=0)
-
     def test_invalid_table_mode_rejected(self):
         import pytest
 
@@ -163,6 +159,10 @@ class TestReasoningMaxIterations:
     def test_from_env(self, monkeypatch):
         monkeypatch.setenv("REASONING_MAX_ITERATIONS", "9")
         assert Settings.from_env().reasoning_max_iterations == 9
+
+    def test_analysis_editor_can_be_disabled_from_env(self, monkeypatch):
+        monkeypatch.setenv("ANALYSIS_EDITOR_ENABLED", "false")
+        assert Settings.from_env().analysis_editor_enabled is False
 
     def test_an_empty_mcp_allowed_hosts_keeps_the_localhost_default(self, monkeypatch):
         monkeypatch.setenv("MCP_ALLOWED_HOSTS", "")
@@ -262,10 +262,10 @@ class TestSettingsFromEnv:
         monkeypatch.setenv("MAX_PAGE_COUNT", "20")
         monkeypatch.setenv("MAX_FILE_SIZE_MB", "100")
         monkeypatch.setenv("BATCH_PAGE_SIZE", "15")
-        monkeypatch.setenv("OPENSEARCH_DEFAULT_LIMIT", "500")
         monkeypatch.setenv("UPLOAD_DIR", "/data/uploads")
         monkeypatch.setenv("DB_PATH", "/data/test.db")
         monkeypatch.setenv("CORS_ORIGINS", "http://a.com, http://b.com")
+        monkeypatch.setenv("ANALYSIS_EDITOR_ENABLED", "false")
 
         s = Settings.from_env()
 
@@ -280,10 +280,10 @@ class TestSettingsFromEnv:
         assert s.max_page_count == 20
         assert s.max_file_size_mb == 100
         assert s.batch_page_size == 15
-        assert s.opensearch_default_limit == 500
         assert s.upload_dir == "/data/uploads"
         assert s.db_path == "/data/test.db"
         assert s.cors_origins == ["http://a.com", "http://b.com"]
+        assert s.analysis_editor_enabled is False
 
     def test_defaults_when_env_empty(self, monkeypatch):
         """When no env vars set, from_env returns sensible defaults."""
@@ -298,6 +298,7 @@ class TestSettingsFromEnv:
             "UPLOAD_DIR",
             "DB_PATH",
             "CORS_ORIGINS",
+            "ANALYSIS_EDITOR_ENABLED",
         ):
             monkeypatch.delenv(key, raising=False)
 
@@ -307,6 +308,32 @@ class TestSettingsFromEnv:
         assert s.conversion_engine == "local"
         assert s.conversion_timeout == 900
         assert s.max_page_count == 0
+
+    def test_an_empty_environment_gives_the_dataclass_defaults(self, monkeypatch):
+        """Each default is declared once, on the field (audit 5.3)."""
+        monkeypatch.setattr(os, "environ", {})
+        assert Settings.from_env() == Settings()
+
+    def test_the_space_turns_mcp_off_by_default(self, monkeypatch):
+        monkeypatch.setattr(os, "environ", {"DEPLOYMENT_MODE": "huggingface"})
+        assert Settings.from_env().mcp_enabled is False
+
+    def test_default_embedder_from_env(self, monkeypatch):
+        monkeypatch.setenv("DEFAULT_EMBEDDER", "e5-large")
+        assert Settings.from_env().default_embedder == "e5-large"
+
+    def test_default_embedder_defaults_to_bge_m3(self, monkeypatch):
+        monkeypatch.delenv("DEFAULT_EMBEDDER", raising=False)
+        assert Settings.from_env().default_embedder == "bge-m3"
+
+    def test_store_secret_key_is_read_when_asked(self, monkeypatch):
+        """The Fernet box reads the key at call time, not from the snapshot."""
+        from infra.settings import read_store_secret_key
+
+        monkeypatch.setenv("STORE_SECRET_KEY", "first")
+        assert read_store_secret_key() == "first"
+        monkeypatch.setenv("STORE_SECRET_KEY", "second")
+        assert read_store_secret_key() == "second"
 
     def test_cors_origins_split(self, monkeypatch):
         monkeypatch.setenv("CORS_ORIGINS", "http://a.com,http://b.com,http://c.com")

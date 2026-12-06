@@ -20,10 +20,40 @@
           >
             {{ t('analyses.openDocument') }}
           </RouterLink>
-          <DownloadDropdown :doc-id="analysis.documentId" :analysis-id="analysis.id" />
+          <button
+            class="analysis-editor-toggle"
+            v-if="!editMode && editorEnabled"
+            type="button"
+            data-e2e="analysis-edit-toggle"
+            :disabled="!analysis.hasDocumentJson"
+            @click="editMode = true"
+          >
+            {{ t('workspace.editAnalysis') }}
+          </button>
+          <button
+            class="analysis-editor-toggle"
+            v-else-if="editMode && editorEnabled"
+            type="button"
+            data-e2e="analysis-inspect-toggle"
+            @click="closeEditor"
+          >
+            {{ t('workspace.inspectAnalysis') }}
+          </button>
+          <DownloadDropdown
+            :doc-id="analysis.documentId"
+            :analysis-id="analysis.id"
+            :edited="editMode && editorEnabled"
+          />
         </div>
       </header>
+      <AnalysisEditor
+        v-if="editMode && editorEnabled"
+        :document-id="analysis.documentId"
+        :analysis-id="analysis.id"
+        :preview-pages="previewPages"
+      />
       <DocParseTab
+        v-else
         :doc-id="analysis.documentId"
         :analysis="analysis"
         :focus-ref="focusRef"
@@ -34,20 +64,37 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { fetchAnalysis } from '../features/analysis/api'
-import type { Analysis } from '../shared/types'
+import { fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis'
+import { fetchDocumentPages } from '../features/document'
+import type { Analysis, AnalysisSummary, Page } from '../shared/types'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import DocParseTab from './DocParseTab.vue'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
+import {
+  AnalysisEditor,
+  parseAnalysisPages,
+  useAnalysisEditorStore,
+} from '../features/analysis-editor'
+import { useFeatureFlagStore } from '../features/feature-flags/store'
 
 const props = defineProps<{ id: string; focusRef?: string; page?: number }>()
 const { t } = useI18n()
 const analysis = ref<Analysis | null>(null)
 const loading = ref(true)
 const error = ref(false)
+const editMode = ref(false)
+const editorStore = useAnalysisEditorStore()
+const featureFlags = useFeatureFlagStore()
+const editorEnabled = computed(() => featureFlags.isEnabled('analysisEditor'))
+const previewPages = computed<Page[]>(() => parseAnalysisPages(analysis.value))
+
+function closeEditor(): void {
+  if (editorStore.hasUnsavedChanges && !window.confirm(t('analysisEditor.leaveConfirm'))) return
+  editMode.value = false
+}
 
 function formatDate(value: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
@@ -55,14 +102,57 @@ function formatDate(value: string): string {
   )
 }
 
-onMounted(async () => {
-  try {
-    analysis.value = await fetchAnalysis(props.id)
-  } catch {
-    error.value = true
-  } finally {
-    loading.value = false
+/** Frame-only analysis built from the light summary and page sizes, shown
+ * while the full payload is still downloading. */
+function buildAnalysisFrame(summary: AnalysisSummary, pages: Page[]): Analysis {
+  return {
+    ...summary,
+    contentMarkdown: null,
+    contentHtml: null,
+    pagesJson: JSON.stringify(pages),
+    chunksJson: null,
+    // Keeps editing disabled until the full analysis arrives.
+    hasDocumentJson: false,
   }
+}
+
+/** The frame, or null when the summary or page manifest is unavailable:
+ * the full analysis request still opens the page in that case. */
+async function loadAnalysisFrame(id: string): Promise<Analysis | null> {
+  try {
+    const summary = (await fetchAnalysisSummaries()).find((item) => item.id === id)
+    if (!summary) return null
+    return buildAnalysisFrame(summary, await fetchDocumentPages(summary.documentId))
+  } catch {
+    return null
+  }
+}
+
+async function loadFullAnalysis(id: string): Promise<Analysis | null> {
+  try {
+    return await fetchAnalysis(id)
+  } catch {
+    return null
+  }
+}
+
+async function showFrame(id: string): Promise<void> {
+  analysis.value = await loadAnalysisFrame(id)
+  if (!analysis.value) return
+  loading.value = false
+  await nextTick()
+}
+
+onMounted(async () => {
+  await showFrame(props.id)
+  // A failed full request must not leave the frame posing as a saved analysis.
+  analysis.value = await loadFullAnalysis(props.id)
+  error.value = analysis.value === null
+  loading.value = false
+})
+
+watch(editorEnabled, (enabled) => {
+  if (!enabled) editMode.value = false
 })
 </script>
 
@@ -126,6 +216,26 @@ h1 {
 .open-document-link:hover {
   color: var(--accent);
   border-color: var(--accent);
+}
+.analysis-editor-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  font-size: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all var(--transition);
+}
+.analysis-editor-toggle:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.analysis-editor-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 .analysis-detail :deep(.parse-tab) {
   min-height: 0;

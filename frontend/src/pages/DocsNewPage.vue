@@ -48,15 +48,9 @@
         :class="`upload-item--${item.status}`"
         data-e2e="upload-item"
       >
-        <svg class="upload-item-icon" viewBox="0 0 20 20" fill="currentColor">
-          <path
-            fill-rule="evenodd"
-            d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z"
-            clip-rule="evenodd"
-          />
-        </svg>
+        <DocumentIcon class="upload-item-icon" />
         <span class="upload-item-name" :title="item.file.name">{{ item.file.name }}</span>
-        <span class="upload-item-status">{{ statusLabel(item.status) }}</span>
+        <span class="upload-item-status">{{ getStatusLabel(item.status) }}</span>
         <span v-if="item.status === 'uploading'" class="upload-spinner" />
         <RouterLink
           v-if="item.status === 'done' && item.docId"
@@ -87,6 +81,7 @@ import { uploadDocument } from '../features/document/api'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import { appMaxFileSizeMb } from '../shared/appConfig'
+import { DocumentIcon } from '@/shared/ui/icons'
 
 type UploadStatus = 'queued' | 'uploading' | 'done' | 'failed'
 
@@ -110,7 +105,7 @@ const allDone = computed(
     uploads.value.every((u) => u.status === 'done' || u.status === 'failed'),
 )
 
-function statusLabel(status: UploadStatus): string {
+function getStatusLabel(status: UploadStatus): string {
   return t(`docsNew.${status}`)
 }
 
@@ -323,12 +318,6 @@ async function uploadOne(item: UploadItem): Promise<void> {
   flex-shrink: 0;
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .upload-item-link {
   font-size: 12px;
   color: var(--accent);
@@ -376,7 +365,7 @@ async function uploadOne(item: UploadItem): Promise<void> {
   padding: 7px 16px;
   font-size: 13px;
   font-weight: 500;
-  color: white;
+  color: var(--on-accent);
   background: var(--accent);
   border: none;
   border-radius: var(--radius-sm);

@@ -12,7 +12,15 @@ import pytest
 from domain.models import AnalysisJob, AnalysisStatus, Document
 from domain.services import extract_html_body, merge_results
 from domain.value_objects import ConversionResult, PageDetail
-from services.analysis_service import AnalysisConfig, AnalysisService, _count_pdf_pages
+from infra.pdf_inspector import PdfiumInspector
+from services.analysis_service import (
+    AnalysisConfig,
+    AnalysisRun,
+    AnalysisService,
+    ImportDocumentNotFoundError,
+    InvalidDoclingDocumentError,
+    PageBatching,
+)
 
 
 def _make_service(**kwargs) -> AnalysisService:
@@ -42,7 +50,7 @@ class TestOnTaskDone:
         await asyncio.sleep(0)
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, job_id=job_id)
+            service._on_task_done(task, analysis_id=job_id)
             await asyncio.sleep(0)
 
         mock_mark.assert_called_once_with(job_id, "unexpected failure")
@@ -60,7 +68,7 @@ class TestOnTaskDone:
         await asyncio.sleep(0)
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, job_id=job_id)
+            service._on_task_done(task, analysis_id=job_id)
             await asyncio.sleep(0)
 
         mock_mark.assert_called_once_with(
@@ -84,7 +92,7 @@ class TestOnTaskDone:
             await task
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, job_id=job_id)
+            service._on_task_done(task, analysis_id=job_id)
             await asyncio.sleep(0)
 
         mock_mark.assert_called_once_with(job_id, "Task was cancelled")
@@ -102,7 +110,7 @@ class TestOnTaskDone:
         await task
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, job_id=job_id)
+            service._on_task_done(task, analysis_id=job_id)
             await asyncio.sleep(0)
 
         mock_mark.assert_not_called()
@@ -153,7 +161,7 @@ class TestAnalysisServiceCancellation:
 
         task = asyncio.create_task(instant())
         service._running_tasks["j1"] = task
-        task.add_done_callback(functools.partial(service._on_task_done, job_id="j1"))
+        task.add_done_callback(functools.partial(service._on_task_done, analysis_id="j1"))
         await asyncio.gather(task)
 
         assert "j1" not in service._running_tasks
@@ -173,6 +181,7 @@ class TestDoclingDocumentImport:
         analysis_repo.insert = AsyncMock(side_effect=insert)
         analysis_repo.find_by_id = AsyncMock(side_effect=lambda job_id: stored.get(job_id))
         analysis_repo.update_status = AsyncMock()
+        analysis_repo.complete_and_select = AsyncMock()
         document_repo = MagicMock()
         document_repo.find_by_id = AsyncMock(return_value=Document(id="d1", filename="source.pdf"))
         document_repo.update_page_count = AsyncMock()
@@ -216,9 +225,25 @@ class TestDoclingDocumentImport:
             docling_importer=importer,
         )
 
-        with pytest.raises(ValueError, match="Invalid Docling document"):
+        with pytest.raises(InvalidDoclingDocumentError, match="Invalid Docling document"):
             await service.import_docling_document("d1", {})
 
+        analysis_repo.insert.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_import_rejects_a_missing_document(self):
+        analysis_repo = MagicMock()
+        analysis_repo.insert = AsyncMock()
+        document_repo = MagicMock()
+        document_repo.find_by_id = AsyncMock(return_value=None)
+        service = _make_service(
+            analysis_repo=analysis_repo, document_repo=document_repo, docling_importer=MagicMock()
+        )
+
+        with pytest.raises(ImportDocumentNotFoundError, match=r"^Document not found: d1$") as exc:
+            await service.import_docling_document("d1", {})
+
+        assert exc.value.http_status == 404
         analysis_repo.insert.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -240,7 +265,7 @@ class TestDoclingDocumentImport:
         importer.deserialize.side_effect = deserialize
         service = _make_service(document_repo=document_repo, docling_importer=importer)
 
-        with pytest.raises(ValueError, match="stop here"):
+        with pytest.raises(InvalidDoclingDocumentError, match="stop here"):
             await service.import_docling_document("d1", {})
 
         assert loop_seen_by_importer == [False]
@@ -250,7 +275,7 @@ class TestAnalysisServiceConcurrency:
     """Verify that the semaphore limits concurrent analysis jobs."""
 
     def test_semaphore_initialized_with_max_concurrent(self):
-        service = _make_service(max_concurrent=5)
+        service = _make_service(config=AnalysisConfig(max_concurrent=5))
         assert service._semaphore._value == 5
 
     def test_default_max_concurrent(self):
@@ -263,7 +288,7 @@ class TestAnalysisServiceConcurrency:
         call_order: list[str] = []
         blocker = asyncio.Event()
 
-        service = _make_service(max_concurrent=1)
+        service = _make_service(config=AnalysisConfig(max_concurrent=1))
 
         async def fake_inner(self, *args, **kwargs):
             call_order.append("start")
@@ -271,8 +296,8 @@ class TestAnalysisServiceConcurrency:
             call_order.append("end")
 
         with patch.object(AnalysisService, "_run_analysis_inner", fake_inner):
-            t1 = asyncio.create_task(service._run_analysis("j1", "/f", "f.pdf"))
-            t2 = asyncio.create_task(service._run_analysis("j2", "/f", "f.pdf"))
+            t1 = asyncio.create_task(service._run_analysis(AnalysisRun("j1", "/f", "f.pdf")))
+            t2 = asyncio.create_task(service._run_analysis(AnalysisRun("j2", "/f", "f.pdf")))
             await asyncio.sleep(0.05)
 
             # With max_concurrent=1, only one task should have started
@@ -292,7 +317,13 @@ class TestAnalysisServiceConcurrency:
 
 
 class TestCountPdfPages:
-    def test_valid_pdf(self, tmp_path):
+    """Page count for batching, through the real `PdfInspector` adapter."""
+
+    @staticmethod
+    async def _count(path: str) -> int:
+        return await _make_service(pdf_inspector=PdfiumInspector())._count_pages(path)
+
+    async def test_valid_pdf(self, tmp_path):
         """A real (minimal) PDF should return its page count."""
         import pypdfium2 as pdfium
 
@@ -302,23 +333,23 @@ class TestCountPdfPages:
         pdf.save(str(path))
         pdf.close()
 
-        assert _count_pdf_pages(str(path)) == 1
+        assert await self._count(str(path)) == 1
 
-    def test_non_pdf_file(self, tmp_path):
+    async def test_non_pdf_file(self, tmp_path):
         """A non-PDF file should return 0."""
         path = tmp_path / "test.docx"
         path.write_bytes(b"PK\x03\x04 not a pdf")
-        assert _count_pdf_pages(str(path)) == 0
+        assert await self._count(str(path)) == 0
 
-    def test_nonexistent_file(self):
+    async def test_nonexistent_file(self):
         """A nonexistent file should return 0."""
-        assert _count_pdf_pages("/no/such/file.pdf") == 0
+        assert await self._count("/no/such/file.pdf") == 0
 
-    def test_empty_file(self, tmp_path):
+    async def test_empty_file(self, tmp_path):
         """An empty file should return 0."""
         path = tmp_path / "empty.pdf"
         path.write_bytes(b"")
-        assert _count_pdf_pages(str(path)) == 0
+        assert await self._count(str(path)) == 0
 
 
 class TestExtractHtmlBody:
@@ -404,7 +435,7 @@ class TestBatchedConversion:
         """When batch_page_size is set and document exceeds it, the converter
         merges the batch results, in page order (#344)."""
         converter = AsyncMock()
-        converter.merge_batches.side_effect = merge_results
+        converter.merge_batches = AsyncMock(side_effect=merge_results)
 
         # Simulate 2 batches: pages 1-5 and 6-8
         converter.convert.side_effect = [
@@ -429,15 +460,15 @@ class TestBatchedConversion:
         service = _make_service(
             converter=converter,
             analysis_repo=mock_analysis_repo,
-            conversion_timeout=60,
+            config=AnalysisConfig(conversion_timeout=60),
         )
 
         result = await service._run_batched_conversion(
+            converter,
             "job-1",
             "/fake.pdf",
             MagicMock(),
-            total_pages=8,
-            batch_size=5,
+            PageBatching(total_pages=8, batch_size=5),
         )
 
         assert result is not None
@@ -453,6 +484,33 @@ class TestBatchedConversion:
         call2_kwargs = converter.convert.call_args_list[1].kwargs
         assert call1_kwargs["page_range"] == (1, 5)
         assert call2_kwargs["page_range"] == (6, 8)
+
+    @pytest.mark.asyncio
+    async def test_a_converter_that_cannot_merge_converts_in_one_call(self):
+        """Only a `PageBatchMerger` is sliced into page batches (#344)."""
+
+        class OneCallConverter:
+            def __init__(self) -> None:
+                self.calls: list[dict] = []
+
+            async def convert(self, file_path, options, *, page_range=None):
+                self.calls.append({"page_range": page_range})
+                return ConversionResult(
+                    page_count=8, content_markdown="# All", content_html="", pages=[]
+                )
+
+        converter = OneCallConverter()
+        service = _make_service(
+            converter=converter,
+            config=AnalysisConfig(batch_page_size=5, conversion_timeout=60),
+        )
+        service._count_pages = AsyncMock(return_value=8)
+
+        result = await service._run_conversion("job-1", "/fake.pdf", MagicMock())
+
+        assert result is not None
+        assert result.content_markdown == "# All"
+        assert converter.calls == [{"page_range": None}]
 
     @pytest.mark.asyncio
     async def test_batch_failure_raises_with_enriched_message(self):
@@ -475,16 +533,16 @@ class TestBatchedConversion:
         service = _make_service(
             converter=converter,
             analysis_repo=mock_analysis_repo,
-            conversion_timeout=60,
+            config=AnalysisConfig(conversion_timeout=60),
         )
 
         with pytest.raises(RuntimeError, match=r"Batch 2/2 \(pages 6-8\) failed: OOM"):
             await service._run_batched_conversion(
+                converter,
                 "job-fail",
                 "/fake.pdf",
                 MagicMock(),
-                total_pages=8,
-                batch_size=5,
+                PageBatching(total_pages=8, batch_size=5),
             )
 
     @pytest.mark.asyncio
@@ -499,7 +557,7 @@ class TestBatchedConversion:
         from domain.models import AnalysisJob, AnalysisStatus
 
         converter = AsyncMock()
-        converter.merge_batches.side_effect = merge_results
+        converter.merge_batches = AsyncMock(side_effect=merge_results)
         converter.convert.side_effect = [
             ConversionResult(
                 page_count=5,
@@ -543,32 +601,39 @@ class TestBatchedConversion:
         async def capture_update_status(job):
             saved_jobs.append(job)
 
+        async def capture_completion(job):
+            assert job.status == AnalysisStatus.COMPLETED
+            saved_jobs.append(job)
+
         mock_analysis_repo = MagicMock()
         mock_analysis_repo.find_by_id = AsyncMock(
             side_effect=[initial_job, batch_check_job, batch_check_job, refreshed_job]
         )
         mock_analysis_repo.update_status = AsyncMock(side_effect=capture_update_status)
+        mock_analysis_repo.complete_and_select = AsyncMock(side_effect=capture_completion)
         mock_analysis_repo.update_progress = AsyncMock()
 
         mock_document_repo = MagicMock()
         mock_document_repo.update_page_count = AsyncMock()
 
-        config = AnalysisConfig(default_table_mode="accurate", batch_page_size=5)
+        config = AnalysisConfig(
+            default_table_mode="accurate", batch_page_size=5, conversion_timeout=60
+        )
 
         service = AnalysisService(
             converter=converter,
             analysis_repo=mock_analysis_repo,
             document_repo=mock_document_repo,
-            conversion_timeout=60,
             config=config,
+            pdf_inspector=MagicMock(count_pages=MagicMock(return_value=8)),
         )
 
-        with patch("services.analysis_service._count_pdf_pages", return_value=8):
-            await service._run_analysis_inner("job-progress", "/fake.pdf", "fake.pdf")
+        await service._run_analysis_inner(AnalysisRun("job-progress", "/fake.pdf", "fake.pdf"))
 
-        # The last update_status call is the COMPLETED one
+        # The last write is the COMPLETED one, which also selects the analysis
         completed_job = saved_jobs[-1]
         assert completed_job.status == AnalysisStatus.COMPLETED
+        mock_analysis_repo.complete_and_select.assert_awaited_once()
         assert completed_job.progress_current == 8, (
             "progress_current must be preserved (was the bug: got None)"
         )
@@ -595,15 +660,15 @@ class TestBatchedConversion:
         service = _make_service(
             converter=converter,
             analysis_repo=mock_analysis_repo,
-            conversion_timeout=60,
+            config=AnalysisConfig(conversion_timeout=60),
         )
 
         result = await service._run_batched_conversion(
+            converter,
             "job-del",
             "/fake.pdf",
             MagicMock(),
-            total_pages=10,
-            batch_size=5,
+            PageBatching(total_pages=10, batch_size=5),
         )
 
         assert result is None
@@ -758,3 +823,11 @@ class TestFindAllSummaries:
 
         assert await service.find_all_summaries() == ["summary"]
         analysis_repo.find_all_summaries.assert_awaited_once()
+
+    async def test_reads_one_document_s_light_listing(self):
+        analysis_repo = MagicMock()
+        analysis_repo.find_summaries_by_document = AsyncMock(return_value=["summary"])
+        service = _make_service(analysis_repo=analysis_repo)
+
+        assert await service.find_summaries_by_document("doc-1") == ["summary"]
+        analysis_repo.find_summaries_by_document.assert_awaited_once_with("doc-1")

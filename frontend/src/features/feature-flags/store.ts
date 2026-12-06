@@ -1,32 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { apiFetch } from '@/shared/api/http'
+import { fetchHealth, type ConversionEngine, type DeploymentMode, type HealthResponse } from './api'
 import { appMaxFileSizeMb, appMaxPageCount } from '../../shared/appConfig'
-
-type ConversionEngine = 'local' | 'remote'
-type DeploymentMode = 'self-hosted' | 'huggingface'
-
-interface HealthResponse {
-  status: string
-  version?: string
-  engine: ConversionEngine
-  deploymentMode?: DeploymentMode
-  maxPageCount?: number
-  maxFileSizeMb?: number
-  ingestionAvailable?: boolean
-  reasoningAvailable?: boolean
-  // ASK_MODE. Missing on an older backend, which always showed Ask: read as
-  // 'visible'.
-  askMode?: 'hidden' | 'visible'
-  // 0.6.1 — Surface master flags (#257). Optional for backward compat:
-  // studio defaults to false (production target), rag pipeline to true.
-  studioModeEnabled?: boolean
-  ragPipelineEnabled?: boolean
-  // 0.6.0 — RAG-pipeline sub-flags (#210, renamed in #257). Optional so an
-  // older backend image without these fields keeps working: missing → true.
-  inspectModeEnabled?: boolean
-  linkedModeEnabled?: boolean
-}
 
 export type FeatureFlag =
   | 'chunking'
@@ -38,6 +13,7 @@ export type FeatureFlag =
   | 'ragPipeline'
   | 'inspectMode'
   | 'linkedMode'
+  | 'analysisEditor'
 
 interface FeatureFlagDef {
   description: string
@@ -54,6 +30,7 @@ interface FeatureFlagContext {
   ragPipelineEnabled: boolean
   inspectModeEnabled: boolean
   linkedModeEnabled: boolean
+  analysisEditorEnabled: boolean
 }
 
 const featureRegistry: Record<FeatureFlag, FeatureFlagDef> = {
@@ -105,6 +82,10 @@ const featureRegistry: Record<FeatureFlag, FeatureFlagDef> = {
     description: 'Doc workspace Linked mode (preview + aligned chunks panel)',
     isEnabled: (ctx) => ctx.ragPipelineEnabled && ctx.linkedModeEnabled,
   },
+  analysisEditor: {
+    description: 'Editing converted analysis results',
+    isEnabled: (ctx) => ctx.analysisEditorEnabled,
+  },
 }
 
 export const useFeatureFlagStore = defineStore('feature-flags', () => {
@@ -123,6 +104,9 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   // so a backend without these fields behaves like the legacy one.
   const inspectModeEnabled = ref(true)
   const linkedModeEnabled = ref(true)
+  // Fail closed when health is unavailable or comes from an older backend
+  // that does not advertise the editor API.
+  const analysisEditorEnabled = ref(false)
   const appVersion = ref<string>(__APP_VERSION__)
   const loaded = ref(false)
   const error = ref<string | null>(null)
@@ -137,6 +121,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     ragPipelineEnabled: ragPipelineEnabled.value,
     inspectModeEnabled: inspectModeEnabled.value,
     linkedModeEnabled: linkedModeEnabled.value,
+    analysisEditorEnabled: analysisEditorEnabled.value,
   }))
 
   function isEnabled(flag: FeatureFlag): boolean {
@@ -151,30 +136,35 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   // explicit reload can re-fetch.
   let loadPromise: Promise<void> | null = null
 
+  function applyHealth(data: HealthResponse): void {
+    engine.value = data.engine
+    deploymentMode.value = data.deploymentMode ?? 'self-hosted'
+    maxPageCount.value = data.maxPageCount ?? 0
+    maxFileSizeMb.value = data.maxFileSizeMb ?? 0
+    ingestionAvailable.value = data.ingestionAvailable ?? false
+    reasoningAvailable.value = data.reasoningAvailable ?? false
+    askVisible.value = (data.askMode ?? 'visible') === 'visible'
+    // 0.6.1 — surface flags. Backward compat: missing studio → false
+    // (production target), missing rag pipeline → true (legacy behaviour).
+    studioModeEnabled.value = data.studioModeEnabled ?? false
+    ragPipelineEnabled.value = data.ragPipelineEnabled ?? true
+    // Sub-flags: fall back to true so an older backend keeps every mode
+    // visible.
+    inspectModeEnabled.value = data.inspectModeEnabled ?? true
+    linkedModeEnabled.value = data.linkedModeEnabled ?? true
+    analysisEditorEnabled.value = data.analysisEditorEnabled ?? false
+    appMaxFileSizeMb.value = maxFileSizeMb.value
+    appMaxPageCount.value = maxPageCount.value
+    if (data.version) appVersion.value = data.version
+  }
+
   function load(): Promise<void> {
     if (loaded.value) return Promise.resolve()
     if (loadPromise) return loadPromise
     loadPromise = (async () => {
       try {
-        const data = await apiFetch<HealthResponse>('/api/health')
-        engine.value = data.engine
-        deploymentMode.value = data.deploymentMode ?? 'self-hosted'
-        maxPageCount.value = data.maxPageCount ?? 0
-        maxFileSizeMb.value = data.maxFileSizeMb ?? 0
-        ingestionAvailable.value = data.ingestionAvailable ?? false
-        reasoningAvailable.value = data.reasoningAvailable ?? false
-        askVisible.value = (data.askMode ?? 'visible') === 'visible'
-        // 0.6.1 — surface flags. Backward compat: missing studio → false
-        // (production target), missing rag pipeline → true (legacy behaviour).
-        studioModeEnabled.value = data.studioModeEnabled ?? false
-        ragPipelineEnabled.value = data.ragPipelineEnabled ?? true
-        // Sub-flags: fall back to true so an older backend keeps every mode
-        // visible.
-        inspectModeEnabled.value = data.inspectModeEnabled ?? true
-        linkedModeEnabled.value = data.linkedModeEnabled ?? true
-        appMaxFileSizeMb.value = maxFileSizeMb.value
-        appMaxPageCount.value = maxPageCount.value
-        if (data.version) appVersion.value = data.version
+        const data = await fetchHealth()
+        applyHealth(data)
         loaded.value = true
         error.value = null
       } catch (e) {
@@ -211,9 +201,9 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
    *
    * `ingestionAvailable` from `/api/health` is still exposed via the
    * `ingestion` registry entry below — components that drive the
-   * actual push action consult that flag, not `modeFlags()`.
+   * actual push action consult that flag, not `getModeFlags()`.
    */
-  function modeFlags(): { parse: boolean } {
+  function getModeFlags(): { parse: boolean } {
     return {
       parse: inspectModeEnabled.value,
     }
@@ -231,11 +221,12 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     ragPipelineEnabled,
     inspectModeEnabled,
     linkedModeEnabled,
+    analysisEditorEnabled,
     appVersion,
     loaded,
     error,
     isEnabled,
-    modeFlags,
+    getModeFlags,
     load,
     reload,
   }

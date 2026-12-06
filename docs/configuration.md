@@ -27,8 +27,10 @@ Two more timeouts exist, in seconds: `DOCUMENT_TIMEOUT` (120) and `LOCK_TIMEOUT`
 |----------|---------|--------------|
 | `MAX_FILE_SIZE_MB` | `50` | Largest upload, in MB. `0` means no limit. |
 | `MAX_PAGE_COUNT` | `0` | Most pages per PDF. `0` means no limit. |
-| `NGINX_MAX_BODY_SIZE` | `200M` | Upload limit in nginx, in nginx format. Keep it above `MAX_FILE_SIZE_MB`. |
+| `MAX_FILE_SIZE` | `0` | Local engine only. Largest file Docling itself accepts, in bytes. `0` means no limit. Uploads are already capped by `MAX_FILE_SIZE_MB`. |
+| `NGINX_MAX_BODY_SIZE` | `200M` | Body limit in nginx for every `/api` request, in nginx format. Over it, nginx answers `413` itself, before the backend. Keep it at least as large as `MAX_FILE_SIZE_MB`. **Import analysis** (`POST /api/analyses/import`) accepts a Docling JSON of 200 MB at most, whatever this value. With the default, nginx refuses a larger import first, with its own `413` page; with a higher value, the backend answers `413`. |
 | `RATE_LIMIT_RPM` | `100` | Requests per minute per client address, as the backend sees it. Behind the bundled nginx, that address is nginx itself, so all users share the limit. `0` turns it off. `/api/health` is not counted. |
+| `MAX_PASTE_IMAGE_SIZE_MB`, `PASTE_ALLOWED_IMAGE_TYPES` | `10`, `image/png,image/jpeg,image/webp` | Limits for pasted images. `/api/health` reports them, but no screen uses them yet. |
 
 ## Ask
 
@@ -43,16 +45,19 @@ The other values are starting values. **Settings** › **Reasoning** in the app 
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama address, as seen from the backend. In a container, use `http://host.docker.internal:11434`. |
 | `REASONING_MODEL_ID` | `gpt-oss:20b` | Default model. It must be pulled in Ollama. |
 | `REASONING_MAX_ITERATIONS` | `5` | Most reasoning steps per question, from 1 to 20. |
-| `LLM_PROVIDER_TYPE` | `ollama` | Only `ollama` works. |
+| `LLM_PROVIDER_TYPE` | `ollama` | **Deprecated**, to be removed: Ask runs on Ollama only. Leave it unset. Any other value keeps Ask off and logs a warning at start-up, as before. **Settings** › **Reasoning** shows it read-only. |
 
 ## Feature switches
 
 | Variable | Default | What it does |
 |----------|---------|--------------|
 | `RAG_PIPELINE_ENABLED` | `true` | The Docs and Runs pages. |
-| `STUDIO_MODE_ENABLED` | `false` | The older Studio pages (`/studio`, `/history`, `/documents`, `/search`), which still hold chunking and ingestion (deprecated). |
+| `STUDIO_MODE_ENABLED` | `false` | The older Studio pages (`/studio`, `/history`, `/documents`, `/search`), which still hold chunking and ingestion (both deprecated, removed in 0.8.0). |
+| `ANALYSIS_EDITOR_ENABLED` | `true` | The [analysis editor](analysis-editor.md): its screens, its API and the `edited=true` exports. `false` hides editing; the editor routes and `edited=true` exports answer `404`, and you can still inspect analyses. Edits saved before keep applying to the active result: default exports, document tree and rechunking still include them. |
+| `INSPECT_MODE_ENABLED` | `true` | The document page opened from **Docs** (`/docs/{id}`). `false` sends that page back to the Docs list. Only with `RAG_PIPELINE_ENABLED=true`. |
+| `LINKED_MODE_ENABLED` | `true` | `/api/health` reports it, but no screen reads it. |
 
-At least one of the two must be `true`.
+At least one of `RAG_PIPELINE_ENABLED` and `STUDIO_MODE_ENABLED` must be `true`.
 
 ## Optional services
 
@@ -83,7 +88,7 @@ None of them is needed to import and analyze PDFs.
 
 > **Deprecated.** Ingestion will be removed in 0.8.0, with everything built on it: the embedding service, OpenSearch, Neo4j and its graph view, the stores and the chunk search. Avoid it in new setups.
 
-Ingestion sends chunks to OpenSearch or Neo4j. It turns on when `EMBEDDING_URL` is set together with `OPENSEARCH_URL` or `NEO4J_URI`. In 0.7.3 only the older Studio pages use it, so it also needs `STUDIO_MODE_ENABLED=true`.
+Ingestion sends chunks to OpenSearch or Neo4j. It turns on when `EMBEDDING_URL` is set together with `OPENSEARCH_URL` or `NEO4J_URI`. Only the older Studio pages use it, so it also needs `STUDIO_MODE_ENABLED=true`.
 
 | Variable | Default | What it does |
 |----------|---------|--------------|
@@ -93,6 +98,7 @@ Ingestion sends chunks to OpenSearch or Neo4j. It turns on when `EMBEDDING_URL` 
 | `NEO4J_URI` | empty | Neo4j address, for example `bolt://neo4j:7687`. Empty means Neo4j is not used. |
 | `NEO4J_USER`, `NEO4J_PASSWORD` | `neo4j`, `changeme` | Neo4j login. Change the password. |
 | `STORE_SECRET_KEY` | empty | Encrypts store passwords in the database. Required as soon as a store has a password, and it must never change. |
+| `DEFAULT_EMBEDDER` | `bge-m3` | Embedder name given to the `default` store when the backend creates it, at first start. Ignored once that store exists. |
 
 Create a `STORE_SECRET_KEY` with the image itself:
 
@@ -106,7 +112,7 @@ With Docker Compose, the `ingestion` profile starts OpenSearch, the embedding se
 docker compose --profile ingestion -f docker-compose.yml -f docker-compose.ingestion.yml up --build
 ```
 
-For Neo4j, also put `NEO4J_URI=bolt://neo4j:7687` in `.env`. The embedding service reads `EMBEDDING_MODEL` (default `all-MiniLM-L6-v2`).
+For Neo4j, also put `NEO4J_URI=bolt://neo4j:7687` in `.env`. The embedding service reads `EMBEDDING_MODEL` (default `all-MiniLM-L6-v2`) and `EMBEDDING_BATCH_SIZE` (default `64`).
 
 These compose settings are for a laptop: OpenSearch runs without security and Neo4j with the default password. Do not expose them.
 
@@ -116,9 +122,39 @@ These compose settings are for a laptop: OpenSearch runs without security and Ne
 |----------|---------|--------------|
 | `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes **Settings** › **Reasoning** read-only. |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Browser origins allowed to call the API, comma-separated. Only needed when the UI is served from another address. |
-| `UPLOAD_DIR` | `/app/uploads` in the images | Folder for uploaded PDFs. |
-| `DB_PATH` | `/app/data/docling_studio.db` in the images | SQLite database: documents, analyses, stores and settings saved in the app. |
+| `API_ALLOWED_HOSTS` | loopback only (`*` when `DEPLOYMENT_MODE=huggingface`) | `Host` names `/api` answers, comma-separated. `*`: no check. See [Host check on the API](#host-check-on-the-api). |
+| `UPLOAD_DIR` | `/app/uploads` in the images, `./uploads` from source | Folder for uploaded PDFs. |
+| `DB_PATH` | `/app/data/docling_studio.db` in the images, `./data/docling_studio.db` from source | SQLite database: documents, analyses, edits, stores and settings saved in the app. |
 | `APP_VERSION` | `dev` | Version shown in the app. The release build sets it. |
+
+### Host check on the API
+
+`/api` checks the `Host` header of every request. **It protects an instance on your own machine against DNS rebinding**: without it, a web page you visit could point its own domain name at `127.0.0.1` and then read and change your documents through your browser. CORS does not stop that, because the browser takes those calls as same-origin.
+
+By default only the loopback names are accepted: `localhost`, `127.0.0.1` and `[::1]`. A request to `/api/*` whose `Host` is not accepted, or is malformed, gets `421` with `{"detail": "Invalid Host header"}`.
+
+- **If people open Studio by a LAN name, an IP address or a domain, list it**: `API_ALLOWED_HOSTS=studio.lan,192.168.1.20`. Behind your own proxy, list the name the proxy forwards in `Host`. Loopback stays accepted, so health checks such as `curl http://localhost:8000/api/health` keep working. A health check that calls `/api/health` by another name, such as a container IP, needs that name listed too.
+- List host names only, without a port: against DNS rebinding the port does not matter, and the bundled nginx forwards `Host` without it. An entry that is not a bare name (`name:3000`, a URL, `*.example.com`) is ignored, and the start-up log names it.
+- `API_ALLOWED_HOSTS=*` turns the check off. It is the default on a Hugging Face Space (`DEPLOYMENT_MODE=huggingface`), which is reached by its own domain through Hugging Face's proxy. An empty value counts as unset: the default applies.
+- `docker-compose.dev.yml` adds `document-parser`, the name the Vite dev server's proxy sends.
+- Only `/api/*` is checked. `/mcp` has its own list; the web app itself is static.
+- At start-up, the backend logs one line saying whether the check is on and for which hosts.
+
+### Behind your own proxy
+
+The PDF viewer does not download the whole PDF first. It loads it in the browser with PDF.js and asks the backend for the parts it needs, with HTTP `Range` requests on `GET /api/documents/{id}/export?format=pdf`. The bundled nginx passes them through as is.
+
+If you put another proxy in front of Studio, let `Range` requests through and return the `206 Partial Content` answer unchanged. A proxy that drops the `Range` header, or answers with the full file instead, still works: the browser downloads the whole PDF before it shows a page, which is slower on large files.
+
+When PDF.js cannot load the PDF or draw a page, the page falls back to an image rendered by the backend: `GET /api/documents/{id}/preview?page=N&dpi=150&format=webp`.
+
+| Parameter | Default | Values |
+|-----------|---------|--------|
+| `page` | `1` | 1 to the page count. Past the last page: `400`, or `404` when the document's page count is not known. |
+| `dpi` | `150` | 72 to 300. |
+| `format` | `png` | `png` or `webp`. |
+
+The backend keeps the rendered images in memory, up to 16 MB per backend process, and drops the least recently used first. This size cannot be changed. The answer carries `Cache-Control: private, max-age=86400, immutable`, so the browser also keeps each image for a day.
 
 ## Build options
 

@@ -52,6 +52,8 @@ In practice: routes call services, and services reach adapters only through port
 
 - JSON uses camelCase. API models extend `_CamelModel` in `api/schemas.py`, which generates camelCase aliases. Python code stays snake_case.
 - One exception: an analysis's `pagesJson` is a JSON string whose keys stay snake_case (`page_number`, `self_ref`), because the backend builds it with `dataclasses.asdict()`.
+- Services return dataclasses, not camelCase dicts; the route maps them to an `api/schemas.py` model. The camelCase stored in the database is a storage format, not the API: the stored chunk JSON (`analysis_jobs.chunks_json`, `document_versions.chunks_snapshot`) is written only by `domain/chunk_serialization.py`. Rows written by earlier releases must still read, so its keys do not change.
+- Until chunking goes in 0.8.0 (#422), its deprecated code is the exception: it reads that JSON in several places, the legacy chunk edits of `AnalysisService` return it as dicts, and `AnalysisResponse.chunksJson` passes it to the frontend as a string.
 - Route design rules are in [Architecture](../architecture.md#api-rules).
 
 ## Frontend (TypeScript and Vue, `frontend/src/`)

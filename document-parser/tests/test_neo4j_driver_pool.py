@@ -3,7 +3,7 @@
 The live-Neo4j integration tests in `tests/neo4j/` cover the
 end-to-end "open a driver, verify connectivity, talk Cypher" path
 through the shim `get_driver()`. These tests exercise the **pool**'s
-behaviour — keying, concurrent first-use, eviction, draining — with
+behaviour — keying, concurrent first-use, draining — with
 the real driver factory mocked out so they run without a Neo4j
 container.
 """
@@ -83,6 +83,18 @@ class TestPoolKeying:
         assert a is not b
         assert len(fake_async_graph_database) == 2
 
+    async def test_a_changed_password_gets_a_new_driver(
+        self, fake_async_graph_database: list[dict[str, Any]]
+    ) -> None:
+        """A rotated password used to be ignored until the next restart."""
+        pool = Neo4jDriverPool()
+        first = await pool.get("bolt://x:7687", "neo4j", "old")
+        second = await pool.get("bolt://x:7687", "neo4j", "new")
+        assert second is not first
+        assert fake_async_graph_database[1]["auth"] == ("neo4j", "new")
+        # The graph view keeps the driver it got at boot: it must stay open.
+        first.driver.close.assert_not_awaited()
+
     async def test_default_database_recorded_on_driver(
         self, fake_async_graph_database: list[dict[str, Any]]
     ) -> None:
@@ -96,8 +108,27 @@ class TestPoolKeying:
         pool = Neo4jDriverPool()
         await pool.get("bolt://a:7687", "u1", "p")
         await pool.get("bolt://b:7687", "u2", "p")
-        keys = set(pool.keys())
+        keys = set(pool.list_keys())
         assert keys == {("bolt://a:7687", "u1"), ("bolt://b:7687", "u2")}
+
+
+class TestFailedSetup:
+    async def test_a_refused_connection_closes_its_driver(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        driver = MagicMock()
+        driver.verify_connectivity = AsyncMock(side_effect=RuntimeError("bad password"))
+        driver.close = AsyncMock()
+        monkeypatch.setattr(
+            "infra.neo4j.driver_pool.AsyncGraphDatabase.driver", lambda uri, *, auth: driver
+        )
+        pool = Neo4jDriverPool()
+
+        with pytest.raises(RuntimeError, match="bad password"):
+            await pool.get("bolt://x:7687", "neo4j", "wrong")
+
+        driver.close.assert_awaited_once()
+        assert pool.list_keys() == []
 
 
 class TestConcurrentFirstUse:
@@ -130,27 +161,6 @@ class TestConcurrentFirstUse:
         assert len(fake_async_graph_database) == 2
 
 
-class TestEviction:
-    async def test_evict_closes_driver_and_drops_key(
-        self, fake_async_graph_database: list[dict[str, Any]]
-    ) -> None:
-        pool = Neo4jDriverPool()
-        neo = await pool.get("bolt://x:7687", "neo4j", "pwd")
-        evicted = await pool.evict("bolt://x:7687", "neo4j")
-        assert evicted is True
-        neo.driver.close.assert_awaited_once()
-        # A subsequent `get` rebuilds — eviction was real.
-        again = await pool.get("bolt://x:7687", "neo4j", "pwd")
-        assert again is not neo
-        assert len(fake_async_graph_database) == 2
-
-    async def test_evict_returns_false_for_unknown_key(
-        self, fake_async_graph_database: list[dict[str, Any]]
-    ) -> None:
-        pool = Neo4jDriverPool()
-        assert await pool.evict("bolt://nope:7687", "ghost") is False
-
-
 class TestCloseAll:
     async def test_drains_every_driver_then_clears(
         self, fake_async_graph_database: list[dict[str, Any]]
@@ -161,7 +171,7 @@ class TestCloseAll:
         await pool.close_all()
         a.driver.close.assert_awaited_once()
         b.driver.close.assert_awaited_once()
-        assert pool.keys() == []
+        assert pool.list_keys() == []
 
     async def test_close_all_is_idempotent(
         self, fake_async_graph_database: list[dict[str, Any]]
@@ -171,7 +181,7 @@ class TestCloseAll:
         await pool.close_all()
         # Second call must be a no-op (no driver to close, no error).
         await pool.close_all()
-        assert pool.keys() == []
+        assert pool.list_keys() == []
 
     async def test_close_all_continues_when_one_driver_fails(
         self, fake_async_graph_database: list[dict[str, Any]]
@@ -184,4 +194,4 @@ class TestCloseAll:
         a.driver.close.side_effect = RuntimeError("network gone")
         await pool.close_all()
         b.driver.close.assert_awaited_once()
-        assert pool.keys() == []
+        assert pool.list_keys() == []

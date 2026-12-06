@@ -2,10 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   createAnalysis,
   importAnalysis,
-  fetchAnalyses,
   fetchAnalysis,
   deleteAnalysis,
-  fetchDocumentAnalyses,
+  fetchDocumentAnalysisSummaries,
 } from './api'
 
 vi.mock('../../shared/api/http', () => ({
@@ -20,8 +19,8 @@ describe('analysis API', () => {
   })
 
   it('createAnalysis sends POST with documentId only', async () => {
-    const job = { id: '1', documentId: 'doc-1', status: 'PENDING' }
-    apiFetch.mockResolvedValue(job)
+    const analysis = { id: '1', documentId: 'doc-1', status: 'PENDING' }
+    apiFetch.mockResolvedValue(analysis)
 
     const result = await createAnalysis('doc-1')
 
@@ -29,12 +28,12 @@ describe('analysis API', () => {
       method: 'POST',
       body: JSON.stringify({ documentId: 'doc-1' }),
     })
-    expect(result).toEqual(job)
+    expect(result).toEqual(analysis)
   })
 
   it('createAnalysis sends POST with pipeline options', async () => {
-    const job = { id: '2', documentId: 'doc-1', status: 'PENDING' }
-    apiFetch.mockResolvedValue(job)
+    const analysis = { id: '2', documentId: 'doc-1', status: 'PENDING' }
+    apiFetch.mockResolvedValue(analysis)
 
     const options = { do_ocr: false, table_mode: 'fast', do_code_enrichment: true }
     const result = await createAnalysis('doc-1', options)
@@ -43,7 +42,7 @@ describe('analysis API', () => {
       method: 'POST',
       body: JSON.stringify({ documentId: 'doc-1', pipelineOptions: options }),
     })
-    expect(result).toEqual(job)
+    expect(result).toEqual(analysis)
   })
 
   it('importAnalysis sends the Docling document for the selected document', async () => {
@@ -60,24 +59,14 @@ describe('analysis API', () => {
     expect(result).toEqual(analysis)
   })
 
-  it('fetchAnalyses calls GET /api/analyses', async () => {
-    const jobs = [{ id: '1', status: 'COMPLETED' }]
-    apiFetch.mockResolvedValue(jobs)
-
-    const result = await fetchAnalyses()
-
-    expect(apiFetch).toHaveBeenCalledWith('/api/analyses')
-    expect(result).toEqual(jobs)
-  })
-
   it('fetchAnalysis calls GET /api/analyses/:id', async () => {
-    const job = { id: '42', status: 'RUNNING' }
-    apiFetch.mockResolvedValue(job)
+    const analysis = { id: '42', status: 'RUNNING' }
+    apiFetch.mockResolvedValue(analysis)
 
     const result = await fetchAnalysis('42')
 
     expect(apiFetch).toHaveBeenCalledWith('/api/analyses/42')
-    expect(result).toEqual(job)
+    expect(result).toEqual(analysis)
   })
 
   it('deleteAnalysis calls DELETE /api/analyses/:id', async () => {
@@ -88,13 +77,13 @@ describe('analysis API', () => {
     expect(apiFetch).toHaveBeenCalledWith('/api/analyses/42', { method: 'DELETE' })
   })
 
-  it('fetchDocumentAnalyses calls GET /api/analyses?documentId=:id', async () => {
-    const analyses = [{ id: '1', documentId: 'doc-42', status: 'COMPLETED' }]
-    apiFetch.mockResolvedValue(analyses)
+  it('fetchDocumentAnalysisSummaries filters the summaries by document', async () => {
+    const summaries = [{ id: '1', documentId: 'doc 42', status: 'COMPLETED' }]
+    apiFetch.mockResolvedValue(summaries)
 
-    const result = await fetchDocumentAnalyses('doc-42')
+    const result = await fetchDocumentAnalysisSummaries('doc 42')
 
-    expect(apiFetch).toHaveBeenCalledWith('/api/analyses?documentId=doc-42')
-    expect(result).toEqual(analyses)
+    expect(apiFetch).toHaveBeenCalledWith('/api/analyses/summaries?documentId=doc%2042')
+    expect(result).toEqual(summaries)
   })
 })

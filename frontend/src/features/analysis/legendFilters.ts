@@ -9,6 +9,7 @@
  */
 
 import type { GraphNode } from './graphApi'
+import { GRAPH_NODE_COLORS } from './graphColors'
 
 export interface LegendChip {
   /** Stable ID used as the key in the `hiddenChips` Set + as a CSS slug. */
@@ -16,7 +17,7 @@ export interface LegendChip {
   /** Display label shown in the chip. Kept English for now — matches
    * existing `legend-*` class names that the design stylesheet targets. */
   label: string
-  /** Swatch color (also used for the CSS class `legend-${key}`). */
+  /** Swatch color, from the graph palette so a chip matches its nodes. */
   color: string
   /** Returns true when a node belongs to this chip's category. */
   match: (node: GraphNode) => boolean
@@ -35,43 +36,43 @@ export const LEGEND_CHIPS: LegendChip[] = [
   {
     key: 'document',
     label: 'Document',
-    color: '#1E293B',
+    color: GRAPH_NODE_COLORS.document,
     match: (n) => n.group === 'document',
   },
   {
     key: 'section',
     label: 'Section',
-    color: '#F97316',
+    color: GRAPH_NODE_COLORS.SectionHeader,
     match: (n) => n.group === 'element' && n.label === 'SectionHeader',
   },
   {
     key: 'paragraph',
     label: 'Paragraph',
-    color: '#3B82F6',
+    color: GRAPH_NODE_COLORS.Paragraph,
     match: (n) => n.group === 'element' && (n.label === 'Paragraph' || n.label === 'TextElement'),
   },
   {
     key: 'table',
     label: 'Table',
-    color: '#8B5CF6',
+    color: GRAPH_NODE_COLORS.Table,
     match: (n) => n.group === 'element' && n.label === 'Table',
   },
   {
     key: 'figure',
     label: 'Figure',
-    color: '#22C55E',
+    color: GRAPH_NODE_COLORS.Figure,
     match: (n) => n.group === 'element' && n.label === 'Figure',
   },
   {
     key: 'page',
     label: 'Page',
-    color: '#94A3B8',
+    color: GRAPH_NODE_COLORS.Page,
     match: (n) => n.group === 'page',
   },
   {
     key: 'chunk',
     label: 'Chunk',
-    color: '#DC2626',
+    color: GRAPH_NODE_COLORS.Chunk,
     match: (n) => n.group === 'chunk',
   },
 ]
@@ -79,30 +80,4 @@ export const LEGEND_CHIPS: LegendChip[] = [
 /** Lookup by key — tiny helper to keep GraphView concise. */
 export function findChip(key: string): LegendChip | undefined {
   return LEGEND_CHIPS.find((c) => c.key === key)
-}
-
-/**
- * Partition an iterable of nodes into `{ hide, show }` based on a set of
- * chip keys to hide. A node is hidden if it matches any chip in the set.
- * Nodes matching no chip at all (e.g. a future new kind we haven't added
- * to the legend) are always shown — no silent disappearance.
- */
-export function partitionByHiddenChips(
-  nodes: Iterable<GraphNode>,
-  hiddenChipKeys: ReadonlySet<string>,
-): { hide: GraphNode[]; show: GraphNode[] } {
-  const hide: GraphNode[] = []
-  const show: GraphNode[] = []
-  for (const n of nodes) {
-    let matchedHidden = false
-    for (const key of hiddenChipKeys) {
-      const chip = findChip(key)
-      if (chip && chip.match(n)) {
-        matchedHidden = true
-        break
-      }
-    }
-    ;(matchedHidden ? hide : show).push(n)
-  }
-  return { hide, show }
 }

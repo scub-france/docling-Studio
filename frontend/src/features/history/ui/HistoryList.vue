@@ -22,23 +22,17 @@
                 <circle cx="4" cy="4" r="4" />
               </svg>
             </span>
-            <span v-else class="item-status" :class="statusClass(analysis.status)">
+            <span v-else class="item-status" :class="getStatusClass(analysis.status)">
               {{ analysis.status }}
             </span>
           </div>
           <div class="item-meta">
             <span>{{ formatDate(analysis.createdAt) }}</span>
-            <span v-if="analysis.completedAt"> — {{ duration(analysis) }}</span>
+            <span v-if="analysis.completedAt"> — {{ formatDuration(analysis) }}</span>
           </div>
         </div>
         <button class="item-delete" @click.stop="store.remove(analysis.id)" title="Delete">
-          <svg viewBox="0 0 20 20" fill="currentColor">
-            <path
-              fill-rule="evenodd"
-              d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z"
-              clip-rule="evenodd"
-            />
-          </svg>
+          <TrashIcon />
         </button>
       </div>
     </div>
@@ -49,17 +43,18 @@
 import { useRouter } from 'vue-router'
 import { useHistoryStore } from '../store'
 import { useI18n } from '../../../shared/i18n'
-import type { Analysis } from '../../../shared/types'
+import type { AnalysisSummary } from '../../../shared/types'
+import { TrashIcon } from '@/shared/ui/icons'
 
 const store = useHistoryStore()
 const router = useRouter()
 const { t } = useI18n()
 
-function openAnalysis(analysis: Analysis) {
+function openAnalysis(analysis: AnalysisSummary) {
   router.push({ name: 'studio', query: { analysisId: analysis.id } })
 }
 
-function statusClass(status: string) {
+function getStatusClass(status: string) {
   return {
     'status-pending': status === 'PENDING',
     'status-running': status === 'RUNNING',
@@ -73,7 +68,7 @@ function formatDate(iso: string) {
   return new Date(iso).toLocaleString()
 }
 
-function duration(analysis: Analysis) {
+function formatDuration(analysis: AnalysisSummary) {
   if (!analysis.startedAt || !analysis.completedAt) return ''
   const ms = new Date(analysis.completedAt!).getTime() - new Date(analysis.startedAt!).getTime()
   const secs = Math.round(ms / 1000)

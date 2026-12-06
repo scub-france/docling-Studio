@@ -1,25 +1,28 @@
 site_name: Docling Studio
 site_description: Look inside what Docling extracts from your PDFs
-site_url: https://scub-france.github.io/Docling-Studio/
+site_url: https://scub-france.github.io/docling-Studio/
 repo_url: https://github.com/scub-france/Docling-Studio
-repo_name: scub-france/Docling-Studio
+repo_name: Docling-Studio
 
 theme:
   name: material
-  logo: images/logo.png
-  favicon: images/logo.png
+  logo: images/logo-small.png
+  favicon: images/logo-small.png
+  font:
+    text: Inter
+    code: IBM Plex Mono
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: deep orange
-      accent: orange
+      primary: white
+      accent: deep orange
       toggle:
         icon: material/brightness-7
         name: Dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: deep orange
-      accent: orange
+      primary: black
+      accent: deep orange
       toggle:
         icon: material/brightness-4
         name: Light mode
@@ -35,7 +38,9 @@ nav:
   - Home: index.md
   - Get started: getting-started.md
   - User guide: user-guide.md
+  - Analysis editor: analysis-editor.md
   - Configuration: configuration.md
+  - Cloud conversion: cloud-conversion.md
   - MCP server: mcp-server.md
   - Troubleshooting: troubleshooting.md
   - Contribute:
@@ -46,6 +51,16 @@ nav:
 
 extra_css:
   - stylesheets/extra.css
+
+extra_javascript:
+  - path: javascripts/scene3d.js
+    defer: true
+  - path: javascripts/page3d.js
+    defer: true
+  - path: javascripts/drawer3d.js
+    defer: true
+  - path: javascripts/shot.js
+    defer: true
 
 # Kept in the repo for maintainers and tooling, not published on the site.
 exclude_docs: |
@@ -67,6 +82,8 @@ validation:
 
 markdown_extensions:
   - admonition
+  - attr_list
+  - md_in_html
   - pymdownx.highlight:
       anchor_linenums: true
   - pymdownx.superfences:

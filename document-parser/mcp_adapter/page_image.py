@@ -13,6 +13,17 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from domain.navigation import CitationImage
 
+# Bounds on the width a card may ask for, in pixels: below, nothing is
+# legible; above, nobody can use the raster. The dpi ladder bounds the bytes,
+# these bound the work.
+MIN_IMAGE_WIDTH = 120
+MAX_IMAGE_WIDTH = 1600
+
+
+def clamp_image_width(max_width: int) -> int:
+    """`max_width` held between `MIN_IMAGE_WIDTH` and `MAX_IMAGE_WIDTH`."""
+    return max(MIN_IMAGE_WIDTH, min(max_width, MAX_IMAGE_WIDTH))
+
 
 @dataclass(frozen=True)
 class CitationImageOut:
@@ -34,7 +45,7 @@ class CitationImageOut:
     page_count: int | None = None
 
 
-def image_out(image: CitationImage) -> CitationImageOut:
+def to_image_out(image: CitationImage) -> CitationImageOut:
     return CitationImageOut(
         data_uri=image.data_uri,
         media_type=image.media_type,

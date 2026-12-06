@@ -36,7 +36,7 @@ const props = defineProps<{
   nodes: DocTreeNode[]
   loading?: boolean
   error?: string | null
-  selected?: string | null
+  selected?: string | string[] | null
   highlight?: string | null
   /** Forwarded to every node — null lets each node use its depth-based default. */
   defaultOpen?: boolean | null
@@ -57,7 +57,7 @@ const { t } = useI18n()
 
 const railEl = ref<HTMLDivElement | null>(null)
 
-// #303 (design §337) — ref-map of ref → row element (the ChunksPanel pattern),
+// #303 (design §337) — ref-map of ref → row element,
 // populated by each DocTreeNode's function ref. The rail (not the node) owns
 // the scroll so it can center the focused row in *its* viewport via offset math
 // — deliberately not `scrollIntoView`, which jumps ancestor scroll containers.
@@ -141,12 +141,6 @@ watch(
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.6s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .tree-rail-empty {

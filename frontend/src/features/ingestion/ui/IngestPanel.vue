@@ -94,13 +94,7 @@
         @click="runIngestion"
       >
         <div v-if="ingestionStore.ingesting" class="spinner-sm" />
-        <svg v-else viewBox="0 0 20 20" fill="currentColor" class="btn-icon">
-          <path
-            fill-rule="evenodd"
-            d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM6.293 6.707a1 1 0 010-1.414l3-3a1 1 0 011.414 0l3 3a1 1 0 01-1.414 1.414L11 5.414V13a1 1 0 11-2 0V5.414L7.707 6.707a1 1 0 01-1.414 0z"
-            clip-rule="evenodd"
-          />
-        </svg>
+        <UploadIcon v-else class="btn-icon" />
         {{ ingestionStore.ingesting ? t('ingestion.ingesting') : t('ingestion.ingest') }}
       </button>
     </template>
@@ -110,6 +104,7 @@
 <script setup lang="ts">
 import { useIngestionStore } from '../store'
 import { useI18n } from '../../../shared/i18n'
+import { UploadIcon } from '@/shared/ui/icons'
 
 const props = defineProps<{
   analysisId: string | null
@@ -228,7 +223,7 @@ async function runIngestion() {
 }
 
 .step.done .step-dot {
-  background: var(--success, #22c55e);
+  background: var(--success);
 }
 
 .step-label {
@@ -242,7 +237,7 @@ async function runIngestion() {
 }
 
 .step.done .step-label {
-  color: var(--success, #22c55e);
+  color: var(--success);
 }
 
 .step-line {
@@ -253,7 +248,7 @@ async function runIngestion() {
 }
 
 .step-line.done {
-  background: var(--success, #22c55e);
+  background: var(--success);
 }
 
 @keyframes pulse-dot {
@@ -287,7 +282,7 @@ async function runIngestion() {
   background: rgba(34, 197, 94, 0.1);
   border: 1px solid rgba(34, 197, 94, 0.3);
   border-radius: var(--radius-sm);
-  color: var(--success, #22c55e);
+  color: var(--success);
   font-size: 13px;
   font-weight: 500;
 }
@@ -307,8 +302,8 @@ async function runIngestion() {
   padding: 10px 20px;
   font-size: 14px;
   font-weight: 600;
-  color: white;
-  background: var(--success, #22c55e);
+  color: var(--on-accent);
+  background: var(--success);
   border: none;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -333,14 +328,8 @@ async function runIngestion() {
   width: 14px;
   height: 14px;
   border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
+  border-top-color: var(--on-accent);
   border-radius: 50%;
   animation: spin 0.6s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 </style>

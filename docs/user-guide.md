@@ -46,7 +46,7 @@ To look at the pages first, open the document from **Docs**. It shows in the sam
 ## Run an analysis
 
 1. In **Docs**, click **Open visualization** on the document.
-2. Click **New analysis**. While Docling works, a bar under the title shows how far it is: the percentage and the pages done for a long PDF, the time elapsed otherwise. When the analysis completes, its result opens by itself. If it fails, the reason shows next to the button.
+2. Open the **Document actions** menu (`⋯`) and click **New analysis**. While Docling works, a bar under the title shows how far it is: the percentage and the pages done for a long PDF, the time elapsed otherwise. When the analysis completes, its result opens by itself. If it fails, the reason shows next to the button.
 
 There are no options to choose here. The server settings apply: OCR on, table structure on, and the table mode set by the admin ("accurate" by default).
 
@@ -75,6 +75,18 @@ Click a box on the page or a row in the tree. The element is selected in the thr
 
 Click **Show all**, at the right end of the LAYERS bar, to see every box again.
 
+## Edit an analysis
+
+On a completed result, click **Edit analysis** to correct extracted text and structure. Select an element in the tree or page view, then edit its text or heading level in the properties panel. You can also merge selected paragraphs, delete one or several elements, and change reading order by moving elements in the tree. The preview updates as you work; click **Save** to keep the changes or **Discard changes** to abandon the draft. See [Analysis editor](analysis-editor.md#available-actions) for the controls and limits of each action.
+
+Click **Show reading order** above the page preview to see matching sequence numbers on page boxes and in the structure tree. The selected element and the next one are highlighted. The numbers follow unsaved moves so you can check the new order before saving.
+
+Use **Undo** and **Redo** for pending changes. To change a saved edit, open **History** and choose **Revert** or **Reapply**. Save or discard pending changes first. A revert that would make later edits invalid is rejected without changing the saved result.
+
+In edit mode, **Download** uses the saved edited Markdown or Docling JSON. Save your draft first if you want it in the download. **Inspect analysis** returns to the original result and downloads that original analysis. The PDF download always returns the source PDF.
+
+See [Analysis editor](analysis-editor.md) for the full workflow, recovery and conflict behavior, and how saved edit history works.
+
 ## Ask a question
 
 **Ask** sends a question about the document to a local model (through [Ollama](https://ollama.com)) and shows how the answer was built, step by step. It is hidden and off by default: see [Enable Ask](getting-started.md#enable-ask).
@@ -89,7 +101,7 @@ How it behaves:
 
 - One question at a time. The answer arrives in one piece.
 - Questions and answers live in your browser tab. They are not saved.
-- Ask always reads the latest completed analysis of the document, even when you opened an older one.
+- Ask reads the document's active analysis, which is not always the one on screen: the analysis that completed last. Opening an older analysis from **Analyses** does not change it, and Ask still answers from the active one. Ask reads that analysis as Docling produced it, without the changes saved in **Edit analysis**.
 - To use another model, type its name in **model override**. It applies to your next questions until you clear the field.
 
 ## Download
@@ -99,18 +111,20 @@ How it behaves:
 | A result page (**Analyses**, then a row) | **Download**: PDF Document, Markdown, Docling JSON |
 | The **Docs** list | PDF only |
 
+On a result page, the Markdown and JSON download follows the current mode: the saved edited result in **Edit analysis**, or the original result in **Inspect analysis**.
+
 ## Delete
 
 - A document: in **Docs**, click **Delete** on its row. Its analyses are deleted with it.
-- An analysis: in **Analyses**, click **Delete analysis** on its row.
+- An analysis: in **Analyses**, click **Delete analysis** on its row. If it was the document's active analysis, the last remaining completed analysis that has a Docling document becomes the active one. If none remains, the document has no active analysis: Ask and the MCP tools have nothing to read until a new analysis completes.
 
 There is no undo.
 
 ## Not in the default screens
 
-These features are in the code but no default screen reaches them in 0.7.3:
+These features are in the code but no default screen reaches them:
 
-- chunking (splitting the text into pieces for a RAG pipeline),
+- chunking (splitting the text into pieces for a RAG pipeline; deprecated, removed in 0.8.0),
 - sending chunks to OpenSearch or Neo4j (deprecated, removed in 0.8.0),
 - searching the chunks you sent (deprecated, removed in 0.8.0).
 
