@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import MISSING, dataclass, field, fields
+from typing import Any
 
 from domain.app_config import MAX_ITERATIONS_MAX as _MAX_ITERATIONS_MAX
 from domain.app_config import MAX_ITERATIONS_MIN as _MAX_ITERATIONS_MIN
@@ -44,14 +45,16 @@ class Settings:
     # key is missing. Generate with:
     #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     store_secret_key: str = ""
+    # Embedder recorded on the seeded `default` store (deprecated, #421).
+    default_embedder: str = "bge-m3"
     # Live reasoning via docling-agent — off by default (heavy deps, needs an
     # Ollama host reachable from the backend). Toggle REASONING_ENABLED=true +
     # point OLLAMA_HOST at a running instance (default http://localhost:11434).
     reasoning_enabled: bool = False
-    # LLM backend the reasoning runner talks to. Today only "ollama" is
-    # realizable (docling-agent is hardwired to Ollama via mellea); kept as a
-    # config knob to make the LLMProvider abstraction visible and prepare the
-    # ground for additional backends.
+    # DEPRECATED (04-4.2): the reasoning runner only talks to Ollama. Still
+    # read so existing configurations behave as before: any other value
+    # leaves Ask off, with a warning at start-up (`build_reasoning_runner`),
+    # and the admin panel shows it read-only.
     llm_provider_type: str = "ollama"
     ollama_host: str = "http://localhost:11434"
     reasoning_model_id: str = "gpt-oss:20b"  # matches docling-agent's example_05
@@ -65,7 +68,6 @@ class Settings:
     # turn off: the reasoning routes still follow REASONING_ENABLED and the
     # saved settings.
     ask_mode: str = "hidden"
-    opensearch_default_limit: int = 1000  # max chunks returned by get_chunks
     embedding_dimension: int = 384  # Granite Embedding 30M / all-MiniLM-L6-v2
     upload_dir: str = "./uploads"
     db_path: str = "./data/docling_studio.db"
@@ -101,6 +103,14 @@ class Settings:
     mcp_allowed_hosts: list[str] = field(
         default_factory=lambda: ["127.0.0.1:*", "localhost:*", "[::1]:*"]
     )
+    # Host allow-list for `/api/*` (DNS-rebinding protection, see
+    # `infra/host_guard.py`). On by default with the loopback names, so an
+    # install on a workstation is protected without any setting. Bare host
+    # names, without a port; loopback is always allowed. "*" turns the check
+    # off, which is the Hugging Face Space default (read in `_read_api_env`).
+    api_allowed_hosts: list[str] = field(
+        default_factory=lambda: ["localhost", "127.0.0.1", "[::1]"]
+    )
     # Hard server-side ceiling on a single read. A client argument may lower
     # it, never raise it. Like the round cap and the deep-link base below, a
     # bootstrap default: the admin panel overrides it at runtime (#364).
@@ -121,8 +131,22 @@ class Settings:
     # Empty: citations carry no deep link — a bare path is no link for a
     # reader outside Studio.
     mcp_studio_base_url: str = ""
+    # Independent rollout switch for analysis editing; existing installs
+    # retain the current enabled-by-default behavior.
+    analysis_editor_enabled: bool = True
 
     def __post_init__(self) -> None:
+        errors = [
+            *self._check_timeouts_and_concurrency(),
+            *self._check_size_and_rate_limits(),
+            *self._check_embedding_and_mcp(),
+            *self._check_modes(),
+            *self._check_timeout_cascade(),
+        ]
+        if errors:
+            raise ValueError("Invalid settings:\n  " + "\n  ".join(errors))
+
+    def _check_timeouts_and_concurrency(self) -> list[str]:
         errors: list[str] = []
         if self.document_timeout <= 0:
             errors.append(f"document_timeout must be > 0 (got {self.document_timeout})")
@@ -134,6 +158,10 @@ class Settings:
             errors.append(
                 f"max_concurrent_analyses must be >= 1 (got {self.max_concurrent_analyses})"
             )
+        return errors
+
+    def _check_size_and_rate_limits(self) -> list[str]:
+        errors: list[str] = []
         if self.max_page_count < 0:
             errors.append(f"max_page_count must be >= 0 (got {self.max_page_count})")
         if self.max_file_size < 0:
@@ -150,10 +178,10 @@ class Settings:
             errors.append(f"rate_limit_rpm must be >= 0 (got {self.rate_limit_rpm})")
         if self.batch_page_size < 0:
             errors.append(f"batch_page_size must be >= 0 (got {self.batch_page_size})")
-        if self.opensearch_default_limit < 1:
-            errors.append(
-                f"opensearch_default_limit must be >= 1 (got {self.opensearch_default_limit})"
-            )
+        return errors
+
+    def _check_embedding_and_mcp(self) -> list[str]:
+        errors: list[str] = []
         if self.embedding_dimension < 1:
             errors.append(f"embedding_dimension must be >= 1 (got {self.embedding_dimension})")
         if self.mcp_max_read_tokens < 1:
@@ -165,6 +193,10 @@ class Settings:
             )
         if self.mcp_enabled and not self.mcp_allowed_hosts:
             errors.append("mcp_allowed_hosts must not be empty when MCP_ENABLED is true")
+        return errors
+
+    def _check_modes(self) -> list[str]:
+        errors: list[str] = []
         if not (self.studio_mode_enabled or self.rag_pipeline_enabled):
             errors.append("at least one of STUDIO_MODE_ENABLED / RAG_PIPELINE_ENABLED must be true")
         if not (_MAX_ITERATIONS_MIN <= self.reasoning_max_iterations <= _MAX_ITERATIONS_MAX):
@@ -178,7 +210,11 @@ class Settings:
             )
         if self.ask_mode not in ("hidden", "visible"):
             errors.append(f"ask_mode must be 'hidden' or 'visible' (got '{self.ask_mode}')")
+        return errors
+
+    def _check_timeout_cascade(self) -> list[str]:
         # Timeout cascade: document_timeout < lock_timeout < conversion_timeout
+        errors: list[str] = []
         if self.document_timeout > 0 and self.lock_timeout > 0 and self.conversion_timeout > 0:
             if self.document_timeout >= self.lock_timeout:
                 errors.append(
@@ -190,90 +226,174 @@ class Settings:
                     f"lock_timeout ({self.lock_timeout}s) must be "
                     f"< conversion_timeout ({self.conversion_timeout}s)"
                 )
-        if errors:
-            raise ValueError("Invalid settings:\n  " + "\n  ".join(errors))
+        return errors
 
     @classmethod
     def from_env(cls) -> Settings:
         """Build a Settings instance from environment variables."""
-        cors_raw = os.environ.get("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173")
-        paste_types_raw = os.environ.get(
-            "PASTE_ALLOWED_IMAGE_TYPES", "image/png,image/jpeg,image/webp"
-        )
         return cls(
-            app_version=os.environ.get("APP_VERSION", "dev"),
-            conversion_engine=os.environ.get("CONVERSION_ENGINE", "local"),
-            deployment_mode=os.environ.get("DEPLOYMENT_MODE", "self-hosted"),
-            docling_serve_url=os.environ.get("DOCLING_SERVE_URL", "http://localhost:5001"),
-            docling_serve_api_key=os.environ.get("DOCLING_SERVE_API_KEY"),
-            conversion_timeout=int(os.environ.get("CONVERSION_TIMEOUT", "900")),
-            document_timeout=float(os.environ.get("DOCUMENT_TIMEOUT", "120.0")),
-            lock_timeout=int(os.environ.get("LOCK_TIMEOUT", "300")),
-            max_concurrent_analyses=int(os.environ.get("MAX_CONCURRENT_ANALYSES", "3")),
-            default_table_mode=os.environ.get("DEFAULT_TABLE_MODE", "accurate"),
-            max_page_count=int(os.environ.get("MAX_PAGE_COUNT", "0")),
-            max_file_size=int(os.environ.get("MAX_FILE_SIZE", "0")),
-            max_file_size_mb=int(os.environ.get("MAX_FILE_SIZE_MB", "50")),
-            rate_limit_rpm=int(os.environ.get("RATE_LIMIT_RPM", "100")),
-            # 0 = batching disabled (matches dataclass default). Batching
-            # preserves memory on very large docs and reports progress after
-            # each batch; the local converter merges the batch documents back
-            # into one (#344). Enable explicitly for memory-bound deploys.
-            batch_page_size=int(os.environ.get("BATCH_PAGE_SIZE", "0")),
-            opensearch_url=os.environ.get("OPENSEARCH_URL", ""),
-            embedding_url=os.environ.get("EMBEDDING_URL", ""),
-            neo4j_uri=os.environ.get("NEO4J_URI", ""),
-            neo4j_user=os.environ.get("NEO4J_USER", "neo4j"),
-            neo4j_password=os.environ.get("NEO4J_PASSWORD", "changeme"),
-            store_secret_key=os.environ.get("STORE_SECRET_KEY", ""),
-            reasoning_enabled=os.environ.get("REASONING_ENABLED", "false").lower()
-            in ("1", "true", "yes", "on"),
-            llm_provider_type=os.environ.get("LLM_PROVIDER_TYPE", "ollama"),
-            ollama_host=os.environ.get("OLLAMA_HOST", "http://localhost:11434"),
-            reasoning_model_id=os.environ.get("REASONING_MODEL_ID", "gpt-oss:20b"),
-            reasoning_max_iterations=int(os.environ.get("REASONING_MAX_ITERATIONS", "5")),
-            # Empty counts as unset: compose passes `${ASK_MODE:-hidden}` through.
-            ask_mode=(os.environ.get("ASK_MODE") or "hidden").strip().lower(),
-            opensearch_default_limit=int(os.environ.get("OPENSEARCH_DEFAULT_LIMIT", "1000")),
-            embedding_dimension=int(os.environ.get("EMBEDDING_DIMENSION", "384")),
-            upload_dir=os.environ.get("UPLOAD_DIR", "./uploads"),
-            db_path=os.environ.get("DB_PATH", "./data/docling_studio.db"),
-            max_paste_image_size_mb=int(os.environ.get("MAX_PASTE_IMAGE_SIZE_MB", "10")),
-            paste_allowed_image_types=[t.strip() for t in paste_types_raw.split(",") if t.strip()],
-            cors_origins=[o.strip() for o in cors_raw.split(",")],
-            # 0.6.1 — Surface flags (#257).
-            studio_mode_enabled=os.environ.get("STUDIO_MODE_ENABLED", "false").lower()
-            in ("1", "true", "yes", "on"),
-            rag_pipeline_enabled=os.environ.get("RAG_PIPELINE_ENABLED", "true").lower()
-            in ("1", "true", "yes", "on"),
-            # 0.6.0 — RAG-pipeline sub-flags (#210, renamed in #257).
-            inspect_mode_enabled=os.environ.get("INSPECT_MODE_ENABLED", "true").lower()
-            in ("1", "true", "yes", "on"),
-            linked_mode_enabled=os.environ.get("LINKED_MODE_ENABLED", "true").lower()
-            in ("1", "true", "yes", "on"),
-            # MCP document server (read-only agent surface).
-            # On unless set off; the Hugging Face Space keeps it off by default.
-            mcp_enabled=os.environ.get(
-                "MCP_ENABLED",
-                "false" if os.environ.get("DEPLOYMENT_MODE") == "huggingface" else "true",
-            ).lower()
-            in ("1", "true", "yes", "on"),
-            # Empty counts as unset: compose passes `${MCP_ALLOWED_HOSTS:-}` through.
-            mcp_allowed_hosts=[
-                h.strip()
-                for h in (
-                    os.environ.get("MCP_ALLOWED_HOSTS") or "127.0.0.1:*,localhost:*,[::1]:*"
-                ).split(",")
-                if h.strip()
-            ],
-            mcp_apps_enabled=os.environ.get("MCP_APPS_ENABLED", "true").lower()
-            in ("1", "true", "yes", "on"),
-            mcp_citation_card=os.environ.get("MCP_CITATION_CARD", "false").lower()
-            in ("1", "true", "yes", "on"),
-            mcp_max_read_tokens=int(os.environ.get("MCP_MAX_READ_TOKENS", "4000")),
-            mcp_max_rounds=int(os.environ.get("MCP_MAX_ROUNDS", "5")),
-            mcp_studio_base_url=os.environ.get("MCP_STUDIO_BASE_URL", ""),
+            app_version=_str("APP_VERSION", "app_version"),
+            deployment_mode=_str("DEPLOYMENT_MODE", "deployment_mode"),
+            **_read_conversion_env(),
+            **_read_api_env(),
+            **_read_storage_env(),
+            **_read_reasoning_env(),
+            **_read_surface_flags_env(),
+            **_read_mcp_env(),
         )
+
+
+# Each reader takes the environment variable and the field it fills: an unset
+# variable gives the field's default, declared once, on the dataclass above.
+
+
+def _default(name: str) -> Any:
+    spec = next(f for f in fields(Settings) if f.name == name)
+    return spec.default_factory() if spec.default is MISSING else spec.default  # type: ignore[misc]
+
+
+def _str(env: str, name: str) -> Any:
+    raw = os.environ.get(env)
+    return _default(name) if raw is None else raw
+
+
+def _int(env: str, name: str) -> int:
+    raw = os.environ.get(env)
+    return _default(name) if raw is None else int(raw)
+
+
+def _float(env: str, name: str) -> float:
+    raw = os.environ.get(env)
+    return _default(name) if raw is None else float(raw)
+
+
+def _flag(env: str, name: str, default: bool | None = None) -> bool:
+    raw = os.environ.get(env)
+    if raw is None:
+        return _default(name) if default is None else default
+    return raw.lower() in ("1", "true", "yes", "on")
+
+
+def _list(env: str, name: str) -> list[str]:
+    raw = os.environ.get(env)
+    return _default(name) if raw is None else _read_list(raw)
+
+
+def _read_list(raw: str) -> list[str]:
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+def _read_conversion_env() -> dict[str, Any]:
+    return {
+        "conversion_engine": _str("CONVERSION_ENGINE", "conversion_engine"),
+        "docling_serve_url": _str("DOCLING_SERVE_URL", "docling_serve_url"),
+        "docling_serve_api_key": _str("DOCLING_SERVE_API_KEY", "docling_serve_api_key"),
+        "conversion_timeout": _int("CONVERSION_TIMEOUT", "conversion_timeout"),
+        "document_timeout": _float("DOCUMENT_TIMEOUT", "document_timeout"),
+        "lock_timeout": _int("LOCK_TIMEOUT", "lock_timeout"),
+        "max_concurrent_analyses": _int("MAX_CONCURRENT_ANALYSES", "max_concurrent_analyses"),
+        "default_table_mode": _str("DEFAULT_TABLE_MODE", "default_table_mode"),
+        "max_file_size": _int("MAX_FILE_SIZE", "max_file_size"),
+        # 0 = batching disabled. Batching preserves memory on very large docs
+        # and reports progress after each batch; the local converter merges
+        # the batch documents back into one (#344). Enable explicitly for
+        # memory-bound deploys.
+        "batch_page_size": _int("BATCH_PAGE_SIZE", "batch_page_size"),
+    }
+
+
+def _read_api_env() -> dict[str, Any]:
+    cors_raw = os.environ.get("CORS_ORIGINS")
+    return {
+        "max_page_count": _int("MAX_PAGE_COUNT", "max_page_count"),
+        "max_file_size_mb": _int("MAX_FILE_SIZE_MB", "max_file_size_mb"),
+        "rate_limit_rpm": _int("RATE_LIMIT_RPM", "rate_limit_rpm"),
+        "max_paste_image_size_mb": _int("MAX_PASTE_IMAGE_SIZE_MB", "max_paste_image_size_mb"),
+        "paste_allowed_image_types": _list(
+            "PASTE_ALLOWED_IMAGE_TYPES", "paste_allowed_image_types"
+        ),
+        "cors_origins": (
+            _default("cors_origins")
+            if cors_raw is None
+            else [o.strip() for o in cors_raw.split(",")]
+        ),
+        "api_allowed_hosts": _read_api_allowed_hosts(),
+    }
+
+
+def _read_api_allowed_hosts() -> list[str]:
+    # Empty counts as unset: compose passes `${API_ALLOWED_HOSTS:-}` through.
+    hosts = _read_list(os.environ.get("API_ALLOWED_HOSTS", ""))
+    if hosts:
+        return hosts
+    # The Space is reached by its own domain, through Hugging Face's proxy.
+    if os.environ.get("DEPLOYMENT_MODE") == "huggingface":
+        return ["*"]
+    return _default("api_allowed_hosts")
+
+
+def _read_storage_env() -> dict[str, Any]:
+    return {
+        "opensearch_url": _str("OPENSEARCH_URL", "opensearch_url"),
+        "embedding_url": _str("EMBEDDING_URL", "embedding_url"),
+        "embedding_dimension": _int("EMBEDDING_DIMENSION", "embedding_dimension"),
+        "neo4j_uri": _str("NEO4J_URI", "neo4j_uri"),
+        "neo4j_user": _str("NEO4J_USER", "neo4j_user"),
+        "neo4j_password": _str("NEO4J_PASSWORD", "neo4j_password"),
+        "store_secret_key": read_store_secret_key(),
+        "default_embedder": _str("DEFAULT_EMBEDDER", "default_embedder"),
+        "upload_dir": _str("UPLOAD_DIR", "upload_dir"),
+        "db_path": _str("DB_PATH", "db_path"),
+    }
+
+
+def read_store_secret_key() -> str:
+    """`STORE_SECRET_KEY`, read when asked rather than from the `settings`
+    snapshot, so that the Fernet box sees a key set after import (tests)."""
+    return _str("STORE_SECRET_KEY", "store_secret_key")
+
+
+def _read_reasoning_env() -> dict[str, Any]:
+    return {
+        "reasoning_enabled": _flag("REASONING_ENABLED", "reasoning_enabled"),
+        "llm_provider_type": _str("LLM_PROVIDER_TYPE", "llm_provider_type"),
+        "ollama_host": _str("OLLAMA_HOST", "ollama_host"),
+        "reasoning_model_id": _str("REASONING_MODEL_ID", "reasoning_model_id"),
+        "reasoning_max_iterations": _int("REASONING_MAX_ITERATIONS", "reasoning_max_iterations"),
+        # Empty counts as unset: compose passes `${ASK_MODE:-hidden}` through.
+        "ask_mode": (os.environ.get("ASK_MODE") or _default("ask_mode")).strip().lower(),
+    }
+
+
+def _read_surface_flags_env() -> dict[str, Any]:
+    return {
+        # 0.6.1 — Surface flags (#257).
+        "studio_mode_enabled": _flag("STUDIO_MODE_ENABLED", "studio_mode_enabled"),
+        "rag_pipeline_enabled": _flag("RAG_PIPELINE_ENABLED", "rag_pipeline_enabled"),
+        # 0.6.0 — RAG-pipeline sub-flags (#210, renamed in #257).
+        "inspect_mode_enabled": _flag("INSPECT_MODE_ENABLED", "inspect_mode_enabled"),
+        "linked_mode_enabled": _flag("LINKED_MODE_ENABLED", "linked_mode_enabled"),
+        "analysis_editor_enabled": _flag("ANALYSIS_EDITOR_ENABLED", "analysis_editor_enabled"),
+    }
+
+
+def _read_mcp_env() -> dict[str, Any]:
+    # MCP document server (read-only agent surface).
+    # On unless set off; the Hugging Face Space keeps it off by default.
+    on_space = os.environ.get("DEPLOYMENT_MODE") == "huggingface"
+    hosts_raw = os.environ.get("MCP_ALLOWED_HOSTS")
+    return {
+        "mcp_enabled": _flag("MCP_ENABLED", "mcp_enabled", default=False if on_space else None),
+        # Empty counts as unset: compose passes `${MCP_ALLOWED_HOSTS:-}` through.
+        "mcp_allowed_hosts": (
+            _read_list(hosts_raw) if hosts_raw else _default("mcp_allowed_hosts")
+        ),
+        "mcp_apps_enabled": _flag("MCP_APPS_ENABLED", "mcp_apps_enabled"),
+        "mcp_citation_card": _flag("MCP_CITATION_CARD", "mcp_citation_card"),
+        "mcp_max_read_tokens": _int("MCP_MAX_READ_TOKENS", "mcp_max_read_tokens"),
+        "mcp_max_rounds": _int("MCP_MAX_ROUNDS", "mcp_max_rounds"),
+        "mcp_studio_base_url": _str("MCP_STUDIO_BASE_URL", "mcp_studio_base_url"),
+    }
 
 
 # Module-level singleton — import this from other modules.

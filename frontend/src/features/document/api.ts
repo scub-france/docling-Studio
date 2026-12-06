@@ -1,6 +1,6 @@
-import type { DocChunk, Document, DocTreeNode, DocumentVersion, Page } from '../../shared/types'
-import type { RechunkOptions } from '@/shared/types'
+import type { Document, DocTreeNode, Page } from '../../shared/types'
 import { apiFetch } from '@/shared/api/http'
+import { analysisIdQuery } from '@/shared/api/query'
 
 export function fetchDocuments(): Promise<Document[]> {
   return apiFetch<Document[]>('/api/documents')
@@ -29,7 +29,7 @@ export function deleteDocument(id: string): Promise<unknown> {
 export const PREVIEW_DPI = 150
 
 export function getPreviewUrl(id: string, page = 1, dpi = PREVIEW_DPI): string {
-  return `/api/documents/${id}/preview?page=${page}&dpi=${dpi}`
+  return `/api/documents/${id}/preview?page=${page}&dpi=${dpi}&format=webp`
 }
 
 /** The PDF's pages, sized but without elements, for the preview of a
@@ -46,40 +46,46 @@ export async function fetchDocumentPages(id: string): Promise<Page[]> {
   }))
 }
 
-/** Markdown / JSON come from `analysisId` when given, else from the latest analysis. */
+export type ExportFormat = 'pdf' | 'md' | 'json'
+
+/** Markdown / JSON use the saved editor result when `edited` is true. */
 export function getExportUrl(
   id: string,
-  format: 'pdf' | 'md' | 'json',
+  format: ExportFormat,
   analysisId?: string,
+  edited = false,
 ): string {
   const analysis = analysisId ? `&analysisId=${encodeURIComponent(analysisId)}` : ''
-  return `/api/documents/${id}/export?format=${format}${analysis}`
+  const editor = edited ? '&edited=true' : ''
+  return `/api/documents/${id}/export?format=${format}${analysis}${editor}`
 }
 
-/** Rechunk the canonical chunkset. Backend runs synchronously and returns
- * the new chunks — there is no async job to poll. */
-export function rechunkDocument(id: string, options?: RechunkOptions): Promise<DocChunk[]> {
-  const body = options ? { chunkingOptions: options } : {}
-  return apiFetch<DocChunk[]>(`/api/documents/${id}/rechunk`, {
-    method: 'POST',
-    body: JSON.stringify(body),
-  })
+/**
+ * A failed export is a result, not an exception: the caller picks its message
+ * from the status (a 404 on JSON asks the user to parse the document again).
+ */
+export type ExportDownload =
+  | { ok: true; blob: Blob; contentDisposition: string | null }
+  | { ok: false; status: number }
+
+/** Not `apiFetch`: the body is a file, not JSON, and its name comes from the
+ * `Content-Disposition` header. A network error still rejects. */
+export async function downloadExport(
+  id: string,
+  format: ExportFormat,
+  analysisId?: string,
+  edited = false,
+): Promise<ExportDownload> {
+  const response = await fetch(getExportUrl(id, format, analysisId, edited))
+  if (!response.ok) return { ok: false, status: response.status }
+  return {
+    ok: true,
+    blob: await response.blob(),
+    contentDisposition: response.headers.get('content-disposition'),
+  }
 }
 
 export function fetchDocumentTree(id: string, analysisId?: string): Promise<DocTreeNode[]> {
-  const query = analysisId ? `?analysisId=${encodeURIComponent(analysisId)}` : ''
+  const query = analysisIdQuery(analysisId)
   return apiFetch<DocTreeNode[]>(`/api/documents/${id}/tree${query}`)
-}
-
-/** Workspace History timeline (#267) — frozen pairs newest-first. */
-export function fetchDocumentVersions(id: string): Promise<DocumentVersion[]> {
-  return apiFetch<DocumentVersion[]>(`/api/documents/${id}/versions`)
-}
-
-/** Restore a version — overwrites the live chunkset with the snapshot. */
-export function restoreDocumentVersion(docId: string, versionId: string): Promise<DocumentVersion> {
-  return apiFetch<DocumentVersion>(`/api/documents/${docId}/versions/${versionId}/restore`, {
-    method: 'POST',
-    body: JSON.stringify({}),
-  })
 }

@@ -26,9 +26,9 @@ rotation becomes a thing — see follow-up issues from #279.
 
 from __future__ import annotations
 
-import os
-
 from cryptography.fernet import Fernet, InvalidToken
+
+from infra.settings import read_store_secret_key
 
 
 class StoreSecretKeyMissingError(RuntimeError):
@@ -123,7 +123,7 @@ def get_fernet_box() -> FernetBox:
     global _box
     if _box is not None:
         return _box
-    raw = os.environ.get("STORE_SECRET_KEY")
+    raw = read_store_secret_key()
     if not raw:
         raise StoreSecretKeyMissingError(
             "STORE_SECRET_KEY is required to read or write encrypted "

@@ -8,7 +8,8 @@ import pytest
 
 from domain.models import Document, DocumentStoreLink, Store
 from domain.value_objects import DocumentStoreLinkState, StoreKind
-from persistence.database import init_db
+from persistence import database
+from persistence.database import configure_database, init_db
 from persistence.document_repo import SqliteDocumentRepository
 from persistence.document_store_link_repo import SqliteDocumentStoreLinkRepository
 from persistence.store_repo import SqliteStoreRepository
@@ -40,7 +41,7 @@ def document_repo():
 class TestStoreRepo:
     async def test_default_store_seeded_on_init(self, store_repo):
         """init_db() must seed exactly one `default` store on a fresh DB."""
-        default = await store_repo.get_default()
+        default = await store_repo.find_by_slug("default")
         assert default is not None
         assert default.slug == "default"
         assert default.is_default is True
@@ -53,6 +54,23 @@ class TestStoreRepo:
         all_stores = await store_repo.find_all()
         slugs = [s.slug for s in all_stores]
         assert slugs.count("default") == 1
+
+    async def test_configure_database_sets_file_and_embedder(
+        self, monkeypatch, tmp_path, store_repo
+    ):
+        """The composition root picks the file and the seeded embedder."""
+        # Restored after the test, as `configure_database` rebinds both.
+        monkeypatch.setattr(database, "DB_PATH", database.DB_PATH)
+        monkeypatch.setattr(database, "_DEFAULT_EMBEDDER", database._DEFAULT_EMBEDDER)
+        path = tmp_path / "configured.db"
+
+        configure_database(str(path), "e5-large")
+        await init_db()
+
+        assert path.is_file()
+        default = await store_repo.find_by_slug("default")
+        assert default is not None
+        assert default.embedder == "e5-large"
 
     async def test_insert_and_find_by_slug(self, store_repo):
         store = Store(

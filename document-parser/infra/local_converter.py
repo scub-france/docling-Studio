@@ -185,11 +185,11 @@ def _merge_batches_sync(results: list[ConversionResult]) -> ConversionResult:
 
 
 class LocalConverter:
-    """Adapter that runs Docling locally as a Python library."""
+    """Adapter that runs Docling locally as a Python library.
 
-    # In-process — the orchestrator may slice long docs into page batches
-    # and merge results (cf. AnalysisService._run_batched_conversion).
-    supports_page_batching: bool = True
+    Implements `PageBatchMerger`: in-process, the orchestrator may slice a
+    long document into page batches and have them merged here
+    (cf. `AnalysisService._run_batched_conversion`)."""
 
     async def convert(
         self,

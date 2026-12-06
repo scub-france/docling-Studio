@@ -1,15 +1,11 @@
 """SQLite database management — async via aiosqlite.
 
-0.6.1 (#279) — schema reset. The migration machinery
-(`_COLUMN_MIGRATIONS`, `_POST_MIGRATION_DDL`, `_run_migrations`,
-`migration_progress` table) was removed because the 0.6.x line has no
-deployed data to preserve. `init_db()` runs the schema directly.
-
-Anyone upgrading from a pre-0.6.1 local install with an existing
-`data/docling_studio.db` must delete that file before booting — the
-new CHECK constraints will reject rows that don't match the canonical
-enum values. Production has never been deployed on 0.6.x so there is
-no production-data concern.
+The schema is authoritative for new databases. `init_db()` also upgrades a
+database created by 0.7.3 in place (#391): `CREATE TABLE IF NOT EXISTS` adds
+the new tables but never touches an existing one, so the columns 0.7.4 added
+to an existing table are added here, and the new per-document analysis state
+is backfilled. Every step is idempotent, so it runs on each boot.
+Databases older than 0.6.1 are not upgraded: delete the file and re-boot.
 """
 
 from __future__ import annotations
@@ -23,7 +19,22 @@ import aiosqlite
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = os.environ.get("DB_PATH", "./data/docling_studio.db")
+# Set at boot by `configure_database()` from `infra.settings`: persistence does
+# not read the environment. Module attributes, so tests point them elsewhere
+# with `monkeypatch.setattr`.
+DB_PATH = "./data/docling_studio.db"
+_DEFAULT_EMBEDDER = "bge-m3"
+
+
+def configure_database(db_path: str, default_embedder: str) -> None:
+    """Point the module at the database file and the default store's embedder.
+
+    Called once by the composition root before `init_db()`.
+    """
+    global DB_PATH, _DEFAULT_EMBEDDER
+    DB_PATH = db_path
+    _DEFAULT_EMBEDDER = default_embedder
+
 
 # Schema is authoritative. Every enum-shaped TEXT column carries a
 # CHECK constraint mirroring the domain enum it stores — see
@@ -84,6 +95,38 @@ CREATE TABLE IF NOT EXISTS analysis_jobs (
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_status     ON analysis_jobs(status);
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_created_at ON analysis_jobs(created_at);
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_doc_status ON analysis_jobs(document_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_analysis_jobs_doc_id ON analysis_jobs(document_id, id);
+
+-- One document-level connection for the active analysis and the result that
+-- produced the live chunks. The chunk source is soft so deleting an analysis
+-- does not erase stale provenance; the active FK clears on analysis deletion.
+CREATE TABLE IF NOT EXISTS document_analysis_state (
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    active_analysis_id TEXT REFERENCES analysis_jobs(id) ON DELETE SET NULL,
+    chunks_source_analysis_id TEXT,
+    chunks_source_result_hash TEXT,
+    CHECK ((chunks_source_analysis_id IS NULL) = (chunks_source_result_hash IS NULL))
+);
+
+CREATE TRIGGER IF NOT EXISTS document_analysis_state_validate_insert
+BEFORE INSERT ON document_analysis_state
+WHEN NEW.active_analysis_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM analysis_jobs
+    WHERE id = NEW.active_analysis_id AND document_id = NEW.document_id
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Active analysis must belong to the document');
+END;
+
+CREATE TRIGGER IF NOT EXISTS document_analysis_state_validate_update
+BEFORE UPDATE OF active_analysis_id ON document_analysis_state
+WHEN NEW.active_analysis_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM analysis_jobs
+    WHERE id = NEW.active_analysis_id AND document_id = NEW.document_id
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Active analysis must belong to the document');
+END;
 
 -- Stores — logical ingestion destinations (#203). Connection fields
 -- (#279) are introduced here in 0.6.1: URI, username, and an
@@ -153,26 +196,6 @@ CREATE TABLE IF NOT EXISTS chunks (
 CREATE INDEX IF NOT EXISTS idx_chunks_doc     ON chunks(document_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_doc_seq ON chunks(document_id, sequence);
 
--- Audit trail for chunk mutations. Action CHECK mirrors
--- `domain.value_objects.ChunkEditAction` (lowercase string values).
--- `chunk_id` is soft so a DELETE row survives the chunk it describes.
-CREATE TABLE IF NOT EXISTS chunk_edits (
-    id            TEXT PRIMARY KEY,
-    document_id   TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-    chunk_id      TEXT,
-    action        TEXT NOT NULL
-                  CHECK (action IN ('insert','update','delete','merge','split')),
-    actor         TEXT NOT NULL DEFAULT 'system',
-    at            TEXT NOT NULL,
-    before_json   TEXT,
-    after_json    TEXT,
-    parents_json  TEXT NOT NULL DEFAULT '[]',
-    children_json TEXT NOT NULL DEFAULT '[]',
-    reason        TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_chunk_edits_doc_at ON chunk_edits(document_id, at);
-CREATE INDEX IF NOT EXISTS idx_chunk_edits_chunk  ON chunk_edits(chunk_id);
-
 -- Immutable push audit. Compound index covers the "last push for (doc,
 -- store)" lookup that drives the diff endpoint and the link upsert.
 CREATE TABLE IF NOT EXISTS chunk_pushes (
@@ -210,43 +233,128 @@ CREATE TABLE IF NOT EXISTS document_versions (
     kind            TEXT NOT NULL
                     CHECK (kind IN ('analysis','chunks')),
     analysis_id     TEXT,
+    chunks_source_analysis_id TEXT,
+    chunks_source_result_hash TEXT,
     chunks_snapshot TEXT,
     summary         TEXT NOT NULL DEFAULT '',
-    created_at      TEXT NOT NULL
+    created_at      TEXT NOT NULL,
+    CHECK ((chunks_source_analysis_id IS NULL) = (chunks_source_result_hash IS NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_document_versions_doc_created
     ON document_versions(document_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_document_versions_doc_kind_created
     ON document_versions(document_id, kind, created_at DESC);
+
+-- One edit stream per immutable conversion analysis. Commands are durable
+-- user intent; edited_analysis_cache is a replaceable projection.
+CREATE TABLE IF NOT EXISTS analysis_edit_streams (
+    analysis_id TEXT PRIMARY KEY REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+    base_document_hash TEXT NOT NULL,
+    engine_version TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS analysis_edit_commands (
+    id TEXT PRIMARY KEY,
+    analysis_id TEXT NOT NULL REFERENCES analysis_edit_streams(analysis_id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL CHECK(sequence > 0),
+    command_version INTEGER NOT NULL CHECK(command_version > 0),
+    command_type TEXT NOT NULL CHECK(command_type IN
+        ('replaceText','mergeText','setHeadingLevel','moveElement','deleteElement','deleteElements',
+         'setCommandActive')),
+    payload_json TEXT NOT NULL,
+    previous_hash TEXT,
+    command_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(analysis_id, sequence),
+    UNIQUE(analysis_id, command_hash)
+);
+
+CREATE TABLE IF NOT EXISTS edited_analysis_cache (
+    analysis_id TEXT PRIMARY KEY REFERENCES analysis_edit_streams(analysis_id) ON DELETE CASCADE,
+    applied_through_sequence INTEGER NOT NULL DEFAULT 0,
+    document_json TEXT NOT NULL,
+    content_markdown TEXT NOT NULL,
+    content_html TEXT NOT NULL,
+    pages_json TEXT NOT NULL,
+    editor_model_json TEXT NOT NULL,
+    command_stream_hash TEXT NOT NULL,
+    result_hash TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 
 async def init_db() -> None:
     """Create database file and tables if they don't exist.
 
-    Runs the canonical schema and seeds the default store. No migration
-    pass — the schema is authoritative as of 0.6.1 (#279). If a stale
-    pre-0.6.1 SQLite file is present its CHECK constraints will refuse
-    legacy enum values; delete the file and re-boot.
+    Runs the canonical schema, upgrades a 0.7.3 database in place and seeds
+    the default store.
     """
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
     async with aiosqlite.connect(DB_PATH) as db:
         await db.executescript(_SCHEMA)
+        await _upgrade_from_0_7_3(db)
         await _seed_default_store(db)
         await db.commit()
     logger.info("Database initialized at %s", DB_PATH)
+
+
+# Columns 0.7.4 added to tables that already existed in 0.7.3. SQLite cannot
+# add a table-level CHECK to an existing table: on an upgraded database the
+# "both or neither" rule on these two columns is kept by their only writer,
+# `services/version_service.py`, not by the database.
+_ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("document_versions", "chunks_source_analysis_id", "TEXT"),
+    ("document_versions", "chunks_source_result_hash", "TEXT"),
+)
+
+# One active analysis per document that has none yet: the latest COMPLETED
+# analysis, preferring one that kept its Docling document (the editor, chunks
+# and JSON export need it), as 0.7.3 picked it for chunking.
+_BACKFILL_ACTIVE_ANALYSIS = """
+INSERT INTO document_analysis_state (document_id, active_analysis_id)
+SELECT d.id,
+       (SELECT aj.id FROM analysis_jobs aj
+        WHERE aj.document_id = d.id AND aj.status = 'COMPLETED'
+        ORDER BY aj.document_json IS NOT NULL DESC, aj.completed_at DESC, aj.created_at DESC
+        LIMIT 1)
+FROM documents d
+WHERE NOT EXISTS (SELECT 1 FROM document_analysis_state s WHERE s.document_id = d.id)
+  AND EXISTS (SELECT 1 FROM analysis_jobs aj
+              WHERE aj.document_id = d.id AND aj.status = 'COMPLETED')
+"""
+
+
+async def _upgrade_from_0_7_3(db: aiosqlite.Connection) -> None:
+    """Bring a 0.7.3 database to the 0.7.4 shape (#391). Idempotent.
+
+    A document that already has a state row is left alone, even when its
+    active analysis is NULL: that is a choice the user made, not a gap.
+    """
+    for table, column, sql_type in _ADDED_COLUMNS:
+        cursor = await db.execute(f"PRAGMA table_info({table})")
+        existing = {row[1] for row in await cursor.fetchall()}
+        if column not in existing:
+            await db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
+            logger.info("Upgraded database: added %s.%s", table, column)
+    cursor = await db.execute(_BACKFILL_ACTIVE_ANALYSIS)
+    if cursor.rowcount > 0:
+        logger.info(
+            "Upgraded database: selected an active analysis for %d documents", cursor.rowcount
+        )
 
 
 async def _seed_default_store(db: aiosqlite.Connection) -> None:
     """Insert the canonical `default` store on first boot.
 
     Idempotent — uses INSERT OR IGNORE keyed on the unique slug. The
-    embedder is read from the DEFAULT_EMBEDDER env var with a sensible
-    fallback so existing single-index deployments keep working. No
+    embedder is the one `configure_database()` received (`DEFAULT_EMBEDDER`,
+    `bge-m3` by default) so existing single-index deployments keep working. No
     connection_* values are seeded — the operator either fills them
     via the API/UI or sets env-var fallbacks (covered in #279 wiring).
     """
-    embedder = os.environ.get("DEFAULT_EMBEDDER", "bge-m3")
+    embedder = _DEFAULT_EMBEDDER
     # Connection columns are intentionally left NULL — the default
     # store seeds happily on any backend (with or without
     # STORE_SECRET_KEY). The operator fills them via the API / UI when
@@ -278,3 +386,9 @@ async def get_connection() -> AsyncIterator[aiosqlite.Connection]:
         yield db
     finally:
         await db.close()
+
+
+async def probe_database() -> None:
+    """Run a trivial query; raises when the database does not answer."""
+    async with get_connection() as db:
+        await db.execute("SELECT 1")

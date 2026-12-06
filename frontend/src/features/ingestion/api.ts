@@ -11,8 +11,8 @@ export interface IngestionStatus {
   opensearchConnected: boolean
 }
 
-export function ingestAnalysis(jobId: string): Promise<IngestionResult> {
-  return apiFetch<IngestionResult>(`/api/ingestion/${jobId}`, {
+export function ingestAnalysis(analysisId: string): Promise<IngestionResult> {
+  return apiFetch<IngestionResult>(`/api/ingestion/${analysisId}`, {
     method: 'POST',
   })
 }

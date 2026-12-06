@@ -1,7 +1,6 @@
 import type {
   Analysis,
   AnalysisSummary,
-  Chunk,
   ChunkingOptions,
   PipelineOptions,
 } from '../../shared/types'
@@ -36,17 +35,6 @@ export function createAnalysis(
   })
 }
 
-export function rechunkAnalysis(jobId: string, chunkingOptions: ChunkingOptions): Promise<Chunk[]> {
-  return apiFetch<Chunk[]>(`/api/analyses/${jobId}/rechunk`, {
-    method: 'POST',
-    body: JSON.stringify({ chunkingOptions }),
-  })
-}
-
-export function fetchAnalyses(): Promise<Analysis[]> {
-  return apiFetch<Analysis[]>('/api/analyses')
-}
-
 /** Every analysis without its content: light enough to poll (#354). */
 export function fetchAnalysisSummaries(): Promise<AnalysisSummary[]> {
   return apiFetch<AnalysisSummary[]>('/api/analyses/summaries')
@@ -60,6 +48,9 @@ export function deleteAnalysis(id: string): Promise<unknown> {
   return apiFetch(`/api/analyses/${id}`, { method: 'DELETE' })
 }
 
-export function fetchDocumentAnalyses(docId: string): Promise<Analysis[]> {
-  return apiFetch<Analysis[]>(`/api/analyses?documentId=${encodeURIComponent(docId)}`)
+/** Every analysis of one document, without content: enough to count them. */
+export function fetchDocumentAnalysisSummaries(docId: string): Promise<AnalysisSummary[]> {
+  return apiFetch<AnalysisSummary[]>(
+    `/api/analyses/summaries?documentId=${encodeURIComponent(docId)}`,
+  )
 }

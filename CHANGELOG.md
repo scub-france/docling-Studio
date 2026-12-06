@@ -4,6 +4,78 @@ All notable changes to Docling Studio will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [0.7.4] - 2026-12-06
+
+### Added
+
+- **Analysis editor** (#319, #388): correct what Docling extracted without re-running the conversion. On a completed analysis that kept its Docling document, **Edit analysis** lets you replace text, change a heading level, merge paragraphs, delete one or several elements and move elements in the reading order, with a live preview of the tree, the page and the Markdown. Edits are saved as a command history on top of the immutable original analysis, which stays available under **Inspect analysis**. A save made against an outdated history is refused with a conflict (409) instead of overwriting another tab's work. A save the server refuses for another reason, for example a request over the editor's bounds, shows in a banner and keeps the pending edits. Routes: `GET /api/documents/{id}/analysis-editor`, `POST .../analysis-edits/preview`, `POST .../analysis-edits`, `GET .../analysis-edits/history` and `PATCH .../analysis-edits/history/{sequence}`; `GET /api/documents/{id}/export?edited=true` downloads the saved edited Markdown or JSON. `ANALYSIS_EDITOR_ENABLED` (default `true`) turns the editor off. See [docs/analysis-editor.md](docs/analysis-editor.md).
+- **Analysis editor saved history**: saved edits can be reverted and reapplied from the editor history or with Undo and Redo. The original edits stay in the audit trail. Downloads in editor mode use the rebuilt saved result.
+- **Analysis editor reading order**: a page preview toggle shows numbered boxes that match the structure tree and update as elements move.
+- **`docling-studio` command line** (#390): an installable CLI, in `cli/`, converts PDFs on your own machine, on Google Colab or on a Docling Serve server, keeps the PDF and its Docling JSON in a local folder, and can send both to a running Studio. `docling-studio configure` sets a provider up and `docling-studio verify` checks it. Provider credentials stay on your machine. The same Colab conversion exists as scripts in `scripts/`. See [Cloud conversion](docs/cloud-conversion.md).
+
+### Changed
+
+- **Faster PDF viewing** (#401): analysis, editor, document, and Studio previews render the visible PDF page in the browser using byte ranges. Nearby pages load as needed; server-rendered previews remain a fallback. The fallback previews are cached in memory (up to 16 MB per backend process) and by the browser, and `GET /api/documents/{id}/preview` takes `format=webp` for a lossless WebP (`png` stays the default). A proxy placed in front of Studio must pass `Range` requests, or the browser downloads the whole PDF.
+- **Faster analysis lists** (#401): analysis and history lists fetch lightweight summaries instead of full Docling results.
+- **Analysis editor active result**: each document has one active analysis: the last one that completed, unless the versions API made an older one active again. The document workspace, the tree, the default export and rechunking read it with its saved edits; Ask and the MCP tools read its original result. A shared document-analysis state row records which analysis and result hash produced the current chunks, so stale chunks are identified accurately without false warnings after equivalent edits. A document with no state row, such as one in a database the 0.7.3 upgrade did not reach, falls back to its latest completed analysis that has a Docling document.
+- **Analysis editor persistence**: each analysis owns one edit stream and an optional, replaceable edited result cache. The unused chunk edit audit table and its write path have been removed; document versions still store chunk snapshots.
+- **Default Markdown and JSON export**: without `analysisId`, the export returns the document's active analysis with its saved edits. It used to return the latest completed analysis without edits; the two differ once edits are saved, or after an older analysis was made active again. An active analysis without a Docling document answers 404.
+- **Ask and the MCP server read the active analysis**: they used to read the latest completed analysis, whatever the workspace showed. They now read the document's active analysis, like the tree, the default export and rechunk. After an older analysis is made active again (the versions API's restore; no screen offers it in this release), Ask and the MCP tools called without an anchor read that one, and `verify_citation` answers `stale_version` for an anchor that pins another parse; its detail now reads "the anchor pins a parse that is no longer current". `find_documents` returns the active analysis as `version_id`, `null` when the document has none with a Docling document. Both still read the original result, without editor changes.
+- **Active analysis on the document API**: `GET /api/documents/{id}` returns `currentAnalysisId`, the document's active analysis. The list and upload responses carry the field too, always `null`: read it from `GET /api/documents/{id}`.
+- **Deleting the active analysis**: when the analysis you delete is the document's active one, the last remaining completed analysis that has a Docling document becomes active, in the same transaction. Ask, the MCP tools, the default export and the tree keep something to read. When none remains, the document has no active analysis until a new one completes.
+- **Restoring a version and regenerating chunks are atomic** (versions and chunks APIs): the chunks and the record of which analysis produced them are written in one transaction. A failure in the middle no longer leaves new chunks with the old source, or the reverse. When the analysis of the version, or the analysis being chunked, is deleted at the same moment, the API answers 409 instead of a server error.
+- **Page preview errors**: `GET /api/documents/{id}/preview` and `/pages` answer 500 for a failure that is not reading the PDF, such as a database error, instead of 422. A PDF that cannot be read or rendered still answers 422, a missing file 404.
+- **MCP cards in English by default** (#397): the citation and sources cards follow the browser language, English unless it is French. The analysis editor's remaining hard-coded labels are translated.
+- **Theme colours**: screens that used colours the theme did not define now take them from the theme. The breadcrumb follows the light theme, the reading-order badges on the page follow the theme, the store form's main button and the "coming soon" badge use the accent colour instead of blue, and the chunk panel's fields and badges have a visible background.
+- **Analysis editor API schemas**: the editor's responses (model, tree, history payloads) have typed schemas in the OpenAPI document instead of free-form objects. Editor requests are bounded: an id or a separator up to 1,000 characters, a text up to 1,000,000, a list of ids up to 100,000, a batch of commands up to 10,000. Beyond that the API answers 422.
+- **Analysis summaries by document**: `GET /api/analyses/summaries` accepts `documentId` and then returns every analysis of that document. Deleting a document counts its analyses from these light rows instead of loading them all.
+- **Import size limit**: **Import analysis** accepts a Docling JSON of 200 MB at most and answers 413 above it. A malformed `Content-Length` on that route answers 400 instead of a server error.
+- **Static files cached and compressed**: nginx now caches the fingerprinted files under `/assets/` for a year and compresses JavaScript, CSS and SVG, not only JSON. The PDF viewer's 1.7 MB of scripts used to be sent uncompressed on every visit. The logo, also used as the favicon, went from 878 kB to 61 kB.
+- **Docker images build the frontend on Node 22**: the PDF viewer's library requires Node 22.13 or later. Use Node 22 to build the frontend from source.
+- **Changing a store's connection address** (stores API): `PATCH /api/stores/{slug}` answers 422 when `connectionUri` or `kind` changes, a password is stored and `connectionPassword` is absent. Send the new server's password, or an empty string to clear it.
+
+### Deprecated
+
+- **Chunking** (#422): deprecated, removed in 0.8.0, like the ingestion it feeds. This covers splitting an analysis into chunks, the chunk, rechunk and diff routes of `/api/documents` and `/api/analyses`, the chunk snapshots of document versions, the linked chunk in the Parse view and the stale chunks warning of the analysis editor. The document tree (`GET /api/documents/{id}/tree`), the analysis editor, Ask and the MCP server stay. Nothing changes in this release.
+- **`LLM_PROVIDER_TYPE`**: Ollama is the only provider Ask can use, so the variable no longer selects anything. It is still read: a value other than `ollama` keeps Ask off with a warning, as before. It will be removed in a later release.
+
+### Removed
+
+- **`OPENSEARCH_DEFAULT_LIMIT`**: the setting only bounded a read of indexed chunks that nothing called. It is ignored if still set.
+
+### Fixed
+
+- **Ask no longer stalls the server while it reads the document**: the Docling document is now validated off the event loop, like the agent run. On a 300-page document this took about a second, during which every other request waited.
+- **Upgrade from 0.7.3** (#391): booting on a 0.7.3 database now adds the two new `document_versions` columns and selects an active analysis for each already-analysed document, so versions, chunking, exports and the editor keep working without re-analysing anything.
+- **Analysis editor merge order** (#392): merging keeps the document's reading order whatever order the paragraphs were clicked in, and an edit typed after a merge is no longer folded into an edit made before it, which duplicated the merged text.
+- **Stale chunks warning** (#393): chunks with no recorded source analysis, such as chunks generated before 0.7.4, are now reported as possibly stale instead of silently trusted, and saving an empty set of editor changes answers for the analysis being edited rather than the active one.
+- **Analysis editor responsiveness** (#394): replaying and projecting edits (editor load, preview, save, default export, rechunk) now runs in a worker thread instead of blocking the server; the Docling engine sits behind a domain port. The editor's responses are also built off the event loop, and the editor's own bookkeeping for a delete or a merge of many elements is linear. Deleting thousands of elements at once stays slow: Docling's own delete is not.
+- **Element types in the document workspace** (#396): the page boxes of the edited result now use the same element types as a fresh conversion, so list items keep their colour and layer.
+- **Chunk edits and page rendering** (#398): inserting, splitting, merging, regenerating and restoring chunks write in one SQL statement instead of one per chunk, and page previews open the PDF by path instead of reading the whole file for every page.
+- **Analysis editor corrupt cache**: a damaged edited result cache is now ignored and the saved edits are replayed, instead of the editor failing with a server error (#395).
+- **Analysis editor merge**: the Merge button is only enabled when all selected elements have the same type, so a mix of text and paragraph no longer fails with an error after the click (#395).
+- **Analysis editor result id**: the id of an edited result now includes its base analysis, so two analyses of one document no longer return edited results with the same id (#395).
+- **Analysis editor missing resources**: the editor API now answers 404 for an unknown document or analysis instead of 409, so the editor no longer shows an edit conflict for something that does not exist (#395).
+- **PDF export of a document stored under another path**: the export looked for the PDF at the path recorded at upload, while the preview also looked in the current upload folder. A document uploaded under Docker and opened from a host install previewed but answered 404 when downloading the PDF. Both now resolve the path the same way.
+- **Store passwords**: a changed password is used at once. It was ignored until the next restart.
+- **Upload memory**: an uploaded PDF is copied to disk in small reads. It used to be held in memory twice. A failed database write no longer leaves the PDF on disk.
+- **Settings from another origin**: the CORS rules now allow `PUT`, which saving the Ask and MCP settings uses. A page served from an origin in `CORS_ORIGINS` was refused.
+- **Graph node colours**: the graph, its legend and the node details panel read one colour table. Six kinds the graph lacked, such as page headers and footers, showed in the text blue on the graph and in their own colour in the panel; they now match.
+
+### Security
+
+- **`Host` check on `/api`** (#380): new `API_ALLOWED_HOSTS`, on by default with the loopback names (`localhost`, `127.0.0.1`, `[::1]`). A request to `/api/*` whose `Host` header names another host, or is malformed, answers 421 with `{"detail": "Invalid Host header"}`. It protects an instance running on your own machine against DNS rebinding from a web page. Entries are host names, without a port: an entry that is not a bare name is ignored and named in the start-up log. `*` turns the check off; it is the default when `DEPLOYMENT_MODE=huggingface`. See [docs/configuration.md](docs/configuration.md#host-check-on-the-api).
+- **Store passwords stay with their server**: a stored password was sent to the new address when only a store's connection address, or its kind, changed. See the 422 under Changed.
+- **Frontend packages**: Vue, DOMPurify and the build and test tools are updated. `npm audit` goes from 1 critical and 10 high advisories to none; 7 moderate ones remain, all in development tools.
+- **nltk 3.10.4** (`local` image, with the Ask packages): fixes CVE-2026-128138, a CRITICAL sandbox bypass through NLTK's JVM/JAR launcher, which the release gate's image scan found. nltk comes in through `mellea` (`rouge-score`); Studio's own code does not import it.
+- **Trivy suppressions extended to 2027-03-31** (#378): the four Pillow 10.4.0 CRITICALs stay accepted until docling 2.142 or later brings Pillow 13, planned for 0.8.0 (#361, which names 2.140.0: that version still caps Pillow below 13). The checks behind them were run again on the current code and still hold: Studio's own code opens with Pillow only the PNG pages it renders, saves only PNG and WebP, accepts only PDFs, and no Ghostscript is installed. The paths inside docling are still not verified. The libxml2 suppression (CVE-2026-6653) is extended too; the Debian security tracker could not be checked again for it.
+
+### BREAKING CHANGES
+
+- **`/api` answers only the loopback names by default** (#380): an instance opened by a LAN name, an IP address or a domain, or reached through a proxy that forwards another `Host`, gets 421 on every API call until that name is listed: `API_ALLOWED_HOSTS=studio.lan`. The same goes for a health check that calls `/api/health` by a container IP. `API_ALLOWED_HOSTS=*` restores the 0.7.3 behaviour. A Hugging Face Space (`DEPLOYMENT_MODE=huggingface`) keeps working unchanged. See [docs/configuration.md](docs/configuration.md#host-check-on-the-api).
+
 ## [0.7.3] - 2026-11-02
 
 ### Added

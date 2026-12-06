@@ -7,10 +7,9 @@ multi-store mental model #279 establishes. The pool lets two stores
 target two different OpenSearch clusters (or the same cluster with
 different basic-auth credentials) without sharing state.
 
-Key shape: `(url, username | None)`. Two stores on the same cluster
-but different users get distinct pool entries. Two stores on the
-same cluster with the same username (or both unauthenticated) share.
-`default_limit` is not part of the key — it is a per-call concern.
+Key shape: `(url, username | None, password | None)`. Two stores on the
+same cluster but different users get distinct pool entries. Two stores on the
+same cluster with the same credentials (or both unauthenticated) share.
 
 Concurrency: the pool reuses the same coarse-pool-lock + per-entry-lock
 pattern from the Neo4j pool. See `infra/neo4j/driver_pool.py` for the
@@ -36,8 +35,8 @@ class OpenSearchClientPool:
     """
 
     def __init__(self) -> None:
-        self._clients: dict[tuple[str, str | None], OpenSearchStore] = {}
-        self._entry_locks: dict[tuple[str, str | None], asyncio.Lock] = {}
+        self._clients: dict[tuple[str, str | None, str | None], OpenSearchStore] = {}
+        self._entry_locks: dict[tuple[str, str | None, str | None], asyncio.Lock] = {}
         self._pool_lock = asyncio.Lock()
 
     async def get(
@@ -47,17 +46,13 @@ class OpenSearchClientPool:
         username: str | None = None,
         password: str | None = None,
         verify_certs: bool = False,
-        default_limit: int = 1000,
     ) -> OpenSearchStore:
-        """Return (or build) the client for `(url, username)`.
+        """Return (or build) the client for `(url, username)` and this password.
 
-        `password` is only consulted on first-build; the cached entry
-        ignores subsequent password values for the same key. This is
-        intentional — the pool key is the identity, not the credential.
-        Rotating a password means evicting the entry first, then
-        re-acquiring with the new value.
+        A rotated password gets a new client. The previous one stays open
+        until shutdown, since an ingestion may still be running on it.
         """
-        key = (url, username)
+        key = (url, username, password)
         cached = self._clients.get(key)
         if cached is not None:
             return cached
@@ -69,7 +64,6 @@ class OpenSearchClientPool:
             client = OpenSearchStore(
                 url,
                 verify_certs=verify_certs,
-                default_limit=default_limit,
                 username=username,
                 password=password,
             )
@@ -81,30 +75,13 @@ class OpenSearchClientPool:
             )
             return client
 
-    async def _acquire_entry_lock(self, key: tuple[str, str | None]) -> asyncio.Lock:
+    async def _acquire_entry_lock(self, key: tuple[str, str | None, str | None]) -> asyncio.Lock:
         async with self._pool_lock:
             lock = self._entry_locks.get(key)
             if lock is None:
                 lock = asyncio.Lock()
                 self._entry_locks[key] = lock
             return lock
-
-    async def evict(self, url: str, username: str | None = None) -> bool:
-        """Close + drop the client for `(url, username)`. Returns True
-        when an entry was evicted, False when the key was unknown."""
-        key = (url, username)
-        async with self._pool_lock:
-            client = self._clients.pop(key, None)
-            self._entry_locks.pop(key, None)
-        if client is None:
-            return False
-        await client.close()
-        logger.info(
-            "OpenSearch pool: evicted client for %s (auth=%s)",
-            url,
-            "basic" if username else "none",
-        )
-        return True
 
     async def close_all(self) -> None:
         """Drain the pool. Idempotent; best-effort if a close raises."""
@@ -120,9 +97,9 @@ class OpenSearchClientPool:
         if clients:
             logger.info("OpenSearch pool: closed %d client(s) at shutdown", len(clients))
 
-    def keys(self) -> list[tuple[str, str | None]]:
-        """Snapshot of currently-open `(url, user)` keys."""
-        return list(self._clients.keys())
+    def list_keys(self) -> list[tuple[str, str | None]]:
+        """Snapshot of currently-open `(url, user)` keys, without the passwords."""
+        return list(dict.fromkeys((url, user) for url, user, _ in self._clients))
 
 
 _pool: OpenSearchClientPool | None = None

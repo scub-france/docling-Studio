@@ -8,7 +8,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from datetime import datetime
 
 # US Letter page dimensions (points) — fallback when page size is unknown
 DEFAULT_PAGE_WIDTH: float = 612.0
@@ -60,20 +63,6 @@ class DocumentStoreLinkState(StrEnum):
     INGESTED = "Ingested"
     STALE = "Stale"
     FAILED = "Failed"
-
-
-class ChunkEditAction(StrEnum):
-    """The five mutating operations the chunks editor supports.
-
-    Recorded on every `ChunkEdit` row so the audit trail can answer "who
-    did what, when, and why" without resorting to JSON-path matching.
-    """
-
-    INSERT = "insert"
-    UPDATE = "update"
-    DELETE = "delete"
-    MERGE = "merge"
-    SPLIT = "split"
 
 
 @dataclass(frozen=True)
@@ -161,20 +150,65 @@ class ChunkResult:
     doc_items: list[ChunkDocItem] = field(default_factory=list)
 
 
-# --- Reasoning (live docling-agent runner) -----------------------------------
+@dataclass(frozen=True)
+class IngestionSource:
+    """The document whose chunks are being indexed."""
+
+    doc_id: str
+    filename: str
+    binary_hash: str | None = None
 
 
-class LLMProviderType(StrEnum):
-    """LLM backends the reasoning runner can talk to.
+# --- Chunk pushes to a store ---------------------------------------------------
 
-    Today only OLLAMA is realizable: docling-agent v0.1.0 is hardwired to
-    Ollama via mellea's `setup_local_session`. Other variants are kept here
-    to make the abstraction visible and prepare future backends — adding one
-    requires either docling-agent upstream support (see
-    https://github.com/docling-project/docling-agent/issues/26) or a fork.
+
+@dataclass(frozen=True)
+class ChunkDiff:
+    """Where one chunk stands against the last push to a store."""
+
+    chunk_id: str
+    status: str  # "added" | "modified" | "unchanged" | "removed"
+    text_diff: str | None = None
+
+
+@dataclass(frozen=True)
+class ChunkPushOutcome:
+    """A push that went through: its audit row, embeddings written, tokens sent."""
+
+    push_id: str
+    embeds: int
+    tokens: int
+
+
+@dataclass(frozen=True)
+class ChunkPushEntry:
+    """One push in a document's history, with the store it went to.
+
+    The store's slug, name and kind are None once its row is gone.
     """
 
-    OLLAMA = "ollama"
+    id: str
+    document_id: str
+    store_id: str
+    store_slug: str | None
+    store_name: str | None
+    store_kind: str | None
+    chunkset_hash: str
+    chunk_count: int
+    pushed_at: datetime | None
+
+
+@dataclass(frozen=True)
+class ChunkPushPage:
+    """A page of a document's push history, newest first."""
+
+    items: list[ChunkPushEntry]
+    total: int
+    limit: int
+    offset: int
+
+
+# --- Reasoning (live docling-agent runner) -----------------------------------
 
 
 @dataclass(frozen=True)

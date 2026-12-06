@@ -1,14 +1,13 @@
 @ui @regression
-Feature: UI — Parse view Properties panel + inline chunk edit (#265)
+Feature: UI — Parse view Properties panel (#265)
 
   # Selecting a node in the Structure tree fills the right-side
-  # Properties panel; the Edit chunk button swaps the linked-chunk
-  # block for an inline textarea bound to the chunk's text.
+  # Properties panel.
 
   Background:
     * url baseUrl
 
-  Scenario: Select a node → Properties populated; edit a chunk inline
+  Scenario: Select a node → Properties populated
     * def upload = call read('classpath:common/helpers/upload.feature') { file: 'small.pdf' }
     * def docId = upload.docId
 
@@ -26,8 +25,9 @@ Feature: UI — Parse view Properties panel + inline chunk edit (#265)
     Then status 200
     And match response.status == 'COMPLETED'
 
-    # Parse view is the default mode.
-    * driver uiBaseUrl + '/docs/' + docId
+    # The Parse view is on the analysis page: /docs/:id shows the document
+    # viewer, without the tree or the Properties panel, since #352.
+    * driver uiBaseUrl + '/analyses/' + analysisId
     * waitFor('[data-e2e=parse-tab]')
     * waitFor('[data-e2e=element-properties]')
 
@@ -35,32 +35,11 @@ Feature: UI — Parse view Properties panel + inline chunk edit (#265)
     * waitFor('[data-e2e=element-properties-empty]')
 
     # Click the first tree node — Properties should populate, empty
-    # state should disappear.
-    * click('[data-e2e=tree-rail] .tree-node-row')
-    * retry().until(!exists('[data-e2e=element-properties-empty]'))
+    # state should disappear. waitUntil(js), not retry().until(...): see
+    # e2e/CONVENTIONS.md.
+    * waitFor('[data-e2e=tree-node-row]')
+    * click('[data-e2e=tree-node-row]')
+    * waitUntil("!document.querySelector('[data-e2e=element-properties-empty]')")
     * waitFor('[data-e2e=properties-extracted-text]')
 
-    # When the selected element has a linked chunk, Edit chunk is shown.
-    # Skip the edit assertions when the first node has no linked chunk
-    # (e.g. an envelope or page-level marker without docItems).
-    * def hasEditBtn = exists('[data-e2e=properties-edit-btn]')
-    * if (!hasEditBtn) karate.log('No linked chunk on the first selected node; edit path skipped.')
-
-    * if (hasEditBtn) karate.call('@editInline', { docId: docId })
-
     * call read('classpath:common/helpers/cleanup-by-name.feature') { filename: 'small.pdf' }
-
-  @editInline @ignore
-  Scenario: editInline
-    # Reusable fragment — exercised from the main scenario when the
-    # selected element has a linked chunk.
-    * click('[data-e2e=properties-edit-btn]')
-    * waitFor('[data-e2e=properties-edit]')
-
-    # Type something and save.
-    * def textarea = '[data-e2e=properties-edit] textarea'
-    * driver.input(textarea, ' [edited via Karate]')
-    * click('[data-e2e=properties-save-btn]')
-
-    # Edit mode disappears after a successful save.
-    * retry().until(!exists('[data-e2e=properties-edit]'))

@@ -507,31 +507,21 @@ class TestLabelMapping:
 class TestServeConverter:
     def test_headers_with_api_key(self):
         conv = ServeConverter(base_url="http://localhost:5001", api_key="secret")
-        assert conv._headers() == {"X-Api-Key": "secret"}
+        assert conv._build_headers() == {"X-Api-Key": "secret"}
 
     def test_headers_without_api_key(self):
         conv = ServeConverter(base_url="http://localhost:5001")
-        assert conv._headers() == {}
+        assert conv._build_headers() == {}
 
     def test_base_url_trailing_slash_stripped(self):
         conv = ServeConverter(base_url="http://localhost:5001/")
         assert conv._base_url == "http://localhost:5001"
 
-    async def test_merge_batches_merges_without_a_document(self):
-        # Not reached while Serve does not batch, but the port requires it (#344).
-        conv = ServeConverter(base_url="http://localhost:5001")
-        batch = ConversionResult(
-            page_count=1,
-            content_markdown="# B",
-            content_html="<html><body><p>B</p></body></html>",
-            pages=[],
-            document_json="{}",
-        )
+    def test_is_not_a_page_batch_merger(self):
+        """Docling Serve converts the whole document in one call (#344)."""
+        from domain.ports import PageBatchMerger
 
-        merged = await conv.merge_batches([batch, batch])
-
-        assert merged.page_count == 2
-        assert merged.document_json is None
+        assert not isinstance(ServeConverter(base_url="http://localhost:5001"), PageBatchMerger)
 
 
 # ---------------------------------------------------------------------------
@@ -629,33 +619,6 @@ class TestServeConverterConvert:
             pytest.raises(httpx.HTTPStatusError),
         ):
             await conv.convert(str(test_file), ConversionOptions())
-
-    @pytest.mark.asyncio
-    async def test_health_check_success(self):
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-
-        mock_client = AsyncMock()
-        mock_client.get.return_value = mock_response
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
-        conv = ServeConverter(base_url="http://localhost:5001")
-
-        with patch("infra.serve_converter.httpx.AsyncClient", return_value=mock_client):
-            assert await conv.health_check() is True
-
-    @pytest.mark.asyncio
-    async def test_health_check_failure(self):
-        mock_client = AsyncMock()
-        mock_client.get.side_effect = httpx.ConnectError("Connection refused")
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
-        conv = ServeConverter(base_url="http://localhost:5001")
-
-        with patch("infra.serve_converter.httpx.AsyncClient", return_value=mock_client):
-            assert await conv.health_check() is False
 
 
 # ---------------------------------------------------------------------------
