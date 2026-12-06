@@ -44,7 +44,7 @@ To build from source with Docker Compose, or to turn on Ask with a local model, 
 | [Architecture](docs/architecture.md) | How the code is organized |
 | [Contributing](CONTRIBUTING.md) | Dev setup, tests, branches, pull requests |
 
-The same pages are online at <https://scub-france.github.io/Docling-Studio/>.
+The same pages are online at <https://scub-france.github.io/docling-Studio/>.
 
 ## License
 
