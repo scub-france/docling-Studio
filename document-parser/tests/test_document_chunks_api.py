@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from domain.models import Chunk
+from domain.value_objects import ChunkDiff, ChunkPushEntry, ChunkPushOutcome, ChunkPushPage
 from main import app
 from services.chunk_errors import (
     ChunkConflictError,
@@ -219,13 +221,11 @@ class TestTree:
 class TestDiff:
     def test_200(self, client, mock_push_service):
         mock_push_service.diff_against_store = AsyncMock(
-            return_value=[
-                {"chunkId": "c1", "status": "added", "textDiff": None},
-            ]
+            return_value=[ChunkDiff(chunk_id="c1", status="added")]
         )
         resp = client.get("/api/documents/d-1/diff?store=mystore")
         assert resp.status_code == 200
-        assert resp.json()[0]["chunkId"] == "c1"
+        assert resp.json() == [{"chunkId": "c1", "status": "added", "textDiff": None}]
 
     def test_400_when_store_missing(self, client, mock_push_service):
         resp = client.get("/api/documents/d-1/diff")
@@ -236,16 +236,14 @@ class TestDiff:
 class TestPush:
     def test_200(self, client, mock_push_service):
         mock_push_service.push_to_store = AsyncMock(
-            return_value={"pushId": "p1", "summary": {"embeds": 3, "tokens": 30}}
+            return_value=ChunkPushOutcome(push_id="p1", embeds=3, tokens=30)
         )
         resp = client.post(
             "/api/documents/d-1/chunks/push",
             json={"store": "mystore"},
         )
         assert resp.status_code == 200
-        body = resp.json()
-        assert body["pushId"] == "p1"
-        assert body["summary"]["embeds"] == 3
+        assert resp.json() == {"pushId": "p1", "summary": {"embeds": 3, "tokens": 30}}
 
 
 class TestListPushes:
@@ -253,24 +251,24 @@ class TestListPushes:
 
     def test_200_returns_paginated_envelope(self, client, mock_push_service):
         mock_push_service.list_pushes = AsyncMock(
-            return_value={
-                "items": [
-                    {
-                        "id": "push-1",
-                        "documentId": "d-1",
-                        "storeId": "s-rh",
-                        "storeSlug": "rh-corpus",
-                        "storeName": "RH Corpus",
-                        "storeKind": "opensearch",
-                        "chunksetHash": "abc123",
-                        "chunkCount": 11,
-                        "pushedAt": "2026-05-19T14:32:00+00:00",
-                    }
+            return_value=ChunkPushPage(
+                items=[
+                    ChunkPushEntry(
+                        id="push-1",
+                        document_id="d-1",
+                        store_id="s-rh",
+                        store_slug="rh-corpus",
+                        store_name="RH Corpus",
+                        store_kind="opensearch",
+                        chunkset_hash="abc123",
+                        chunk_count=11,
+                        pushed_at=datetime(2026, 5, 19, 14, 32, tzinfo=UTC),
+                    )
                 ],
-                "total": 1,
-                "limit": 50,
-                "offset": 0,
-            }
+                total=1,
+                limit=50,
+                offset=0,
+            )
         )
         resp = client.get("/api/documents/d-1/chunks/pushes")
         assert resp.status_code == 200
@@ -278,17 +276,25 @@ class TestListPushes:
         assert body["total"] == 1
         assert body["limit"] == 50
         assert body["offset"] == 0
-        assert len(body["items"]) == 1
-        entry = body["items"][0]
-        assert entry["storeSlug"] == "rh-corpus"
-        assert entry["storeKind"] == "opensearch"
-        assert entry["chunkCount"] == 11
+        assert body["items"] == [
+            {
+                "id": "push-1",
+                "documentId": "d-1",
+                "storeId": "s-rh",
+                "storeSlug": "rh-corpus",
+                "storeName": "RH Corpus",
+                "storeKind": "opensearch",
+                "chunksetHash": "abc123",
+                "chunkCount": 11,
+                "pushedAt": "2026-05-19T14:32:00+00:00",
+            }
+        ]
         # Service got the default limit/offset.
         mock_push_service.list_pushes.assert_awaited_once_with("d-1", limit=50, offset=0)
 
     def test_forwards_limit_and_offset_query_params(self, client, mock_push_service):
         mock_push_service.list_pushes = AsyncMock(
-            return_value={"items": [], "total": 0, "limit": 10, "offset": 20}
+            return_value=ChunkPushPage(items=[], total=0, limit=10, offset=20)
         )
         resp = client.get("/api/documents/d-1/chunks/pushes?limit=10&offset=20")
         assert resp.status_code == 200
@@ -300,14 +306,18 @@ class TestListPushes:
         assert resp.status_code == 404
 
     def test_422_when_limit_out_of_range(self, client, mock_push_service):
-        mock_push_service.list_pushes = AsyncMock(return_value={"items": [], "total": 0})
+        mock_push_service.list_pushes = AsyncMock(
+            return_value=ChunkPushPage(items=[], total=0, limit=50, offset=0)
+        )
         resp = client.get("/api/documents/d-1/chunks/pushes?limit=500")
         # 500 > 200 (the cap).
         assert resp.status_code == 422
         mock_push_service.list_pushes.assert_not_awaited()
 
     def test_422_when_offset_negative(self, client, mock_push_service):
-        mock_push_service.list_pushes = AsyncMock(return_value={"items": [], "total": 0})
+        mock_push_service.list_pushes = AsyncMock(
+            return_value=ChunkPushPage(items=[], total=0, limit=50, offset=0)
+        )
         resp = client.get("/api/documents/d-1/chunks/pushes?offset=-1")
         assert resp.status_code == 422
         mock_push_service.list_pushes.assert_not_awaited()

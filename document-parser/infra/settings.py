@@ -104,10 +104,13 @@ class Settings:
         default_factory=lambda: ["127.0.0.1:*", "localhost:*", "[::1]:*"]
     )
     # Host allow-list for `/api/*` (DNS-rebinding protection, see
-    # `infra/host_guard.py`). Empty, the default, checks nothing: a check on
-    # by default would cut deployments reached by a LAN name or a proxy.
-    # Bare host names, without a port; loopback is always allowed.
-    api_allowed_hosts: list[str] = field(default_factory=list)
+    # `infra/host_guard.py`). On by default with the loopback names, so an
+    # install on a workstation is protected without any setting. Bare host
+    # names, without a port; loopback is always allowed. "*" turns the check
+    # off, which is the Hugging Face Space default (read in `_read_api_env`).
+    api_allowed_hosts: list[str] = field(
+        default_factory=lambda: ["localhost", "127.0.0.1", "[::1]"]
+    )
     # Hard server-side ceiling on a single read. A client argument may lower
     # it, never raise it. Like the round cap and the deep-link base below, a
     # bootstrap default: the admin panel overrides it at runtime (#364).
@@ -314,9 +317,19 @@ def _read_api_env() -> dict[str, Any]:
             if cors_raw is None
             else [o.strip() for o in cors_raw.split(",")]
         ),
-        # Empty or unset: no check. Compose passes `${API_ALLOWED_HOSTS:-}`.
-        "api_allowed_hosts": _list("API_ALLOWED_HOSTS", "api_allowed_hosts"),
+        "api_allowed_hosts": _read_api_allowed_hosts(),
     }
+
+
+def _read_api_allowed_hosts() -> list[str]:
+    # Empty counts as unset: compose passes `${API_ALLOWED_HOSTS:-}` through.
+    hosts = _read_list(os.environ.get("API_ALLOWED_HOSTS", ""))
+    if hosts:
+        return hosts
+    # The Space is reached by its own domain, through Hugging Face's proxy.
+    if os.environ.get("DEPLOYMENT_MODE") == "huggingface":
+        return ["*"]
+    return _default("api_allowed_hosts")
 
 
 def _read_storage_env() -> dict[str, Any]:

@@ -9,12 +9,18 @@ Diffs the chunkset against the last push to a store, pushes it through the
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 from typing import TYPE_CHECKING
 
+from domain.chunk_serialization import dump_ingestion_chunks
 from domain.models import ChunkPush, DocumentStoreLink, generate_id, get_utc_now
-from domain.value_objects import IngestionSource
+from domain.value_objects import (
+    ChunkDiff,
+    ChunkPushEntry,
+    ChunkPushOutcome,
+    ChunkPushPage,
+    IngestionSource,
+)
 from services.chunk_errors import ChunkServiceError, require_document
 
 if TYPE_CHECKING:
@@ -74,41 +80,41 @@ class ChunkPushService:
 
     # -- diff (against last push to a store)
 
-    async def diff_against_store(self, document_id: str, store_id: str) -> list[dict]:
+    async def diff_against_store(self, document_id: str, store_id: str) -> list[ChunkDiff]:
         """Compare the canonical chunkset to the last push for `store_id`.
 
-        Returns a list of `ChunkDiff`-shaped dicts (camelCase) covering:
+        Returns one `ChunkDiff` per chunk:
           - canonical chunks not in the last push → status "added"
           - canonical chunks updated since last push → status "modified"
           - canonical chunks unchanged since push → status "unchanged"
           - chunk ids in last push absent from canonical → status "removed"
 
-        Coarse-grained — does not produce a textDiff today (follow-up).
+        Coarse-grained — does not produce a text diff today (follow-up).
         """
         await require_document(self._documents, document_id)
         canonical = await self._chunks.find_for_document(document_id)
         last_push = await self._pushes.find_latest(document_id, store_id)
         if last_push is None:
-            return [{"chunkId": c.id, "status": "added", "textDiff": None} for c in canonical]
+            return [ChunkDiff(chunk_id=c.id, status="added") for c in canonical]
 
         pushed_ids = set(last_push.chunk_ids)
-        diffs: list[dict] = []
+        diffs: list[ChunkDiff] = []
         for c in canonical:
             if c.id not in pushed_ids:
-                diffs.append({"chunkId": c.id, "status": "added", "textDiff": None})
+                diffs.append(ChunkDiff(chunk_id=c.id, status="added"))
                 continue
             if c.updated_at > last_push.pushed_at:
-                diffs.append({"chunkId": c.id, "status": "modified", "textDiff": None})
+                diffs.append(ChunkDiff(chunk_id=c.id, status="modified"))
             else:
-                diffs.append({"chunkId": c.id, "status": "unchanged", "textDiff": None})
+                diffs.append(ChunkDiff(chunk_id=c.id, status="unchanged"))
         canonical_ids = {c.id for c in canonical}
         for cid in pushed_ids - canonical_ids:
-            diffs.append({"chunkId": cid, "status": "removed", "textDiff": None})
+            diffs.append(ChunkDiff(chunk_id=cid, status="removed"))
         return diffs
 
     # -- push (through IngestionService, to the store's own backends)
 
-    async def push_to_store(self, document_id: str, store_id: str) -> dict:
+    async def push_to_store(self, document_id: str, store_id: str) -> ChunkPushOutcome:
         """Push the canonical chunkset to a store and record a `ChunkPush`.
 
         The `store_id` argument is the value the API caller passed —
@@ -126,7 +132,7 @@ class ChunkPushService:
 
         doc = await self._documents.find_by_id(document_id)
         canonical = await self._load_chunks_to_push(document_id)
-        chunks_json_payload = json.dumps([_chunk_to_ingestion_dict(c) for c in canonical])
+        chunks_json_payload = dump_ingestion_chunks(canonical)
         chunkset_hash = _compute_chunkset_hash(canonical)
         targets = await self._resolve_targets(document_id, store, resolved_store_id)
         filename = doc.filename if doc else document_id
@@ -148,7 +154,9 @@ class ChunkPushService:
             ingestion_result.chunks_indexed,
             token_total,
         )
-        return _build_push_response(push.id, ingestion_result.chunks_indexed, token_total)
+        return ChunkPushOutcome(
+            push_id=push.id, embeds=ingestion_result.chunks_indexed, tokens=token_total
+        )
 
     def _require_ingestion(self) -> IngestionService:
         if self._ingestion is None:
@@ -239,7 +247,7 @@ class ChunkPushService:
         *,
         limit: int = 50,
         offset: int = 0,
-    ) -> dict:
+    ) -> ChunkPushPage:
         """List the document's push history, newest first (#283).
 
         Joined view: each row carries the store slug + kind (via the
@@ -248,17 +256,17 @@ class ChunkPushService:
         after the push, slug and kind are returned as None — the
         push remains an immutable audit row.
 
-        Returns a paginated envelope `{items, total, limit, offset}`.
+        Returns one page of it, with the total count.
         """
         await require_document(self._documents, document_id)
         total = await self._pushes.count_for_document(document_id)
         if total == 0:
-            return {"items": [], "total": 0, "limit": limit, "offset": offset}
+            return ChunkPushPage(items=[], total=0, limit=limit, offset=offset)
         pushes = await self._pushes.find_for_document(document_id, limit=limit, offset=offset)
         # Resolve store names in one repo round per unique store_id
         # (typically 1-3 stores for a given doc).
         store_cache: dict[str, object | None] = {}
-        items: list[dict] = []
+        items: list[ChunkPushEntry] = []
         for push in pushes:
             store = store_cache.get(push.store_id, _UNSET)
             if store is _UNSET:
@@ -269,7 +277,7 @@ class ChunkPushService:
                 )
                 store_cache[push.store_id] = store
             items.append(_build_push_item(push, store))
-        return {"items": items, "total": total, "limit": limit, "offset": offset}
+        return ChunkPushPage(items=items, total=total, limit=limit, offset=offset)
 
     async def _mark_link_ingested(self, push: ChunkPush) -> None:
         """Mark the push's (doc, store) link as Ingested. No-op if no link
@@ -308,43 +316,19 @@ class ChunkPushService:
             )
 
 
-def _build_push_response(push_id: str, embeds: int, tokens: int) -> dict:
-    return {
-        "pushId": push_id,
-        "summary": {
-            "embeds": embeds,
-            "tokens": tokens,
-        },
-    }
-
-
-def _build_push_item(push: ChunkPush, store: object | None) -> dict:
+def _build_push_item(push: ChunkPush, store: object | None) -> ChunkPushEntry:
     """One history row; slug, name and kind are None once the store row is gone."""
-    return {
-        "id": push.id,
-        "documentId": push.document_id,
-        "storeId": push.store_id,
-        "storeSlug": getattr(store, "slug", None),
-        "storeName": getattr(store, "name", None),
-        "storeKind": getattr(store.kind, "value", None) if store else None,
-        "chunksetHash": push.chunkset_hash,
-        "chunkCount": len(push.chunk_ids),
-        "pushedAt": push.pushed_at.isoformat() if push.pushed_at else None,
-    }
-
-
-def _chunk_to_ingestion_dict(c: Chunk) -> dict:
-    """Convert a canonical `Chunk` into the legacy chunks_json shape that
-    `IngestionService.ingest` consumes (camelCase, modeled after
-    `analysis_service._chunk_to_dict`)."""
-    return {
-        "text": c.text,
-        "headings": list(c.headings),
-        "sourcePage": c.source_page,
-        "tokenCount": c.token_count or 0,
-        "bboxes": [{"page": b.page, "bbox": list(b.bbox)} for b in c.bboxes],
-        "docItems": [{"selfRef": d.self_ref, "label": d.label} for d in c.doc_items],
-    }
+    return ChunkPushEntry(
+        id=push.id,
+        document_id=push.document_id,
+        store_id=push.store_id,
+        store_slug=getattr(store, "slug", None),
+        store_name=getattr(store, "name", None),
+        store_kind=getattr(store.kind, "value", None) if store else None,
+        chunkset_hash=push.chunkset_hash,
+        chunk_count=len(push.chunk_ids),
+        pushed_at=push.pushed_at,
+    )
 
 
 def _compute_chunkset_hash(chunks: list[Chunk]) -> str:

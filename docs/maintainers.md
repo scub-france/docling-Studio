@@ -62,7 +62,7 @@ It runs on every pull request to `main` and posts a verdict: GO, GO CONDITIONAL 
 | Smoke test | The remote image answers `/api/health`, and nginx sends the cache, security and gzip headers |
 | Image scan | Trivy on both images. Critical findings block. |
 | Image size | Compared with the previous release. Warning only. |
-| End-to-end | API (`@smoke`, `@regression`, `@e2e`) and UI (`@critical`) |
+| End-to-end | API (`@smoke`, `@regression`, `@e2e`) and UI (`@critical`, `@regression`) |
 
 Known gaps in the workflow today: the Python audit never reports anything as critical (Trivy blocks critical Python packages in the images); the arm64 images are only built at release time. Lint and tests are still enforced by the CI checks required on `main`.
 

@@ -8,7 +8,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from datetime import datetime
 
 # US Letter page dimensions (points) — fallback when page size is unknown
 DEFAULT_PAGE_WIDTH: float = 612.0
@@ -154,6 +157,55 @@ class IngestionSource:
     doc_id: str
     filename: str
     binary_hash: str | None = None
+
+
+# --- Chunk pushes to a store ---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ChunkDiff:
+    """Where one chunk stands against the last push to a store."""
+
+    chunk_id: str
+    status: str  # "added" | "modified" | "unchanged" | "removed"
+    text_diff: str | None = None
+
+
+@dataclass(frozen=True)
+class ChunkPushOutcome:
+    """A push that went through: its audit row, embeddings written, tokens sent."""
+
+    push_id: str
+    embeds: int
+    tokens: int
+
+
+@dataclass(frozen=True)
+class ChunkPushEntry:
+    """One push in a document's history, with the store it went to.
+
+    The store's slug, name and kind are None once its row is gone.
+    """
+
+    id: str
+    document_id: str
+    store_id: str
+    store_slug: str | None
+    store_name: str | None
+    store_kind: str | None
+    chunkset_hash: str
+    chunk_count: int
+    pushed_at: datetime | None
+
+
+@dataclass(frozen=True)
+class ChunkPushPage:
+    """A page of a document's push history, newest first."""
+
+    items: list[ChunkPushEntry]
+    total: int
+    limit: int
+    offset: int
 
 
 # --- Reasoning (live docling-agent runner) -----------------------------------
