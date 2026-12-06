@@ -16,6 +16,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from domain.chunk_serialization import core_chunk_type, core_source_page
 from domain.vector_schema import (
     ChunkBboxEntry,
     ChunkOrigin,
@@ -179,8 +180,8 @@ class IngestionService:
                     content=chunk_data["text"],
                     embedding=embedding,
                     chunk_index=i,
-                    chunk_type=chunk_data.get("chunkType", "text"),
-                    page_number=chunk_data.get("sourcePage", 0) or 0,
+                    chunk_type=core_chunk_type(chunk_data),
+                    page_number=core_source_page(chunk_data) or 0,
                     bboxes=bboxes,
                     headings=chunk_data.get("headings", []),
                     origin=origin,

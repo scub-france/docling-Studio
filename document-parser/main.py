@@ -37,10 +37,10 @@ from api.stores import router as stores_router
 from bootstrap import AppStateBuilder
 from bootstrap.mcp_mount import mount_mcp_server
 from infra.body_limit import BodySizeLimitMiddleware
-from infra.host_guard import ApiHostGuardMiddleware, log_host_check
+from infra.host_guard import ApiHostGuardMiddleware, is_host_check_on, log_host_check
 from infra.rate_limiter import RateLimiterMiddleware
 from infra.settings import settings
-from persistence.database import get_connection
+from persistence.database import probe_database
 
 logging.basicConfig(
     level=logging.INFO,
@@ -117,7 +117,7 @@ if settings.rate_limit_rpm > 0:
     )
 # Outermost: a request for a foreign Host is refused before it counts
 # against the rate limit or reaches a route.
-if settings.api_allowed_hosts:
+if is_host_check_on(settings.api_allowed_hosts):
     app.add_middleware(ApiHostGuardMiddleware, allowed_hosts=settings.api_allowed_hosts)
 log_host_check(settings.api_allowed_hosts)
 
@@ -184,8 +184,7 @@ async def _probe_database() -> str:
     """`"ok"` when the database answers a trivial query, else `"error"`."""
     db_status = "ok"
     try:
-        async with get_connection() as db:
-            await db.execute("SELECT 1")
+        await probe_database()
     except Exception:
         db_status = "error"
         logger.warning("Health check: database unreachable", exc_info=True)

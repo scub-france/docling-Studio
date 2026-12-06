@@ -1,5 +1,6 @@
 import type { Document, DocTreeNode, Page } from '../../shared/types'
 import { apiFetch } from '@/shared/api/http'
+import { analysisIdQuery } from '@/shared/api/query'
 
 export function fetchDocuments(): Promise<Document[]> {
   return apiFetch<Document[]>('/api/documents')
@@ -45,10 +46,12 @@ export async function fetchDocumentPages(id: string): Promise<Page[]> {
   }))
 }
 
+export type ExportFormat = 'pdf' | 'md' | 'json'
+
 /** Markdown / JSON use the saved editor result when `edited` is true. */
 export function getExportUrl(
   id: string,
-  format: 'pdf' | 'md' | 'json',
+  format: ExportFormat,
   analysisId?: string,
   edited = false,
 ): string {
@@ -57,7 +60,32 @@ export function getExportUrl(
   return `/api/documents/${id}/export?format=${format}${analysis}${editor}`
 }
 
+/**
+ * A failed export is a result, not an exception: the caller picks its message
+ * from the status (a 404 on JSON asks the user to parse the document again).
+ */
+export type ExportDownload =
+  | { ok: true; blob: Blob; contentDisposition: string | null }
+  | { ok: false; status: number }
+
+/** Not `apiFetch`: the body is a file, not JSON, and its name comes from the
+ * `Content-Disposition` header. A network error still rejects. */
+export async function downloadExport(
+  id: string,
+  format: ExportFormat,
+  analysisId?: string,
+  edited = false,
+): Promise<ExportDownload> {
+  const response = await fetch(getExportUrl(id, format, analysisId, edited))
+  if (!response.ok) return { ok: false, status: response.status }
+  return {
+    ok: true,
+    blob: await response.blob(),
+    contentDisposition: response.headers.get('content-disposition'),
+  }
+}
+
 export function fetchDocumentTree(id: string, analysisId?: string): Promise<DocTreeNode[]> {
-  const query = analysisId ? `?analysisId=${encodeURIComponent(analysisId)}` : ''
+  const query = analysisIdQuery(analysisId)
   return apiFetch<DocTreeNode[]>(`/api/documents/${id}/tree${query}`)
 }

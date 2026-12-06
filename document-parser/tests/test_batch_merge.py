@@ -112,3 +112,9 @@ class TestMergeBatches:
 
         assert merged.document_json is not None
         assert [p.page_number for p in merged.pages] == [1, 2]
+
+
+def test_the_local_converter_is_a_page_batch_merger():
+    from domain.ports import PageBatchMerger
+
+    assert isinstance(lc_mod.LocalConverter(), PageBatchMerger)

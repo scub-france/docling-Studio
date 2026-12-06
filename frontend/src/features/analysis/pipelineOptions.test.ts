@@ -121,9 +121,9 @@ describe('useAnalysisStore — pipeline options forwarding', () => {
   })
 
   it('run() passes null when no options provided', async () => {
-    const job = { id: 'j1', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
-    api.fetchAnalysis.mockResolvedValue({ ...job, status: 'COMPLETED' })
+    const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
+    api.fetchAnalysis.mockResolvedValue({ ...analysis, status: 'COMPLETED' })
 
     const store = useAnalysisStore()
     await store.run('d1')
@@ -133,9 +133,9 @@ describe('useAnalysisStore — pipeline options forwarding', () => {
   })
 
   it('run() forwards full pipeline options object', async () => {
-    const job = { id: 'j1', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
-    api.fetchAnalysis.mockResolvedValue({ ...job, status: 'COMPLETED' })
+    const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
+    api.fetchAnalysis.mockResolvedValue({ ...analysis, status: 'COMPLETED' })
 
     const store = useAnalysisStore()
     const opts = {
@@ -157,9 +157,9 @@ describe('useAnalysisStore — pipeline options forwarding', () => {
   })
 
   it('run() forwards partial pipeline options', async () => {
-    const job = { id: 'j1', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
-    api.fetchAnalysis.mockResolvedValue({ ...job, status: 'COMPLETED' })
+    const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
+    api.fetchAnalysis.mockResolvedValue({ ...analysis, status: 'COMPLETED' })
 
     const store = useAnalysisStore()
     const opts = { do_ocr: false }
@@ -170,22 +170,22 @@ describe('useAnalysisStore — pipeline options forwarding', () => {
   })
 
   it('run() sets running state even with pipeline options', async () => {
-    const job = { id: 'j1', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
+    const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
 
     const store = useAnalysisStore()
     const opts = { do_ocr: false, table_mode: 'fast' }
     await store.run('d1', opts)
 
     expect(store.running).toBe(true)
-    expect(store.currentAnalysis).toEqual(job)
+    expect(store.currentAnalysis).toEqual(analysis)
     store.stopPolling()
   })
 
   it('run() with options still triggers polling', async () => {
-    const job = { id: 'j1', status: 'PENDING', documentId: 'd1' }
-    api.createAnalysis.mockResolvedValue(job)
-    api.fetchAnalysis.mockResolvedValue({ ...job, status: 'RUNNING' })
+    const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
+    api.fetchAnalysis.mockResolvedValue({ ...analysis, status: 'RUNNING' })
 
     const store = useAnalysisStore()
     await store.run('d1', { do_ocr: false })
@@ -198,7 +198,7 @@ describe('useAnalysisStore — pipeline options forwarding', () => {
     expect(store.running).toBe(true)
 
     // Now complete
-    api.fetchAnalysis.mockResolvedValue({ ...job, status: 'COMPLETED' })
+    api.fetchAnalysis.mockResolvedValue({ ...analysis, status: 'COMPLETED' })
     await vi.advanceTimersByTimeAsync(2000)
     expect(store.running).toBe(false)
 

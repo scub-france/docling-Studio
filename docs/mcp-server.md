@@ -332,7 +332,7 @@ model's context.
   through the visitor's browser (DNS rebinding), not a client on the network
   that sets `Host: localhost:3000` itself. nginx passes the client's `Host`
   through. A similar `Host` check exists for `/api` (no `Origin` check, loopback
-  always accepted), off unless `API_ALLOWED_HOSTS` is set (see
+  always accepted), on by default for the loopback names (see
   [Configuration](configuration.md#host-check-on-the-api)). Keep the published port off untrusted networks, or put an
   authenticating proxy in front. Set `MCP_ENABLED=false` where nobody needs
   it. A Hugging Face Space keeps it off unless `MCP_ENABLED=true` is set.

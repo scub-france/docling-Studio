@@ -1,4 +1,5 @@
 import { apiFetch } from '@/shared/api/http'
+import { analysisIdQuery } from '@/shared/api/query'
 import type {
   AnalysisEditRequest,
   AnalysisEditSaveResponse,
@@ -12,7 +13,7 @@ export function fetchAnalysisEditor(
   signal?: AbortSignal,
   analysisId?: string,
 ): Promise<AnalysisEditorResponse> {
-  const query = analysisId ? `?analysisId=${encodeURIComponent(analysisId)}` : ''
+  const query = analysisIdQuery(analysisId)
   return apiFetch<AnalysisEditorResponse>(`/api/documents/${documentId}/analysis-editor${query}`, {
     signal,
   })
@@ -24,7 +25,7 @@ export function previewAnalysisEdits(
   signal?: AbortSignal,
   analysisId?: string,
 ): Promise<AnalysisEditorResponse> {
-  const query = analysisId ? `?analysisId=${encodeURIComponent(analysisId)}` : ''
+  const query = analysisIdQuery(analysisId)
   return apiFetch<AnalysisEditorResponse>(
     `/api/documents/${documentId}/analysis-edits/preview${query}`,
     { method: 'POST', body: JSON.stringify(body), signal },
@@ -36,7 +37,7 @@ export function saveAnalysisEdits(
   body: AnalysisEditRequest,
   analysisId?: string,
 ): Promise<AnalysisEditSaveResponse> {
-  const query = analysisId ? `?analysisId=${encodeURIComponent(analysisId)}` : ''
+  const query = analysisIdQuery(analysisId)
   return apiFetch<AnalysisEditSaveResponse>(`/api/documents/${documentId}/analysis-edits${query}`, {
     method: 'POST',
     body: JSON.stringify(body),
@@ -47,7 +48,7 @@ export function fetchAnalysisEditHistory(
   documentId: string,
   analysisId?: string,
 ): Promise<AnalysisEditHistoryEntry[]> {
-  const query = analysisId ? `?analysisId=${encodeURIComponent(analysisId)}` : ''
+  const query = analysisIdQuery(analysisId)
   return apiFetch<AnalysisEditHistoryEntry[]>(
     `/api/documents/${documentId}/analysis-edits/history${query}`,
   )
@@ -58,7 +59,7 @@ export function setAnalysisEditActive(
   { sequence, active, expectedAppliedThroughSequence }: AnalysisEditActiveChange,
   analysisId?: string,
 ): Promise<AnalysisEditorResponse> {
-  const query = analysisId ? `?analysisId=${encodeURIComponent(analysisId)}` : ''
+  const query = analysisIdQuery(analysisId)
   return apiFetch<AnalysisEditorResponse>(
     `/api/documents/${documentId}/analysis-edits/history/${sequence}${query}`,
     {

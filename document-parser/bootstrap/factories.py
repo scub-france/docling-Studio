@@ -21,7 +21,7 @@ from infra.docling_agent_reasoning import (
 )
 from infra.llm.ollama_provider import OllamaProvider
 from infra.settings import settings
-from persistence.database import get_connection
+from persistence.store_repo import SqliteStoreRepository
 from services.analysis_service import AnalysisConfig, AnalysisService
 from services.citation_image_service import CitationImageService
 from services.citation_service import CitationService
@@ -40,7 +40,6 @@ if TYPE_CHECKING:
     from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
     from persistence.document_repo import SqliteDocumentRepository
     from persistence.document_store_link_repo import SqliteDocumentStoreLinkRepository
-    from persistence.store_repo import SqliteStoreRepository
 
 logger = logging.getLogger(__name__)
 
@@ -136,12 +135,7 @@ async def check_store_secret_key() -> None:
     row) don't require the key — booting without it is fine for a fresh
     install or a Neo4j-only stack that has not yet set per-store passwords.
     """
-    async with get_connection() as db:
-        cursor = await db.execute(
-            "SELECT COUNT(*) AS n FROM stores WHERE connection_password_sealed IS NOT NULL"
-        )
-        row = await cursor.fetchone()
-    sealed_count = row["n"] if row else 0
+    sealed_count = await SqliteStoreRepository().count_sealed_passwords()
     if sealed_count == 0:
         return
     if not settings.store_secret_key:

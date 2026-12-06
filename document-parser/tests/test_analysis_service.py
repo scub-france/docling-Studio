@@ -50,7 +50,7 @@ class TestOnTaskDone:
         await asyncio.sleep(0)
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, job_id=job_id)
+            service._on_task_done(task, analysis_id=job_id)
             await asyncio.sleep(0)
 
         mock_mark.assert_called_once_with(job_id, "unexpected failure")
@@ -68,7 +68,7 @@ class TestOnTaskDone:
         await asyncio.sleep(0)
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, job_id=job_id)
+            service._on_task_done(task, analysis_id=job_id)
             await asyncio.sleep(0)
 
         mock_mark.assert_called_once_with(
@@ -92,7 +92,7 @@ class TestOnTaskDone:
             await task
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, job_id=job_id)
+            service._on_task_done(task, analysis_id=job_id)
             await asyncio.sleep(0)
 
         mock_mark.assert_called_once_with(job_id, "Task was cancelled")
@@ -110,7 +110,7 @@ class TestOnTaskDone:
         await task
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, job_id=job_id)
+            service._on_task_done(task, analysis_id=job_id)
             await asyncio.sleep(0)
 
         mock_mark.assert_not_called()
@@ -161,7 +161,7 @@ class TestAnalysisServiceCancellation:
 
         task = asyncio.create_task(instant())
         service._running_tasks["j1"] = task
-        task.add_done_callback(functools.partial(service._on_task_done, job_id="j1"))
+        task.add_done_callback(functools.partial(service._on_task_done, analysis_id="j1"))
         await asyncio.gather(task)
 
         assert "j1" not in service._running_tasks
@@ -435,7 +435,7 @@ class TestBatchedConversion:
         """When batch_page_size is set and document exceeds it, the converter
         merges the batch results, in page order (#344)."""
         converter = AsyncMock()
-        converter.merge_batches.side_effect = merge_results
+        converter.merge_batches = AsyncMock(side_effect=merge_results)
 
         # Simulate 2 batches: pages 1-5 and 6-8
         converter.convert.side_effect = [
@@ -464,6 +464,7 @@ class TestBatchedConversion:
         )
 
         result = await service._run_batched_conversion(
+            converter,
             "job-1",
             "/fake.pdf",
             MagicMock(),
@@ -483,6 +484,33 @@ class TestBatchedConversion:
         call2_kwargs = converter.convert.call_args_list[1].kwargs
         assert call1_kwargs["page_range"] == (1, 5)
         assert call2_kwargs["page_range"] == (6, 8)
+
+    @pytest.mark.asyncio
+    async def test_a_converter_that_cannot_merge_converts_in_one_call(self):
+        """Only a `PageBatchMerger` is sliced into page batches (#344)."""
+
+        class OneCallConverter:
+            def __init__(self) -> None:
+                self.calls: list[dict] = []
+
+            async def convert(self, file_path, options, *, page_range=None):
+                self.calls.append({"page_range": page_range})
+                return ConversionResult(
+                    page_count=8, content_markdown="# All", content_html="", pages=[]
+                )
+
+        converter = OneCallConverter()
+        service = _make_service(
+            converter=converter,
+            config=AnalysisConfig(batch_page_size=5, conversion_timeout=60),
+        )
+        service._count_pages = AsyncMock(return_value=8)
+
+        result = await service._run_conversion("job-1", "/fake.pdf", MagicMock())
+
+        assert result is not None
+        assert result.content_markdown == "# All"
+        assert converter.calls == [{"page_range": None}]
 
     @pytest.mark.asyncio
     async def test_batch_failure_raises_with_enriched_message(self):
@@ -510,6 +538,7 @@ class TestBatchedConversion:
 
         with pytest.raises(RuntimeError, match=r"Batch 2/2 \(pages 6-8\) failed: OOM"):
             await service._run_batched_conversion(
+                converter,
                 "job-fail",
                 "/fake.pdf",
                 MagicMock(),
@@ -528,7 +557,7 @@ class TestBatchedConversion:
         from domain.models import AnalysisJob, AnalysisStatus
 
         converter = AsyncMock()
-        converter.merge_batches.side_effect = merge_results
+        converter.merge_batches = AsyncMock(side_effect=merge_results)
         converter.convert.side_effect = [
             ConversionResult(
                 page_count=5,
@@ -635,6 +664,7 @@ class TestBatchedConversion:
         )
 
         result = await service._run_batched_conversion(
+            converter,
             "job-del",
             "/fake.pdf",
             MagicMock(),

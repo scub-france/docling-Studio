@@ -64,13 +64,7 @@
                   d="M3 5a2 2 0 012-2 3 3 0 003 3h2a3 3 0 003-3 2 2 0 012 2v6h-4.586l1.293-1.293a1 1 0 00-1.414-1.414l-3 3a1 1 0 000 1.414l3 3a1 1 0 001.414-1.414L10.414 13H15v3a2 2 0 01-2 2H5a2 2 0 01-2-2V5zM15 11h2a1 1 0 110 2h-2v-2z"
                 />
               </svg>
-              <svg v-else viewBox="0 0 20 20" fill="currentColor" class="copy-icon copied">
-                <path
-                  fill-rule="evenodd"
-                  d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-                  clip-rule="evenodd"
-                />
-              </svg>
+              <CheckIcon v-else class="copy-icon copied" />
             </button>
           </div>
           <div class="element-content" v-if="el.content">
@@ -93,13 +87,7 @@
               d="M3 5a2 2 0 012-2 3 3 0 003 3h2a3 3 0 003-3 2 2 0 012 2v6h-4.586l1.293-1.293a1 1 0 00-1.414-1.414l-3 3a1 1 0 000 1.414l3 3a1 1 0 001.414-1.414L10.414 13H15v3a2 2 0 01-2 2H5a2 2 0 01-2-2V5zM15 11h2a1 1 0 110 2h-2v-2z"
             />
           </svg>
-          <svg v-else viewBox="0 0 20 20" fill="currentColor" class="copy-icon copied">
-            <path
-              fill-rule="evenodd"
-              d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-              clip-rule="evenodd"
-            />
-          </svg>
+          <CheckIcon v-else class="copy-icon copied" />
         </button>
         <pre class="raw-content" data-e2e="raw-content">{{ pageMarkdown }}</pre>
       </div>
@@ -196,6 +184,7 @@ import ImageGallery from './ImageGallery.vue'
 import { useI18n } from '../../../shared/i18n'
 import type { PageElement } from '../../../shared/types'
 import { ELEMENT_COLORS } from '@/shared/elementColors'
+import { CheckIcon } from '@/shared/ui/icons'
 
 const props = defineProps({
   currentPage: { type: Number, default: 1 },
@@ -574,12 +563,6 @@ async function copyElement(idx: number, content: string) {
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 /* ── Batch progress: ring + segmented bar ── */

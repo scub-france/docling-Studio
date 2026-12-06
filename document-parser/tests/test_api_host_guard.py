@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from infra.host_guard import (
     ApiHostGuardMiddleware,
     describe_host_check,
+    is_host_check_on,
     log_host_check,
     parse_host_name,
 )
@@ -142,9 +143,25 @@ class TestParseHostName:
         assert parse_host_name("studio.lan:*") is None
 
 
+class TestOnOff:
+    def test_on_for_the_default_loopback_list(self):
+        assert is_host_check_on(["localhost", "127.0.0.1", "[::1]"])
+
+    def test_a_star_turns_it_off_even_among_names(self):
+        assert not is_host_check_on(["*"])
+        assert not is_host_check_on(["studio.lan", " * "])
+
+    def test_an_empty_list_is_off(self):
+        assert not is_host_check_on([])
+
+
 class TestStartupLine:
-    def test_off_by_default(self):
-        assert "off (API_ALLOWED_HOSTS unset)" in describe_host_check([])
+    def test_off_says_how(self):
+        assert "off (API_ALLOWED_HOSTS=*)" in describe_host_check(["*"])
+
+    def test_the_default_list_reads_as_loopback_only(self):
+        line = describe_host_check(["localhost", "127.0.0.1", "[::1]"])
+        assert line == "API Host check on: /api accepts loopback"
 
     def test_on_names_the_hosts(self):
         line = describe_host_check(["studio.lan", "Studio.LAN", "10.0.0.5"])
@@ -156,30 +173,66 @@ class TestStartupLine:
 
     def test_warns_once_naming_each_ignored_entry(self, caplog):
         with caplog.at_level(logging.INFO, logger="infra.host_guard"):
-            log_host_check(["http://studio.lan", "studio.lan", "studio.lan:3000", "*"])
+            log_host_check(["http://studio.lan", "studio.lan", "studio.lan:3000", "*.lan"])
         warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
         assert warnings == [
             "API_ALLOWED_HOSTS entries ignored, not a host name: "
-            "http://studio.lan, studio.lan:3000, *"
+            "http://studio.lan, studio.lan:3000, *.lan"
         ]
         assert "API Host check on: /api accepts loopback, studio.lan" in caplog.messages
 
     def test_no_warning_when_every_entry_is_kept_or_the_check_is_off(self, caplog):
         with caplog.at_level(logging.INFO, logger="infra.host_guard"):
             log_host_check(["studio.lan"])
-            log_host_check([])
+            log_host_check(["*", "studio.lan:3000"])
         assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
 
 
-class TestSetting:
-    def test_unset_means_no_check(self, monkeypatch):
-        monkeypatch.delenv("API_ALLOWED_HOSTS", raising=False)
-        assert Settings.from_env().api_allowed_hosts == []
+LOOPBACK_DEFAULT = ["localhost", "127.0.0.1", "[::1]"]
 
-    def test_empty_means_no_check(self, monkeypatch):
-        monkeypatch.setenv("API_ALLOWED_HOSTS", "")
-        assert Settings.from_env().api_allowed_hosts == []
+
+class TestSetting:
+    def test_unset_means_loopback_only(self, monkeypatch):
+        monkeypatch.delenv("API_ALLOWED_HOSTS", raising=False)
+        monkeypatch.delenv("DEPLOYMENT_MODE", raising=False)
+        assert Settings.from_env().api_allowed_hosts == LOOPBACK_DEFAULT
+
+    def test_empty_counts_as_unset(self, monkeypatch):
+        # Compose passes `${API_ALLOWED_HOSTS:-}`: an empty value is the default.
+        monkeypatch.setenv("API_ALLOWED_HOSTS", " , ")
+        monkeypatch.delenv("DEPLOYMENT_MODE", raising=False)
+        assert Settings.from_env().api_allowed_hosts == LOOPBACK_DEFAULT
+
+    def test_the_space_turns_it_off_by_default(self, monkeypatch):
+        monkeypatch.delenv("API_ALLOWED_HOSTS", raising=False)
+        monkeypatch.setenv("DEPLOYMENT_MODE", "huggingface")
+        assert Settings.from_env().api_allowed_hosts == ["*"]
+
+    def test_the_space_keeps_an_explicit_list(self, monkeypatch):
+        monkeypatch.setenv("API_ALLOWED_HOSTS", "studio.hf.space")
+        monkeypatch.setenv("DEPLOYMENT_MODE", "huggingface")
+        assert Settings.from_env().api_allowed_hosts == ["studio.hf.space"]
 
     def test_comma_separated_like_mcp_allowed_hosts(self, monkeypatch):
         monkeypatch.setenv("API_ALLOWED_HOSTS", " localhost , studio.lan ,")
         assert Settings.from_env().api_allowed_hosts == ["localhost", "studio.lan"]
+
+
+class TestTheAppMountsTheCheck:
+    """`main.app` itself, built with the test environment (`conftest.py`).
+
+    No lifespan (no `with`), like the other API tests: `/api/health` answers
+    without the container."""
+
+    def test_a_foreign_host_is_refused(self):
+        from main import app
+
+        client = TestClient(app, base_url="http://evil.example.com")
+        assert client.get("/api/health").status_code == 421
+
+    def test_loopback_and_the_listed_test_host_are_served(self):
+        from main import app
+
+        for base in ("http://localhost:8000", "http://testserver"):
+            client = TestClient(app, base_url=base)
+            assert client.get("/api/health").status_code == 200, base

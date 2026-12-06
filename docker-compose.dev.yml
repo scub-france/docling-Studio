@@ -143,8 +143,10 @@ services:
       DOCLING_SERVE_API_KEY: ${DOCLING_SERVE_API_KEY:-}
       RATE_LIMIT_RPM: ${RATE_LIMIT_RPM:-100}
       MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-50}
-      # Host check on /api (docs/configuration.md): empty = no check.
-      API_ALLOWED_HOSTS: ${API_ALLOWED_HOSTS:-}
+      # Host check on /api (docs/configuration.md). The Vite proxy rewrites
+      # Host to this service's name (`changeOrigin`), so the dev default lists it;
+      # loopback is always allowed. "*" = no check.
+      API_ALLOWED_HOSTS: ${API_ALLOWED_HOSTS:-document-parser}
       BATCH_PAGE_SIZE: ${BATCH_PAGE_SIZE:-10}
       OPENSEARCH_URL: ${OPENSEARCH_URL:-}
       EMBEDDING_URL: ${EMBEDDING_URL:-}

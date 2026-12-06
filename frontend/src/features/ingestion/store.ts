@@ -38,13 +38,13 @@ export const useIngestionStore = defineStore('ingestion', () => {
     }
   }
 
-  async function ingest(jobId: string): Promise<api.IngestionResult | null> {
+  async function ingest(analysisId: string): Promise<api.IngestionResult | null> {
     ingesting.value = true
     error.value = null
     currentStep.value = 'embedding'
     try {
       currentStep.value = 'indexing'
-      const result = await api.ingestAnalysis(jobId)
+      const result = await api.ingestAnalysis(analysisId)
       currentStep.value = 'done'
       ingestedDocs.value[result.docId] = result.chunksIndexed
       return result

@@ -24,6 +24,7 @@
             type="button"
             class="legend-chip"
             :class="[`legend-${chip.key}`, { 'legend-off': hiddenChips.has(chip.key) }]"
+            :style="{ background: chip.color }"
             :data-e2e="`legend-${chip.key}`"
             :title="
               hiddenChips.has(chip.key) ? `Show ${chip.label} nodes` : `Hide ${chip.label} nodes`
@@ -66,6 +67,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue'
 import { useI18n } from '../../../shared/i18n'
 import { fetchDocumentGraph, type GraphNode, type GraphPayload } from '../graphApi'
 import { LEGEND_CHIPS, findChip } from '../legendFilters'
+import { GRAPH_NODE_COLORS, graphNodeColor } from '../graphColors'
 import { computeSectionParents, buildExplicitParentMap, mergeParentMaps } from '../sectionParenting'
 import NodeDetailsPanel from './NodeDetailsPanel.vue'
 
@@ -131,28 +133,6 @@ const visibleChips = computed(() => {
 // Hover tooltip: position (px within .graph-canvas) + text. Null hides it.
 const tooltip = ref<{ x: number; y: number; text: string } | null>(null)
 
-const NODE_COLORS: Record<string, string> = {
-  document: '#1E293B',
-  SectionHeader: '#F97316',
-  Paragraph: '#3B82F6',
-  TextElement: '#3B82F6',
-  Table: '#8B5CF6',
-  Figure: '#22C55E',
-  ListItem: '#06B6D4',
-  Formula: '#EC4899',
-  Code: '#14B8A6',
-  Caption: '#EAB308',
-  Page: '#94A3B8',
-  Chunk: '#DC2626',
-}
-
-function getNodeColor(n: GraphPayload['nodes'][number]): string {
-  if (n.group === 'document') return NODE_COLORS.document
-  if (n.group === 'page') return NODE_COLORS.Page
-  if (n.group === 'chunk') return NODE_COLORS.Chunk
-  return NODE_COLORS[n.label || 'TextElement'] || NODE_COLORS.TextElement
-}
-
 function getNodeLabel(n: GraphPayload['nodes'][number]): string {
   if (n.group === 'document') return n.title || n.id
   if (n.group === 'page') return `p.${n.page_no}`
@@ -214,7 +194,7 @@ function buildNodeElement(n: GraphNode, computedParentMap: Map<string, string>) 
       // Figure, …) — kept as a data attribute so legend filters can match
       // on it. `label` above is the human display string for Cytoscape.
       kindLabel: n.label ?? null,
-      bg: getNodeColor(n),
+      bg: graphNodeColor(n),
       group: n.group,
       // Compound-node parent: used by the expand-collapse plugin to
       // fold/unfold a section's scope. `undefined` = this node is a root
@@ -283,7 +263,11 @@ const GRAPH_STYLE: StylesheetJson = [
   },
   {
     selector: 'edge[type = "PARENT_OF"]',
-    style: { 'line-color': '#1E293B', 'target-arrow-color': '#1E293B', width: 1.5 },
+    style: {
+      'line-color': GRAPH_NODE_COLORS.document,
+      'target-arrow-color': GRAPH_NODE_COLORS.document,
+      width: 1.5,
+    },
   },
   {
     selector: 'edge[type = "NEXT"]',
@@ -295,7 +279,7 @@ const GRAPH_STYLE: StylesheetJson = [
   },
   {
     selector: 'edge[type = "DERIVED_FROM"]',
-    style: { 'line-color': '#DC2626', 'target-arrow-color': '#DC2626' },
+    style: { 'line-color': GRAPH_NODE_COLORS.Chunk, 'target-arrow-color': GRAPH_NODE_COLORS.Chunk },
   },
   // Legend-driven visibility: chips toggle the `.hidden` class on
   // matching nodes. `display: none` cascades to connected edges for free.
@@ -576,27 +560,10 @@ defineExpose({ load })
   filter: saturate(0.4);
 }
 
-.legend-document {
-  background: #1e293b;
-}
-.legend-section {
-  background: #f97316;
-}
-.legend-paragraph {
-  background: #3b82f6;
-}
-.legend-table {
-  background: #8b5cf6;
-}
-.legend-figure {
-  background: #22c55e;
-}
+/* The chip's background comes from the graph palette (inline style); only the
+   light page swatch needs dark ink. */
 .legend-page {
-  background: #94a3b8;
   color: #0f172a;
-}
-.legend-chunk {
-  background: #dc2626;
 }
 
 .graph-body {
@@ -670,11 +637,5 @@ defineExpose({ load })
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 </style>

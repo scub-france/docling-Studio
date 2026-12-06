@@ -12,7 +12,7 @@ repo / persistence access.
 from __future__ import annotations
 
 import logging
-from typing import NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -31,12 +31,16 @@ from api.schemas import (
     MergeChunksRequest,
     PushChunksRequest,
     PushChunksResponse,
+    PushSummaryResponse,
     SplitChunkRequest,
     UpdateChunkRequest,
 )
 from services.chunk_errors import (
     ChunkServiceError,
 )
+
+if TYPE_CHECKING:
+    from domain.value_objects import ChunkPushEntry
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -175,7 +179,7 @@ async def rechunk_document(
 async def get_tree(
     doc_id: str,
     service: deps.DocumentTreeServiceDep,
-    analysis_id: str | None = Query(default=None, alias="analysisId"),
+    analysis_id: deps.AnalysisIdQuery = None,
 ) -> list[DocTreeNodeResponse]:
     """Outline of the document built from the requested analysis, or else from
     its current analysis with its saved edits.
@@ -200,7 +204,10 @@ async def diff_against_store(
         diffs = await service.diff_against_store(doc_id, store)
     except ChunkServiceError as e:
         _raise_for(e)
-    return [ChunkDiffResponse(**d) for d in diffs]
+    return [
+        ChunkDiffResponse(chunk_id=d.chunk_id, status=d.status, text_diff=d.text_diff)
+        for d in diffs
+    ]
 
 
 @router.post("/{doc_id}/chunks/push", response_model=PushChunksResponse)
@@ -215,8 +222,8 @@ async def push_chunks(
     except ChunkServiceError as e:
         _raise_for(e)
     return PushChunksResponse(
-        push_id=result["pushId"],
-        summary=result["summary"],
+        push_id=result.push_id,
+        summary=PushSummaryResponse(embeds=result.embeds, tokens=result.tokens),
     )
 
 
@@ -234,12 +241,26 @@ async def list_chunk_pushes(
     are unusual and cap the response size anyway.
     """
     try:
-        payload = await service.list_pushes(doc_id, limit=limit, offset=offset)
+        page = await service.list_pushes(doc_id, limit=limit, offset=offset)
     except ChunkServiceError as e:
         _raise_for(e)
     return ChunkPushListResponse(
-        items=[ChunkPushEntryResponse(**entry) for entry in payload["items"]],
-        total=payload["total"],
-        limit=payload["limit"],
-        offset=payload["offset"],
+        items=[_push_entry_to_response(entry) for entry in page.items],
+        total=page.total,
+        limit=page.limit,
+        offset=page.offset,
+    )
+
+
+def _push_entry_to_response(entry: ChunkPushEntry) -> ChunkPushEntryResponse:
+    return ChunkPushEntryResponse(
+        id=entry.id,
+        document_id=entry.document_id,
+        store_id=entry.store_id,
+        store_slug=entry.store_slug,
+        store_name=entry.store_name,
+        store_kind=entry.store_kind,
+        chunkset_hash=entry.chunkset_hash,
+        chunk_count=entry.chunk_count,
+        pushed_at=entry.pushed_at.isoformat() if entry.pushed_at else None,
     )

@@ -339,3 +339,48 @@ class TestDeepLinks:
             config=NavigationConfig(studio_base_url=""),
         )
         assert report.deep_links == {}
+
+
+class TestLoads:
+    """Each (document, version) a card names is loaded once, however many
+    passages it cites (audit 12.1.1)."""
+
+    @staticmethod
+    async def _count_loads(monkeypatch, citations: int) -> int:
+        from services.parse_loader import ParseLoader
+
+        calls = []
+        original = ParseLoader.load
+
+        async def counting(self, document_id, version_id=None):
+            calls.append((document_id, version_id))
+            return await original(self, document_id, version_id)
+
+        monkeypatch.setattr(ParseLoader, "load", counting)
+        cited = [(anchor_uri(PREAVIS_REF), "trois mois")] * citations
+        report = await show(cited=cited)
+        assert report.unknown == []
+        return len(calls)
+
+    async def test_more_citations_do_not_load_the_parse_again(self, monkeypatch):
+        one = await self._count_loads(monkeypatch, 1)
+        many = await self._count_loads(monkeypatch, 5)
+        assert many == one
+
+    async def test_a_failed_load_is_remembered(self):
+        from services.navigation_errors import NavigationServiceError
+        from services.parse_loader import ParseLoader
+
+        class Failing(ParseLoader):
+            def __init__(self) -> None:
+                self.calls = 0
+
+            async def load(self, document_id, version_id=None):
+                self.calls += 1
+                raise NoParseError("gone")
+
+        loader, memo = Failing(), {}
+        for _ in range(3):
+            with pytest.raises(NavigationServiceError):
+                await loader.load_once(memo, DOC_ID, JOB_ID)
+        assert loader.calls == 1

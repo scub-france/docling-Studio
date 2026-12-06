@@ -517,21 +517,11 @@ class TestServeConverter:
         conv = ServeConverter(base_url="http://localhost:5001/")
         assert conv._base_url == "http://localhost:5001"
 
-    async def test_merge_batches_merges_without_a_document(self):
-        # Not reached while Serve does not batch, but the port requires it (#344).
-        conv = ServeConverter(base_url="http://localhost:5001")
-        batch = ConversionResult(
-            page_count=1,
-            content_markdown="# B",
-            content_html="<html><body><p>B</p></body></html>",
-            pages=[],
-            document_json="{}",
-        )
+    def test_is_not_a_page_batch_merger(self):
+        """Docling Serve converts the whole document in one call (#344)."""
+        from domain.ports import PageBatchMerger
 
-        merged = await conv.merge_batches([batch, batch])
-
-        assert merged.page_count == 2
-        assert merged.document_json is None
+        assert not isinstance(ServeConverter(base_url="http://localhost:5001"), PageBatchMerger)
 
 
 # ---------------------------------------------------------------------------

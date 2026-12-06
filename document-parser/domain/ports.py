@@ -77,19 +77,20 @@ class DocumentConverter(Protocol):
         page_range: tuple[int, int] | None = None,
     ) -> ConversionResult: ...
 
-    @property
-    def supports_page_batching(self) -> bool:
-        """True if the orchestrator may slice a long document into page
-        batches (calling `convert` with a `page_range`) and merge the
-        results. Local in-process converters set this to True; remote
-        converters that handle batching themselves return False so the
-        orchestrator passes the full document through in one call."""
-        ...
+
+@runtime_checkable
+class PageBatchMerger(Protocol):
+    """Optional port of a `DocumentConverter` that may convert a long document
+    in page batches.
+
+    The orchestrator slices such a document, calls `convert` with a
+    `page_range` per batch, then asks the converter to merge the results. A
+    converter that does not implement it (Docling Serve manages its own
+    resources) converts the whole document in one call (#344)."""
 
     async def merge_batches(self, results: list[ConversionResult]) -> ConversionResult:
         """Merge the results of page-batched `convert` calls, in page order,
-        into the result a single call would have produced. Only called when
-        `supports_page_batching` is True."""
+        into the result a single call would have produced."""
         ...
 
 
@@ -389,7 +390,7 @@ class AnalysisRepository(Protocol):
         """Every analysis of one document, without the content and uncapped."""
         ...
 
-    async def find_by_id(self, job_id: str) -> AnalysisJob | None: ...
+    async def find_by_id(self, analysis_id: str) -> AnalysisJob | None: ...
 
     async def find_by_document(
         self, document_id: str, *, limit: int = 200, offset: int = 0
@@ -402,11 +403,11 @@ class AnalysisRepository(Protocol):
         `CurrentAnalysisReader`, never to pick a document's analysis."""
         ...
 
-    async def find_parsed_document_id(self, job_id: str) -> str | None: ...
+    async def find_parsed_document_id(self, analysis_id: str) -> str | None: ...
 
-    async def find_parsed_ids(self, job_ids: list[str]) -> set[str]: ...
+    async def find_parsed_ids(self, analysis_ids: list[str]) -> set[str]: ...
 
-    async def parse_json(self, job_id: str) -> str | None: ...
+    async def parse_json(self, analysis_id: str) -> str | None: ...
 
     async def update_status(self, job: AnalysisJob) -> None: ...
 
@@ -414,11 +415,11 @@ class AnalysisRepository(Protocol):
         """Persist a completed analysis and make it the active one, atomically."""
         ...
 
-    async def update_progress(self, job_id: str, current: int, total: int) -> None: ...
+    async def update_progress(self, analysis_id: str, current: int, total: int) -> None: ...
 
-    async def update_chunks(self, job_id: str, chunks_json: str) -> bool: ...
+    async def update_chunks(self, analysis_id: str, chunks_json: str) -> bool: ...
 
-    async def delete(self, job_id: str) -> bool:
+    async def delete(self, analysis_id: str) -> bool:
         """Delete an analysis; when it was the active one, select the latest
         remaining completed analysis with a Docling document, atomically."""
         ...

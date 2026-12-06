@@ -3,19 +3,11 @@
     <!-- Chunking config — collapsible -->
     <div class="chunk-config">
       <button class="config-toggle" data-e2e="config-toggle" @click="configOpen = !configOpen">
-        <svg
+        <ChevronRightIcon
           class="config-chevron"
           data-e2e="config-chevron"
           :class="{ open: configOpen }"
-          viewBox="0 0 20 20"
-          fill="currentColor"
-        >
-          <path
-            fill-rule="evenodd"
-            d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z"
-            clip-rule="evenodd"
-          />
-        </svg>
+        />
         <span class="config-label">{{ t('chunking.settings') }}</span>
       </button>
 
@@ -126,13 +118,7 @@
               :title="t('chunking.delete')"
               @click.stop="confirmDelete(toGlobalIndex(localIdx))"
             >
-              <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
-                <path
-                  fill-rule="evenodd"
-                  d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z"
-                  clip-rule="evenodd"
-                />
-              </svg>
+              <TrashIcon width="14" height="14" />
             </button>
           </div>
           <div class="chunk-headings" v-if="chunk.headings.length">
@@ -232,6 +218,7 @@ import { useI18n } from '../../../shared/i18n'
 import { usePagination } from '../../../shared/composables/usePagination'
 import { PaginationBar } from '../../../shared/ui'
 import type { Chunk, ChunkBbox, ChunkingOptions } from '../../../shared/types'
+import { ChevronRightIcon, TrashIcon } from '@/shared/ui/icons'
 
 const props = defineProps<{
   currentPage: number
@@ -793,11 +780,5 @@ async function doRechunk() {
   border-top-color: var(--on-accent);
   border-radius: 50%;
   animation: spin 0.6s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 </style>

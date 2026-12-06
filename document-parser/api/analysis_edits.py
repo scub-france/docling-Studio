@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter
 
 from api import deps  # noqa: TC001
 from api.errors import to_http_error
@@ -105,7 +105,7 @@ def _to_edit_commands(body: AnalysisEditRequest) -> list[EditCommand]:
 async def load_editor(
     doc_id: str,
     service: deps.AnalysisEditServiceDep,
-    analysis_id: str | None = Query(default=None, alias="analysisId"),
+    analysis_id: deps.AnalysisIdQuery = None,
 ) -> AnalysisEditorResponse:
     try:
         return await _to_editor_response(await service.load_editor(doc_id, analysis_id))
@@ -118,7 +118,7 @@ async def preview_edits(
     doc_id: str,
     body: AnalysisEditRequest,
     service: deps.AnalysisEditServiceDep,
-    analysis_id: str | None = Query(default=None, alias="analysisId"),
+    analysis_id: deps.AnalysisIdQuery = None,
 ) -> AnalysisEditorResponse:
     try:
         return await _to_editor_response(
@@ -135,7 +135,7 @@ async def preview_edits(
 async def edit_history(
     doc_id: str,
     service: deps.AnalysisEditServiceDep,
-    analysis_id: str | None = Query(default=None, alias="analysisId"),
+    analysis_id: deps.AnalysisIdQuery = None,
 ) -> list[AnalysisEditHistoryEntryResponse]:
     try:
         entries = await service.list_history_entries(doc_id, analysis_id)
@@ -150,7 +150,7 @@ async def set_edit_active(
     sequence: int,
     body: AnalysisEditHistoryActionRequest,
     service: deps.AnalysisEditServiceDep,
-    analysis_id: str | None = Query(default=None, alias="analysisId"),
+    analysis_id: deps.AnalysisIdQuery = None,
 ) -> AnalysisEditorResponse:
     try:
         return await _to_editor_response(
@@ -170,7 +170,7 @@ async def save_edits(
     doc_id: str,
     body: AnalysisEditRequest,
     service: deps.AnalysisEditServiceDep,
-    analysis_id: str | None = Query(default=None, alias="analysisId"),
+    analysis_id: deps.AnalysisIdQuery = None,
 ) -> AnalysisEditSaveResponse:
     try:
         snapshot = await service.save(

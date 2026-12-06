@@ -1,33 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { apiFetch } from '@/shared/api/http'
+import { fetchHealth, type ConversionEngine, type DeploymentMode, type HealthResponse } from './api'
 import { appMaxFileSizeMb, appMaxPageCount } from '../../shared/appConfig'
-
-type ConversionEngine = 'local' | 'remote'
-type DeploymentMode = 'self-hosted' | 'huggingface'
-
-interface HealthResponse {
-  status: string
-  version?: string
-  engine: ConversionEngine
-  deploymentMode?: DeploymentMode
-  maxPageCount?: number
-  maxFileSizeMb?: number
-  ingestionAvailable?: boolean
-  reasoningAvailable?: boolean
-  // ASK_MODE. Missing on an older backend, which always showed Ask: read as
-  // 'visible'.
-  askMode?: 'hidden' | 'visible'
-  // 0.6.1 — Surface master flags (#257). Optional for backward compat:
-  // studio defaults to false (production target), rag pipeline to true.
-  studioModeEnabled?: boolean
-  ragPipelineEnabled?: boolean
-  // 0.6.0 — RAG-pipeline sub-flags (#210, renamed in #257). Optional so an
-  // older backend image without these fields keeps working: missing → true.
-  inspectModeEnabled?: boolean
-  linkedModeEnabled?: boolean
-  analysisEditorEnabled?: boolean
-}
 
 export type FeatureFlag =
   | 'chunking'
@@ -189,7 +163,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     if (loadPromise) return loadPromise
     loadPromise = (async () => {
       try {
-        const data = await apiFetch<HealthResponse>('/api/health')
+        const data = await fetchHealth()
         applyHealth(data)
         loaded.value = true
         error.value = null
