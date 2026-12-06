@@ -645,7 +645,7 @@ jobs:
         run: docker compose --profile remote down
 
   e2e-ui:
-    name: E2E UI tests (@critical)
+    name: E2E UI tests (@critical, @regression)
     needs: [docker-smoke]
     runs-on: ubuntu-latest
     steps:
@@ -712,15 +712,16 @@ jobs:
       - name: Warm up docling-serve
         run: bash .github/scripts/warmup-docling-serve.sh
 
-      - name: Run critical UI tests
+      - name: Run critical and regression UI tests
         # -Dtest: --tags replaces the tags of every runner method, so without
-        # it each critical scenario ran once per UIRunner method.
+        # it each scenario ran once per UIRunner method. `testAll` covers the
+        # four feature folders; the comma makes the tag filter an OR (#382).
         run: >
           mvn test -f e2e/ui/pom.xml
-          -Dtest='UIRunner#testCritical'
+          -Dtest='UIRunner#testAll'
           -DbaseUrl=http://localhost:3000
           -DuiBaseUrl=http://localhost:3000
-          -Dkarate.options="--tags @critical"
+          -Dkarate.options="--tags @critical,@regression"
 
       - name: Dump docling-serve logs
         if: always()
@@ -844,7 +845,7 @@ jobs:
           | Image security scan (remote, local + reasoning) | $(status_icon "$SCAN") | Yes (CRITICAL) |
           | Image size check | $(status_icon "$SIZE") | No |
           | E2E API (full scope) | $(status_icon "$E2E_API") | Yes |
-          | E2E UI (@critical) | $(status_icon "$E2E_UI") | Yes |
+          | E2E UI (@critical, @regression) | $(status_icon "$E2E_UI") | Yes |
 
           ### Docker Image Sizes
 
