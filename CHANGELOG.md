@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [0.7.4] - 2026-12-06
+
 ### Added
 
 - **Analysis editor** (#319, #388): correct what Docling extracted without re-running the conversion. On a completed analysis that kept its Docling document, **Edit analysis** lets you replace text, change a heading level, merge paragraphs, delete one or several elements and move elements in the reading order, with a live preview of the tree, the page and the Markdown. Edits are saved as a command history on top of the immutable original analysis, which stays available under **Inspect analysis**. A save made against an outdated history is refused with a conflict (409) instead of overwriting another tab's work. A save the server refuses for another reason, for example a request over the editor's bounds, shows in a banner and keeps the pending edits. Routes: `GET /api/documents/{id}/analysis-editor`, `POST .../analysis-edits/preview`, `POST .../analysis-edits`, `GET .../analysis-edits/history` and `PATCH .../analysis-edits/history/{sequence}`; `GET /api/documents/{id}/export?edited=true` downloads the saved edited Markdown or JSON. `ANALYSIS_EDITOR_ENABLED` (default `true`) turns the editor off. See [docs/analysis-editor.md](docs/analysis-editor.md).

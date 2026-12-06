@@ -20,6 +20,8 @@ This image runs Docling inside the container, on CPU. No GPU is needed, and it w
 
 The first analysis is slower than the next ones: Docling downloads its models from HuggingFace at that moment.
 
+Keep port 3000 private: the [MCP server](mcp-server.md) is on by default and has no authentication.
+
 ### Keep your data
 
 Without volumes, your documents and analyses are lost when the container is removed. Mount two volumes to keep them:
