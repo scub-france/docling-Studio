@@ -12,6 +12,7 @@ from domain.exceptions import AnalysisNotSelectableError
 from domain.models import AnalysisJob, AnalysisOutput, AnalysisStatus, Chunk, Document, Store
 from domain.value_objects import (
     ChunkDocItem,
+    ChunkPushPage,
     ChunkResult,
     DocumentStoreLinkState,
     StoreKind,
@@ -554,7 +555,7 @@ class TestDiff:
         c1 = await service.add_chunk(doc.id, text="a")
         c2 = await service.add_chunk(doc.id, text="b")
         diffs = await _push_service(repos).diff_against_store(doc.id, "store-1")
-        statuses = {d["chunkId"]: d["status"] for d in diffs}
+        statuses = {d.chunk_id: d.status for d in diffs}
         assert statuses == {c1.id: "added", c2.id: "added"}
 
 
@@ -618,7 +619,7 @@ class TestPushToStore:
     ):
         await service.add_chunk(doc.id, text="hello")
         result = await service_with_store.push_to_store(doc.id, "rh-corpus-v3")
-        assert result["summary"]["embeds"] == 2
+        assert result.embeds == 2
         # The audit row must carry the resolved UUID, not the slug —
         # otherwise the FK insert into `chunk_pushes` fails with a
         # generic IntegrityError 500.
@@ -859,30 +860,30 @@ class TestListPushes:
 
     async def test_empty_history(self, service_with_pushes, doc):
         result = await service_with_pushes.list_pushes(doc.id)
-        assert result == {"items": [], "total": 0, "limit": 50, "offset": 0}
+        assert result == ChunkPushPage(items=[], total=0, limit=50, offset=0)
 
     async def test_returns_newest_first(self, service_with_pushes, repos, doc):
         await self._seed_pushes(repos, doc_id=doc.id, store_id="s-rh", count=3)
         result = await service_with_pushes.list_pushes(doc.id)
-        assert result["total"] == 3
+        assert result.total == 3
         # Reversed order: the highest minute lands first.
-        ids = [item["id"] for item in result["items"]]
+        ids = [item.id for item in result.items]
         assert ids == ["push-2", "push-1", "push-0"]
 
     async def test_joins_store_name_and_kind(self, service_with_pushes, repos, doc):
         await self._seed_pushes(repos, doc_id=doc.id, store_id="s-rh", count=1)
         result = await service_with_pushes.list_pushes(doc.id)
-        entry = result["items"][0]
-        assert entry["storeSlug"] == "rh-corpus"
-        assert entry["storeName"] == "RH Corpus"
-        assert entry["storeKind"] == "opensearch"
-        assert entry["chunkCount"] == 1  # i=0 → one chunk_id
+        entry = result.items[0]
+        assert entry.store_slug == "rh-corpus"
+        assert entry.store_name == "RH Corpus"
+        assert entry.store_kind == "opensearch"
+        assert entry.chunk_count == 1  # i=0 → one chunk_id
 
     # Note: a "store deleted after the push" case can't exist with the
     # current schema — `chunk_pushes.store_id` is a FK with ON DELETE
     # CASCADE, so deleting the store wipes its push history. The
     # service's defensive None handling
-    # (`storeSlug`/`storeName`/`storeKind` may be None) is kept
+    # (store slug, name and kind may be None) is kept
     # because a future schema change to ON DELETE SET NULL would
     # rehabilitate the audit log as a survivor of store deletion —
     # see follow-up notes in #283 / the audit-trail thread.
@@ -891,11 +892,11 @@ class TestListPushes:
         await self._seed_pushes(repos, doc_id=doc.id, store_id="s-rh", count=5)
         page_1 = await service_with_pushes.list_pushes(doc.id, limit=2, offset=0)
         page_2 = await service_with_pushes.list_pushes(doc.id, limit=2, offset=2)
-        assert [item["id"] for item in page_1["items"]] == ["push-4", "push-3"]
-        assert [item["id"] for item in page_2["items"]] == ["push-2", "push-1"]
-        assert page_2["total"] == 5
-        assert page_2["limit"] == 2
-        assert page_2["offset"] == 2
+        assert [item.id for item in page_1.items] == ["push-4", "push-3"]
+        assert [item.id for item in page_2.items] == ["push-2", "push-1"]
+        assert page_2.total == 5
+        assert page_2.limit == 2
+        assert page_2.offset == 2
 
     async def test_unknown_document_raises_404(self, service_with_pushes):
         with pytest.raises(DocumentNotFoundError):

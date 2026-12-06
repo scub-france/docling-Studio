@@ -14,6 +14,7 @@ import math
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
+from domain.chunk_serialization import dump_chunk_results
 from domain.exceptions import InvalidLifecycleTransitionError
 from domain.models import AnalysisJob, AnalysisOutput, AnalysisStatus
 from domain.ports import PageBatchMerger
@@ -39,18 +40,6 @@ if TYPE_CHECKING:
     )
 
 logger = logging.getLogger(__name__)
-
-
-def _chunk_to_dict(c: ChunkResult) -> dict:
-    """Serialize ChunkResult to a camelCase dict matching the frontend API contract."""
-    return {
-        "text": c.text,
-        "headings": c.headings,
-        "sourcePage": c.source_page,
-        "tokenCount": c.token_count,
-        "bboxes": [{"page": b.page, "bbox": b.bbox} for b in c.bboxes],
-        "docItems": [{"selfRef": d.self_ref, "label": d.label} for d in c.doc_items],
-    }
 
 
 # Maximum number of concurrent analysis jobs to prevent resource exhaustion.
@@ -267,7 +256,7 @@ class AnalysisService:
         options = ChunkingOptions(**chunking_options)
         chunks = await self._chunker.chunk(job.document_json, options)
 
-        chunks_json = json.dumps([_chunk_to_dict(c) for c in chunks])
+        chunks_json = dump_chunk_results(chunks)
         await self._analysis_repo.update_chunks(analysis_id, chunks_json)
 
         # Re-chunk drives the document into Chunked (idempotent if already
@@ -549,7 +538,7 @@ class AnalysisService:
             return None
         chunk_opts = ChunkingOptions(**chunking_options)
         chunks = await self._chunker.chunk(result.document_json, chunk_opts)
-        chunks_json = json.dumps([_chunk_to_dict(c) for c in chunks])
+        chunks_json = dump_chunk_results(chunks)
         logger.info("Chunking produced %d chunks for job %s", len(chunks), analysis_id)
         return chunks_json
 
