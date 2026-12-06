@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
     Freeze("Freeze commit<br/>on release/x.y.z") --> PR("Pull request<br/>to main")
-    PR -->|release gate<br/>says GO| Merge("Rebase<br/>and merge")
+    PR -->|release gate<br/>says GO| Merge("Merge<br/>commit")
     Merge --> Tag("Tag<br/>vX.Y.Z")
     Tag --> Images("Images pushed<br/>to ghcr.io")
     Images --> Deploy(["GitHub Release,<br/>then deploy"])
@@ -19,11 +19,11 @@ flowchart LR
 ```
 
 1. **Audit.** Run the [quality audit](audit/master.md) on the release branch and fix what blocks.
-2. **Freeze.** On `release/x.y.z`, make one commit `chore(release): freeze [x.y.z]` that:
+2. **Freeze.** If `main` moved since the release branch started (documentation, a hotfix), merge `main` into the release branch first: otherwise the pull request to `main` conflicts. Then, on `release/x.y.z`, make one commit `chore(release): freeze [x.y.z]` that:
     - renames `[Unreleased]` to `[x.y.z] - YYYY-MM-DD` in `CHANGELOG.md` and opens an empty `[Unreleased]` section above it,
     - sets `version` in `frontend/package.json` and in `frontend/package-lock.json` (two places).
 3. **Pull request.** Open `release/x.y.z` → `main`. The release gate runs and posts GO, GO CONDITIONAL or NO-GO as a comment. `main` needs one approval.
-4. **Merge** with **Rebase and merge**.
+4. **Merge** with **Create a merge commit**. GitHub refuses "Rebase and merge" here: the release branch holds the merge commits of its pull requests.
 5. **Tag** `main`:
 
     ```bash
