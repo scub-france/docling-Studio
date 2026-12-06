@@ -158,7 +158,9 @@ class DoclingAgentReasoningRunner:
 
         raw_model_id = model_id or self._provider.default_model_id
 
-        doc = _parse_document(deps, document_json)
+        # Validating a whole Docling document takes about a second at 300
+        # pages: off the event loop, like the agent run below (12.1.4).
+        doc = await asyncio.to_thread(_parse_document, deps, document_json)
         agent = self._build_agent(deps, raw_model_id)
         logger.info(
             "Reasoning run: model_id=%s ollama_host=%s max_iterations=%d query=%r",

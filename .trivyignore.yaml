@@ -26,6 +26,8 @@ vulnerabilities:
   # 2.104, docling-parse 7.22.4, docling-ibm-models 4.0.4 and docling-slim 2.142
   # are the first to allow it, all from October 2026). Upgrading docling is
   # planned for 0.8.0 (#361); until then the risk is ACCEPTED, not ruled out.
+  # #361 names docling 2.140.0, whose docling-slim still caps Pillow below 13:
+  # the upgrade has to reach docling 2.142 or later (checked on PyPI 2026-12-06).
   # What was checked (release 0.7.3 audit, 2026-11-02, checked again on
   # 2026-12-06 for #378): Studio's own code opens with Pillow only the PNG
   # pages it renders itself (`infra/page_raster.py`) and saves only PNG and
@@ -39,24 +41,24 @@ vulnerabilities:
   - id: CVE-2026-112393
     statement: >-
       Pillow heap overflow in _tiffWriteProc when saving TIFF to BytesIO.
-      Studio never writes TIFF (PNG and WebP only). Accepted until the docling
-      upgrade in 0.8.0 (#361) brings Pillow 13.
+      Studio never writes TIFF (PNG and WebP only). Accepted until docling
+      2.142 or later brings Pillow 13 (0.8.0, #361).
     expired_at: 2027-03-31
   - id: CVE-2026-112398
     statement: >-
       Pillow heap overflow decoding FlashPix (FPX) JPEG. Studio only accepts
-      PDFs and never opens an uploaded image with Pillow. Accepted until the
-      docling upgrade in 0.8.0 (#361) brings Pillow 13.
+      PDFs and never opens an uploaded image with Pillow. Accepted until docling
+      2.142 or later brings Pillow 13 (0.8.0, #361).
     expired_at: 2027-03-31
   - id: CVE-2026-112403
     statement: >-
       Pillow heap overflow in ImagingJpegDecode. Studio's code decodes no JPEG
       with Pillow; paths inside docling are not verified. Risk accepted until
-      the docling upgrade in 0.8.0 (#361) brings Pillow 13.
+      docling 2.142 or later brings Pillow 13 (0.8.0, #361).
     expired_at: 2027-03-31
   - id: CVE-2026-112900
     statement: >-
       Pillow argument injection in its Ghostscript call (EPS). No Ghostscript
       binary is installed in either image, so the call cannot run. Accepted
-      until the docling upgrade in 0.8.0 (#361) brings Pillow 13.
+      until docling 2.142 or later brings Pillow 13 (0.8.0, #361).
     expired_at: 2027-03-31

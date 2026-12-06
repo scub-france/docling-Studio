@@ -1,7 +1,7 @@
-"""The chunk JSON formats Studio stores, kept in one place (#381).
+"""The chunk JSON formats Studio stores (#381).
 
-These are storage formats, not the HTTP contract. Their keys are camelCase
-because the rows written by earlier releases use them and must still read:
+These are storage formats. Their keys are camelCase because the rows written
+by earlier releases use them and must still read:
 
 - the chunk core, one element of `analysis_jobs.chunks_json`. The legacy
   per-analysis chunk edits add `modified` and `deleted` to it, and the
@@ -10,8 +10,11 @@ because the rows written by earlier releases use them and must still read:
 - the version chunk, one element of `document_versions.chunks_snapshot`: the
   core plus the chunk's identity, sequence and timestamps.
 
-The API never returns these dicts as they are: `api/schemas.py` maps them,
-like any other value, to the camelCase it serves.
+Every writer of these formats is here. Some readers are not: the legacy chunk
+routes (`api/analyses.py`, `AnalysisService`), the ingestion
+(`IngestionService`, `infra/neo4j/chunk_writer.py`) and the frontend, which
+gets `chunks_json` as a string in `AnalysisResponse.chunksJson`. All of them
+are deprecated with chunking and go in 0.8.0 (#422).
 """
 
 from __future__ import annotations
