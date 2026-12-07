@@ -19,6 +19,8 @@ Feature: UI — Parse view: Hide boxes hides and restores every layer (#343)
 
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitFor('[data-e2e=parse-tab]')
+    * waitFor('[data-e2e=layers-bar-toggle]')
+    * click('[data-e2e=layers-bar-toggle]')
     * waitFor('[data-e2e=layers-toggle-all]')
 
     # Every layer starts visible.

@@ -14,6 +14,7 @@ const messages: Messages = {
     'nav.settings': 'Paramètres',
     'nav.collapse': 'Réduire la barre latérale',
     'nav.expand': 'Développer la barre latérale',
+    'nav.resize': 'Faire glisser pour redimensionner ou replier la barre latérale',
     // Legacy nav labels — kept because the legacy pages (/studio, /documents,
     // /history, /search, /reasoning) still render headings using them. They
     // are no longer surfaced in the sidebar.
@@ -224,6 +225,7 @@ const messages: Messages = {
     'analyses.analysisId': 'ID analyse',
     'analyses.status': 'Statut',
     'analyses.openDocument': 'Ouvrir le document',
+    'analyses.infoLabel': 'D\u00e9tails de l\u2019analyse',
     'analyses.progressPages': '{percent} % · page {done} / {total}',
     'analyses.progressElapsed': 'Analyse en cours · {elapsed}',
     'analyses.statusPercent': '{percent} %',
@@ -534,6 +536,9 @@ const messages: Messages = {
     'layers.showBoxes': 'Afficher les bo\u00eetes',
     'layers.hideBoxesHint': 'Masque toutes les bbox pour voir la page seule',
     'layers.showBoxesHint': 'R\u00e9affiche toutes les bbox',
+    'layers.toggleBar': 'Calques',
+    'layers.toggleBarHint': 'Afficher ou masquer la barre des calques',
+    'layers.closeBar': 'Masquer la barre des calques',
 
     // Doc tree rail (#217)
     'tree.empty': "Aucun n\u0153ud dans l'arbre.",
@@ -551,6 +556,7 @@ const messages: Messages = {
     'nav.settings': 'Settings',
     'nav.collapse': 'Collapse sidebar',
     'nav.expand': 'Expand sidebar',
+    'nav.resize': 'Drag to resize or collapse sidebar',
     // Legacy nav labels — kept because legacy pages still use them.
     'nav.studio': 'Studio',
     'nav.documents': 'Documents',
@@ -749,6 +755,7 @@ const messages: Messages = {
     'analyses.analysisId': 'Analysis ID',
     'analyses.status': 'Status',
     'analyses.openDocument': 'Open document',
+    'analyses.infoLabel': 'Analysis details',
     'analyses.progressPages': '{percent}% · page {done} / {total}',
     'analyses.progressElapsed': 'Analyzing · {elapsed}',
     'analyses.statusPercent': '{percent}%',
@@ -1046,6 +1053,9 @@ const messages: Messages = {
     'layers.showBoxes': 'Show boxes',
     'layers.hideBoxesHint': 'Hide every bbox to see the bare page',
     'layers.showBoxesHint': 'Show every bbox again',
+    'layers.toggleBar': 'Layers',
+    'layers.toggleBarHint': 'Show or hide the bounding-box layers bar',
+    'layers.closeBar': 'Hide layers bar',
 
     // Doc tree rail (#217)
     'tree.empty': 'No nodes in tree.',

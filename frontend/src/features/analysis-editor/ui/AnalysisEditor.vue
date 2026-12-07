@@ -137,17 +137,52 @@
         :can-change="store.canChangeSavedHistory"
         @set-active="(sequence, active) => store.setSavedCommandActive(sequence, active)"
       />
-      <div class="editor-grid">
-        <aside class="structure-column">
+      <div class="editor-grid" :class="{ 'properties-open': propertiesOpen }">
+        <aside
+          class="structure-column"
+          :class="{ 'parse-drawer--closed': !structureOpen }"
+          data-e2e="editor-structure-drawer"
+        >
           <div class="column-heading">
-            <span>{{ t('analysisEditor.readingOrder') }}</span>
-            <button type="button" class="tree-fold-button" @click="toggleTreeOpen">
+            <span v-if="structureOpen">{{ t('analysisEditor.readingOrder') }}</span>
+            <button
+              v-if="structureOpen"
+              type="button"
+              class="tree-fold-button"
+              @click="toggleTreeOpen"
+            >
               {{
                 treeDefaultOpen ? t('analysisEditor.collapseAll') : t('analysisEditor.expandAll')
               }}
             </button>
+            <button
+              type="button"
+              class="drawer-toggle"
+              :aria-expanded="structureOpen"
+              :aria-label="t('analysisEditor.readingOrder')"
+              :title="t('analysisEditor.readingOrder')"
+              data-e2e="editor-structure-toggle"
+              @click="structureOpen = !structureOpen"
+            >
+              {{ structureOpen ? '‹' : '›' }}
+            </button>
           </div>
-          <div role="tree" :aria-label="t('analysisEditor.readingOrder')">
+          <button
+            v-if="!structureOpen"
+            type="button"
+            class="collapsed-rail-label"
+            tabindex="-1"
+            aria-hidden="true"
+            @click="structureOpen = true"
+          >
+            {{ t('analysisEditor.readingOrder') }}
+          </button>
+          <div
+            v-show="structureOpen"
+            role="tree"
+            class="structure-tree-body"
+            :aria-label="t('analysisEditor.readingOrder')"
+          >
             <EditableStructureNode
               v-for="node in store.tree"
               :key="`${node.elementId}-${treeRemountKey}`"
@@ -218,9 +253,15 @@
             store.effective?.result.contentMarkdown
           }}</pre>
         </main>
-        <aside class="properties-column">
+        <aside
+          class="properties-column"
+          :class="{ 'properties-drawer--closed': !propertiesOpen }"
+          data-e2e="editor-properties-drawer"
+        >
           <ElementEditPanel
+            :open="propertiesOpen"
             :element="store.selectedElement"
+            @toggle="propertiesOpen = !propertiesOpen"
             @replace-text="store.queueReplaceText(store.selectedElementId!, $event)"
             @heading-level="store.queueHeadingLevel(store.selectedElementId!, $event)"
             @delete-element="store.queueDelete(store.selectedElementId!)"
@@ -251,6 +292,8 @@ const currentPage = ref(1)
 const previewMode = ref<'page' | 'markdown'>('page')
 const showReadingOrder = ref(false)
 const historyOpen = ref(false)
+const structureOpen = ref(false)
+const propertiesOpen = ref(false)
 const draggedId = ref<string | null>(null)
 const treeDefaultOpen = ref(true)
 const treeRemountKey = ref(0)
@@ -439,7 +482,11 @@ watch(
 watch(
   () => [props.documentId, props.analysisId] as const,
   ([id, analysisId], [oldId, oldAnalysisId]) => {
-    if (id !== oldId || analysisId !== oldAnalysisId) store.load(id, analysisId)
+    if (id !== oldId || analysisId !== oldAnalysisId) {
+      structureOpen.value = false
+      propertiesOpen.value = false
+      store.load(id, analysisId)
+    }
   },
 )
 </script>
@@ -476,6 +523,7 @@ watch(
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border);
@@ -485,7 +533,19 @@ watch(
 .preview-tabs {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+.toolbar-actions button {
+  height: 32px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
 }
 .eyebrow,
 .column-heading {
@@ -527,36 +587,109 @@ button.primary {
   color: var(--accent);
 }
 .tree-fold-button {
-  margin-left: auto;
   border: 0;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
   font-size: 11px;
+  padding: 2px 4px;
+}
+.drawer-toggle {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  margin-left: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: 16px;
+}
+.drawer-toggle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.collapsed-rail-label {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  align-self: center;
+  margin-top: 10px;
+  padding: 6px 2px;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: color var(--transition);
+}
+.collapsed-rail-label:hover {
+  color: var(--accent);
 }
 .error {
   color: var(--error);
 }
 .editor-grid {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr) 280px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   flex: 1;
   min-height: 0;
 }
+.editor-grid.properties-open {
+  grid-template-columns: auto minmax(0, 1fr) 280px;
+}
 .structure-column,
 .properties-column {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  overflow: auto;
-  padding: 12px;
+  min-height: 0;
+  overflow: hidden;
   border-right: 1px solid var(--border);
+  background: var(--bg-surface);
+  transition: width 180ms ease;
+}
+.structure-column {
+  width: 280px;
+}
+.structure-column.parse-drawer--closed {
+  width: 38px;
 }
 .properties-column {
+  width: 280px;
   border-right: 0;
   border-left: 1px solid var(--border);
-  padding: 0;
+}
+.properties-column.properties-drawer--closed {
+  width: 38px;
 }
 .column-heading {
-  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.structure-column.parse-drawer--closed .column-heading {
+  justify-content: center;
+  padding: 10px 0;
+}
+.structure-column.parse-drawer--closed .drawer-toggle {
+  margin-left: 0;
+}
+.structure-tree-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
 }
 .preview-column {
   display: flex;
@@ -604,13 +737,17 @@ button.primary {
   font-size: 13px;
 }
 @media (max-width: 900px) {
-  .editor-grid {
-    grid-template-columns: 220px minmax(0, 1fr);
+  .editor-grid,
+  .editor-grid.properties-open {
+    grid-template-columns: auto minmax(0, 1fr);
   }
-  .properties-column {
+  .properties-column,
+  .properties-column.properties-drawer--closed {
     grid-column: 1 / -1;
+    width: 100%;
+    border-left: 0;
     border-top: 1px solid var(--border);
-    height: 220px;
+    max-height: 220px;
   }
 }
 </style>

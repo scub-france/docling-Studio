@@ -1,6 +1,6 @@
 <template>
   <div class="preview-with-overlay" data-e2e="preview-with-overlay">
-    <div class="preview-toolbar">
+    <div v-if="totalPages > 1 || $slots.actions" class="preview-toolbar">
       <div
         v-if="totalPages > 1"
         class="preview-mode-switch"
@@ -71,6 +71,9 @@
             ›
           </button>
         </div>
+      </div>
+      <div v-if="$slots.actions" class="preview-toolbar-actions">
+        <slot name="actions" />
       </div>
     </div>
 
@@ -581,6 +584,13 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.preview-toolbar-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .preview-mode-switch {
