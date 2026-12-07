@@ -25,10 +25,12 @@ Feature: UI — Parse view Properties panel (#265)
     Then status 200
     And match response.status == 'COMPLETED'
 
-    # The Parse view is on the analysis page: /docs/:id shows the document
-    # viewer, without the tree or the Properties panel, since #352.
+    # The Parse view is on the analysis page: /analyses/:id shows the analysis
+    # parse view; Structure and Properties drawers start folded.
     * driver uiBaseUrl + '/analyses/' + analysisId
     * waitFor('[data-e2e=parse-tab]')
+    * click('[data-e2e=structure-drawer-toggle]')
+    * click('[data-e2e=properties-drawer-toggle]')
     * waitFor('[data-e2e=element-properties]')
 
     # Empty state visible before any selection.

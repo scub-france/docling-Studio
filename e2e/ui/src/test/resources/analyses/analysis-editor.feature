@@ -22,6 +22,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * click('[data-e2e=editor-structure-toggle]')
+    * click('[data-e2e=editor-properties-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]')
     * click('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]')
     * waitFor('[data-e2e=analysis-editor-text]')
@@ -38,6 +40,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * refresh()
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * click('[data-e2e=editor-structure-toggle]')
+    * click('[data-e2e=editor-properties-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-editor-alpha-critical-marker]')
     * click('[data-e2e=analysis-editor-tree-item-editor-alpha-critical-marker]')
     * waitFor('[data-e2e=analysis-editor-text]')
@@ -66,6 +70,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * click('[data-e2e=editor-structure-toggle]')
+    * click('[data-e2e=editor-properties-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]')
     * click('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]')
     * waitFor('[data-e2e=analysis-editor-text]')
@@ -86,6 +92,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * click('[data-e2e=editor-structure-toggle]')
+    * click('[data-e2e=editor-properties-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-editor-alpha-revised-marker]')
     * click('[data-e2e=analysis-editor-tree-item-editor-alpha-revised-marker]')
     * waitFor('[data-e2e=analysis-editor-text]')
@@ -110,6 +118,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * click('[data-e2e=editor-structure-toggle]')
+    * click('[data-e2e=editor-properties-toggle]')
     * waitFor('[data-e2e=analysis-editor-markdown-tab]')
     * click('[data-e2e=analysis-editor-markdown-tab]')
     * waitFor('[data-e2e=analysis-editor-markdown]')
@@ -141,6 +151,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * click('[data-e2e=editor-structure-toggle]')
+    * click('[data-e2e=editor-properties-toggle]')
     * waitFor('[data-e2e=analysis-editor-markdown-tab]')
     * click('[data-e2e=analysis-editor-markdown-tab]')
     * waitFor('[data-e2e=analysis-editor-markdown]')
@@ -157,6 +169,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * click('[data-e2e=editor-structure-toggle]')
+    * click('[data-e2e=editor-properties-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-structure-one-alpha-paragraph-marker]')
     * click('[data-e2e=analysis-editor-tree-item-structure-one-alpha-paragraph-marker]')
     * waitFor('[data-e2e=analysis-editor-choose-move]')
@@ -175,6 +189,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * click('[data-e2e=editor-structure-toggle]')
+    * click('[data-e2e=editor-properties-toggle]')
     * waitFor('[data-e2e=analysis-editor-markdown-tab]')
     * click('[data-e2e=analysis-editor-markdown-tab]')
     * waitFor('[data-e2e=analysis-editor-markdown]')
@@ -193,6 +209,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * click('[data-e2e=editor-structure-toggle]')
+    * click('[data-e2e=editor-properties-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]')
     * click('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]')
     * waitFor('[data-e2e=analysis-editor-text]')
@@ -206,6 +224,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * dialog(true)
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * click('[data-e2e=editor-structure-toggle]')
+    * click('[data-e2e=editor-properties-toggle]')
     * waitFor('[data-e2e=analysis-editor-recovered]')
     * click('[data-e2e=analysis-editor-restore-draft]')
     * waitFor('[data-e2e=analysis-editor-unsaved]')
@@ -216,6 +236,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * click('[data-e2e=editor-structure-toggle]')
+    * click('[data-e2e=editor-properties-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-editor-alpha-recovered-marker]')
     * click('[data-e2e=analysis-editor-tree-item-editor-alpha-recovered-marker]')
     * waitFor('[data-e2e=analysis-editor-text]')
@@ -249,6 +271,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * dialog(true)
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * click('[data-e2e=editor-structure-toggle]')
+    * click('[data-e2e=editor-properties-toggle]')
     * waitFor('[data-e2e=analysis-editor-markdown-tab]')
     * match optional('[data-e2e=analysis-editor-recovered]').present == false
     * click('[data-e2e=analysis-editor-markdown-tab]')
