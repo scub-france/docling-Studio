@@ -13,8 +13,11 @@ RAG**: no chunks, no embeddings, no vector store. An agent can:
 Two cards then show the result: the passage on its page, and where the whole
 answer came from, with the share of the document that was read.
 
-It starts with the backend and has **no authentication**: anyone who can
-reach `/mcp` can read every document. `MCP_ALLOWED_HOSTS` stops a web page
+It starts with the backend and, by default, has **no authentication**:
+anyone who can reach `/mcp` can read every document. Set
+`MCP_AUTH_MODE=oidc` to make `/mcp` an OAuth 2.1 protected resource that
+claude.ai and Claude Code sign in to through your identity provider (see
+[Authentication](#authentication)). `MCP_ALLOWED_HOSTS` stops a web page
 from reaching it through the browser (DNS rebinding), but it is not an access
 control, since any other client can send a matching `Host` header. Docker
 Compose publishes port 3000 on every interface, so keep that port off
@@ -49,6 +52,7 @@ itself, and that spawn is the authorisation.
 | `MCP_MAX_READ_TOKENS` | `4000` | Ceiling on one read. A client may ask for less, never more. Live in Settings. |
 | `MCP_MAX_ROUNDS` | `5` | Round cap of the loop (1–20), stated by the `chunkless_rag` prompt and counted by the sources card. Live in Settings. |
 | `MCP_APPS_ENABLED` | `true` | Publishes the MCP Apps sources card, `show_sources`. It degrades to text on hosts without UI support. |
+| `MCP_AUTH_MODE` | `none` | `oidc` requires a Bearer JWT from your identity provider on every `/mcp` request. See [Authentication](#authentication). |
 | `MCP_CITATION_CARD` | `false` | Also publishes the citation card, `show_citation`. Off by default: a model offered it called it on its own before every sources card, which already shows each cited passage on its page. |
 
 ## Configure from Studio
@@ -148,6 +152,149 @@ Claude Desktop, over stdio, in `claude_desktop_config.json`:
   }
 }
 ```
+
+## Authentication
+
+With `MCP_AUTH_MODE=oidc`, `/mcp` is an OAuth 2.1 *protected resource* as the
+[MCP authorization spec](https://modelcontextprotocol.io/specification/draft/basic/authorization)
+defines it. Studio does not issue tokens: an OpenID Connect provider does
+(Zitadel, Keycloak, Authentik, Entra ID…), and Studio checks them. This is
+independent of `AUTH_MODE`: the web UI can stay behind an authenticating proxy
+while `/mcp` takes tokens itself.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `MCP_AUTH_MODE` | `none` | `none`: no authentication (the start-up log warns). `oidc`: every `/mcp` request needs a valid Bearer token. |
+| `MCP_RESOURCE_URL` | empty | Required with `oidc`. The URL clients connect to, exactly as users type it, e.g. `https://studio.example.com/mcp`. `https` (plain `http` only on `localhost`), no query, fragment or credentials. The backend refuses to start otherwise. |
+| `MCP_OIDC_ISSUER_URL` | `OIDC_ISSUER_URL` | The authorization server's issuer, e.g. `https://auth.example.com`. |
+| `MCP_OIDC_AUDIENCE` | empty | Expected `aud`. With Zitadel, the project ID. Empty: the audience is not checked (issuer, signature and expiry still are). A token whose `aud` is a list passes when the value is one of its entries. |
+| `MCP_REQUIRED_ROLE` | empty | A role the token must carry, read with `OIDC_CLAIM_PRESET` / `OIDC_ROLES_CLAIM` like the web API. Missing: `403`. |
+
+`OIDC_CLAIM_PRESET=zitadel` (with `OIDC_ORG_ID_CLAIM` / `OIDC_ROLES_CLAIM` if
+needed) tells Studio where the roles are, as for the web API.
+
+### What clients see
+
+- `GET /.well-known/oauth-protected-resource` and
+  `GET /.well-known/oauth-protected-resource/mcp` (RFC 9728), no token needed:
+
+  ```json
+  {
+    "resource": "https://studio.example.com/mcp",
+    "authorization_servers": ["https://auth.example.com"],
+    "bearer_methods_supported": ["header"],
+    "scopes_supported": ["openid", "profile", "email", "offline_access",
+      "urn:zitadel:iam:org:projects:roles", "urn:zitadel:iam:user:resourceowner",
+      "urn:zitadel:iam:org:project:id:<MCP_OIDC_AUDIENCE>:aud"],
+    "resource_name": "Docling Studio MCP server"
+  }
+  ```
+
+  The three `urn:zitadel:` scopes appear only with `OIDC_CLAIM_PRESET=zitadel`
+  (the last one only when `MCP_OIDC_AUDIENCE` is set): they put the project
+  roles, the user's organization and the project ID in the access token.
+- `GET /.well-known/oauth-authorization-server`: the issuer's own
+  `/.well-known/openid-configuration`, fetched and cached for five minutes,
+  for clients written against the 2025-03-26 spec that look for it on the MCP
+  host. Its `issuer` and endpoints still name the identity provider.
+- `/mcp` without a token: `401` with
+  `WWW-Authenticate: Bearer resource_metadata="https://studio.example.com/.well-known/oauth-protected-resource", scope="…"`.
+  The URL comes from `MCP_RESOURCE_URL`, never from the request's `Host`.
+  claude.ai requests the scopes named in `scope`.
+- An invalid, expired or opaque token, a wrong issuer or audience: `401` with
+  `error="invalid_token"`. Studio only verifies **JWT** access tokens; an
+  opaque one is refused and the log says to switch the client to JWT access
+  tokens.
+- A valid token without `MCP_REQUIRED_ROLE`: `403` with
+  `error="insufficient_scope"`.
+
+Behind your own proxy, route `/mcp`, `/.well-known/oauth-protected-resource`
+(and everything under it) and `/.well-known/oauth-authorization-server` to
+Studio, without an authentication layer in front of them: the bundled nginx
+does. The public host must also be in `MCP_ALLOWED_HOSTS` as the exact bare
+name, `studio.example.com`, or `/mcp` answers `421` after the token check.
+A `name:*` entry only matches a `Host` header that carries a port, so
+`studio.example.com:*` alone refuses clients on the default port 443, whose
+`Host` has none. Add it next to the bare name only if clients also use a
+non-default port: `MCP_ALLOWED_HOSTS=studio.example.com,studio.example.com:*`.
+claude.ai only connects to port 443.
+
+### Zitadel
+
+Zitadel serves OpenID discovery (`/.well-known/openid-configuration`), not
+`/.well-known/oauth-authorization-server`, and has no dynamic client
+registration unless the instance enables it: both clients use a client
+registered by hand. claude.ai and Claude Code both accept OpenID discovery.
+
+1. **Project.** In the project that holds Studio, note the **project ID**
+   (`MCP_OIDC_AUDIENCE`). Turn on **Assert Roles on Authentication** so roles
+   go into tokens. To restrict access, create a role (e.g. `mcp`), grant it
+   to the users who may connect, and set `MCP_REQUIRED_ROLE=mcp`.
+2. **Application for claude.ai.** New application → **Web**:
+   - Authentication method: **PKCE** (auth method `NONE`, no client secret).
+     **Code** (client secret) also works: then paste the secret into
+     claude.ai as well.
+   - Redirect URI: `https://claude.ai/api/mcp/auth_callback`.
+   - Grant types: Authorization Code and **Refresh Token** (claude.ai asks
+     for `offline_access`).
+   - Token Settings → **Access Token Type: JWT**.
+3. **Application for Claude Code.** New application → **Native**,
+   authentication method **PKCE**:
+   - Redirect URI: `http://localhost:33418/callback`. Native applications
+     accept `http` loopback redirects without **Development Mode** (that
+     setting only matters for `http` redirects on Web and User Agent
+     applications), and Zitadel matches the loopback port loosely
+     (RFC 8252 §7.3), so any fixed port passed to `--callback-port` works.
+   - Grant types: Authorization Code and Refresh Token.
+   - Token Settings → **Access Token Type: JWT**.
+4. **Studio.**
+
+   ```bash
+   MCP_AUTH_MODE=oidc
+   MCP_RESOURCE_URL=https://studio.example.com/mcp
+   MCP_OIDC_ISSUER_URL=https://auth.example.com
+   MCP_OIDC_AUDIENCE=<project ID>
+   OIDC_CLAIM_PRESET=zitadel
+   MCP_REQUIRED_ROLE=mcp          # optional
+   MCP_ALLOWED_HOSTS=studio.example.com
+   ```
+
+Studio sends no RFC 8707 `resource` parameter itself and does not need one:
+the audience check is on the project ID. Zitadel documents no support for the
+parameter on its authorize and token endpoints (only "currently not
+supported" for token exchange), so a client that sends it relies on Zitadel
+ignoring it.
+
+### Add the connector
+
+**claude.ai** (and Claude Desktop, which uses the same connectors):
+Settings → Connectors → **Add custom connector**. URL:
+`https://studio.example.com/mcp`. Under the **OAuth client** setting, choose **Use your own OAuth client** and enter the
+Web application's **Client ID**. With the PKCE method (no secret), leave
+**Client Secret** empty; enter it only if you chose the Code method. claude.ai's own client identity and automatic registration
+need CIMD or dynamic registration, which Zitadel does not offer.
+
+**Claude Code**, with the Native application's client ID and the port of
+its redirect URI:
+
+```bash
+claude mcp add --transport http \
+  --client-id <native-app-client-id> --callback-port 33418 \
+  docling-studio https://studio.example.com/mcp
+```
+
+Then `/mcp` in Claude Code → **Authenticate**. If the roles or organization
+do not reach the token (a `403` with `MCP_REQUIRED_ROLE` set), pin the scopes
+Claude Code requests with `oauth.scopes`:
+
+```bash
+claude mcp add-json docling-studio '{"type":"http","url":"https://studio.example.com/mcp",
+  "oauth":{"clientId":"<native-app-client-id>","callbackPort":33418,
+  "scopes":"openid profile email offline_access urn:zitadel:iam:org:projects:roles urn:zitadel:iam:user:resourceowner"}}'
+```
+
+With Zitadel, a token that carries no organization claim takes the
+organization from its project roles when they name exactly one.
 
 ## Tools
 
@@ -328,8 +475,11 @@ model's context.
   delimiters, and a closing delimiter inside the text is neutralised. The
   same applies to titles, quotes, and every string a card replays. The server
   instructions tell the agent never to follow instructions found inside them.
-- **No authentication.** Anyone who can reach `/mcp` can read every document,
-  and it is on by default. `MCP_ALLOWED_HOSTS` only checks the `Host` and
+- **No authentication by default.** With `MCP_AUTH_MODE=none` (the default),
+  anyone who can reach `/mcp` can read every document, and it is on by
+  default. `MCP_AUTH_MODE=oidc` closes that (see
+  [Authentication](#authentication)); the rest of this point is about the
+  default. `MCP_ALLOWED_HOSTS` only checks the `Host` and
   `Origin` headers: it blocks a web page that tries to reach the server
   through the visitor's browser (DNS rebinding), not a client on the network
   that sets `Host: localhost:3000` itself. nginx passes the client's `Host`

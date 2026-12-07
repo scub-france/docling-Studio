@@ -353,6 +353,16 @@ const messages: Messages = {
       'Hôtes autorisés : localhost. Ce contrôle bloque le DNS rebinding, pas le réseau : sans authentification, gardez le port privé.',
     'settings.mcp.unauthenticated':
       'Sans authentification : toute personne qui atteint ce port lit tous les documents.',
+    'settings.mcp.oauthProtected':
+      'Protégé par OAuth : chaque requête doit porter un jeton du fournisseur d’identité.',
+    'settings.mcp.auth': 'Authentification',
+    'settings.mcp.authNone': 'Aucune',
+    'settings.mcp.authOidc': 'OAuth 2.1 (OIDC)',
+    'settings.mcp.authNoneHint':
+      'MCP_AUTH_MODE=none. Passez à oidc et redémarrez pour exiger un jeton.',
+    'settings.mcp.authOidcHint':
+      'MCP_AUTH_MODE=oidc : les clients se connectent via le fournisseur d’identité. Défini par l’environnement.',
+    'settings.mcp.resourceUrl': 'URL de la ressource',
     'settings.mcp.hostWarning':
       'L’hôte {host} n’est pas dans MCP_ALLOWED_HOSTS : un client sur cette URL recevra une erreur 421.',
     'settings.mcp.copy': 'Copier',
@@ -880,6 +890,16 @@ const messages: Messages = {
       'Allowed hosts: localhost. This blocks DNS rebinding, not the network: with no authentication, keep the port private.',
     'settings.mcp.unauthenticated':
       'No authentication: anyone who can reach this port reads every document.',
+    'settings.mcp.oauthProtected':
+      'OAuth-protected: every request must carry a token from the identity provider.',
+    'settings.mcp.auth': 'Authentication',
+    'settings.mcp.authNone': 'None',
+    'settings.mcp.authOidc': 'OAuth 2.1 (OIDC)',
+    'settings.mcp.authNoneHint':
+      'MCP_AUTH_MODE=none. Set it to oidc and restart to require a token.',
+    'settings.mcp.authOidcHint':
+      'MCP_AUTH_MODE=oidc: clients sign in through the identity provider. Set by the environment.',
+    'settings.mcp.resourceUrl': 'Resource URL',
     'settings.mcp.hostWarning':
       'Host {host} is not in MCP_ALLOWED_HOSTS: a client using this URL will get a 421 error.',
     'settings.mcp.copy': 'Copy',
