@@ -159,12 +159,23 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
         allow_origins=boot_settings.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "Authorization", "Range"],
+        allow_headers=[
+            "Content-Type",
+            "Authorization",
+            "Range",
+            # MCP streamable HTTP: browser-based MCP clients send these on
+            # `/mcp` and must read the session id and the OAuth challenge back.
+            "Mcp-Session-Id",
+            "Mcp-Protocol-Version",
+            "Last-Event-ID",
+        ],
         expose_headers=[
             "Accept-Ranges",
             "Content-Range",
             "Content-Length",
             "Content-Disposition",
+            "WWW-Authenticate",
+            "Mcp-Session-Id",
         ],
     )
     if boot_settings.rate_limit_rpm > 0:

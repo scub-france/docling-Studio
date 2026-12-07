@@ -1,4 +1,4 @@
-import type { McpTool } from './types'
+import type { McpServerView, McpTool } from './types'
 
 /**
  * Client-side helpers for the MCP section (#364): the URL a client should use
@@ -15,6 +15,16 @@ export const MCP_SERVER_NAME = 'docling-studio'
  */
 export function buildMcpClientUrl(origin: string, path: string): string {
   return origin.replace(/\/+$/, '') + path
+}
+
+/**
+ * The URL clients should use for `server`. With OAuth on it is the configured
+ * resource URL: a token is issued for exactly that URL, so the origin this UI
+ * happens to be served from is not necessarily the right one.
+ */
+export function resolveMcpClientUrl(server: McpServerView, origin: string): string {
+  if (server.authMode === 'oidc' && server.resourceUrl) return server.resourceUrl
+  return buildMcpClientUrl(origin, server.path)
 }
 
 /**

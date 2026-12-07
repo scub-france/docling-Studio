@@ -1075,6 +1075,8 @@ class McpServerResponse(_CamelModel):
     allowed_hosts: list[str]
     apps_enabled: bool
     citation_card: bool
+    auth_mode: str
+    resource_url: str
     tools: list[McpToolResponse]
     prompts: list[str]
 
@@ -1086,6 +1088,8 @@ class McpServerResponse(_CamelModel):
             allowed_hosts=list(status.allowed_hosts),
             apps_enabled=status.apps_enabled,
             citation_card=status.citation_card,
+            auth_mode=status.auth_mode,
+            resource_url=status.resource_url,
             tools=[
                 McpToolResponse(name=t.name, visibility=list(t.visibility), card=t.card)
                 for t in status.tools

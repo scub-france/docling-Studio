@@ -30,18 +30,32 @@ Each route answers through `_ServingGate`: when Settings has turned the
 server off, `/mcp` answers 503 with a JSON-RPC error saying so, and the
 server underneath is never reached. Turning it back on needs no restart,
 because the route stays mounted.
+
+With `MCP_AUTH_MODE=oidc` the gate sits inside a `BearerGuard`
+(`infra/auth/mcp_resource.py`): `/mcp` becomes an OAuth protected resource
+and the RFC 9728 metadata routes are mounted next to it. The guard is
+outermost, so an unauthenticated caller learns nothing — not even whether the
+server is switched off.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from domain.mcp_config import McpServerStatus, McpToolInfo
+from infra.auth.mcp_resource import (
+    BearerGuard,
+    IssuerMetadataProxy,
+    McpResourceAuth,
+    authorization_server_metadata_route,
+    default_scopes,
+    protected_resource_routes,
+)
 from infra.settings import settings
 from services.navigation_errors import NavigationUnavailableError
 
@@ -49,12 +63,15 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from contextlib import AbstractAsyncContextManager
 
+    import httpx
     from fastapi import FastAPI
     from mcp.server.mcpserver import MCPServer
     from mcp.types import Tool
     from starlette.types import ASGIApp, Receive, Scope, Send
 
     from api.state import AppState
+    from domain.identity import ClaimPreset
+    from domain.ports import TokenVerifier
     from services.document_tools import DocumentTools
 
 logger = logging.getLogger(__name__)
@@ -80,23 +97,46 @@ class MountedMcpServer:
     session: AbstractAsyncContextManager[None]
 
 
-def mount_mcp_server(app: FastAPI) -> MountedMcpServer | None:
+def mount_mcp_server(
+    app: FastAPI,
+    *,
+    token_verifier: TokenVerifier | None = None,
+    idp_http_client: httpx.AsyncClient | None = None,
+) -> MountedMcpServer | None:
     """Attach `POST /mcp` to `app`; return the server and the session to enter.
 
     Returns `None` — and mounts nothing — when the surface is disabled.
+    `token_verifier` overrides the JWKS verifier built from settings in oidc
+    mode, and `idp_http_client` the client that fetches the issuer's
+    metadata (tests hand in ones wired to a local key set).
     """
     if not settings.mcp_enabled:
         logger.info("MCP document server not mounted (MCP_ENABLED=false)")
         return None
 
     server = _build_server(app)
-    _mount_gated_routes(app, server)
+    auth = build_mcp_resource_auth(token_verifier) if settings.mcp_auth_mode == "oidc" else None
+    if auth is not None:
+        app.router.routes.extend(protected_resource_routes(auth))
+        proxy = IssuerMetadataProxy(auth.issuer_url, http_client=idp_http_client)
+        app.router.routes.append(authorization_server_metadata_route(proxy))
+    _mount_gated_routes(app, server, auth)
 
-    logger.warning(
-        "MCP document server mounted at %s — UNAUTHENTICATED: it reads every document. "
-        "Keep it on localhost or behind an authenticating proxy.",
-        MCP_PATH,
-    )
+    if auth is None:
+        logger.warning(
+            "MCP document server mounted at %s — UNAUTHENTICATED: it reads every document. "
+            "Keep it on localhost or behind an authenticating proxy, or set MCP_AUTH_MODE=oidc.",
+            MCP_PATH,
+        )
+    else:
+        logger.info(
+            "MCP document server mounted at %s — OAuth protected resource %s, "
+            "authorization server %s%s",
+            MCP_PATH,
+            auth.resource_url,
+            auth.issuer_url,
+            f", required role {auth.required_role!r}" if auth.required_role else "",
+        )
     return MountedMcpServer(server=server, session=server.session_manager.run())
 
 
@@ -117,8 +157,11 @@ def _build_server(app: FastAPI) -> MCPServer:
     return build_mcp_server(lambda: _resolve_tools(app), surface=surface)
 
 
-def _mount_gated_routes(app: FastAPI, server: MCPServer) -> None:
-    """Append the server's streamable-HTTP routes to `app`, each behind the serving gate."""
+def _mount_gated_routes(
+    app: FastAPI, server: MCPServer, auth: McpResourceAuth | None = None
+) -> None:
+    """Append the server's streamable-HTTP routes to `app`, each behind the
+    serving gate — and behind the Bearer guard when `auth` is set."""
     mcp_app = server.streamable_http_app(
         streamable_http_path=MCP_PATH,
         # Stateless: every request stands alone, so the surface survives a
@@ -135,7 +178,7 @@ def _mount_gated_routes(app: FastAPI, server: MCPServer) -> None:
         transport_security=_build_transport_security(),
     )
     app.router.routes.extend(
-        _gate_route(route, lambda: _is_serving(app)) for route in mcp_app.routes
+        _gate_route(route, lambda: _is_serving(app), auth) for route in mcp_app.routes
     )
 
 
@@ -148,6 +191,8 @@ async def describe_mcp_server(mounted: MountedMcpServer | None) -> McpServerStat
         allowed_hosts=tuple(settings.mcp_allowed_hosts),
         apps_enabled=settings.mcp_apps_enabled,
         citation_card=settings.mcp_citation_card,
+        auth_mode=settings.mcp_auth_mode,
+        resource_url=settings.mcp_resource_url if settings.mcp_auth_mode == "oidc" else "",
     )
     if mounted is None:
         return status
@@ -183,16 +228,51 @@ class _ServingGate:
         await self._app(scope, receive, send)
 
 
-def _gate_route(route, serving: Callable[[], bool]):
-    """`route` behind the serving gate. The SDK mounts one `Route` around an
-    ASGI app; anything else passes through untouched."""
+def _gate_route(route, serving: Callable[[], bool], auth: McpResourceAuth | None = None):
+    """`route` behind the serving gate, itself behind the Bearer guard when
+    `auth` is set. The SDK mounts one `Route` around an ASGI app; anything
+    else passes through untouched."""
     if not isinstance(route, Route):
         return route
+    endpoint: ASGIApp = _ServingGate(route.app, serving)
+    if auth is not None:
+        endpoint = BearerGuard(endpoint, auth)
     return Route(
         route.path,
-        endpoint=_ServingGate(route.app, serving),
+        endpoint=endpoint,
         methods=list(route.methods) if route.methods else None,
         name=route.name,
+    )
+
+
+def build_mcp_resource_auth(token_verifier: TokenVerifier | None = None) -> McpResourceAuth:
+    """The oidc-mode configuration: resource URL, issuer, scopes, verifier.
+
+    The verifier is the app's own JWKS verifier and claim mapper, pointed at
+    the MCP issuer and audience — independent of `AUTH_MODE`, so `/mcp` can
+    be protected while the web UI is gated elsewhere.
+    """
+    from infra.auth import OidcJwksTokenVerifier
+    from infra.auth.mcp_resource import McpClaimMapper
+
+    issuer = settings.mcp_effective_issuer_url.rstrip("/")
+    audience = settings.mcp_oidc_audience or None
+    if token_verifier is None:
+        token_verifier = OidcJwksTokenVerifier(
+            issuer_url=issuer,
+            claim_mapper=McpClaimMapper(
+                preset=cast("ClaimPreset", settings.oidc_claim_preset),
+                org_id_claim=settings.oidc_org_id_claim,
+                roles_claim=settings.oidc_roles_claim,
+            ),
+            audience=audience,
+        )
+    return McpResourceAuth(
+        resource_url=settings.mcp_resource_url.strip(),
+        issuer_url=issuer,
+        verifier=token_verifier,
+        scopes=default_scopes(settings.oidc_claim_preset, audience),
+        required_role=settings.mcp_required_role or None,
     )
 
 

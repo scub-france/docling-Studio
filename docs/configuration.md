@@ -122,6 +122,7 @@ These compose settings are for a laptop: OpenSearch runs without security and Ne
 |----------|---------|--------------|
 | `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes **Settings** › **Reasoning** read-only. |
 | `AUTH_MODE` | `disabled` | `oidc` requires a verified Bearer JWT from `OIDC_ISSUER_URL` on every `/api/*` route except `/api/health` and `/api/auth/config`. `fake-oidc` mounts a local RS256 dev provider at `/api/fake-oidc/*` (development/CI only). See [API authentication](#api-authentication). |
+| `MCP_AUTH_MODE` | `none` | `oidc` makes `/mcp` an OAuth 2.1 protected resource: every request needs a JWT access token from `MCP_OIDC_ISSUER_URL` (default `OIDC_ISSUER_URL`). Also `MCP_RESOURCE_URL` (required), `MCP_OIDC_AUDIENCE`, `MCP_REQUIRED_ROLE`. Independent of `AUTH_MODE`. See [MCP authentication](mcp-server.md#authentication). |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Browser origins allowed to call the API, comma-separated. Only needed when the UI is served from another address. |
 | `API_ALLOWED_HOSTS` | loopback only (`*` when `DEPLOYMENT_MODE=huggingface`) | `Host` names `/api` answers, comma-separated. `*`: no check. See [Host check on the API](#host-check-on-the-api). |
 | `UPLOAD_DIR` | `/app/uploads` in the images, `./uploads` from source | Folder for uploaded PDFs. |
@@ -149,7 +150,7 @@ With `AUTH_MODE=oidc`, an app-level guard requires a verified `Authorization: Be
 
 - **What `AUTH_MODE=oidc` protects today**: unauthenticated callers cannot list, upload, preview, export, analyse, edit or delete documents, or read/write runtime config. Browser-loaded PDFs (including HTTP `Range` requests), fallback page images and exports send the `Authorization` header and render via `blob:` URLs, never query-string tokens.
 - **No multi-tenant data isolation yet**: documents, analyses, edits, versions, chunks, stores and runtime settings are shared across all authenticated users of the instance. Use `AUTH_MODE=oidc` for single-tenant or trusted-team deployments; run separate instances for untrusted tenants.
-- **`/mcp` is separate**: `AUTH_MODE=oidc` does not gate `/mcp`. Keep `MCP_ENABLED=false` (or keep `/mcp` behind an authenticating proxy / loopback only) alongside `AUTH_MODE=oidc` on untrusted networks.
+- **`/mcp` is separate**: `AUTH_MODE=oidc` does not gate `/mcp`. Set `MCP_AUTH_MODE=oidc`, keep `MCP_ENABLED=false`, or keep `/mcp` behind an authenticating proxy / loopback only alongside `AUTH_MODE=oidc` on untrusted networks.
 
 ### Host check on the API
 
@@ -161,7 +162,7 @@ By default only the loopback names are accepted: `localhost`, `127.0.0.1` and `[
 - List host names only, without a port: against DNS rebinding the port does not matter, and the bundled nginx forwards `Host` without it. An entry that is not a bare name (`name:3000`, a URL, `*.example.com`) is ignored, and the start-up log names it.
 - `API_ALLOWED_HOSTS=*` turns the check off. It is the default on a Hugging Face Space (`DEPLOYMENT_MODE=huggingface`), which is reached by its own domain through Hugging Face's proxy. An empty value counts as unset: the default applies.
 - `docker-compose.dev.yml` adds `document-parser`, the name the Vite dev server's proxy sends.
-- Only `/api/*` is checked. `/mcp` has its own list; the web app itself is static.
+- Only `/api/*` is checked. `/mcp` has its own list (`MCP_ALLOWED_HOSTS`), which must name the public host when `MCP_AUTH_MODE=oidc` serves it on a domain; the web app itself is static.
 - At start-up, the backend logs one line saying whether the check is on and for which hosts.
 
 ### Behind your own proxy

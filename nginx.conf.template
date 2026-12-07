@@ -42,6 +42,23 @@ server {
         client_max_body_size ${NGINX_MAX_BODY_SIZE};
     }
 
+    # OAuth discovery for /mcp (MCP_AUTH_MODE=oidc): the RFC 9728 protected
+    # resource metadata (at the root and at /mcp), plus the issuer's metadata
+    # mirrored for older MCP clients. 404 from the backend in the default
+    # MCP_AUTH_MODE=none. Without these, the SPA fallback below would answer
+    # them with index.html and clients would fail to discover the login.
+    location ^~ /.well-known/oauth-protected-resource {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
+    location = /.well-known/oauth-authorization-server {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
     # MCP document server; on unless the backend runs with MCP_ENABLED=false
     # or Settings turned it off. `$http_host` keeps the port the client used, which the
     # backend's MCP_ALLOWED_HOSTS check matches; answers stream, unbuffered.
