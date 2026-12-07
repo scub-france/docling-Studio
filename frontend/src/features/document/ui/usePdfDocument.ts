@@ -1,6 +1,7 @@
 import { onBeforeUnmount, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&url'
+import { resolveAccessToken } from '../../../shared/auth'
 import { getExportUrl } from '../api'
 
 // 256 KiB ranges: a page is fetched in a few requests instead of the whole file.
@@ -13,13 +14,18 @@ interface PdfLoaderState {
   generation: number
 }
 
-function openPdfTask(pdfjs: typeof import('pdfjs-dist'), id: string): PDFDocumentLoadingTask {
+function openPdfTask(
+  pdfjs: typeof import('pdfjs-dist'),
+  id: string,
+  token: string | null,
+): PDFDocumentLoadingTask {
   pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
   return pdfjs.getDocument({
     url: getExportUrl(id, 'pdf'),
     disableStream: true,
     disableAutoFetch: true,
     rangeChunkSize: PDF_RANGE_CHUNK_BYTES,
+    ...(token ? { httpHeaders: { Authorization: `Bearer ${token}` } } : {}),
   })
 }
 
@@ -32,9 +38,9 @@ async function loadPdf(state: PdfLoaderState, id: string | undefined): Promise<v
   try {
     if (previous) await previous.destroy()
     if (!id || current !== state.generation) return
-    const pdfjs = await import('pdfjs-dist')
+    const [pdfjs, token] = await Promise.all([import('pdfjs-dist'), resolveAccessToken()])
     if (current !== state.generation) return
-    const loadingTask = openPdfTask(pdfjs, id)
+    const loadingTask = openPdfTask(pdfjs, id, token)
     state.task = loadingTask
     const loaded = await loadingTask.promise
     if (current !== state.generation) return

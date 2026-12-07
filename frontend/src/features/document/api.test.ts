@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   fetchDocuments,
   fetchDocument,
@@ -13,9 +13,10 @@ import {
 
 vi.mock('../../shared/api/http', () => ({
   apiFetch: vi.fn(),
+  apiFetchResponse: vi.fn(),
 }))
 
-import { apiFetch } from '../../shared/api/http'
+import { apiFetch, apiFetchResponse } from '../../shared/api/http'
 
 describe('document API', () => {
   beforeEach(() => {
@@ -125,23 +126,18 @@ describe('document API', () => {
   })
 
   describe('downloadExport', () => {
-    afterEach(() => {
-      vi.unstubAllGlobals()
-    })
-
-    it('fetches the export URL and returns the file with its disposition', async () => {
+    it('fetches the export URL via apiFetchResponse and returns the file with its disposition', async () => {
       const blob = new Blob(['# Title'])
-      const fetchMock = vi.fn().mockResolvedValue({
+      vi.mocked(apiFetchResponse).mockResolvedValue({
         ok: true,
         status: 200,
         blob: () => Promise.resolve(blob),
         headers: new Headers({ 'content-disposition': 'attachment; filename="a.md"' }),
-      })
-      vi.stubGlobal('fetch', fetchMock)
+      } as Response)
 
       const result = await downloadExport('abc', 'md', 'analysis 1', true)
 
-      expect(fetchMock).toHaveBeenCalledWith(
+      expect(apiFetchResponse).toHaveBeenCalledWith(
         '/api/documents/abc/export?format=md&analysisId=analysis%201&edited=true',
       )
       expect(result).toEqual({
@@ -153,10 +149,12 @@ describe('document API', () => {
 
     it('returns the status of a failed export instead of throwing', async () => {
       const blob = vi.fn()
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({ ok: false, status: 404, blob, headers: new Headers() }),
-      )
+      vi.mocked(apiFetchResponse).mockResolvedValue({
+        ok: false,
+        status: 404,
+        blob,
+        headers: new Headers(),
+      } as unknown as Response)
 
       const result = await downloadExport('abc', 'json')
 
@@ -165,7 +163,7 @@ describe('document API', () => {
     })
 
     it('rejects on a network error', async () => {
-      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+      vi.mocked(apiFetchResponse).mockRejectedValue(new TypeError('Failed to fetch'))
 
       await expect(downloadExport('abc', 'pdf')).rejects.toThrow('Failed to fetch')
     })

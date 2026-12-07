@@ -121,11 +121,35 @@ These compose settings are for a laptop: OpenSearch runs without security and Ne
 | Variable | Default | What it does |
 |----------|---------|--------------|
 | `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes **Settings** › **Reasoning** read-only. |
+| `AUTH_MODE` | `disabled` | `oidc` requires a verified Bearer JWT from `OIDC_ISSUER_URL` on every `/api/*` route except `/api/health` and `/api/auth/config`. `fake-oidc` mounts a local RS256 dev provider at `/api/fake-oidc/*` (development/CI only). See [API authentication](#api-authentication). |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Browser origins allowed to call the API, comma-separated. Only needed when the UI is served from another address. |
 | `API_ALLOWED_HOSTS` | loopback only (`*` when `DEPLOYMENT_MODE=huggingface`) | `Host` names `/api` answers, comma-separated. `*`: no check. See [Host check on the API](#host-check-on-the-api). |
 | `UPLOAD_DIR` | `/app/uploads` in the images, `./uploads` from source | Folder for uploaded PDFs. |
 | `DB_PATH` | `/app/data/docling_studio.db` in the images, `./data/docling_studio.db` from source | SQLite database: documents, analyses, edits, stores and settings saved in the app. |
 | `APP_VERSION` | `dev` | Version shown in the app. The release build sets it. |
+
+### API authentication
+
+With `AUTH_MODE=disabled` (the default), every `/api/*` route runs without a token as the built-in system principal (`userId="system"`, `orgId="default"`).
+
+With `AUTH_MODE=oidc`, an app-level guard requires a verified `Authorization: Bearer <jwt>` token from `OIDC_ISSUER_URL` on every `/api/*` route (`401` with `WWW-Authenticate: Bearer` when missing or invalid, `403` when the token carries no organization claim). Only two routes stay public:
+
+- `GET /api/health`, for container/cluster probes and pre-login capability bootstrap.
+- `GET /api/auth/config`, so the web app can read the OIDC issuer, client ID and scopes before signing in.
+
+`AUTH_MODE=fake-oidc` (development and CI only) enforces the same guard while mounting an ephemeral in-memory RS256 identity provider under `/api/fake-oidc/*` with pre-seeded personas (`alice`, `bob`, `charlie`, `dana`).
+
+| Variable | Default | What it does |
+|----------|---------|--------------|
+| `OIDC_ISSUER_URL` | empty | OpenID Connect issuer URL (discovery + JWKS). Required when `AUTH_MODE=oidc`. |
+| `OIDC_CLIENT_ID` | `docling-studio` | OAuth 2.0 public client ID used by the browser PKCE login flow. |
+| `OIDC_AUDIENCE` | empty | Expected `aud` claim on `/api/*` tokens. Empty skips audience verification. |
+| `OIDC_CLAIM_PRESET` | `standard` | Claim mapping preset: `standard` (`org_id`, `roles`) or `zitadel` (ZITADEL organization/project-role claims). |
+| `OIDC_ORG_ID_CLAIM`, `OIDC_ROLES_CLAIM` | empty | Dot-separated claim-path overrides for the organization ID and role list. |
+
+- **What `AUTH_MODE=oidc` protects today**: unauthenticated callers cannot list, upload, preview, export, analyse, edit or delete documents, or read/write runtime config. Browser-loaded PDFs (including HTTP `Range` requests), fallback page images and exports send the `Authorization` header and render via `blob:` URLs, never query-string tokens.
+- **No multi-tenant data isolation yet**: documents, analyses, edits, versions, chunks, stores and runtime settings are shared across all authenticated users of the instance. Use `AUTH_MODE=oidc` for single-tenant or trusted-team deployments; run separate instances for untrusted tenants.
+- **`/mcp` is separate**: `AUTH_MODE=oidc` does not gate `/mcp`. Keep `MCP_ENABLED=false` (or keep `/mcp` behind an authenticating proxy / loopback only) alongside `AUTH_MODE=oidc` on untrusted networks.
 
 ### Host check on the API
 

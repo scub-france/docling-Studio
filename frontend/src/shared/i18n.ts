@@ -541,6 +541,14 @@ const messages: Messages = {
     // Disclaimer
     'disclaimer.banner':
       'Instance de d\u00e9monstration \u2014 les documents upload\u00e9s sont partag\u00e9s et temporaires (max {n} Mo). Ne pas envoyer de fichiers confidentiels.',
+
+    // Auth callback (OIDC PKCE)
+    'auth.callback.loadingTitle': 'Connexion en cours\u2026',
+    'auth.callback.loadingSubtitle': 'Validation de votre session, veuillez patienter.',
+    'auth.callback.errorTitle': '\u00c9chec de la connexion',
+    'auth.callback.errorFallback':
+      "Impossible de finaliser l'authentification. Veuillez r\u00e9essayer.",
+    'auth.callback.backHome': "Retour \u00e0 l'accueil",
   },
   en: {
     // Sidebar — 0.6.0 doc-centric nav (#209)
@@ -1053,7 +1061,18 @@ const messages: Messages = {
     // Disclaimer
     'disclaimer.banner':
       'Demo instance \u2014 uploaded documents are shared and temporary (max {n} MB). Do not upload confidential files.',
+
+    // Auth callback (OIDC PKCE)
+    'auth.callback.loadingTitle': 'Signing you in\u2026',
+    'auth.callback.loadingSubtitle': 'Completing authentication, please wait.',
+    'auth.callback.errorTitle': 'Sign-in failed',
+    'auth.callback.errorFallback': 'Unable to complete authentication. Please try again.',
+    'auth.callback.backHome': 'Back to home',
   },
+}
+
+export function getLocaleKeys(locale: Locale): string[] {
+  return Object.keys(messages[locale] ?? {})
 }
 
 export function useI18n() {

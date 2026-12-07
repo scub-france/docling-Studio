@@ -48,11 +48,20 @@ The fix is prepared in the private fork attached to the advisory, so nothing is 
 - **Save** does not run that check: it only requires an http(s) URL. Anyone who can reach the settings can point Ask at any address the server can reach.
 - Loopback and private LAN addresses are allowed on purpose: that is where Ollama usually runs.
 
-The app has no login. A self-hosted instance open to untrusted networks must be protected in front of it, for example by a reverse proxy with authentication.
+The app runs without login by default (`AUTH_MODE=disabled`). A self-hosted instance open to untrusted networks must either enable OIDC authentication (`AUTH_MODE=oidc`, plus `MCP_ENABLED=false` or an authenticating proxy for `/mcp`) or sit behind an authenticating reverse proxy.
+
+## API authentication (`AUTH_MODE=oidc`)
+
+Setting `AUTH_MODE=oidc` (with `OIDC_ISSUER_URL`) requires a verified `Authorization: Bearer` JWT on every `/api/*` route except `GET /api/health` and `GET /api/auth/config` (`AUTH_MODE=fake-oidc` is for local development and CI only and mounts a dev identity provider at `/api/fake-oidc/*`). PDF byte-range streams, fallback page previews and file exports send the Bearer header rather than putting tokens in URLs.
+
+Know the boundaries of `AUTH_MODE=oidc` today:
+
+- **`/mcp` is not covered by `AUTH_MODE`**: `AUTH_MODE` only covers `/api/*`. Keep `MCP_ENABLED=false` (or keep `/mcp` behind an authenticating proxy / loopback only) so `/mcp` is not left open next to an authenticated API.
+- **Access control, not multi-tenant data isolation**: documents, analyses, analysis edits, versions, chunks, stores and runtime settings have no per-organization isolation yet (`margate-w7n`). Every authenticated user on an instance shares the same document corpus, so `AUTH_MODE=oidc` is safe for single-tenant or trusted-team deployments, not untrusted multi-tenant hosting.
 
 ## DNS rebinding on a local install
 
-With no login, an instance on your own machine relies on the browser keeping other sites away from it. DNS rebinding gets around that: a page you visit points its own domain name at `127.0.0.1` and then calls the API as if it were same-origin. The only trace left is the `Host` header, which still carries the attacker's domain.
+With `AUTH_MODE=disabled` (no login), an instance on your own machine relies on the browser keeping other sites away from it. DNS rebinding gets around that: a page you visit points its own domain name at `127.0.0.1` and then calls the API as if it were same-origin. The only trace left is the `Host` header, which still carries the attacker's domain.
 
 - `/mcp` checks `Host` against `MCP_ALLOWED_HOSTS`, on by default.
 - `/api` checks it against `API_ALLOWED_HOSTS`, on by default with the loopback names only. An install reached by a LAN name, an IP address or a domain lists that name; `*` turns the check off, the default on a Hugging Face Space. See [Host check on the API](docs/configuration.md#host-check-on-the-api).

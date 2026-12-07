@@ -27,6 +27,9 @@ export const ROUTES = {
   DOC_WORKSPACE: 'doc-workspace',
   RUNS: 'runs',
   RUN_DETAIL: 'run-detail',
+
+  // Auth — OIDC PKCE callback.
+  AUTH_CALLBACK: 'auth-callback',
 } as const
 
 export type RouteName = (typeof ROUTES)[keyof typeof ROUTES]

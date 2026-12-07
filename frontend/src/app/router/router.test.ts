@@ -1,8 +1,11 @@
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { routes } from './routes'
+import { installRouterGuards, routes } from './index'
 import { ROUTES } from '../../shared/routing/names'
+import { useAuthStore } from '@/features/auth'
+import { useFeatureFlagStore } from '@/features/feature-flags/store'
 
 /**
  * Router test — uses `createMemoryHistory` so we don't need `window`
@@ -84,5 +87,54 @@ describe('router', () => {
     const router = buildRouter()
     const resolved = router.resolve('/nope/this/does/not/exist')
     expect(resolved.matched[0]?.redirect).toBeDefined()
+  })
+
+  it('resolves /auth/callback to AuthCallbackPage', () => {
+    const router = buildRouter()
+    const resolved = router.resolve('/auth/callback')
+    expect(resolved.name).toBe(ROUTES.AUTH_CALLBACK)
+    expect(resolved.matched.length).toBeGreaterThan(0)
+  })
+})
+
+describe('installRouterGuards', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  it('bypasses auth and flag bootstrap on /auth/callback', async () => {
+    const authStore = useAuthStore()
+    const flagStore = useFeatureFlagStore()
+    const authInitSpy = vi.spyOn(authStore, 'init').mockResolvedValue()
+    const flagLoadSpy = vi.spyOn(flagStore, 'load').mockResolvedValue()
+
+    const guarded = installRouterGuards(createRouter({ history: createMemoryHistory(), routes }))
+    await guarded.push('/auth/callback?code=abc&state=123')
+    await guarded.isReady()
+
+    expect(guarded.currentRoute.value.name).toBe(ROUTES.AUTH_CALLBACK)
+    expect(authInitSpy).not.toHaveBeenCalled()
+    expect(flagLoadSpy).not.toHaveBeenCalled()
+  })
+
+  it('bootstraps auth and flags on normal routes and applies surface redirects', async () => {
+    const authStore = useAuthStore()
+    const flagStore = useFeatureFlagStore()
+    const authInitSpy = vi.spyOn(authStore, 'init').mockImplementation(async () => {
+      authStore.initialized = true
+    })
+    const flagLoadSpy = vi.spyOn(flagStore, 'load').mockImplementation(async () => {
+      flagStore.studioModeEnabled = false
+      flagStore.ragPipelineEnabled = true
+      flagStore.loaded = true
+    })
+
+    const guarded = installRouterGuards(createRouter({ history: createMemoryHistory(), routes }))
+    await guarded.push('/studio')
+    await guarded.isReady()
+
+    expect(authInitSpy).toHaveBeenCalledTimes(1)
+    expect(flagLoadSpy).toHaveBeenCalledTimes(1)
+    expect(guarded.currentRoute.value.name).toBe(ROUTES.DOCS_LIBRARY)
   })
 })
