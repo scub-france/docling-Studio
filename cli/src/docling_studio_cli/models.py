@@ -29,6 +29,12 @@ class ColabAuthMethod(StrEnum):
     ADC = "adc"
 
 
+class StudioAuthMode(StrEnum):
+    DISABLED = "disabled"
+    FAKE_OIDC = "fake-oidc"
+    OIDC = "oidc"
+
+
 def validate_http_url(url: str) -> str:
     cleaned = url.strip().rstrip("/")
     parsed = urlsplit(cleaned)
@@ -153,6 +159,59 @@ class StudioHealthResponse(BaseModel):
 
     status: str
     version: str | None = None
+
+
+class StudioPersonaInfo(BaseModel):
+    """Public persona metadata returned by `GET /api/auth/config` in `fake-oidc` mode."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    id: str
+    email: str | None = None
+    display_name: str | None = Field(default=None, alias="displayName")
+    org_id: str | None = Field(default=None, alias="orgId")
+    org_name: str | None = Field(default=None, alias="orgName")
+    roles: list[str] = Field(default_factory=list)
+
+
+class StudioAuthConfig(BaseModel):
+    """Public OIDC bootstrap configuration returned by `GET /api/auth/config`."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    mode: StudioAuthMode = StudioAuthMode.DISABLED
+    issuer_url: str | None = Field(default=None, alias="issuerUrl")
+    client_id: str | None = Field(default=None, alias="clientId")
+    scopes: list[str] = Field(default_factory=list)
+    personas: list[StudioPersonaInfo] = Field(default_factory=list)
+
+
+class StudioPrincipalInfo(BaseModel):
+    """Caller identity returned by `GET /api/auth/me`."""
+
+    model_config = ConfigDict(populate_by_name=True, extra="ignore")
+
+    user_id: str = Field(alias="userId")
+    org_id: str = Field(alias="orgId")
+    roles: list[str] = Field(default_factory=list)
+    email: str | None = None
+    display_name: str | None = Field(default=None, alias="displayName")
+    issuer: str | None = None
+
+
+class CachedStudioToken(BaseModel):
+    """Cached OIDC token entry persisted in `~/.config/docling-studio/tokens.json`."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    studio_url: str
+    client_id: str | None = None
+    issuer_url: str | None = None
+    persona: str | None = None
+    access_token: str = Field(min_length=1)
+    refresh_token: str | None = None
+    token_type: str = "Bearer"
+    expires_at: float | None = None
 
 
 class StudioDocumentUploadResponse(BaseModel):

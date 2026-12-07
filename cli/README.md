@@ -15,15 +15,17 @@ Installable CLI to convert PDFs with pluggable compute providers (**Google Colab
   - `docling-serve` (`providers/docling_serve.py`, settings: `DoclingServeProviderSettings`): Remote `docling-serve` HTTP API (`/v1/convert/file`).
   - `local` (`providers/local.py`, settings: `LocalProviderSettings`): Local `docling` installation on the user's machine.
 
-## Installation
+## Installation & Zero-Install Execution (`uvx` / `uv tool`)
 
-Install directly from this repository with `uv` or `pipx`:
+Run ephemerally via `uvx` or install directly with `uv`:
 
 ```bash
-# From a local checkout:
-uv tool install ./cli
+# Run directly without installing via uvx:
+uvx --from "git+https://github.com/scub-france/docling-Studio.git#subdirectory=cli" docling-studio --help
+uvx --from ./cli docling-studio --help
 
-# Or directly from GitHub:
+# Or install persistently from a local checkout / GitHub:
+uv tool install ./cli
 uv tool install "git+https://github.com/scub-france/docling-Studio.git#subdirectory=cli"
 
 # Include local Docling dependencies if you also want `--provider local`:
@@ -51,7 +53,11 @@ docling-studio configure colab \
   --batch-pages 25 \
   --studio-url https://your-studio.example.com
 
-# Verify provider credentials/balance and Studio reachability at any time:
+# Explicit Docling Studio OIDC sign-in / sign-out (or automatic on upload/verify):
+docling-studio login --studio-url https://your-studio.example.com
+docling-studio logout --studio-url https://your-studio.example.com
+
+# Verify provider credentials/balance and Studio health + OIDC auth at any time:
 docling-studio verify
 docling-studio verify colab
 ```
@@ -68,7 +74,7 @@ When verifying `colab`, the CLI authenticates via `google-colab-cli` (opening th
 
 1. Explicit CLI flags (`--studio-url`, `--provider`, `--workers`, `--batch-pages`, `--colab-gpu`, `--docling-serve-url`, `--local-device`, etc.)
 2. Environment variables:
-   - Pipeline: `DOCLING_STUDIO_STUDIO_URL` (or `DOCLING_STUDIO_URL`), `DOCLING_STUDIO_PROVIDER`, `DOCLING_STUDIO_WORKERS`, `DOCLING_STUDIO_BATCH_PAGES`, `DOCLING_STUDIO_OUTPUT_DIR`
+   - Pipeline & Studio OIDC: `DOCLING_STUDIO_STUDIO_URL` (or `DOCLING_STUDIO_URL`), `DOCLING_STUDIO_STUDIO_TOKEN`, `DOCLING_STUDIO_STUDIO_PERSONA`, `DOCLING_STUDIO_STUDIO_CLIENT_ID`, `DOCLING_STUDIO_PROVIDER`, `DOCLING_STUDIO_WORKERS`, `DOCLING_STUDIO_BATCH_PAGES`, `DOCLING_STUDIO_OUTPUT_DIR`
    - Colab provider: `DOCLING_STUDIO_COLAB__GPU`, `DOCLING_STUDIO_COLAB__AUTH`
    - Docling Serve provider: `DOCLING_STUDIO_DOCLING_SERVE__URL`, `DOCLING_STUDIO_DOCLING_SERVE__API_KEY`
    - Local provider: `DOCLING_STUDIO_LOCAL__DEVICE`
