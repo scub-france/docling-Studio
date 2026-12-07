@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+
+- **MCP Colab ingest skill resource**: the MCP server now exposes `skill://docling-studio/colab-ingest-and-upload` (`colab_ingest_and_upload_skill`) as a read-only Markdown resource documenting how to convert PDFs with the `docling-studio` CLI on Google Colab, upload the PDF and `.docling.json` pair, and inspect imported documents via MCP.
+
 ## [0.7.4] - 2026-12-06
 
 ### Added
