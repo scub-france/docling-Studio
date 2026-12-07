@@ -23,6 +23,7 @@ dependencies = [
   # `mcp.server.mcpserver.MCPServer`, the surface the adapter binds to.
   # 2.2.0 fixes CVE-2026-59951, -116684, -116685 and -116686.
   "mcp>=2.2.0,<3.0.0",
+  "openfeature-sdk>=0.7.0,<1.0.0",
 ]
 
 [dependency-groups]

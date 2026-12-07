@@ -134,6 +134,16 @@ class Settings:
     # Independent rollout switch for analysis editing; existing installs
     # retain the current enabled-by-default behavior.
     analysis_editor_enabled: bool = True
+    # Feature switches promoted into the OpenFeature catalog (bootstrap defaults).
+    chunking_enabled: bool = True
+    ingestion_enabled: bool = True
+    graph_view_enabled: bool = True
+    analysis_import_enabled: bool = True
+    paste_image_enabled: bool = True
+    admin_config_write_enabled: bool = True
+    disclaimer_banner_enabled: bool = False
+    # Optional path to a JSON file containing OpenFeature targeting rules.
+    feature_flags_rules_path: str = ""
 
     def __post_init__(self) -> None:
         errors = [
@@ -374,6 +384,21 @@ def _read_surface_flags_env() -> dict[str, Any]:
         "inspect_mode_enabled": _flag("INSPECT_MODE_ENABLED", "inspect_mode_enabled"),
         "linked_mode_enabled": _flag("LINKED_MODE_ENABLED", "linked_mode_enabled"),
         "analysis_editor_enabled": _flag("ANALYSIS_EDITOR_ENABLED", "analysis_editor_enabled"),
+        # Promoted feature switches (OpenFeature bootstrap defaults).
+        "chunking_enabled": _flag("CHUNKING_ENABLED", "chunking_enabled"),
+        "ingestion_enabled": _flag("INGESTION_ENABLED", "ingestion_enabled"),
+        "graph_view_enabled": _flag("GRAPH_VIEW_ENABLED", "graph_view_enabled"),
+        "analysis_import_enabled": _flag("ANALYSIS_IMPORT_ENABLED", "analysis_import_enabled"),
+        "paste_image_enabled": _flag("PASTE_IMAGE_ENABLED", "paste_image_enabled"),
+        "admin_config_write_enabled": _flag(
+            "ADMIN_CONFIG_WRITE_ENABLED", "admin_config_write_enabled"
+        ),
+        "disclaimer_banner_enabled": _flag(
+            "DISCLAIMER_BANNER_ENABLED", "disclaimer_banner_enabled"
+        ),
+        "feature_flags_rules_path": _str(
+            "FEATURE_FLAGS_RULES_PATH", "feature_flags_rules_path"
+        ).strip(),
     }
 
 

@@ -32,6 +32,7 @@ from bootstrap.factories import (
     build_document_tools,
     build_env_mcp_config,
     build_env_reasoning_config,
+    build_feature_flag_service,
     build_ingestion_service,
     build_parse_loader,
     build_reasoning_runner,
@@ -47,7 +48,7 @@ from infra.llm.ollama_probe import OllamaProbe
 from infra.page_raster import PdfPageRasterizer
 from infra.pdf_inspector import PdfiumInspector
 from infra.preview_cache import PreviewCache
-from infra.settings import settings
+from infra.settings import Settings, settings
 from persistence.analysis_edit_repo import SqliteAnalysisEditRepository
 from persistence.analysis_repo import SqliteAnalysisRepository
 from persistence.app_settings_repo import SqliteAppSettingsRepository
@@ -98,14 +99,28 @@ class AppStateBuilder:
         *,
         publish: Callable[[AppState], None],
         mcp_server: MountedMcpServer | None = None,
+        app_settings: Settings | None = None,
     ) -> None:
         self._publish = publish
         self._mcp_server = mcp_server
-        self._state = AppState(analysis_editor_enabled=settings.analysis_editor_enabled)
+        self._settings = app_settings if app_settings is not None else settings
+        self._state = AppState(
+            analysis_editor_enabled=self._settings.analysis_editor_enabled,
+            deployment_mode=self._settings.deployment_mode,
+        )
 
     @property
     def state(self) -> AppState:
         return self._state
+
+    def _probe_capabilities(self) -> dict[str, bool]:
+        runner = self._state.reasoning_runner
+        graph = self._state.graph_service
+        return {
+            "reasoning_runner": runner is not None and bool(runner.is_available),
+            "ingestion": self._state.ingestion_service is not None,
+            "graph": graph is not None and bool(graph.is_available),
+        }
 
     def _update(self, **changes) -> AppState:
         """Publish a new container with `changes` applied — one atomic rebind."""
@@ -114,16 +129,21 @@ class AppStateBuilder:
         return self._state
 
     async def build(self) -> AppState:
-        configure_database(settings.db_path, settings.default_embedder)
+        s = self._settings
+        configure_database(s.db_path, s.default_embedder)
         await init_db()
         await check_store_secret_key()
+        feature_flag_service = build_feature_flag_service(
+            s,
+            capabilities_probe=self._probe_capabilities,
+        )
         repos = _build_repositories()
         graph_writer, graph_reader = await self._build_graph_adapters()
         ingestion_service = build_ingestion_service(graph_writer)
         backend_resolver = build_backend_resolver(repos.store_repo)
         current_analysis = _build_current_analysis(repos)
-        core = _build_analysis_services(repos, current_analysis, graph_writer)
-        files = _build_file_services(repos, core.analysis_edit_service)
+        core = _build_analysis_services(repos, current_analysis, graph_writer, active_settings=s)
+        files = _build_file_services(repos, core.analysis_edit_service, active_settings=s)
         stores = _build_store_services(repos, backend_resolver, ingestion_service)
         structure = _build_structure_services(repos, core.analysis_edit_service, graph_reader)
         self._update(
@@ -132,6 +152,7 @@ class AppStateBuilder:
             preview_service=files.preview_service,
             analysis_service=core.analysis_service,
             analysis_edit_service=core.analysis_edit_service,
+            analysis_editor_enabled=s.analysis_editor_enabled,
             export_service=files.export_service,
             store_service=stores.store_service,
             chunk_service=core.chunk_service,
@@ -140,10 +161,12 @@ class AppStateBuilder:
             graph_service=structure.graph_service,
             version_service=core.version_service,
             ingestion_service=ingestion_service,
+            deployment_mode=s.deployment_mode,
+            feature_flag_service=feature_flag_service,
         )
         await self._wire_reasoning(current_analysis)
         await self._wire_mcp(repos.document_repo, repos.analysis_repo, current_analysis)
-        logger.info("Docling Studio backend ready (engine=%s)", settings.conversion_engine)
+        logger.info("Docling Studio backend ready (engine=%s)", s.conversion_engine)
         return self._state
 
     # ------------------------------------------------------------------
@@ -182,12 +205,13 @@ class AppStateBuilder:
                 ),
             )
 
+        s = self._settings
         self._update(
             app_config_service=AppConfigService(
                 repo=SqliteAppSettingsRepository(),
-                env_defaults=build_env_reasoning_config(),
-                provider_type=settings.llm_provider_type,
-                read_only=settings.deployment_mode == "huggingface",
+                env_defaults=build_env_reasoning_config(s),
+                provider_type=s.llm_provider_type,
+                read_only=s.deployment_mode == "huggingface",
                 probe=OllamaProbe(),
                 apply_config=apply_config,
                 diagnostics_provider=self._read_reasoning_diagnostics,
@@ -229,11 +253,12 @@ class AppStateBuilder:
         async def get_server_status() -> McpServerStatus:
             return await describe_mcp_server(mounted)
 
+        s = self._settings
         self._update(
             mcp_config_service=McpConfigService(
                 repo=SqliteAppSettingsRepository(),
-                env_defaults=build_env_mcp_config(),
-                read_only=settings.deployment_mode == "huggingface",
+                env_defaults=build_env_mcp_config(s),
+                read_only=s.deployment_mode == "huggingface",
                 apply_config=apply_config,
                 status_provider=get_server_status,
                 mounted=mounted is not None,
@@ -279,12 +304,17 @@ class _AnalysisServices:
 
 
 def _build_analysis_services(
-    repos: Repositories, current_analysis: CurrentAnalysisResolver, graph_writer
+    repos: Repositories,
+    current_analysis: CurrentAnalysisResolver,
+    graph_writer,
+    *,
+    active_settings: Settings | None = None,
 ) -> _AnalysisServices:
     analysis_service = build_analysis_service(
         repos.document_repo,
         repos.analysis_repo,
         graph_writer,
+        active_settings=active_settings,
     )
     analysis_edit_service = _build_analysis_edit_service(repos, current_analysis, graph_writer)
     # Doc-centric chunks (#256).
@@ -346,12 +376,19 @@ class _FileServices:
 
 
 def _build_file_services(
-    repos: Repositories, active_result_service: AnalysisEditService
+    repos: Repositories,
+    active_result_service: AnalysisEditService,
+    *,
+    active_settings: Settings | None = None,
 ) -> _FileServices:
     # One file store for every service that touches an uploaded file.
-    file_store = build_document_file_store()
+    file_store = build_document_file_store(active_settings)
     return _FileServices(
-        document_service=build_document_service(repos, file_store=file_store),
+        document_service=build_document_service(
+            repos,
+            file_store=file_store,
+            active_settings=active_settings,
+        ),
         preview_service=PreviewService(
             documents=repos.document_repo,
             files=file_store,

@@ -12,6 +12,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Query
 
 from api.state import AppState, get_app_state, require
+from domain.feature_flags import FlagEvaluationContext
 from domain.ports import CurrentAnalysisReader
 from services.analysis_edit_service import AnalysisEditService
 from services.analysis_service import AnalysisService
@@ -21,6 +22,7 @@ from services.chunk_service import ChunkService
 from services.document_service import DocumentService
 from services.document_tree_service import DocumentTreeService
 from services.export_service import ExportService
+from services.feature_flag_service import FeatureFlagService
 from services.graph_service import GraphService
 from services.ingestion_service import IngestionService
 from services.mcp_config_service import McpConfigService
@@ -34,6 +36,25 @@ from services.version_service import VersionService
 AnalysisIdQuery = Annotated[str | None, Query(alias="analysisId")]
 
 AppStateDep = Annotated[AppState, Depends(get_app_state)]
+
+
+def get_flag_context(state: AppStateDep) -> FlagEvaluationContext:
+    """Build a `FlagEvaluationContext` scoped to the current deployment mode.
+
+    Track C2 will derive `org_id`, `user_id`, and `roles` from the verified
+    `Principal` once Track B1 lands.
+    """
+    return FlagEvaluationContext.system_default(deployment_mode=state.deployment_mode)
+
+
+FlagContextDep = Annotated[FlagEvaluationContext, Depends(get_flag_context)]
+
+
+def get_feature_flag_service(state: AppStateDep) -> FeatureFlagService:
+    return require(state.feature_flag_service, detail="Feature flag service not available")
+
+
+FeatureFlagServiceDep = Annotated[FeatureFlagService, Depends(get_feature_flag_service)]
 
 
 def get_document_service(state: AppStateDep) -> DocumentService:
