@@ -15,6 +15,10 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
     field_validator,
     model_validator,
 )
@@ -35,6 +39,7 @@ from domain.table_grid import MAX_CELL_TEXT_LENGTH, MAX_TABLE_COLS, MAX_TABLE_RO
 if TYPE_CHECKING:
     # Only the `from_*` constructors name these — no model field does, so
     # Pydantic never resolves them.
+    from domain.feature_flags import FlagResolution
     from domain.mcp_config import McpRuntimeConfigView, McpServerStatus
     from domain.models import AnalysisJob
 
@@ -1448,3 +1453,39 @@ class McpServerResponse(_CamelModel):
             ],
             prompts=list(status.prompts),
         )
+
+
+# ---------------------------------------------------------------------------
+# OFREP v1 Feature Flags
+# ---------------------------------------------------------------------------
+
+StrictFlagValue = StrictBool | StrictInt | StrictFloat | StrictStr
+
+
+class OfrepFlagEvaluationResponse(_CamelModel):
+    """Single evaluated flag payload conforming to OFREP v1."""
+
+    key: str
+    value: StrictFlagValue
+    reason: str
+    variant: str | None = None
+    metadata: dict[str, StrictFlagValue] = Field(default_factory=dict)
+
+    @classmethod
+    def from_resolution(cls, resolution: FlagResolution) -> OfrepFlagEvaluationResponse:
+        meta: dict[str, StrictFlagValue] = dict(resolution.metadata)
+        if resolution.blocked_by is not None and "blockedBy" not in meta:
+            meta["blockedBy"] = resolution.blocked_by
+        return cls(
+            key=resolution.key,
+            value=resolution.value,
+            reason=resolution.reason,
+            variant=resolution.variant,
+            metadata=meta,
+        )
+
+
+class OfrepBulkEvaluationResponse(_CamelModel):
+    """Bulk evaluation response returned by `POST /api/ofrep/v1/evaluate/flags`."""
+
+    flags: list[OfrepFlagEvaluationResponse] = Field(default_factory=list)

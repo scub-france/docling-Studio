@@ -72,6 +72,11 @@ class GraphService:
         self._reader = graph_reader
         self._config = config or GraphServiceConfig()
 
+    @property
+    def is_available(self) -> bool:
+        """Return True when a `GraphReader` is wired in."""
+        return self._reader is not None
+
     async def fetch_document_graph(self, doc_id: str) -> GraphPayload:
         """Return the rich Neo4j-backed graph (elements + chunks + pages).
 

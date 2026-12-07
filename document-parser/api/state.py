@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from services.document_tools import DocumentTools
     from services.document_tree_service import DocumentTreeService
     from services.export_service import ExportService
+    from services.feature_flag_service import FeatureFlagService
     from services.graph_service import GraphService
     from services.ingestion_service import IngestionService
     from services.library_service import LibraryService
@@ -98,6 +99,10 @@ class AppState:
     # Whether the mounted `/mcp` answers. Turned off in Settings, it answers
     # 503; True until the MCP config is wired, so boot order changes nothing.
     mcp_serving: bool = True
+
+    # OpenFeature evaluation context & service.
+    deployment_mode: str = "self-hosted"
+    feature_flag_service: FeatureFlagService | None = None
 
 
 def get_app_state(request: Request) -> AppState:
