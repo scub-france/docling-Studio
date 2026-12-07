@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     )
     from domain.app_config import LLMHostProbeResult, PullProgress
     from domain.ask import AskHistoryEntry, AskMessage, ChatMessage, Ranking
+    from domain.identity import Principal, RequestCredentials
     from domain.models import (
         AnalysisJob,
         Chunk,
@@ -1007,3 +1008,27 @@ class AskThreadRepository(Protocol):
     async def clear(self, analysis_id: str) -> None:
         """Forget the thread. Does nothing when there is none."""
         ...
+
+
+@runtime_checkable
+class TokenVerifier(Protocol):
+    """Port for resolving an incoming bearer token (or absence thereof) into a `Principal`.
+
+    Implementations handle `AUTH_MODE` semantics (`disabled`, `fake-oidc`, `oidc`),
+    JWKS signature verification, and claim-preset extraction (`standard`, `zitadel`),
+    raising `AuthenticationError` (401) or `MissingOrganizationError` (403) on failure.
+    """
+
+    async def verify_token(self, token: str | None) -> Principal: ...
+
+
+@runtime_checkable
+class RequestAuthenticator(Protocol):
+    """Port for authenticating an incoming request's credentials into a `Principal`.
+
+    Generalizes authentication beyond OIDC bearer tokens so adapters for trusted
+    reverse-proxy headers (e.g. `oauth2-proxy`), API keys, or multi-issuer OIDC
+    fit behind one boundary without changing `api/deps.py`.
+    """
+
+    async def authenticate(self, credentials: RequestCredentials) -> Principal: ...
