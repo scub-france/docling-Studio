@@ -47,12 +47,12 @@ When method GET
 
 ```gherkin
 # BAD: arbitrary wait, flaky on a slow CI runner
-* driver.inputFile('input[type=file]', filePath)
+* driver.inputFile('[data-e2e=upload-zone] input[type=file]', 'classpath:common/data/generated/small.pdf')
 * delay(2000)
 * waitFor('[data-e2e=doc-item]')
 
 # GOOD: wait for the actual result
-* driver.inputFile('input[type=file]', filePath)
+* driver.inputFile('[data-e2e=upload-zone] input[type=file]', 'classpath:common/data/generated/small.pdf')
 * waitFor('[data-e2e=doc-item]')
 ```
 
@@ -222,6 +222,7 @@ Commands are in [api/README.md](api/README.md) and [ui/README.md](ui/README.md).
 | `match x > 0` fails with "no step-definition" | Use `assert x > 0` for numeric comparisons. |
 | `if (...) call read(...)` fails with a JS error | Use `karate.call()` inside `if`. |
 | `input()` on `input[type=file]` crashes | Use `driver.inputFile()`. |
+| `driver.inputFile()` runs but nothing is uploaded | Give it the `classpath:` path as is. It resolves the path itself: an already absolute path gets the feature folder glued in front and points at no file. |
 | `waitFor()` on a spinner times out on fast operations | Wait for the result instead, or use `optional()`. |
 | Nav links break when the language changes | Select with `data-e2e`, not text. |
 | Tests break when a CSS class is renamed | Select with `[data-e2e=...]`, never `.class-name`. |

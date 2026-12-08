@@ -10,12 +10,10 @@ Feature: UI — Full happy path via browser
     * waitFor('[data-e2e=upload-zone]')
 
     # Step 2: Upload a PDF via UI
-    * def filePath = karate.toAbsolutePath('classpath:common/data/generated/medium.pdf')
-    * driver.inputFile('input[type=file]', filePath)
+    * driver.inputFile('[data-e2e=upload-zone] input[type=file]', 'classpath:common/data/generated/medium.pdf')
 
     # Step 3: Verify document appears in doc list
-    * waitFor('[data-e2e=doc-item]')
-    * match text('[data-e2e=doc-name]') contains 'medium.pdf'
+    * waitUntil("Array.from(document.querySelectorAll('[data-e2e=doc-name]')).some(function(e){ return e.textContent.includes('medium.pdf') })")
 
     # Step 4: Select the document
     * click('[data-e2e=doc-item]')

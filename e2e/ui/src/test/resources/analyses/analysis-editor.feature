@@ -17,6 +17,20 @@ Feature: UI - Edit and persist Docling analysis changes
 
   Background:
     * url baseUrl
+    # The leave prompt opens a moment after the reload is asked. Accepting it
+    # before it shows does nothing, and the page then stays blocked behind it:
+    # ask until Chrome says a prompt was there to accept.
+    * def acceptLeavePrompt =
+      """
+      function() {
+        for (var i = 0; i < 50; i++) {
+          var answer = driver.method('Page.handleJavaScriptDialog').param('accept', true).send();
+          if (answer.getError() == null) return true;
+          java.lang.Thread.sleep(100);
+        }
+        return false;
+      }
+      """
 
   @critical
   Scenario: Open the editor, save a text edit, and find it after a reload
@@ -252,7 +266,7 @@ Feature: UI - Edit and persist Docling analysis changes
     # Session storage keeps the command draft across a refresh; the native
     # beforeunload prompt is accepted as part of this recovery scenario.
     * driver.reload()
-    * dialog(true)
+    * assert acceptLeavePrompt()
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
     * waitFor('[data-e2e=analysis-editor-recovered]')
@@ -299,7 +313,7 @@ Feature: UI - Edit and persist Docling analysis changes
     Then status 200
 
     * driver.reload()
-    * dialog(true)
+    * assert acceptLeavePrompt()
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
     * waitFor('[data-e2e=analysis-view-twin]')
