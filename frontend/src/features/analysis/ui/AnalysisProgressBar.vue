@@ -52,26 +52,28 @@ const label = computed(() => {
 .analysis-progress {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 20px;
+  gap: 12px;
+  min-height: 34px;
+  padding: 0 20px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
   color: var(--text-secondary);
-  font-size: 12px;
 }
 
+/* Slim bar on a well, filled in the accent. */
 .progress-track {
   flex: 0 0 160px;
-  height: 4px;
+  height: 3px;
   overflow: hidden;
-  border-radius: 2px;
-  background: var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-hover);
 }
 
 .progress-fill {
   height: 100%;
+  border-radius: inherit;
   background: var(--accent);
-  transition: width 0.4s ease;
+  transition: width 280ms var(--ease-out);
 }
 
 .progress-spinner {
@@ -83,7 +85,15 @@ const label = computed(() => {
   animation: spin 0.8s linear infinite;
 }
 
+/* Percent, pages and elapsed time are machine-written: mono. */
 .progress-label {
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-fill {
+    transition: none;
+  }
 }
 </style>

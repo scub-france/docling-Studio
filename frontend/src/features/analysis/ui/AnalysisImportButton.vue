@@ -2,15 +2,24 @@
   <span class="analysis-import">
     <input ref="fileInput" type="file" accept=".json,application/json" hidden @change="onSelect" />
     <button
-      class="analysis-import-button"
+      class="ui-btn ui-btn--sm analysis-import-button"
       type="button"
       :disabled="importing"
-      :class="{ 'analysis-import-button--icon': iconOnly }"
+      :class="{ 'ui-btn--icon ui-btn--ghost': iconOnly }"
       :title="t('analysisImport.button')"
       :aria-label="t('analysisImport.button')"
       @click="fileInput?.click()"
     >
-      <svg v-if="iconOnly" viewBox="0 0 24 24" aria-hidden="true">
+      <svg
+        v-if="iconOnly"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
         <path d="M5 12V5h7M8.5 8.5 12 5l3.5 3.5M12 5v10" />
         <circle cx="16.5" cy="16.5" r="4" />
         <path d="m19.5 19.5 2.5 2.5" />
@@ -64,41 +73,14 @@ async function onSelect(event: Event): Promise<void> {
   gap: 6px;
 }
 
-.analysis-import-button {
-  padding: 7px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.analysis-import-button:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
+/* Busy while the file uploads: the shared disabled look, with a wait cursor. */
 .analysis-import-button:disabled {
   cursor: wait;
-  opacity: 0.7;
 }
 
-.analysis-import-button--icon {
-  width: 28px;
-  height: 28px;
-  padding: 5px;
-}
-
-.analysis-import-button--icon svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
+.analysis-import-button svg {
+  width: 15px;
+  height: 15px;
 }
 
 .analysis-import-error {

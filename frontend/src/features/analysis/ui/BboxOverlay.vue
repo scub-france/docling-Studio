@@ -1,12 +1,14 @@
 <template>
   <div class="bbox-overlay">
-    <!-- Legend bar -->
+    <!-- Legend bar: one pill per type, click to hide its boxes -->
     <div class="overlay-legend" v-if="pageData">
       <button
         v-for="[type, color] in Object.entries(ELEMENT_COLORS)"
         :key="type"
+        type="button"
         class="legend-chip"
         :class="{ dimmed: hiddenTypes.has(type) }"
+        :aria-pressed="!hiddenTypes.has(type)"
         @click="toggleType(type)"
       >
         <span class="legend-dot" :style="{ background: color }" />
@@ -23,10 +25,11 @@
       @mouseleave="onMouseLeave"
     />
     <div v-if="hoveredElement" class="tooltip" :style="tooltipStyle">
-      <span
-        class="tooltip-type"
-        :style="{ color: ELEMENT_COLORS[hoveredElement.type] || ELEMENT_COLORS.text }"
-      >
+      <span class="tooltip-type">
+        <span
+          class="legend-dot"
+          :style="{ background: ELEMENT_COLORS[hoveredElement.type] || ELEMENT_COLORS.text }"
+        />
         {{ hoveredElement.type }}
       </span>
       <span class="tooltip-content">{{ hoveredElement.content?.substring(0, 150) }}</span>
@@ -276,40 +279,55 @@ defineExpose({ draw })
   pointer-events: auto;
 }
 
+/* Small pills floating over the page: a surface with a hairline, so they
+   read on the white paper in both themes. */
 .legend-chip {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  background: var(--bg-surface);
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 12px;
-  font-size: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
   color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
   cursor: pointer;
-  transition: all var(--transition);
-  backdrop-filter: blur(8px);
-  opacity: 0.9;
+  transition:
+    background-color var(--transition),
+    opacity var(--transition);
 }
 
 .legend-chip:hover {
-  opacity: 1;
-  background: var(--bg-hover);
-}
-.legend-chip.dimmed {
-  opacity: 0.35;
+  background: var(--bg-elevated);
+  color: var(--text);
 }
 
+.legend-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.legend-chip.dimmed {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+/* The type colour lives on the dot only: it must match the boxes drawn on
+   the canvas, and most of the palette fails contrast as text. */
 .legend-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+  width: 7px;
+  height: 7px;
   flex-shrink: 0;
+  border-radius: 50%;
 }
 
 .legend-count {
   color: var(--text-muted);
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: var(--font-mono);
+  font-size: 10px;
 }
 
 .overlay-canvas {
@@ -323,30 +341,40 @@ defineExpose({ draw })
 
 .tooltip {
   position: absolute;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 8px 12px;
-  max-width: 250px;
-  pointer-events: none;
   z-index: 10;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  max-width: 250px;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
 }
 
 .tooltip-type {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-bottom: 4px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .tooltip-content {
   display: block;
-  font-size: 12px;
   color: var(--text-secondary);
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 1.5;
   word-break: break-word;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .legend-chip {
+    transition: none;
+  }
 }
 </style>

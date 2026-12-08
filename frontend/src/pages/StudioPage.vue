@@ -1,13 +1,13 @@
 <template>
   <!-- STATE 1: No document selected — Import view -->
   <div v-if="!selectedDoc" class="import-page">
-    <div class="import-center">
+    <div class="import-center ui-pop">
       <img src="/logo.png" alt="Docling Studio" class="import-logo-img" />
       <h1 class="import-title">{{ t('studio.title') }}</h1>
       <p class="import-subtitle">{{ t('studio.subtitle') }}</p>
       <DocumentUpload />
       <div class="import-docs" v-if="documentStore.documents.length">
-        <label class="section-label">{{ t('studio.recentDocs') }}</label>
+        <h2 class="ui-section-title import-docs-title">{{ t('studio.recentDocs') }}</h2>
         <DocumentList />
       </div>
     </div>
@@ -15,221 +15,234 @@
 
   <!-- STATE 2 & 3: Document selected — Configurer / V&eacute;rifier -->
   <div v-else class="studio-page">
-    <!-- Top bar -->
-    <div class="studio-topbar">
-      <div class="topbar-left">
-        <h1 class="topbar-title">{{ t('studio.title') }}</h1>
-        <div class="mode-toggle">
-          <button
-            class="toggle-btn"
-            data-e2e="toggle-btn configure-btn"
-            :class="{ active: mode === 'configure' }"
-            @click="mode = 'configure'"
-          >
-            <svg class="toggle-icon" viewBox="0 0 20 20" fill="currentColor">
-              <path
-                fill-rule="evenodd"
-                d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z"
-                clip-rule="evenodd"
-              />
-            </svg>
-            {{ t('studio.configure') }}
-          </button>
-          <button
-            class="toggle-btn"
-            data-e2e="toggle-btn verify-btn"
-            :class="{ active: mode === 'verify' }"
-            @click="mode = 'verify'"
-            :disabled="!analysisStore.currentAnalysis"
-          >
-            <CheckIcon class="toggle-icon" />
-            {{ t('studio.verify') }}
-          </button>
-          <button
-            v-if="chunkingEnabled"
-            class="toggle-btn"
-            data-e2e="toggle-btn prepare-btn"
-            :class="{ active: mode === 'prepare' }"
-            @click="mode = 'prepare'"
-            :disabled="!analysisStore.currentAnalysis"
-          >
-            <svg class="toggle-icon" viewBox="0 0 20 20" fill="currentColor">
-              <path
-                d="M5 3a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H5zM5 11a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2v-2a2 2 0 00-2-2H5zM11 5a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V5zM11 13a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"
-              />
-            </svg>
-            {{ t('studio.prepare') }}
-          </button>
-          <button
-            v-if="chunkingEnabled && ingestionEnabled && ingestionStore.available"
-            class="toggle-btn"
-            data-e2e="toggle-btn"
-            :class="{ active: mode === 'ingest' }"
-            @click="mode = 'ingest'"
-            :disabled="!canIngest"
-            :title="!canIngest ? t('ingestion.unavailable') : ''"
-          >
-            <UploadIcon class="toggle-icon" />
-            {{ t('studio.ingest') }}
-          </button>
-          <button
-            v-if="chunkingEnabled && ingestionEnabled && ingestionStore.available"
-            class="toggle-btn"
-            data-e2e="toggle-btn maintain-btn"
-            :class="{ active: mode === 'maintain' }"
-            @click="mode = 'maintain'"
-            :disabled="!analysisStore.currentAnalysis"
-          >
-            <svg class="toggle-icon" viewBox="0 0 20 20" fill="currentColor">
-              <path
-                d="M10 3.5a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM6 10a4 4 0 118 0 4 4 0 01-8 0zm4-2a2 2 0 100 4 2 2 0 000-4z"
-              />
-              <path
-                d="M10 1v2M10 17v2M1 10h2M17 10h2M3.5 3.5l1.4 1.4M15.1 15.1l1.4 1.4M3.5 16.5l1.4-1.4M15.1 4.9l1.4-1.4"
-                stroke="currentColor"
-                stroke-width="1.5"
-                fill="none"
-              />
-            </svg>
-            {{ t('studio.maintain') }}
-          </button>
+    <!-- Header: where we are and the document state, the modes, the actions -->
+    <header class="ui-page-header studio-header">
+      <div class="ui-page-header__main">
+        <div class="ui-eyebrow studio-eyebrow">
+          <span>{{ t('studio.title') }}</span>
+          <span class="eyebrow-sep" aria-hidden="true">/</span>
+          <span class="ui-chip ui-chip--label ui-chip--success">{{ t('studio.loaded') }}</span>
+          <template v-if="analysisStore.currentAnalysis">
+            <template v-if="analysisStore.currentAnalysis.status === 'COMPLETED'">
+              <span class="eyebrow-sep" aria-hidden="true">·</span>
+              <span>{{ selectedDoc.pageCount || '?' }} pages</span>
+            </template>
+            <template v-if="analysisStore.currentAnalysis.status === 'RUNNING'">
+              <span class="eyebrow-sep" aria-hidden="true">·</span>
+              <span class="ui-chip ui-chip--label ui-chip--accent">
+                <span class="ui-chip__dot ui-pulse" />
+                {{ t('studio.analysisRunning') }}
+              </span>
+              <span
+                v-if="
+                  analysisStore.currentAnalysis.progressTotal &&
+                  analysisStore.currentAnalysis.progressTotal > 0
+                "
+                class="header-progress"
+              >
+                <span class="header-progress-track">
+                  <span
+                    class="header-progress-fill"
+                    :style="{
+                      width:
+                        Math.min(
+                          100,
+                          Math.round(
+                            ((analysisStore.currentAnalysis.progressCurrent ?? 0) /
+                              analysisStore.currentAnalysis.progressTotal) *
+                              100,
+                          ),
+                        ) + '%',
+                    }"
+                  />
+                </span>
+                <span
+                  >{{ analysisStore.currentAnalysis.progressCurrent ?? 0 }}/{{
+                    analysisStore.currentAnalysis.progressTotal
+                  }}</span
+                >
+              </span>
+            </template>
+            <template v-if="analysisStore.currentAnalysis.status === 'FAILED'">
+              <span class="eyebrow-sep" aria-hidden="true">·</span>
+              <span class="ui-chip ui-chip--label ui-chip--error">
+                <span class="ui-chip__dot" />
+                {{ t('studio.failed') }}
+              </span>
+            </template>
+          </template>
         </div>
+        <h1 class="ui-title" :title="selectedDoc.filename">{{ selectedDoc.filename }}</h1>
       </div>
-      <div class="topbar-actions">
-        <button class="topbar-btn" @click="addMore">
-          <svg viewBox="0 0 20 20" fill="currentColor" class="btn-icon">
-            <path
-              d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z"
-            />
+
+      <!-- Modes: a segmented control. Karate reads the `active` class. -->
+      <div class="mode-toggle">
+        <button
+          type="button"
+          class="toggle-btn"
+          data-e2e="toggle-btn configure-btn"
+          :class="{ active: mode === 'configure' }"
+          :aria-pressed="mode === 'configure'"
+          @click="mode = 'configure'"
+        >
+          <svg class="toggle-icon" v-bind="STROKE_ICON">
+            <path d="M3 6h11M18 6h3M3 12h3M10 12h11M3 18h13M20 18h1" />
+            <circle cx="16" cy="6" r="2" />
+            <circle cx="8" cy="12" r="2" />
+            <circle cx="18" cy="18" r="2" />
           </svg>
-          {{ t('studio.addFiles') }}
+          {{ t('studio.configure') }}
         </button>
         <button
-          class="topbar-btn primary"
+          type="button"
+          class="toggle-btn"
+          data-e2e="toggle-btn verify-btn"
+          :class="{ active: mode === 'verify' }"
+          :aria-pressed="mode === 'verify'"
+          @click="mode = 'verify'"
+          :disabled="!analysisStore.currentAnalysis"
+        >
+          <svg class="toggle-icon" v-bind="STROKE_ICON">
+            <circle cx="12" cy="12" r="9" />
+            <path d="m8.5 12 2.5 2.5 4.5-5" />
+          </svg>
+          {{ t('studio.verify') }}
+        </button>
+        <button
+          v-if="chunkingEnabled"
+          type="button"
+          class="toggle-btn"
+          data-e2e="toggle-btn prepare-btn"
+          :class="{ active: mode === 'prepare' }"
+          :aria-pressed="mode === 'prepare'"
+          @click="mode = 'prepare'"
+          :disabled="!analysisStore.currentAnalysis"
+        >
+          <svg class="toggle-icon" v-bind="STROKE_ICON">
+            <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+            <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+            <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+            <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
+          </svg>
+          {{ t('studio.prepare') }}
+        </button>
+        <button
+          v-if="chunkingEnabled && ingestionEnabled && ingestionStore.available"
+          type="button"
+          class="toggle-btn"
+          data-e2e="toggle-btn"
+          :class="{ active: mode === 'ingest' }"
+          :aria-pressed="mode === 'ingest'"
+          @click="mode = 'ingest'"
+          :disabled="!canIngest"
+          :title="!canIngest ? t('ingestion.unavailable') : ''"
+        >
+          <svg class="toggle-icon" v-bind="STROKE_ICON">
+            <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
+          </svg>
+          {{ t('studio.ingest') }}
+        </button>
+        <button
+          v-if="chunkingEnabled && ingestionEnabled && ingestionStore.available"
+          type="button"
+          class="toggle-btn"
+          data-e2e="toggle-btn maintain-btn"
+          :class="{ active: mode === 'maintain' }"
+          :aria-pressed="mode === 'maintain'"
+          @click="mode = 'maintain'"
+          :disabled="!analysisStore.currentAnalysis"
+        >
+          <svg class="toggle-icon" v-bind="STROKE_ICON">
+            <circle cx="6" cy="6" r="2.5" />
+            <circle cx="18" cy="8" r="2.5" />
+            <circle cx="10" cy="18" r="2.5" />
+            <path d="M8.5 6.3 15.5 7.6M6.8 8.4l2.4 7.2M16.6 10.1l-5 6" />
+          </svg>
+          {{ t('studio.maintain') }}
+        </button>
+      </div>
+
+      <div class="studio-actions">
+        <button type="button" class="ui-btn" @click="addMore">
+          <svg class="btn-icon" v-bind="STROKE_ICON"><path d="M12 5v14M5 12h14" /></svg>
+          {{ t('studio.addFiles') }}
+        </button>
+        <!-- The one orange button of the screen. -->
+        <button
+          v-if="mode === 'configure'"
+          type="button"
+          class="ui-btn ui-btn--primary"
           data-e2e="run-btn"
           :disabled="analysisStore.running"
           @click="runAnalysis"
-          v-if="mode === 'configure'"
         >
-          <div v-if="analysisStore.running" class="spinner-sm" />
-          <svg v-else viewBox="0 0 20 20" fill="currentColor" class="btn-icon">
+          <span v-if="analysisStore.running" class="spinner-inline" aria-hidden="true" />
+          <svg v-else class="btn-icon" v-bind="STROKE_ICON">
             <path
-              fill-rule="evenodd"
-              d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z"
-              clip-rule="evenodd"
+              d="M8 5.6v12.8a.8.8 0 0 0 1.2.7l10-6.4a.8.8 0 0 0 0-1.4l-10-6.4a.8.8 0 0 0-1.2.7Z"
             />
           </svg>
           {{ analysisStore.running ? t('studio.analyzing') : t('studio.run') }}
         </button>
       </div>
-    </div>
-
-    <!-- Document info bar -->
-    <div class="doc-infobar">
-      <div class="doc-info-left">
-        <DocumentIcon class="doc-icon" />
-        <span class="doc-filename">{{ selectedDoc.filename }}</span>
-        <span class="doc-status-chip loaded">{{ t('studio.loaded') }}</span>
-      </div>
-      <div class="doc-info-right" v-if="analysisStore.currentAnalysis">
-        <span class="info-badge" v-if="analysisStore.currentAnalysis.status === 'COMPLETED'">
-          <span class="info-dot success" />
-          {{ selectedDoc.pageCount || '?' }} pages
-        </span>
-        <span class="info-badge" v-if="analysisStore.currentAnalysis.status === 'RUNNING'">
-          <div class="spinner-xs" />
-          {{ t('studio.analysisRunning') }}
-          <span
-            v-if="
-              analysisStore.currentAnalysis.progressTotal &&
-              analysisStore.currentAnalysis.progressTotal > 0
-            "
-            class="info-badge-progress"
-          >
-            <span class="info-badge-bar">
-              <span
-                class="info-badge-fill"
-                :style="{
-                  width:
-                    Math.min(
-                      100,
-                      Math.round(
-                        ((analysisStore.currentAnalysis.progressCurrent ?? 0) /
-                          analysisStore.currentAnalysis.progressTotal) *
-                          100,
-                      ),
-                    ) + '%',
-                }"
-              />
-            </span>
-            <span class="info-badge-count"
-              >{{ analysisStore.currentAnalysis.progressCurrent ?? 0 }}/{{
-                analysisStore.currentAnalysis.progressTotal
-              }}</span
-            >
-          </span>
-        </span>
-        <span class="info-badge error" v-if="analysisStore.currentAnalysis.status === 'FAILED'">
-          <span class="info-dot error" />
-          {{ t('studio.failed') }}
-        </span>
-      </div>
-    </div>
+    </header>
 
     <!-- Main content area -->
     <div class="studio-main">
       <!-- Left: PDF Viewer -->
       <div class="pdf-viewer-panel">
-        <div class="pdf-nav-bar">
-          <button class="pdf-nav-btn" :disabled="currentPage <= 1" @click="currentPage--">
-            <svg viewBox="0 0 20 20" fill="currentColor">
-              <path
-                fill-rule="evenodd"
-                d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z"
-                clip-rule="evenodd"
-              />
-            </svg>
+        <div class="pdf-toolbar">
+          <button
+            type="button"
+            class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+            :aria-label="t('workspace.pagePrev')"
+            :title="t('workspace.pagePrev')"
+            :disabled="currentPage <= 1"
+            @click="currentPage--"
+          >
+            <svg class="btn-icon" v-bind="STROKE_ICON"><path d="m15 6-6 6 6 6" /></svg>
           </button>
-          <div class="pdf-page-input-wrap">
-            <input
-              type="number"
-              class="pdf-page-input"
-              :value="currentPage"
-              @change="onPageInput"
-              min="1"
-              :max="selectedDoc.pageCount || 1"
-            />
-          </div>
+          <input
+            type="number"
+            class="ui-input pdf-page-input"
+            :aria-label="t('workspace.pageNumber')"
+            :value="currentPage"
+            @change="onPageInput"
+            min="1"
+            :max="selectedDoc.pageCount || 1"
+          />
           <span class="pdf-page-total">/ {{ selectedDoc.pageCount || '?' }}</span>
           <button
-            class="pdf-nav-btn"
+            type="button"
+            class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+            :aria-label="t('workspace.pageNext')"
+            :title="t('workspace.pageNext')"
             :disabled="!selectedDoc.pageCount || currentPage >= selectedDoc.pageCount"
             @click="currentPage++"
           >
-            <ChevronRightIcon />
+            <svg class="btn-icon" v-bind="STROKE_ICON"><path d="m9 6 6 6-6 6" /></svg>
           </button>
-          <span class="pdf-separator" />
+          <span class="pdf-separator" aria-hidden="true" />
           <span class="pdf-zoom">100%</span>
           <template v-if="hasAnalysisResults">
-            <span class="pdf-separator" />
+            <span class="pdf-separator" aria-hidden="true" />
             <button
-              class="visual-toggle"
+              type="button"
+              class="ui-btn ui-btn--sm visual-toggle"
               :class="{ active: visualMode }"
+              :aria-pressed="visualMode"
               @click="visualMode = !visualMode"
             >
-              <svg viewBox="0 0 20 20" fill="currentColor" class="btn-icon">
-                <path d="M10 12a2 2 0 100-4 2 2 0 000 4z" />
-                <path
-                  fill-rule="evenodd"
-                  d="M.458 10C1.732 5.943 5.522 3 10 3s8.268 2.943 9.542 7c-1.274 4.057-5.064 7-9.542 7S1.732 14.057.458 10zM14 10a4 4 0 11-8 0 4 4 0 018 0z"
-                  clip-rule="evenodd"
-                />
+              <svg class="btn-icon" v-bind="STROKE_ICON">
+                <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+                <circle cx="12" cy="12" r="2.8" />
               </svg>
               {{ t('studio.visual') }}
             </button>
           </template>
         </div>
-        <div class="pdf-image-area">
+        <!-- The page sits on the dotted stage as a sheet. -->
+        <div class="pdf-image-area ui-canvas">
           <div class="pdf-image-wrapper">
             <PdfPagePreview
               :document-id="selectedDoc.id"
@@ -256,23 +269,21 @@
         <div class="resize-grip" />
       </div>
 
-      <!-- Right: Config or Results panel -->
+      <!-- Right: Config or Results panel. Each mode settles in (`ui-pop`). -->
       <div class="right-panel" :style="{ width: rightPanelWidth + 'px' }">
         <!-- CONFIGURER MODE -->
-        <div v-if="mode === 'configure'" class="config-panel" data-e2e="config-panel">
-          <div class="config-section">
-            <label class="config-label">
-              {{ t('config.model') }}
-            </label>
-            <div class="config-select-display">
-              <span class="config-model-name">Docling</span>
-              <span class="config-model-sub">docling-latest</span>
+        <div v-if="mode === 'configure'" class="config-panel ui-pop" data-e2e="config-panel">
+          <section class="config-section">
+            <h2 class="ui-section-title">{{ t('config.model') }}</h2>
+            <div class="model-card">
+              <span class="model-name">Docling</span>
+              <span class="model-id">docling-latest</span>
             </div>
-          </div>
+          </section>
 
           <!-- Pipeline options -->
-          <div class="config-section">
-            <label class="config-label">{{ t('config.pipeline') }}</label>
+          <section class="config-section">
+            <h2 class="ui-section-title">{{ t('config.pipeline') }}</h2>
 
             <PipelineOptionToggle
               v-model="pipelineOptions.do_ocr"
@@ -287,9 +298,10 @@
             />
 
             <div class="config-sub-option" v-if="pipelineOptions.do_table_structure">
-              <label class="config-label-sm">{{ t('config.tableMode') }}</label>
+              <label class="ui-label" for="studio-table-mode">{{ t('config.tableMode') }}</label>
               <select
-                class="config-select"
+                id="studio-table-mode"
+                class="ui-select"
                 data-e2e="config-select"
                 v-model="pipelineOptions.table_mode"
               >
@@ -297,11 +309,11 @@
                 <option value="fast">{{ t('config.tableModeFast') }}</option>
               </select>
             </div>
-          </div>
+          </section>
 
           <!-- Enrichment options -->
-          <div class="config-section">
-            <label class="config-label">{{ t('config.enrichment') }}</label>
+          <section class="config-section">
+            <h2 class="ui-section-title">{{ t('config.enrichment') }}</h2>
 
             <PipelineOptionToggle
               v-model="pipelineOptions.do_code_enrichment"
@@ -314,11 +326,11 @@
               :label="t('config.formulaEnrichment')"
               :hint="t('config.formulaEnrichmentHint')"
             />
-          </div>
+          </section>
 
           <!-- Picture options -->
-          <div class="config-section">
-            <label class="config-label">{{ t('config.pictures') }}</label>
+          <section class="config-section">
+            <h2 class="ui-section-title">{{ t('config.pictures') }}</h2>
 
             <PipelineOptionToggle
               v-model="pipelineOptions.do_picture_classification"
@@ -348,25 +360,31 @@
               class="config-sub-option"
               v-if="pipelineOptions.generate_picture_images || pipelineOptions.generate_page_images"
             >
-              <label class="config-label-sm">{{ t('config.imagesScale') }}</label>
-              <select class="config-select" v-model.number="pipelineOptions.images_scale">
+              <label class="ui-label" for="studio-images-scale">{{
+                t('config.imagesScale')
+              }}</label>
+              <select
+                id="studio-images-scale"
+                class="ui-select"
+                v-model.number="pipelineOptions.images_scale"
+              >
                 <option :value="0.5">0.5x</option>
                 <option :value="1.0">1.0x</option>
                 <option :value="1.5">1.5x</option>
                 <option :value="2.0">2.0x</option>
               </select>
             </div>
-          </div>
+          </section>
 
           <!-- Documents list at bottom -->
-          <div class="config-section config-docs">
-            <label class="config-label">{{ t('config.documents') }}</label>
+          <section class="config-section config-docs">
+            <h2 class="ui-section-title">{{ t('config.documents') }}</h2>
             <DocumentList />
-          </div>
+          </section>
         </div>
 
         <!-- VERIFIER MODE -->
-        <div v-if="mode === 'verify'" class="verify-panel">
+        <div v-if="mode === 'verify'" class="verify-panel ui-pop">
           <ResultTabs
             :current-page="currentPage"
             :highlighted-index="highlightedElementIndex"
@@ -375,7 +393,7 @@
         </div>
 
         <!-- PREPARER MODE (feature-flipped) -->
-        <div v-if="mode === 'prepare' && chunkingEnabled" class="prepare-panel">
+        <div v-if="mode === 'prepare' && chunkingEnabled" class="prepare-panel ui-pop">
           <ChunkPanel
             :current-page="currentPage"
             :analysis-id="analysisStore.currentAnalysis?.id ?? null"
@@ -387,7 +405,7 @@
         </div>
 
         <!-- INGEST MODE -->
-        <div v-if="mode === 'ingest'" class="ingest-panel-wrapper">
+        <div v-if="mode === 'ingest'" class="ingest-panel-wrapper ui-pop">
           <IngestPanel
             :analysis-id="analysisStore.currentAnalysis?.id ?? null"
             :document-name="selectedDoc?.filename ?? ''"
@@ -396,7 +414,7 @@
         </div>
 
         <!-- MAINTAIN MODE -->
-        <div v-if="mode === 'maintain'" class="maintain-panel">
+        <div v-if="mode === 'maintain'" class="maintain-panel ui-pop">
           <GraphView :doc-id="analysisStore.currentAnalysis?.documentId ?? null" />
         </div>
       </div>
@@ -420,7 +438,18 @@ import { IngestPanel } from '../features/ingestion'
 import { useFeatureFlag } from '../features/feature-flags'
 import { useI18n } from '../shared/i18n'
 import type { ChunkBbox, PipelineOptions } from '../shared/types'
-import { CheckIcon, ChevronRightIcon, DocumentIcon, UploadIcon } from '@/shared/ui/icons'
+
+// Attributes shared by the inline stroke icons of the page (Studio look:
+// 24px grid, 1.8 stroke, current colour, hidden from assistive tech).
+const STROKE_ICON = {
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  'stroke-width': 1.8,
+  'stroke-linecap': 'round',
+  'stroke-linejoin': 'round',
+  'aria-hidden': 'true',
+} as const
 
 const route = useRoute()
 const router = useRouter()
@@ -587,6 +616,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   height: 100%;
   padding: 40px;
+  overflow-y: auto;
 }
 
 .import-center {
@@ -595,44 +625,40 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
 }
 
 .import-logo-img {
-  width: 64px;
-  height: 64px;
+  width: 56px;
+  height: 56px;
   object-fit: contain;
-  margin-bottom: 8px;
-  border-radius: var(--radius);
+  margin-bottom: 4px;
+  border-radius: var(--radius-lg);
 }
 
 .import-title {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 600;
+  letter-spacing: -0.02em;
   color: var(--text);
   text-align: center;
 }
 
 .import-subtitle {
-  font-size: 14px;
-  color: var(--text-secondary);
-  text-align: center;
   margin-bottom: 8px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.6;
+  text-align: center;
 }
 
 .import-docs {
   width: 100%;
-  margin-top: 16px;
+  margin-top: 20px;
 }
 
-.section-label {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
-  margin-bottom: 8px;
+.import-docs-title {
+  margin-bottom: 10px;
 }
 
 /* ===== STUDIO PAGE ===== */
@@ -643,257 +669,123 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-/* Top bar */
-.studio-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 20px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-  background: var(--bg-surface);
+/* --- Header --- */
+.eyebrow-sep {
+  color: var(--text-faint);
 }
 
-.topbar-left {
-  display: flex;
+/* Batch progress in the eyebrow: a slim bar and the pages done, in mono. */
+.header-progress {
+  display: inline-flex;
   align-items: center;
-  gap: 20px;
-  min-width: 0;
+  gap: 7px;
 }
 
-.topbar-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
+.header-progress-track {
+  width: 64px;
+  height: 3px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg-hover);
 }
 
+.header-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 280ms var(--ease-out);
+}
+
+/* Segmented control: the active mode is a raised surface on the well. */
 .mode-toggle {
   display: flex;
   gap: 2px;
-  background: var(--bg-elevated);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
   padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
 }
 
 .toggle-btn {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 14px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-muted);
-  background: transparent;
-  border: none;
-  border-radius: calc(var(--radius-sm) - 2px);
+  white-space: nowrap;
   cursor: pointer;
-  transition: all 200ms ease;
+  transition:
+    background-color var(--transition),
+    box-shadow var(--transition),
+    color var(--transition);
 }
 
 .toggle-icon {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   flex-shrink: 0;
-  opacity: 0.6;
-  transition: opacity 200ms ease;
 }
 
 .toggle-btn:hover:not(:disabled) {
-  color: var(--text-secondary);
-  background: var(--bg-hover);
-}
-
-.toggle-btn:hover:not(:disabled) .toggle-icon {
-  opacity: 0.8;
+  color: var(--text);
 }
 
 .toggle-btn.active {
-  background: var(--accent-muted);
-  color: var(--accent);
-  font-weight: 600;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
 }
 
 .toggle-btn.active .toggle-icon {
-  opacity: 1;
+  color: var(--accent-text);
+}
+
+.toggle-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .toggle-btn:disabled {
-  opacity: 0.35;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
-.topbar-actions {
+.studio-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
-  align-items: center;
 }
 
-.topbar-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: all var(--transition);
-}
-
-.topbar-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.topbar-btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-}
-
-.topbar-btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.topbar-btn.primary:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.topbar-btn .btn-icon {
-  width: 16px;
-  height: 16px;
-}
-
-.spinner-sm {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: var(--on-accent);
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
-}
-
-/* Doc info bar */
-.doc-infobar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 20px;
-  border-bottom: 1px solid var(--border);
+.btn-icon {
+  width: 15px;
+  height: 15px;
   flex-shrink: 0;
-  background: var(--bg);
 }
 
-.doc-info-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.doc-icon {
-  width: 16px;
-  height: 16px;
-  color: var(--error);
-}
-
-.doc-filename {
-  font-size: 13px;
-  color: var(--text);
-  font-weight: 500;
-}
-
-.doc-status-chip {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 10px;
-  font-weight: 500;
-}
-
-.doc-status-chip.loaded {
-  background: rgba(34, 197, 94, 0.15);
-  color: var(--success);
-}
-
-.doc-info-right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.info-badge {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  font-family: 'IBM Plex Mono', monospace;
-}
-
-.info-badge.error {
-  color: var(--error);
-}
-
-.info-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-.info-dot.success {
-  background: var(--success);
-}
-.info-dot.error {
-  background: var(--error);
-}
-
-.spinner-xs {
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--border-light);
-  border-top-color: var(--accent);
+/* Spinner on a button: drawn in the button's own ink, so it reads on the
+   orange primary as well as on a default button. */
+.spinner-inline {
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
   border-radius: 50%;
   animation: spin 0.6s linear infinite;
 }
 
-/* Inline mini progress in top bar */
-.info-badge-progress {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: 4px;
-}
-.info-badge-bar {
-  width: 48px;
-  height: 3px;
-  background: var(--border);
-  border-radius: 1.5px;
-  overflow: hidden;
-}
-.info-badge-fill {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  border-radius: 1.5px;
-  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-}
-.info-badge-count {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-/* Main content */
+/* --- Main content --- */
 .studio-main {
   flex: 1;
   display: flex;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -906,105 +798,25 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-/* Resize handle */
-.resize-handle {
-  width: 6px;
-  cursor: col-resize;
-  background: transparent;
+.pdf-toolbar {
   display: flex;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
-  position: relative;
-  z-index: 5;
-  transition: background var(--transition);
-}
-
-.resize-handle::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 2px;
-  width: 1px;
-  background: var(--border);
-  transition: background var(--transition);
-}
-
-.resize-handle:hover::before,
-.resize-handle:active::before {
-  background: var(--accent);
-}
-
-.resize-handle:hover,
-.resize-handle:active {
-  background: var(--accent-muted);
-}
-
-.resize-grip {
-  width: 3px;
-  height: 24px;
-  border-radius: 2px;
-  background: var(--border-light);
-  opacity: 0;
-  transition: opacity var(--transition);
-}
-
-.resize-handle:hover .resize-grip {
-  opacity: 1;
-  background: var(--accent);
-}
-
-/* PDF Viewer — flex: 1 set above in .studio-main context */
-
-.pdf-nav-bar {
-  display: flex;
   align-items: center;
   gap: 4px;
-  padding: 8px 16px;
+  height: 44px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
   background: var(--bg-surface);
 }
 
-.pdf-nav-btn {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  padding: 4px;
-  border-radius: 4px;
-  cursor: pointer;
-  display: flex;
-  transition: all var(--transition);
-}
-
-.pdf-nav-btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.pdf-nav-btn:disabled {
-  opacity: 0.3;
-  cursor: default;
-}
-.pdf-nav-btn svg {
-  width: 16px;
-  height: 16px;
-}
-
-.pdf-page-input-wrap {
-  display: flex;
-}
-
 .pdf-page-input {
-  width: 40px;
+  width: 44px;
+  height: 28px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 12px;
   text-align: center;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--text);
-  font-size: 13px;
-  font-family: 'IBM Plex Mono', monospace;
-  padding: 3px;
   -moz-appearance: textfield;
 }
 
@@ -1014,68 +826,44 @@ onBeforeUnmount(() => {
   margin: 0;
 }
 
-.pdf-page-total {
-  font-size: 13px;
+.pdf-page-total,
+.pdf-zoom {
   color: var(--text-muted);
-  font-family: 'IBM Plex Mono', monospace;
-  margin-right: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.pdf-page-total {
+  margin: 0 2px 0 4px;
 }
 
 .pdf-separator {
   width: 1px;
-  height: 20px;
-  background: var(--border);
+  height: 18px;
   margin: 0 8px;
+  background: var(--border);
 }
 
-.pdf-zoom {
-  font-size: 13px;
-  color: var(--text-secondary);
-  font-family: 'IBM Plex Mono', monospace;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 3px 10px;
-}
-
-.visual-toggle {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all var(--transition);
-}
-
-.visual-toggle .btn-icon {
-  width: 14px;
-  height: 14px;
-}
-
-.visual-toggle:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
+/* Pressed: the overlay is drawn on the page. */
 .visual-toggle.active {
+  border-color: transparent;
   background: var(--accent-muted);
-  border-color: var(--accent);
-  color: var(--accent);
+  box-shadow: none;
+  color: var(--accent-text);
+}
+
+.visual-toggle.active:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent-muted);
 }
 
 .pdf-image-area {
   flex: 1;
-  overflow: auto;
   display: flex;
   justify-content: center;
-  background: var(--bg-elevated);
-  padding: 20px;
+  align-items: flex-start;
+  padding: 32px 24px;
+  overflow: auto;
 }
 
 .pdf-image-wrapper {
@@ -1085,134 +873,127 @@ onBeforeUnmount(() => {
   max-width: 100%;
 }
 
+/* The page is a sheet: the paper stays white in both themes (it is the PDF),
+   lifted by the page shadow. */
 .pdf-image {
+  display: block;
   max-width: 100%;
   height: auto;
-  display: block;
-  box-shadow: 0 2px 20px rgba(0, 0, 0, 0.4);
   border-radius: 2px;
+  box-shadow: var(--shadow-page);
+}
+
+/* Resize handle: a hairline that turns orange when grabbed. */
+.resize-handle {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 7px;
+  margin: 0 -3px;
+  cursor: col-resize;
+}
+
+.resize-handle::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: var(--border);
+  transition: background-color var(--transition);
+}
+
+.resize-handle:hover::before,
+.resize-handle:active::before {
+  background: var(--accent);
+}
+
+.resize-grip {
+  position: relative;
+  width: 4px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity var(--transition);
+}
+
+.resize-handle:hover .resize-grip,
+.resize-handle:active .resize-grip {
+  opacity: 1;
 }
 
 /* Right panel — width set via inline style */
 .right-panel {
-  overflow: hidden;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
   flex-shrink: 0;
   min-width: 280px;
   max-width: 70vw;
-  border-left: 1px solid var(--border);
+  overflow: hidden;
+  background: var(--bg-surface);
 }
 
-/* Config panel */
+/* --- Config panel --- */
 .config-panel {
-  padding: 20px;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 20px;
   height: 100%;
+  padding: 20px;
+  overflow-y: auto;
 }
 
 .config-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
 }
 
-.config-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.config-section .ui-section-title {
+  margin-bottom: 8px;
 }
 
-.config-select-display {
+.config-section + .config-section {
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.model-card {
   display: flex;
-  flex-direction: column;
-  background: var(--bg-elevated);
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
 }
 
-.config-model-name {
-  font-size: 14px;
+.model-name {
+  color: var(--text);
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text);
 }
 
-.config-model-sub {
+.model-id {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-muted);
-  font-family: 'IBM Plex Mono', monospace;
 }
 
-.config-input {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 8px 12px;
-  color: var(--text);
-  font-size: 13px;
-  transition: border-color var(--transition);
-}
-
-.config-input::placeholder {
-  color: var(--text-muted);
-}
-
-.config-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
-.config-select {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 8px 12px;
-  color: var(--text);
-  font-size: 13px;
-  cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%23A1A1AA' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z' clip-rule='evenodd'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-  padding-right: 32px;
-}
-
-.config-select:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
-.config-select option {
-  background: var(--bg-surface);
-  color: var(--text);
-}
-
+/* A setting that belongs to the switch above it: indented under its label. */
 .config-sub-option {
-  padding-left: 46px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.config-label-sm {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-muted);
+  margin: 4px 0 8px;
+  padding-left: 42px;
 }
 
 .config-docs {
   margin-top: auto;
-  border-top: 1px solid var(--border);
-  padding-top: 16px;
 }
 
 /* Verify / Prepare / Ingest / Maintain panels */
@@ -1224,5 +1005,14 @@ onBeforeUnmount(() => {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header-progress-fill,
+  .toggle-btn,
+  .resize-handle::before,
+  .resize-grip {
+    transition: none;
+  }
 }
 </style>

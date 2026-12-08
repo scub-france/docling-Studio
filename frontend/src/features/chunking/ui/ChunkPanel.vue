@@ -1,30 +1,51 @@
 <template>
   <div class="chunk-panel" data-e2e="chunk-panel">
-    <!-- Chunking config — collapsible -->
+    <!-- Chunking config — collapsible. Karate reads the chevron's `open` class. -->
     <div class="chunk-config">
-      <button class="config-toggle" data-e2e="config-toggle" @click="configOpen = !configOpen">
-        <ChevronRightIcon
+      <button
+        type="button"
+        class="config-toggle"
+        data-e2e="config-toggle"
+        :aria-expanded="configOpen"
+        @click="configOpen = !configOpen"
+      >
+        <svg
           class="config-chevron"
           data-e2e="config-chevron"
           :class="{ open: configOpen }"
-        />
-        <span class="config-label">{{ t('chunking.settings') }}</span>
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+        <span class="ui-section-title">{{ t('chunking.settings') }}</span>
       </button>
 
       <div v-if="configOpen" class="config-body" data-e2e="config-body">
         <div class="config-row">
-          <label class="config-label-sm">{{ t('chunking.chunkerType') }}</label>
-          <select class="config-select" data-e2e="config-select" v-model="options.chunker_type">
+          <label class="ui-label" for="chunk-chunker-type">{{ t('chunking.chunkerType') }}</label>
+          <select
+            id="chunk-chunker-type"
+            class="ui-select"
+            data-e2e="config-select"
+            v-model="options.chunker_type"
+          >
             <option value="hybrid">Hybrid</option>
             <option value="hierarchical">Hierarchical</option>
           </select>
         </div>
 
         <div class="config-row">
-          <label class="config-label-sm">{{ t('chunking.maxTokens') }}</label>
+          <label class="ui-label" for="chunk-max-tokens">{{ t('chunking.maxTokens') }}</label>
           <input
+            id="chunk-max-tokens"
             type="number"
-            class="config-input"
+            class="ui-input config-input"
             data-e2e="config-input"
             v-model.number="options.max_tokens"
             min="64"
@@ -49,24 +70,32 @@
           </label>
         </div>
 
+        <!-- The one orange button of the Prepare screen. -->
         <button
-          class="chunk-btn primary"
+          type="button"
+          class="ui-btn ui-btn--primary chunk-btn"
           data-e2e="chunk-btn"
           :disabled="!canRechunk || chunkingStore.rechunking"
           @click="doRechunk"
         >
-          <div v-if="chunkingStore.rechunking" class="spinner-sm" />
+          <span v-if="chunkingStore.rechunking" class="spinner-inline" aria-hidden="true" />
           {{ chunkingStore.rechunking ? t('chunking.chunking') : t('chunking.run') }}
         </button>
 
         <!-- Batch mode notice -->
         <div v-if="isBatchedAnalysis" class="batch-notice" data-e2e="batch-notice">
-          <svg viewBox="0 0 20 20" fill="currentColor" class="batch-notice-icon">
-            <path
-              fill-rule="evenodd"
-              d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z"
-              clip-rule="evenodd"
-            />
+          <svg
+            class="batch-notice-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 11v5M12 8h.01" />
           </svg>
           <span>{{ t('chunking.batchNotice') }}</span>
         </div>
@@ -75,7 +104,7 @@
 
     <!-- Chunks list -->
     <div class="chunk-results" data-e2e="chunk-results" v-if="pageChunks.length">
-      <div class="chunk-summary" data-e2e="chunk-summary">
+      <div class="ui-section-title chunk-summary" data-e2e="chunk-summary">
         {{ activeChunks.length }} {{ t('chunking.chunks') }}
       </div>
       <div class="chunk-list">
@@ -92,63 +121,99 @@
             <span class="chunk-index" data-e2e="chunk-index"
               >#{{ toGlobalIndex(localIdx) + 1 }}</span
             >
-            <span class="chunk-tokens" data-e2e="chunk-tokens" v-if="chunk.tokenCount">
+            <span class="ui-chip chunk-meta" data-e2e="chunk-tokens" v-if="chunk.tokenCount">
               {{ chunk.tokenCount }} tokens
             </span>
-            <span class="chunk-page" v-if="chunk.sourcePage"> p.{{ chunk.sourcePage }} </span>
-            <span v-if="chunk.modified" class="chunk-modified" data-e2e="chunk-modified">
+            <span class="ui-chip chunk-meta" v-if="chunk.sourcePage">
+              p.{{ chunk.sourcePage }}
+            </span>
+            <span
+              v-if="chunk.modified"
+              class="ui-chip ui-chip--label ui-chip--warning"
+              data-e2e="chunk-modified"
+            >
               {{ t('chunking.modified') }}
             </span>
-            <button
-              v-if="editingIdx !== toGlobalIndex(localIdx)"
-              class="chunk-edit-icon"
-              data-e2e="chunk-edit-btn"
-              :title="t('chunking.edit')"
-              @click.stop="startEdit(toGlobalIndex(localIdx), chunk.text)"
-            >
-              <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
-                <path
-                  d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z"
-                />
-              </svg>
-            </button>
-            <button
-              class="chunk-delete-icon"
-              data-e2e="chunk-delete-btn"
-              :title="t('chunking.delete')"
-              @click.stop="confirmDelete(toGlobalIndex(localIdx))"
-            >
-              <TrashIcon width="14" height="14" />
-            </button>
+            <span class="chunk-actions">
+              <button
+                v-if="editingIdx !== toGlobalIndex(localIdx)"
+                type="button"
+                class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm chunk-action"
+                data-e2e="chunk-edit-btn"
+                :title="t('chunking.edit')"
+                :aria-label="t('chunking.edit')"
+                @click.stop="startEdit(toGlobalIndex(localIdx), chunk.text)"
+              >
+                <svg
+                  class="chunk-action-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
+                  <path d="m13.5 6.5 4 4" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm chunk-action chunk-action--danger"
+                data-e2e="chunk-delete-btn"
+                :title="t('chunking.delete')"
+                :aria-label="t('chunking.delete')"
+                @click.stop="confirmDelete(toGlobalIndex(localIdx))"
+              >
+                <svg
+                  class="chunk-action-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"
+                  />
+                </svg>
+              </button>
+            </span>
           </div>
           <div class="chunk-headings" v-if="chunk.headings.length">
-            <span class="chunk-heading" v-for="h in chunk.headings" :key="h">{{ h }}</span>
+            <span class="ui-chip chunk-heading" v-for="h in chunk.headings" :key="h">{{ h }}</span>
           </div>
 
           <!-- Edit mode -->
           <div v-if="editingIdx === toGlobalIndex(localIdx)" class="chunk-edit">
             <textarea
               ref="editTextarea"
-              class="chunk-edit-textarea"
+              class="ui-textarea chunk-edit-textarea"
               data-e2e="chunk-edit-textarea"
+              :aria-label="t('chunking.edit')"
               v-model="editText"
               rows="6"
             />
             <div class="chunk-edit-actions">
               <button
-                class="chunk-edit-btn save"
+                type="button"
+                class="ui-btn ui-btn--ghost ui-btn--sm"
+                data-e2e="chunk-edit-cancel"
+                @click="cancelEdit"
+              >
+                {{ t('chunking.cancel') }}
+              </button>
+              <button
+                type="button"
+                class="ui-btn ui-btn--sm"
                 data-e2e="chunk-edit-save"
                 :disabled="chunkingStore.saving"
                 @click="saveEdit(toGlobalIndex(localIdx))"
               >
                 {{ chunkingStore.saving ? t('chunking.saving') : t('chunking.save') }}
-              </button>
-              <button
-                class="chunk-edit-btn cancel"
-                data-e2e="chunk-edit-cancel"
-                @click="cancelEdit"
-              >
-                {{ t('chunking.cancel') }}
               </button>
             </div>
           </div>
@@ -168,30 +233,32 @@
 
     <!-- Delete confirmation dialog -->
     <div v-if="deleteConfirmIdx !== -1" class="chunk-confirm-overlay" data-e2e="chunk-confirm">
-      <div class="chunk-confirm-dialog">
+      <div class="chunk-confirm-dialog ui-pop" role="alertdialog" aria-modal="true">
         <p class="chunk-confirm-text">{{ t('chunking.deleteConfirm') }}</p>
         <div class="chunk-confirm-actions">
           <button
-            class="chunk-confirm-btn danger"
+            type="button"
+            class="ui-btn ui-btn--ghost ui-btn--sm"
+            data-e2e="chunk-confirm-no"
+            @click="deleteConfirmIdx = -1"
+          >
+            {{ t('chunking.cancel') }}
+          </button>
+          <button
+            type="button"
+            class="ui-btn ui-btn--danger ui-btn--sm"
             data-e2e="chunk-confirm-yes"
             :disabled="chunkingStore.deleting"
             @click="doDelete"
           >
             {{ chunkingStore.deleting ? t('chunking.deleting') : t('chunking.delete') }}
           </button>
-          <button
-            class="chunk-confirm-btn cancel"
-            data-e2e="chunk-confirm-no"
-            @click="deleteConfirmIdx = -1"
-          >
-            {{ t('chunking.cancel') }}
-          </button>
         </div>
       </div>
     </div>
 
     <div
-      class="chunk-empty"
+      class="ui-empty chunk-empty"
       v-if="!pageChunks.length && !chunkingStore.rechunking && deleteConfirmIdx === -1"
     >
       <p>
@@ -218,7 +285,6 @@ import { useI18n } from '../../../shared/i18n'
 import { usePagination } from '../../../shared/composables/usePagination'
 import { PaginationBar } from '../../../shared/ui'
 import type { Chunk, ChunkBbox, ChunkingOptions } from '../../../shared/types'
-import { ChevronRightIcon, TrashIcon } from '@/shared/ui/icons'
 
 const props = defineProps<{
   currentPage: number
@@ -327,16 +393,17 @@ async function doRechunk() {
 
 <style scoped>
 .chunk-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  position: relative;
 }
 
+/* --- Settings --- */
 .chunk-config {
-  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
 }
 
 .config-toggle {
@@ -344,91 +411,90 @@ async function doRechunk() {
   align-items: center;
   gap: 6px;
   width: 100%;
-  padding: 10px 16px;
+  height: 44px;
+  padding: 0 16px;
+  border: 0;
   background: none;
-  border: none;
+  color: var(--text-muted);
+  font: inherit;
   cursor: pointer;
-  color: var(--text-secondary);
+  transition: color var(--transition);
 }
 
 .config-toggle:hover {
   color: var(--text);
 }
 
+.config-toggle:hover .ui-section-title {
+  color: var(--text-secondary);
+}
+
+.config-toggle:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
+}
+
 .config-chevron {
   width: 14px;
   height: 14px;
-  transition: transform 0.2s;
-  transform: rotate(0deg);
+  transition: transform 180ms var(--ease-out);
 }
 
 .config-chevron.open {
   transform: rotate(90deg);
 }
 
-.config-label {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
 .config-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   padding: 0 16px 16px;
 }
 
-.config-label-sm {
-  font-size: 12px;
-  color: var(--text-secondary);
+.config-row .ui-label {
+  margin-bottom: 5px;
 }
 
-.config-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.config-select,
+/* Token counts are machine values. */
 .config-input {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 6px 10px;
-  font-size: 13px;
-  color: var(--text);
-  width: 100%;
+  font-family: var(--font-mono);
 }
 
 .config-toggle-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  min-height: 28px;
 }
 
 .toggle-label {
   display: flex;
   align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
+  gap: 12px;
   color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
 }
 
+/* Visually hidden but still focusable: the switch below draws its state. */
 .toggle-input {
-  display: none;
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
 }
 
+/* Same switch as the pipeline options: neutral off, accent on, white knob. */
 .toggle-switch {
-  width: 32px;
-  height: 18px;
-  background: var(--border-light);
-  border-radius: 9px;
   position: relative;
-  transition: background 0.2s;
   flex-shrink: 0;
+  width: 30px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background: var(--text-faint);
+  transition:
+    background-color 160ms var(--ease-out),
+    box-shadow var(--transition);
 }
 
 .toggle-switch::after {
@@ -438,9 +504,10 @@ async function doRechunk() {
   left: 2px;
   width: 14px;
   height: 14px;
-  background: var(--on-accent);
   border-radius: 50%;
-  transition: transform 0.2s;
+  background: var(--on-accent);
+  box-shadow: var(--shadow-sm);
+  transition: transform 160ms var(--ease-out);
 }
 
 .toggle-input:checked + .toggle-switch {
@@ -448,47 +515,58 @@ async function doRechunk() {
 }
 
 .toggle-input:checked + .toggle-switch::after {
-  transform: translateX(14px);
+  transform: translateX(12px);
+}
+
+.toggle-input:focus-visible + .toggle-switch {
+  box-shadow: var(--focus-ring);
 }
 
 .chunk-btn {
-  padding: 8px 16px;
-  border: none;
-  border-radius: var(--radius);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
+  width: 100%;
   margin-top: 4px;
 }
 
-.chunk-btn.primary {
-  background: var(--accent);
-  color: var(--on-accent);
+/* Spinner in the button's own ink. */
+.spinner-inline {
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.6s linear infinite;
 }
 
-.chunk-btn.primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.batch-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--info-muted);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
+.batch-notice-icon {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  color: var(--info);
+}
+
+/* --- Results --- */
 .chunk-results {
   flex: 1;
-  overflow-y: auto;
-  padding: 12px;
   min-height: 0;
+  padding: 14px 16px;
+  overflow-y: auto;
 }
 
 .chunk-summary {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .chunk-list {
@@ -497,117 +575,102 @@ async function doRechunk() {
   gap: 8px;
 }
 
+/* A card per chunk; hovered, it turns amber like its boxes on the page. */
 .chunk-card {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
   padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
   cursor: default;
   transition:
-    border-color 0.15s,
-    background 0.15s;
-}
-
-.chunk-card:hover {
-  border-color: var(--chunk-highlight);
+    border-color var(--transition),
+    background-color var(--transition),
+    box-shadow var(--transition);
 }
 
 .chunk-card.highlighted {
   border-color: var(--chunk-highlight);
-  background: rgba(245, 158, 11, 0.08);
+  background: var(--highlight-muted);
+  box-shadow: 0 0 0 3px var(--highlight-ring);
 }
 
 .chunk-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-height: 28px;
   margin-bottom: 6px;
 }
 
 .chunk-index {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--accent);
+  margin-right: 2px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
 }
 
-.chunk-tokens,
-.chunk-page {
+.chunk-meta {
+  height: 20px;
+  padding: 0 7px;
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-secondary);
-  background: var(--bg-hover);
-  padding: 1px 6px;
-  border-radius: 4px;
+}
+
+.chunk-actions {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+/* Edit and delete show on hover of the card, or when reached by keyboard. */
+.chunk-action {
+  opacity: 0;
+  transition:
+    opacity var(--transition),
+    background-color var(--transition),
+    color var(--transition);
+}
+
+.chunk-card:hover .chunk-action,
+.chunk-action:focus-visible {
+  opacity: 1;
+}
+
+.chunk-action--danger:hover:not(:disabled) {
+  background: var(--error-muted);
+  color: var(--error);
+}
+
+.chunk-action-icon {
+  width: 15px;
+  height: 15px;
 }
 
 .chunk-headings {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .chunk-heading {
-  font-size: 11px;
-  color: var(--accent);
-  background: var(--accent-muted);
-  padding: 1px 6px;
-  border-radius: 4px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.chunk-modified {
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--chunk-highlight);
-  background: rgba(245, 158, 11, 0.12);
-  padding: 1px 6px;
-  border-radius: 4px;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-}
-
-.chunk-edit-icon {
-  margin-left: auto;
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 2px;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-
-.chunk-delete-icon {
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 2px;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-
-.chunk-card:hover .chunk-edit-icon {
-  opacity: 1;
-}
-
-.chunk-edit-icon:hover {
-  color: var(--accent);
-  background: var(--bg-hover);
-}
-
-.chunk-card:hover .chunk-delete-icon {
-  opacity: 1;
-}
-
-.chunk-delete-icon:hover {
-  color: var(--error);
-  background: rgba(239, 68, 68, 0.1);
+.chunk-text {
+  max-height: 120px;
+  overflow-y: auto;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: text;
 }
 
 .chunk-edit {
@@ -617,168 +680,70 @@ async function doRechunk() {
 }
 
 .chunk-edit-textarea {
-  width: 100%;
-  font-size: 12px;
-  font-family: inherit;
-  line-height: 1.5;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  padding: 8px;
-  resize: vertical;
-  box-sizing: border-box;
-}
-
-.chunk-edit-textarea:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.2);
+  font-size: 13px;
 }
 
 .chunk-edit-actions {
   display: flex;
-  gap: 6px;
   justify-content: flex-end;
+  gap: 6px;
 }
 
-.chunk-edit-btn {
-  padding: 4px 12px;
-  border: none;
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
+.chunk-empty {
+  flex: 1;
+  justify-content: center;
 }
 
-.chunk-edit-btn.save {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.chunk-edit-btn.save:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.chunk-edit-btn.cancel {
-  background: var(--bg-hover);
-  color: var(--text-secondary);
-}
-
-.chunk-edit-btn.cancel:hover {
-  color: var(--text);
-}
-
+/* --- Delete confirmation: a card over a veil of the page colour --- */
 .chunk-confirm-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
+  z-index: 10;
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 10;
+}
+
+.chunk-confirm-overlay::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  opacity: 0.72;
 }
 
 .chunk-confirm-dialog {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 20px;
-  max-width: 300px;
+  position: relative;
   width: 90%;
+  max-width: 300px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
   box-shadow: var(--shadow-lg);
 }
 
 .chunk-confirm-text {
-  font-size: 13px;
-  color: var(--text);
   margin: 0 0 16px;
+  color: var(--text);
+  font-size: 13px;
   line-height: 1.5;
 }
 
 .chunk-confirm-actions {
   display: flex;
-  gap: 8px;
   justify-content: flex-end;
+  gap: 6px;
 }
 
-.chunk-confirm-btn {
-  padding: 6px 14px;
-  border: none;
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.chunk-confirm-btn.danger {
-  background: var(--error);
-  color: var(--on-accent);
-}
-
-.chunk-confirm-btn.danger:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.chunk-confirm-btn.cancel {
-  background: var(--bg-hover);
-  color: var(--text-secondary);
-}
-
-.chunk-confirm-btn.cancel:hover {
-  color: var(--text);
-}
-
-.chunk-text {
-  font-size: 12px;
-  color: var(--text);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 120px;
-  overflow-y: auto;
-  cursor: text;
-}
-
-.chunk-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-/* Batch mode info notice */
-.batch-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: 4px;
-  padding: 10px 12px;
-  background: rgba(59, 130, 246, 0.08);
-  border: 1px solid rgba(59, 130, 246, 0.2);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-.batch-notice-icon {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
-  color: var(--info);
-  margin-top: 1px;
-}
-
-.spinner-sm {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: var(--on-accent);
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+@media (prefers-reduced-motion: reduce) {
+  .config-toggle,
+  .config-chevron,
+  .toggle-switch,
+  .toggle-switch::after,
+  .chunk-card,
+  .chunk-action {
+    transition: none;
+  }
 }
 </style>
