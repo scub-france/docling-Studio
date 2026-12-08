@@ -182,6 +182,30 @@ describe('AnalysisEditor', () => {
     wrapper.unmount()
   })
 
+  it('opens on the element the read view asked for, once loaded', async () => {
+    vi.mocked(fetchAnalysisEditor).mockResolvedValue(editorResponse as never)
+    vi.mocked(fetchAnalysisEditHistory).mockResolvedValue([])
+    const pinia = createPinia()
+    const wrapper = mount(AnalysisEditor, {
+      props: { documentId: 'doc-1', analysisId: 'analysis-1', initialRef: SECOND.selfRef },
+      global: { plugins: [pinia], stubs: { PageRaster: true } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    expect(useAnalysisEditorStore(pinia).selectedElementId).toBe(SECOND.id)
+    expect(wrapper.get(block(SECOND.selfRef)).attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('starts with nothing selected without an element to open on', async () => {
+    const { wrapper, store } = await mountEditor()
+    expect(store.selectedElementId).toBeNull()
+    expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('keeps the selection when the view changes', async () => {
     const { wrapper, store } = await mountEditor()
     await wrapper.get(block(FIRST.selfRef)).trigger('click')

@@ -9,13 +9,64 @@ describe('buildThread', () => {
   it('puts a station in the margin left of each block, at its middle', () => {
     const { stations } = buildThread([block('a', 100), block('h', 200, 30, 'head')])
     expect(stations).toEqual([
-      { id: 'a', kind: 'text', x: 43, y: 110, r: 10, left: 60, back: false },
-      { id: 'h', kind: 'head', x: 43, y: 215, r: 11.5, left: 60, back: false },
+      { id: 'a', kind: 'text', x: 43, y: 110, r: 10, left: 60, back: false, compact: false },
+      { id: 'h', kind: 'head', x: 43, y: 215, r: 11.5, left: 60, back: false, compact: false },
     ])
   })
 
   it('keeps a station on the page when its block touches the left edge', () => {
     expect(buildThread([{ ...block('a', 0), left: 2 }]).stations[0].x).toBe(14)
+  })
+
+  it('puts a block with nothing on its left on the margin spine, wherever it starts', () => {
+    // A centred title and an indented list item under running text.
+    const { stations } = buildThread([
+      { ...block('title', 40), left: 220 },
+      block('text', 100),
+      { ...block('item', 160), left: 78 },
+    ])
+    expect(stations.map((station) => station.x)).toEqual([43, 43, 43])
+    // The leader of a selected station still reaches the block itself.
+    expect(stations[0].left).toBe(220)
+  })
+
+  it('keeps the station of a block beside it when another block is on its left', () => {
+    // Two columns: the right one starts at 320, level with the left one.
+    const { stations } = buildThread([
+      block('left', 100, 200),
+      { ...block('right', 120), left: 320 },
+    ])
+    expect(stations.map((station) => station.x)).toEqual([43, 303])
+  })
+
+  it('draws a step to another spine as a light jump, and a new column is not a step back', () => {
+    // Two blocks down the left column, then the top of the right column.
+    const thread = buildThread([
+      block('one', 100, 100),
+      block('two', 300, 200),
+      { ...block('right', 100), left: 320 },
+    ])
+    expect(thread.forward).toBe('M43 150C43 275 43 275 43 400')
+    expect(thread.jumps).toBe('M43 400C173 400 173 110 303 110')
+    expect(thread.backward).toBe('')
+    expect(thread.stations[2].back).toBe(false)
+    // Jumps cross the page: no white halo under them.
+    expect(thread.halo).toBe(thread.forward)
+    expect(thread.run).toBe('M43 150C43 275 43 275 43 400C173 400 173 110 303 110')
+  })
+
+  it('shrinks to dots the stations that would overlap on the same spine', () => {
+    // Two one-line blocks 12 px apart, then a block well below them.
+    const { stations } = buildThread([
+      block('name', 100, 10),
+      block('mail', 112, 10),
+      block('text', 200),
+    ])
+    expect(stations.map((station) => [station.y, station.compact, station.r])).toEqual([
+      [105, true, 4.5],
+      [117, true, 4.5],
+      [210, false, 10],
+    ])
   })
 
   it('joins consecutive blocks down the page with a straight curve', () => {
@@ -63,7 +114,7 @@ describe('buildThread', () => {
 
   it('draws no line through a single station or none', () => {
     expect(buildThread([block('a', 100)]).run).toBe('')
-    expect(buildThread([])).toMatchObject({ stations: [], halo: '', run: '' })
+    expect(buildThread([])).toMatchObject({ stations: [], halo: '', jumps: '', run: '' })
   })
 })
 

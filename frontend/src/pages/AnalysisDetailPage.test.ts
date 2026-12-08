@@ -17,7 +17,7 @@ vi.mock('vue-router', () => ({
   onBeforeRouteLeave: vi.fn(),
 }))
 
-describe('AnalysisDetailPage analysis editor flag', () => {
+describe('AnalysisDetailPage', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
@@ -36,7 +36,7 @@ describe('AnalysisDetailPage analysis editor flag', () => {
   async function render(): Promise<ReturnType<typeof mount>> {
     const wrapper = mount(AnalysisDetailPage, {
       props: { id: 'analysis-1' },
-      global: { stubs: ['AnalysisEditor', 'DocParseTab', 'DownloadDropdown'] },
+      global: { stubs: ['AnalysisEditor', 'AnalysisViewer', 'DownloadDropdown'] },
     })
     await flushPromises()
     return wrapper
@@ -130,11 +130,13 @@ describe('AnalysisDetailPage analysis editor flag', () => {
 
     const wrapper = mount(AnalysisDetailPage, {
       props: { id: 'analysis-1' },
-      global: { stubs: ['AnalysisEditor', 'DocParseTab', 'DownloadDropdown'] },
+      global: { stubs: ['AnalysisEditor', 'AnalysisViewer', 'DownloadDropdown'] },
     })
     await flushPromises()
-    const parse = wrapper.findComponent({ name: 'DocParseTab' })
-    expect((parse.props('analysis') as { pagesJson: string }).pagesJson).toContain('page_number')
+    const viewer = wrapper.findComponent({ name: 'AnalysisViewer' })
+    expect((viewer.props('analysis') as { pagesJson: string }).pagesJson).toContain('page_number')
+    // The frame shows as loading until the content arrives.
+    expect(viewer.props('loading')).toBe(true)
     resolveAnalysis({
       id: 'analysis-1',
       documentId: 'doc-1',
@@ -146,6 +148,7 @@ describe('AnalysisDetailPage analysis editor flag', () => {
     } as never)
     await flushPromises()
     expect(wrapper.get('[data-e2e="analysis-edit-toggle"]').attributes('disabled')).toBeUndefined()
+    expect(viewer.props('loading')).toBe(false)
     wrapper.unmount()
   })
 
@@ -166,7 +169,7 @@ describe('AnalysisDetailPage analysis editor flag', () => {
 
     const wrapper = await render()
     expect(wrapper.find('.state--error').exists()).toBe(true)
-    expect(wrapper.find('doc-parse-tab-stub').exists()).toBe(false)
+    expect(wrapper.find('analysis-viewer-stub').exists()).toBe(false)
     wrapper.unmount()
   })
   it('opens the full analysis when the summary list cannot be loaded', async () => {
@@ -174,7 +177,7 @@ describe('AnalysisDetailPage analysis editor flag', () => {
 
     const wrapper = await render()
     expect(wrapper.find('.state--error').exists()).toBe(false)
-    expect(wrapper.find('doc-parse-tab-stub').exists()).toBe(true)
+    expect(wrapper.find('analysis-viewer-stub').exists()).toBe(true)
     expect(fetchDocumentPages).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -186,7 +189,7 @@ describe('AnalysisDetailPage analysis editor flag', () => {
     vi.mocked(fetchDocumentPages).mockRejectedValue(new Error('missing'))
 
     const wrapper = await render()
-    expect(wrapper.find('doc-parse-tab-stub').exists()).toBe(true)
+    expect(wrapper.find('analysis-viewer-stub').exists()).toBe(true)
     expect(fetchAnalysis).toHaveBeenCalledWith('analysis-1')
     wrapper.unmount()
   })
@@ -197,6 +200,81 @@ describe('AnalysisDetailPage analysis editor flag', () => {
     const wrapper = await render()
     expect(wrapper.find('.state--error').exists()).toBe(true)
     expect(fetchDocumentPages).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('passes the deep link to the read view', async () => {
+    const wrapper = mount(AnalysisDetailPage, {
+      props: { id: 'analysis-1', focusRef: '#/texts/3', page: 2 },
+      global: { stubs: ['AnalysisEditor', 'AnalysisViewer', 'DownloadDropdown'] },
+    })
+    await flushPromises()
+    const viewer = wrapper.findComponent({ name: 'AnalysisViewer' })
+    expect(viewer.props('focusRef')).toBe('#/texts/3')
+    expect(viewer.props('page')).toBe(2)
+    wrapper.unmount()
+  })
+
+  it('opens the editor on the block the read view hands over', async () => {
+    const flags = useFeatureFlagStore()
+    flags.loaded = true
+    flags.analysisEditorEnabled = true
+
+    const wrapper = await render()
+    const viewer = wrapper.findComponent({ name: 'AnalysisViewer' })
+    expect(viewer.props('canEdit')).toBe(true)
+    viewer.vm.$emit('edit', '#/texts/1')
+    await flushPromises()
+    const editor = () => wrapper.findComponent({ name: 'AnalysisEditor' })
+    expect(editor().props('initialRef')).toBe('#/texts/1')
+
+    // Back to the read view, then Edit analysis from the header: no element.
+    await wrapper.get('[data-e2e="analysis-inspect-toggle"]').trigger('click')
+    await wrapper.get('[data-e2e="analysis-edit-toggle"]').trigger('click')
+    expect(editor().props('initialRef')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('offers Edit in the read view only when the editor is available', async () => {
+    const flags = useFeatureFlagStore()
+    flags.loaded = true
+    flags.analysisEditorEnabled = false
+
+    const wrapper = await render()
+    expect(wrapper.findComponent({ name: 'AnalysisViewer' }).props('canEdit')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('toggles the Ask drawer from the header when the reasoning flag is on', async () => {
+    const flags = useFeatureFlagStore()
+    flags.loaded = true
+    flags.reasoningAvailable = true
+    flags.askVisible = true
+
+    const wrapper = await render()
+    const ask = wrapper.get('[data-e2e="ask-tab"]')
+    const viewer = () => wrapper.findComponent({ name: 'AnalysisViewer' })
+    expect(ask.attributes('aria-expanded')).toBe('false')
+    expect(viewer().props('askOpen')).toBe(false)
+
+    await ask.trigger('click')
+    expect(ask.attributes('aria-expanded')).toBe('true')
+    expect(viewer().props('askOpen')).toBe(true)
+
+    // The drawer closes itself through the model.
+    viewer().vm.$emit('update:askOpen', false)
+    await flushPromises()
+    expect(ask.attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('has no Ask button when the reasoning flag is off', async () => {
+    const flags = useFeatureFlagStore()
+    flags.loaded = true
+    flags.reasoningAvailable = false
+
+    const wrapper = await render()
+    expect(wrapper.find('[data-e2e="ask-tab"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

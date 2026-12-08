@@ -95,9 +95,36 @@
                 @blur="hover(null)"
               >
                 <span class="twin-tag" aria-hidden="true">{{ row.tag }}</span>
-                <span class="twin-row-text" :class="{ 'twin-row-text--muted': !row.text }">{{
-                  row.text || typeLabel(row.element)
-                }}</span>
+                <span
+                  class="twin-row-text"
+                  :class="{
+                    'twin-row-text--muted': !row.text,
+                    'twin-row-text--clamped': row.table,
+                  }"
+                  >{{ row.text || typeLabel(row.element) }}</span
+                >
+              </button>
+              <button
+                v-if="row.table"
+                type="button"
+                class="twin-row-table ui-btn ui-btn--sm"
+                data-e2e="analysis-twin-table-open"
+                @click="viewTable(row.id)"
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                </svg>
+                {{ t('analysisEditor.viewTable') }}
               </button>
               <span v-if="changed.has(row.id)" class="edit-dot" aria-hidden="true" />
             </li>
@@ -114,7 +141,8 @@
  * it, one row per element in reading order. Ribbons join each block to its
  * row; they need the rows' real heights, so the rows are measured once laid
  * out, and again whenever the column changes size. In edit mode the selected
- * row of an editable element becomes its text field.
+ * row of an editable element becomes its text field. In read mode a table row
+ * shows the start of its Markdown and offers to open the whole table.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Page } from '../../../shared/types'
@@ -154,6 +182,7 @@ const {
   pick,
   hover,
   editText,
+  viewTable,
 } = useSceneContext()
 
 const scroller = ref<HTMLElement | null>(null)
@@ -173,6 +202,8 @@ const rows = computed(() =>
         tag: rowTag(element),
         heading: isHeadingType(element.type),
         slug: textSlug(element.text) || textSlug(element.selfRef),
+        /** A table with content, in read mode: it can open at full size. */
+        table: readonly.value && element.type === 'table' && Boolean(text),
       },
     ]
   }),
@@ -445,6 +476,23 @@ defineExpose({
 }
 .twin-row-text--muted {
   color: var(--text-muted);
+}
+/* A table reads as its Markdown source: only its first lines, the whole
+ * table is one click away in the table viewer. */
+.twin-row-text--clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font:
+    12px/19px var(--font-mono),
+    monospace;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}
+/* Under the text of its row, aligned with it (row padding + tag + gap). */
+.twin-row-table {
+  margin: 0 0 8px 50px;
 }
 .edit-dot {
   position: absolute;

@@ -1,0 +1,368 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import axe from 'axe-core'
+import type { Analysis } from '../../../shared/types'
+import { useFeatureFlagStore } from '../../feature-flags/store'
+import { runReasoning } from '../../reasoning/api'
+import { useReasoningStore } from '../../reasoning/store'
+import AnalysisViewer from './AnalysisViewer.vue'
+
+vi.mock('../../reasoning/api', () => ({ runReasoning: vi.fn() }))
+// The PDF is never fetched: the page is drawn from its boxes alone.
+vi.mock('../../document', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../document')>()
+  const vue = await import('vue')
+  return {
+    ...actual,
+    usePdfDocument: () => ({ document: vue.shallowRef(null), failed: vue.ref(false) }),
+  }
+})
+
+const TABLE = '| a | b |\n|---|---|\n| 1 | 2 |'
+const PAGES = [
+  {
+    page_number: 1,
+    width: 100,
+    height: 100,
+    elements: [
+      { type: 'title', bbox: [10, 10, 90, 20], content: 'Guide', level: 1, self_ref: '#/texts/0' },
+      {
+        type: 'text',
+        bbox: [10, 30, 90, 50],
+        content: 'First paragraph',
+        level: 1,
+        self_ref: '#/texts/1',
+      },
+      { type: 'table', bbox: [10, 60, 90, 80], content: TABLE, level: 1, self_ref: '#/tables/0' },
+    ],
+  },
+  {
+    page_number: 2,
+    width: 100,
+    height: 100,
+    elements: [
+      {
+        type: 'section_header',
+        bbox: [10, 10, 90, 20],
+        content: 'Second section',
+        level: 1,
+        self_ref: '#/texts/2',
+      },
+      // No self_ref: keyed by its page and index, "2:1".
+      { type: 'text', bbox: [10, 30, 90, 50], content: 'Last words', level: 1 },
+    ],
+  },
+]
+
+const ANALYSIS: Analysis = {
+  id: 'analysis-1',
+  documentId: 'doc-1',
+  documentFilename: 'guide.pdf',
+  status: 'COMPLETED',
+  contentMarkdown: '# Guide',
+  contentHtml: null,
+  pagesJson: JSON.stringify(PAGES),
+  chunksJson: null,
+  hasDocumentJson: true,
+  errorMessage: null,
+  progressCurrent: null,
+  progressTotal: null,
+  startedAt: null,
+  completedAt: null,
+  createdAt: '2026-01-01T00:00:00Z',
+}
+
+const TRACE = {
+  answer: 'It is about guides.',
+  converged: true,
+  totalDurationMs: 100,
+  tokensIn: 0,
+  tokensOut: 0,
+  modelId: 'model-x',
+  steps: [
+    {
+      id: 's1',
+      kind: 'read' as const,
+      title: 'Read the first paragraph',
+      summary: 'x',
+      durationMs: 50,
+      tokenCount: 0,
+      citations: ['#/texts/1'],
+      payload: { canAnswer: false, iteration: 1, sectionRef: '#/texts/1' },
+    },
+    {
+      id: 's2',
+      kind: 'read' as const,
+      title: 'Read the second section',
+      summary: 'y',
+      durationMs: 50,
+      tokenCount: 0,
+      citations: ['#/texts/2', '2:1'],
+      payload: { canAnswer: true, iteration: 2, sectionRef: '#/texts/2' },
+    },
+  ],
+}
+
+const slug = (ref: string) => ref.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')
+const block = (ref: string) => `[data-e2e="analysis-editor-block-${slug(ref)}"]`
+const hook = (name: string) => `[data-e2e="${name}"]`
+
+let pinia: Pinia
+
+function enableAsk(): void {
+  const flags = useFeatureFlagStore(pinia)
+  flags.loaded = true
+  flags.reasoningAvailable = true
+  flags.askVisible = true
+}
+
+function mountViewer(props: Record<string, unknown> = {}): VueWrapper {
+  return mount(AnalysisViewer, {
+    props: { analysis: ANALYSIS, canEdit: true, ...props },
+    global: { plugins: [pinia], stubs: { PageRaster: true } },
+    attachTo: document.body,
+  })
+}
+
+async function showView(wrapper: VueWrapper, view: 'overview' | 'page' | 'twin') {
+  await wrapper.get(hook(`analysis-view-${view}`)).trigger('click')
+  await flushPromises()
+}
+
+async function axeViolations(element: Element) {
+  // jsdom has no canvas; axe then skips its icon-ligature check quietly.
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  const results = await axe.run(element, { rules: { 'color-contrast': { enabled: false } } })
+  return results.violations
+}
+
+describe('AnalysisViewer', () => {
+  const stored = new Map<string, string>()
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    stored.clear()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    })
+  })
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+    document.body.innerHTML = ''
+  })
+
+  it('draws the analysis read only, keyed by self_ref or by page and index', async () => {
+    const wrapper = mountViewer()
+    await flushPromises()
+
+    expect(wrapper.attributes('data-e2e')).toBe('parse-tab')
+    const pages = wrapper.findAll(hook('analysis-editor-page'))
+    expect(pages.map((page) => page.attributes('data-page'))).toEqual(['1', '2'])
+    expect(wrapper.find(block('#/texts/1')).exists()).toBe(true)
+    expect(wrapper.find(block('2:1')).exists()).toBe(true)
+
+    // Shift-click never adds to the selection in read mode.
+    await wrapper.get(block('#/texts/0')).trigger('click')
+    await wrapper.get(block('#/texts/1')).trigger('click', { shiftKey: true })
+    expect(wrapper.findAll('[aria-pressed="true"].block')).toHaveLength(1)
+    expect(wrapper.get(block('#/texts/1')).attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('shows the facts of a selected block in the info bar, and closes it', async () => {
+    const wrapper = mountViewer()
+    await flushPromises()
+    expect(wrapper.find(hook('analysis-info-bar')).exists()).toBe(false)
+
+    await wrapper.get(block('#/texts/1')).trigger('click')
+    const bar = wrapper.get(hook('analysis-info-bar'))
+    expect(bar.text()).toContain('Texte')
+    expect(wrapper.get(hook('analysis-info-facts')).text()).toBe('n° 2 · p. 1 · 80 × 20 pt')
+    // The read view edits nothing: no edit bar.
+    expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(false)
+
+    await wrapper.get(hook('analysis-info-close')).trigger('click')
+    expect(wrapper.find(hook('analysis-info-bar')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('asks to edit the selected block, only when the editor is available', async () => {
+    const wrapper = mountViewer()
+    await flushPromises()
+    await wrapper.get(block('#/texts/2')).trigger('click')
+    await wrapper.get(hook('analysis-info-edit')).trigger('click')
+    expect(wrapper.emitted('edit')).toEqual([['#/texts/2']])
+
+    await wrapper.setProps({ canEdit: false })
+    expect(wrapper.find(hook('analysis-info-bar')).exists()).toBe(true)
+    expect(wrapper.find(hook('analysis-info-edit')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('clears the selection with Escape', async () => {
+    const wrapper = mountViewer()
+    await flushPromises()
+    await wrapper.get(block('#/texts/1')).trigger('click')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find(hook('analysis-info-bar')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('selects the element of a deep link in Page view', async () => {
+    const wrapper = mountViewer({ focusRef: '#/texts/2', page: 2 })
+    await flushPromises()
+
+    expect(wrapper.get('[data-view]').attributes('data-view')).toBe('page')
+    expect(wrapper.get(block('#/texts/2')).attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get(hook('analysis-info-facts')).text()).toContain('p. 2')
+
+    // A new link on the same page selects again, from another view.
+    await showView(wrapper, 'twin')
+    await wrapper.setProps({ focusRef: '2:1', page: 2 })
+    await flushPromises()
+    expect(wrapper.get('[data-view]').attributes('data-view')).toBe('page')
+    expect(wrapper.get(block('2:1')).attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('opens the page of a deep link that names no element it has', async () => {
+    const wrapper = mountViewer({ focusRef: '#/texts/99', page: 2 })
+    await flushPromises()
+
+    expect(wrapper.get(hook('analysis-editor-page-number')).text()).toBe('2 / 2')
+    expect(wrapper.find('[aria-pressed="true"].block').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('waits for the content before following a deep link', async () => {
+    const frame = {
+      ...ANALYSIS,
+      pagesJson: JSON.stringify(PAGES.map((page) => ({ ...page, elements: [] }))),
+    }
+    const wrapper = mountViewer({ analysis: frame, loading: true, focusRef: '#/texts/1' })
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toBe("Chargement de l'analyse…")
+    expect(wrapper.find(block('#/texts/1')).exists()).toBe(false)
+
+    await wrapper.setProps({ analysis: ANALYSIS, loading: false })
+    await flushPromises()
+    expect(wrapper.get(block('#/texts/1')).attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it.each([
+    [{ status: 'RUNNING' }, ['Analyse en cours...']],
+    [{ status: 'PENDING' }, ['Analyse en cours...']],
+    [{ status: 'FAILED', errorMessage: 'Out of memory' }, ["L'analyse a échoué", 'Out of memory']],
+    [{ pagesJson: null }, ["Aucune analyse — lancez d'abord un parse."]],
+  ])('says why there is nothing to show (%o)', async (change, messages) => {
+    const wrapper = mountViewer({ analysis: { ...ANALYSIS, ...change } })
+    await flushPromises()
+
+    const state = wrapper.get(hook('analysis-view-state'))
+    expect(state.classes()).toContain('ui-empty')
+    for (const message of messages) expect(state.text()).toContain(message)
+    expect(wrapper.find(hook('analysis-editor-page')).exists()).toBe(false)
+    expect(wrapper.attributes('data-e2e')).toBe('parse-tab')
+    wrapper.unmount()
+  })
+
+  it('opens a table of Side by side at full size', async () => {
+    const wrapper = mountViewer()
+    await flushPromises()
+    await showView(wrapper, 'twin')
+
+    // Only the table row offers it.
+    const open = wrapper.findAll(hook('analysis-twin-table-open'))
+    expect(open).toHaveLength(1)
+    await wrapper.get(block('#/texts/1')).trigger('click')
+    await open[0].trigger('click')
+    expect(document.body.querySelector(hook('table-modal'))?.textContent).toContain('Tableau')
+
+    // Escape closes the table, not the selection under it.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(document.body.querySelector(hook('table-modal'))).toBeNull()
+    expect(wrapper.find(hook('analysis-info-bar')).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('has no Ask drawer when the reasoning flag is off', async () => {
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+    expect(wrapper.find(hook('ask-panel')).exists()).toBe(false)
+    expect(wrapper.find(hook('trace-panel')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('opens the Ask drawer and the trace, and links a step with the elements it read', async () => {
+    enableAsk()
+    vi.mocked(runReasoning).mockResolvedValue(TRACE)
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+    expect(wrapper.find(hook('ask-panel')).exists()).toBe(true)
+    expect(wrapper.find(hook('trace-panel')).exists()).toBe(true)
+
+    await wrapper.get(hook('ask-composer-input')).setValue('What is it about?')
+    await wrapper.get(hook('ask-run-btn')).trigger('click')
+    await flushPromises()
+    expect(runReasoning).toHaveBeenCalledWith('doc-1', 'What is it about?', undefined)
+
+    // The first step is selected with the run: what it read is pointed out.
+    expect(wrapper.get(block('#/texts/1')).classes()).toContain('block--highlight')
+    expect(wrapper.get(block('#/texts/2')).classes()).not.toContain('block--highlight')
+
+    // In Side by side, a step on the second page turns to it.
+    await showView(wrapper, 'twin')
+    expect(wrapper.get(hook('analysis-editor-page')).attributes('data-page')).toBe('1')
+    await wrapper.findAll(hook('trace-row'))[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.get(hook('analysis-editor-page')).attributes('data-page')).toBe('2')
+    expect(wrapper.get(block('#/texts/2')).classes()).toContain('block--highlight')
+    expect(wrapper.get(block('2:1')).classes()).toContain('block--highlight')
+
+    // And back: picking an element finds the step that read it.
+    const reasoning = useReasoningStore(pinia)
+    await wrapper.get(hook('page-prev')).trigger('click')
+    await wrapper.get(block('#/texts/1')).trigger('click')
+    expect(reasoning.selectedStepId).toBe('s1')
+
+    // Closing the drawer hides the trace and its marks.
+    await wrapper.setProps({ askOpen: false })
+    await flushPromises()
+    expect(wrapper.find(hook('trace-panel')).exists()).toBe(false)
+    expect(wrapper.find('.block--highlight').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('closes the Ask drawer from its own button', async () => {
+    enableAsk()
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+    await wrapper.get(hook('ask-close')).trigger('click')
+    expect(wrapper.emitted('update:askOpen')).toEqual([[false]])
+    wrapper.unmount()
+  })
+
+  it('has no detectable Axe violations with a block selected, in each view and with Ask open', async () => {
+    enableAsk()
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+
+    await wrapper.get(block('#/texts/1')).trigger('click')
+    expect(await axeViolations(wrapper.element)).toEqual([])
+
+    await showView(wrapper, 'twin')
+    expect(await axeViolations(wrapper.element)).toEqual([])
+
+    await showView(wrapper, 'overview')
+    expect(await axeViolations(wrapper.element)).toEqual([])
+    wrapper.unmount()
+  })
+})

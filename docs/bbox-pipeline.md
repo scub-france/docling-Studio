@@ -83,7 +83,7 @@ Example: a 612 × 792 pt page shown at 700 × 906 px gives `sx ≈ sy ≈ 1.144`
 
 ## Step 3: draw (frontend)
 
-The result page and the document page draw with `frontend/src/features/document/ui/BboxCanvas.vue`. `PagePreviewWithOverlay.vue` places one canvas over each page image. On each draw, `BboxCanvas`:
+The document page draws with `frontend/src/features/document/ui/BboxCanvas.vue`. `PagePreviewWithOverlay.vue` places one canvas over each page image. On each draw, `BboxCanvas`:
 
 - sizes the canvas to the image's size on screen, in CSS pixels. It does not use `devicePixelRatio`, so lines can look slightly soft on high-density screens;
 - computes the scale, then draws one rectangle per visible element;
@@ -91,7 +91,7 @@ The result page and the document page draw with `frontend/src/features/document/
 
 It redraws when the image is resized, and when the page, the elements, the hidden layers, the selection or the labels setting change. Hover and click use `isPointInRect()` to find the element under the pointer.
 
-The analysis editor draws no canvas. `frontend/src/features/analysis-editor/ui/EditorPageView.vue` sizes the page from its width and height in points at the chosen zoom (100% is 96/72 px per point, see `computePageBox()` in `editorView.ts`), then places one button per element box with the same conversion (`toPixelRect()`), grown by 3 px on each side so the frame does not cross the glyphs. Clicking a button selects its element.
+The analysis page draws no canvas, in its read view as in the editor: both show the same scene. `frontend/src/features/analysis-editor/scene/ScenePage.vue` sizes the page from its width and height in points at the chosen zoom (100% is 96/72 px per point, see `computePageBox()` and `layoutPages()` in `editorView.ts`), then places one button per element box with the same conversion (`toPixelRect()`), grown by 3 px on each side so the frame does not cross the glyphs. Clicking a button selects its element.
 
 The older Studio page (`/studio`, behind `STUDIO_MODE_ENABLED`) draws with `frontend/src/features/analysis/ui/BboxOverlay.vue` instead, which scales its canvas by `devicePixelRatio`.
 

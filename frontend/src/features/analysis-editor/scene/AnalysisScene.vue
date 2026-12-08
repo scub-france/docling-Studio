@@ -164,6 +164,8 @@ const emit = defineEmits<{
   clear: []
   /** New text typed for an element in Side by side. */
   'edit-text': [id: string, text: string]
+  /** "View table" on a table row of Side by side (read mode). */
+  'view-table': [id: string]
 }>()
 
 defineSlots<{ bar?: (props: SceneBarProps) => unknown }>()
@@ -255,6 +257,9 @@ provideSceneContext({
   },
   editText(id, text) {
     emit('edit-text', id, text)
+  },
+  viewTable(id) {
+    emit('view-table', id)
   },
   rasterError(source) {
     if (source === 'pdf') pdfFailed.value = true
@@ -581,6 +586,18 @@ defineExpose({
     } else if (index !== null) {
       overview.value?.revealPage(props.pages[index].page_number, smooth)
     }
+  },
+  /** Bring a page into view, by its number: the top of it in Page, the page itself in Side by side. */
+  showPage(pageNumber: number): void {
+    const index = props.pages.findIndex((page) => page.page_number === pageNumber)
+    if (index < 0) return
+    if (view.value === 'overview') {
+      overview.value?.revealPage(pageNumber, !prefersReducedMotion())
+      return
+    }
+    currentPage.value = index
+    const slot = slots.value[index]
+    if (view.value === 'page' && slot) scrollColumnTo(slot.top - STAGE_PAD_TOP, false)
   },
 })
 </script>

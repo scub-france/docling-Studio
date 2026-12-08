@@ -2,6 +2,7 @@
   <svg class="thread" :class="{ 'thread--map': map }" aria-hidden="true">
     <path v-if="thread.halo" class="thread-halo" :d="thread.halo" />
     <path v-if="thread.stubs" class="thread-stub" :d="thread.stubs" />
+    <path v-if="thread.jumps" class="thread-jump" :d="thread.jumps" />
     <path v-if="thread.forward" class="thread-forward" :d="thread.forward" />
     <path v-for="leader in leaders" :key="leader" class="thread-leader" :d="leader" />
     <path v-if="thread.backward" class="thread-back" :d="thread.backward" />
@@ -57,6 +58,9 @@ import { leaderPath, type Station, type Thread } from './threadGeometry'
 
 const props = defineProps<{ thread: Thread; map: boolean }>()
 
+/** Size of a crowded station once it opens: that of a plain one. */
+const OPEN_DIAMETER = 20
+
 const { t } = useI18n()
 const { typeLabel } = useElementLabels()
 const { ranks, selected, hoveredId, interactive, glintKey, elementById, pick, hover } =
@@ -76,15 +80,20 @@ function stationClasses(station: Station): Record<string, boolean> {
     'station--on': on,
     'station--back': station.back && !on,
     'station--hot': hoveredId.value === station.id && !on,
+    // A crowded station is a dot until it is hovered or selected.
+    'station--compact': station.compact && !on && hoveredId.value !== station.id,
   }
 }
 
 function stationStyle(station: Station): Record<string, string> {
+  // A crowded station opens to the full size when hovered or selected.
+  const open = station.compact && !props.map && !stationClasses(station)['station--compact']
+  const diameter = open ? OPEN_DIAMETER : station.r * 2
   return {
     left: `${station.x}px`,
     top: `${station.y}px`,
-    minWidth: `${station.r * 2}px`,
-    height: `${station.r * 2}px`,
+    minWidth: `${diameter}px`,
+    height: `${diameter}px`,
   }
 }
 
@@ -130,6 +139,13 @@ function slug(station: Station): string {
 .thread-forward {
   stroke: var(--chunk-highlight);
   stroke-width: 2.5;
+}
+/* A step across the page: light, so it does not cut through the text. */
+.thread-jump {
+  stroke: var(--chunk-highlight);
+  stroke-width: 1.5;
+  stroke-dasharray: 0.1 5;
+  opacity: 0.75;
 }
 .thread-leader {
   stroke: var(--chunk-highlight);
@@ -227,6 +243,16 @@ function slug(station: Station): string {
     0 0 0 3px var(--highlight-ring),
     0 1px 2px rgba(24, 24, 27, 0.18);
   color: var(--on-bright);
+}
+/* Crowded: a dot with no number, lifted above its neighbours once it opens. */
+.station--compact {
+  padding: 0;
+  box-shadow: none;
+  font-size: 0;
+}
+.station--hot,
+.station--on {
+  z-index: 3;
 }
 /* On a thumbnail: dots, no numbers, nothing to click. */
 .station--dot {

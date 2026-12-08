@@ -28,7 +28,6 @@ flowchart LR
 | **Home** | Drop a PDF to import it. Shows counters and your 5 latest documents. |
 | **Docs** | Your PDFs: import, open, analyze several at once, download, delete. |
 | **Analyses** | Every analysis: open the result, delete. |
-| **Runs** | Nothing yet. The page says "Coming soon". |
 | **Settings** | Foldable sections: theme and language, the setup for **Ask** when Ask is shown (`ASK_MODE=visible`), and the [MCP server](mcp-server.md#configure-from-studio). |
 
 ## Import a PDF
@@ -61,25 +60,29 @@ Their status updates by itself until they end, with the percentage of long PDFs.
 
 The result opens by itself at the end of **New analysis**. To open it later, go to **Analyses** and click **Open visualization** on the row. The status must be `COMPLETED`.
 
-The result page has three panels:
+The header shows the state of the analysis, how many blocks and pages it found, and the file name. Its buttons open the document, download the result, and start **Edit analysis**.
 
-- **Structure** (left): the document tree. Type in **Filter elements…** to narrow it, or use the button next to the title to expand or collapse everything.
-- **Preview** (center): the pages, with a colored box on each element. For documents with several pages, switch between **Page** and **Scroll** at the top.
-- **Properties** (right): the selected element. Its type, page and box position, then its text, or the table itself (**Open large** shows it bigger).
+The dock at the bottom of the page switches between three views:
 
-The **LAYERS** bar above lists each element type with its count. Click a type to hide or show its boxes, or click **Hide boxes** to hide them all and see the bare page. **Show boxes** brings them back.
+- **Overview**: every page small, each block tinted by type (headings orange, tables violet, text gray), with the headings of each page under it. Click a block or a heading to open **Page** there.
+- **Page** (the default): the pages one under the other. The dock shows the page number, previous and next page, and the zoom.
+- **Side by side**: one page beside what Docling read on it, one row per element in reading order, with the text it extracted. A thread joins each block to its row. A table row shows the start of the table; click **View table** to see the whole table. **Blocks / Markdown** at the top of the column shows the whole document as Markdown instead.
+
+The **Reading line** switch in the dock draws the order in which the document is read: a numbered station beside each block, joined by a line. A step back up the page is drawn in red. The switch is remembered for your next visit.
 
 ### Select an element
 
-Click a box on the page or a row in the tree. The element is selected in the three panels, and the other boxes fade out.
+Click a block on the page, a station of the reading line or a row of **Side by side**. A bar on the block says what it is, its number in the reading order, its page and its size in points. **Edit** in that bar opens the editor with the block already selected. Click the cross, or press Escape, to drop the selection.
 
-Click **Show all**, at the right end of the LAYERS bar, to see every box again.
+A link to a precise element (`/analyses/<id>?ref=<element>&page=<n>`, as the MCP tools give) opens the result on that element, selected, in **Page**.
+
+If the analysis is still running, has failed, or has no pages, the page says so instead.
 
 ## Edit an analysis
 
 On a completed result, click **Edit analysis** to correct extracted text and structure. Click a block on the page and use the bar of actions that appears on it: change its heading level, edit its text in **Side by side**, move it earlier or later in the reading order, or delete it. Shift-click several blocks to merge or delete them together. The dock at the bottom switches between **Overview** (every page small), **Page** and **Side by side** (a page beside what Docling read on it), and shows the **Reading line**, the numbered order in which the document is read. The preview updates as you work; click **Save** to keep the changes or **Discard changes** to abandon the draft. See [Analysis editor](analysis-editor.md#available-actions) for the controls and limits of each action.
 
-Click **Order** in the bar below the page to see matching sequence numbers on page boxes and in the structure tree. The selected element and the next one are highlighted. The numbers follow unsaved moves so you can check the new order before saving.
+The **Reading line** follows unsaved moves, so you can check the new order before saving.
 
 Use **Undo** and **Redo** for pending changes. To change a saved edit, open **History** and choose **Revert** or **Reapply**. Save or discard pending changes first. A revert that would make later edits invalid is rejected without changing the saved result.
 
@@ -92,10 +95,10 @@ See [Analysis editor](analysis-editor.md) for the full workflow, recovery and co
 **Ask** sends a question about the document to a local model (through [Ollama](https://ollama.com)) and shows how the answer was built, step by step. It is hidden and off by default: see [Enable Ask](getting-started.md#enable-ask).
 
 1. Open a result from **Analyses**.
-2. In the right panel, click the **Ask** tab.
+2. Click **Ask** in the header. A panel opens on the right.
 3. Type your question and press Enter, or click **Run**.
 
-The answer shows up in the panel. Under the preview, the **Reasoning** timeline lists the steps the model took. Click a step to see the part of the document it read. Click an element to find the step that used it.
+The answer shows up in the panel. Under the page, the **Reasoning** timeline lists the steps the model took. Click a step: the blocks it read are outlined, and the page scrolls to the first one. Click a block to find the step that used it. Click **Ask** again to close the panel.
 
 How it behaves:
 

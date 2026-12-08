@@ -20,6 +20,7 @@
       />
       <div class="editor-canvas">
         <AnalysisScene
+          ref="scene"
           :document-id="documentId"
           :pages="pages"
           :elements="sceneElements"
@@ -67,7 +68,7 @@
  * drawer beside the scene. The header actions (status, undo, save) live in
  * `AnalysisEditorToolbar`.
  */
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import type { Page } from '../../../shared/types'
 import { useI18n } from '../../../shared/i18n'
@@ -83,12 +84,19 @@ import BlockBar from './BlockBar.vue'
 import EditorBanners from './EditorBanners.vue'
 import HistoryDrawer from './HistoryDrawer.vue'
 
-const props = defineProps<{ documentId: string; analysisId?: string; previewPages?: Page[] }>()
+const props = defineProps<{
+  documentId: string
+  analysisId?: string
+  previewPages?: Page[]
+  /** The `self_ref` of the element to select once the editor has loaded (Edit from the read view). */
+  initialRef?: string
+}>()
 /** The history drawer, shared with the header toolbar's History button. */
 const historyOpen = defineModel<boolean>('historyOpen', { default: false })
 
 const store = useAnalysisEditorStore()
 const { t } = useI18n()
+const scene = ref<InstanceType<typeof AnalysisScene> | null>(null)
 
 const elementsById = computed(() => new Map(store.elements.map((element) => [element.id, element])))
 
@@ -253,11 +261,20 @@ onBeforeUnmount(() => {
 })
 onBeforeRouteLeave(() => confirmLeave())
 
-// Once loaded, the editor starts with nothing selected.
+// Once loaded, the editor starts with nothing selected, or on the element the
+// read view asked for, brought into view once the draft's pages are drawn.
 watch(
   () => store.loading,
-  (loading, wasLoading) => {
-    if (!loading && wasLoading) clearSelection()
+  async (loading, wasLoading) => {
+    if (loading || !wasLoading) return
+    clearSelection()
+    const id = props.initialRef
+      ? store.elements.find((element) => element.selfRef === props.initialRef)?.id
+      : undefined
+    if (!id) return
+    store.selectedElementId = id
+    await nextTick()
+    await scene.value?.reveal(id)
   },
 )
 watch(

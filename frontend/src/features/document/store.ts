@@ -1,8 +1,7 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
-import type { Analysis, Document, Page } from '../../shared/types'
+import { ref } from 'vue'
+import type { Document } from '../../shared/types'
 import { appMaxFileSizeMb } from '../../shared/appConfig'
-import { parseAnalysisPages } from '../../shared/analysisPages'
 import * as api from './api'
 
 export const useDocumentStore = defineStore('document', () => {
@@ -11,13 +10,10 @@ export const useDocumentStore = defineStore('document', () => {
   const loading = ref(false)
   const uploading = ref(false)
   const error = ref<string | null>(null)
-  // The analysis the Parse view shows, set by the page that loaded it.
-  const workspaceActiveAnalysis = ref<Analysis | null>(null)
 
-  // #303 — Citation focus, shared across the Parse-view surfaces. The
-  // reasoning feature writes it (clicking a trace step); the PDF preview,
-  // the structure tree and the properties panel read it. `focusTick` bumps
-  // on every `focusElement` call — including re-clicking the same ref — so
+  // #303 — Citation focus. The reasoning feature writes it (clicking a trace
+  // step); the analysis read view brings the focused element into view.
+  // `focusTick` bumps on every `focusElement` call — including re-clicking the same ref — so
   // same-value watchers re-fire and "re-click to re-scroll" works (the v1
   // trap was watching `focusedRef` alone, which no-ops on an unchanged value).
   const focusedRef = ref<string | null>(null)
@@ -27,9 +23,6 @@ export const useDocumentStore = defineStore('document', () => {
     focusedRef.value = ref_
     focusTick.value += 1
   }
-
-  /** Pages parsed lazily from the active analysis's `pagesJson`. */
-  const workspacePages = computed<Page[]>(() => parseAnalysisPages(workspaceActiveAnalysis.value))
 
   function clearError(): void {
     error.value = null
@@ -91,10 +84,6 @@ export const useDocumentStore = defineStore('document', () => {
     loading,
     uploading,
     error,
-    workspacePages,
-    setWorkspaceAnalysis(analysis: Analysis | null): void {
-      workspaceActiveAnalysis.value = analysis
-    },
     focusedRef,
     focusTick,
     focusElement,

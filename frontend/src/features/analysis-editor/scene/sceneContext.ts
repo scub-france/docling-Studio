@@ -38,6 +38,8 @@ export interface SceneContext {
   pick: (id: string, additive: boolean, from: 'page' | 'overview') => void
   hover: (id: string | null) => void
   editText: (id: string, text: string) => void
+  /** Open a table element at full size (read mode). */
+  viewTable: (id: string) => void
   rasterError: (source: 'pdf' | 'image') => void
 }
 

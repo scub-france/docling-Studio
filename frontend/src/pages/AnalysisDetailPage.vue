@@ -48,6 +48,33 @@
             </button>
           </AnalysisEditorToolbar>
           <template v-else>
+            <button
+              v-if="askAvailable"
+              class="ui-btn"
+              :class="{ 'detail-ask--open': askOpen }"
+              type="button"
+              data-e2e="ask-tab"
+              :aria-expanded="askOpen"
+              @click="askOpen = !askOpen"
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
+              </svg>
+              {{ t('ask.tab') }}
+              <span v-if="reasoning.turns.length" class="detail-ask-count">{{
+                reasoning.turns.length
+              }}</span>
+            </button>
             <RouterLink
               :to="{ name: ROUTES.DOC_WORKSPACE, params: { id: analysis.documentId } }"
               class="ui-btn"
@@ -66,7 +93,7 @@
               type="button"
               data-e2e="analysis-edit-toggle"
               :disabled="!analysis.hasDocumentJson"
-              @click="editMode = true"
+              @click="openEditor()"
             >
               {{ t('workspace.editAnalysis') }}
             </button>
@@ -79,13 +106,17 @@
         :document-id="analysis.documentId"
         :analysis-id="analysis.id"
         :preview-pages="previewPages"
+        :initial-ref="editRef"
       />
-      <DocParseTab
+      <AnalysisViewer
         v-else
-        :doc-id="analysis.documentId"
+        v-model:ask-open="askOpen"
         :analysis="analysis"
         :focus-ref="focusRef"
         :page="page"
+        :loading="contentLoading"
+        :can-edit="editorEnabled && analysis.hasDocumentJson"
+        @edit="openEditor"
       />
     </template>
   </section>
@@ -99,15 +130,16 @@ import { fetchDocumentPages } from '../features/document'
 import type { Analysis, AnalysisStatus, AnalysisSummary, Page } from '../shared/types'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
-import DocParseTab from './DocParseTab.vue'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
 import {
   AnalysisEditor,
   AnalysisEditorToolbar,
+  AnalysisViewer,
   parseAnalysisPages,
   useAnalysisEditorStore,
 } from '../features/analysis-editor'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
+import { useReasoningStore } from '../features/reasoning'
 
 // One chip tone per lifecycle state, as in the analysis library.
 const STATUS_CHIP: Readonly<Record<AnalysisStatus, string>> = {
@@ -121,14 +153,23 @@ const props = defineProps<{ id: string; focusRef?: string; page?: number }>()
 const { t } = useI18n()
 const analysis = ref<Analysis | null>(null)
 const loading = ref(true)
+/** Only the frame (page sizes) is on screen: the content is still downloading. */
+const contentLoading = ref(true)
 const error = ref(false)
 const editMode = ref(false)
+/** The element the editor opens on, when Edit came from the read view's info bar. */
+const editRef = ref<string | undefined>()
 const editorStore = useAnalysisEditorStore()
+const reasoning = useReasoningStore()
 const featureFlags = useFeatureFlagStore()
 const editorEnabled = computed(() => featureFlags.isEnabled('analysisEditor'))
 const editing = computed(() => editMode.value && editorEnabled.value)
+/** Ask is offered on the read view only, as the old Ask tab was. */
+const askAvailable = computed(() => featureFlags.isEnabled('reasoning'))
 /** The editor's history drawer; the toolbar's History button toggles it. */
 const historyOpen = ref(false)
+/** The read view's Ask drawer; the header's Ask button toggles it. */
+const askOpen = ref(false)
 const previewPages = computed<Page[]>(() => parseAnalysisPages(analysis.value))
 const pageCount = computed(() => {
   const n = previewPages.value.length
@@ -139,9 +180,16 @@ const blockCount = computed(() => {
   return n === 1 ? t('analysisEditor.blocksOne') : t('analysisEditor.blocksMany', { n })
 })
 
+function openEditor(selfRef?: string): void {
+  editRef.value = selfRef
+  askOpen.value = false
+  editMode.value = true
+}
+
 function closeEditor(): void {
   if (editorStore.hasUnsavedChanges && !window.confirm(t('analysisEditor.leaveConfirm'))) return
   editMode.value = false
+  editRef.value = undefined
   historyOpen.value = false
 }
 
@@ -192,6 +240,7 @@ onMounted(async () => {
   analysis.value = await loadFullAnalysis(props.id)
   error.value = analysis.value === null
   loading.value = false
+  contentLoading.value = false
 })
 
 watch(editorEnabled, (enabled) => {
@@ -222,9 +271,21 @@ watch(editorEnabled, (enabled) => {
   gap: 6px;
   margin-left: auto;
 }
-.analysis-detail :deep(.parse-tab) {
-  min-height: 0;
-  flex: 1;
+.detail-ask--open {
+  border-color: var(--border-light);
+  background: var(--bg-elevated);
+}
+.detail-ask-count {
+  min-width: 18px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-muted);
+  color: var(--accent-text);
+  font:
+    600 10px/16px var(--font-mono),
+    monospace;
+  text-align: center;
 }
 .state {
   padding: 56px 24px;
