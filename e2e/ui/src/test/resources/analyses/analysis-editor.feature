@@ -3,8 +3,10 @@ Feature: UI - Edit and persist Docling analysis changes
 
   # Needs ANALYSIS_EDITOR_ENABLED (on by default, docker-compose.yml) and the
   # editor-*.pdf fixtures from e2e/generate-test-data.py. Tree rows are
-  # addressed by the slug of their text (EditableStructureNode.vue), so
+  # addressed by the slug of their text (StructureRow.vue), so
   # "Editor alpha paragraph marker." is ...-editor-alpha-paragraph-marker.
+  # The structure tree is a drawer: it opens with the structure toggle. A
+  # selected element gets a block bar; its text field opens with Edit text.
   # Assertions avoid translated labels: the UI may be in French or English.
 
   Background:
@@ -22,8 +24,12 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=analysis-editor-structure-toggle]')
+    * click('[data-e2e=analysis-editor-structure-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]')
     * click('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]')
+    * waitFor('[data-e2e=analysis-editor-edit-text]')
+    * click('[data-e2e=analysis-editor-edit-text]')
     * waitFor('[data-e2e=analysis-editor-text]')
 
     # Edit and save.
@@ -38,8 +44,12 @@ Feature: UI - Edit and persist Docling analysis changes
     * refresh()
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=analysis-editor-structure-toggle]')
+    * click('[data-e2e=analysis-editor-structure-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-editor-alpha-critical-marker]')
     * click('[data-e2e=analysis-editor-tree-item-editor-alpha-critical-marker]')
+    * waitFor('[data-e2e=analysis-editor-edit-text]')
+    * click('[data-e2e=analysis-editor-edit-text]')
     * waitFor('[data-e2e=analysis-editor-text]')
     * match value('[data-e2e=analysis-editor-text]') == replacement
     * match optional('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]').present == false
@@ -66,8 +76,12 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=analysis-editor-structure-toggle]')
+    * click('[data-e2e=analysis-editor-structure-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]')
     * click('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]')
+    * waitFor('[data-e2e=analysis-editor-edit-text]')
+    * click('[data-e2e=analysis-editor-edit-text]')
     * waitFor('[data-e2e=analysis-editor-text]')
     * clear('[data-e2e=analysis-editor-text]')
     * input('[data-e2e=analysis-editor-text]', replacement)
@@ -86,8 +100,12 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=analysis-editor-structure-toggle]')
+    * click('[data-e2e=analysis-editor-structure-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-editor-alpha-revised-marker]')
     * click('[data-e2e=analysis-editor-tree-item-editor-alpha-revised-marker]')
+    * waitFor('[data-e2e=analysis-editor-edit-text]')
+    * click('[data-e2e=analysis-editor-edit-text]')
     * waitFor('[data-e2e=analysis-editor-text]')
     * match value('[data-e2e=analysis-editor-text]') == replacement
     # The history lists the saved command; its label is translated, so look
@@ -97,7 +115,13 @@ Feature: UI - Edit and persist Docling analysis changes
     * waitFor('[data-e2e=analysis-editor-history-toggle-1]')
 
     # Merge two paragraphs of the same type (#395: merge is only enabled for
-    # same-type text) and verify the durable result after reload.
+    # same-type text) and verify the durable result after reload. The history
+    # drawer gives way to the structure drawer; its select mode puts a
+    # checkbox on each row, and a checkbox adds to the current selection.
+    * click('[data-e2e=analysis-editor-structure-toggle]')
+    * waitFor('[data-e2e=analysis-editor-clear-selection]')
+    * click('[data-e2e=analysis-editor-clear-selection]')
+    * click('[data-e2e=analysis-editor-select-mode]')
     * click('[data-e2e=analysis-editor-item-editor-alpha-revised-marker] [data-e2e=analysis-editor-merge-select]')
     * click('[data-e2e=analysis-editor-item-editor-bravo-paragraph-marker] [data-e2e=analysis-editor-merge-select]')
     * match text('[data-e2e=analysis-editor-selection-count]') contains '2'
@@ -116,7 +140,11 @@ Feature: UI - Edit and persist Docling analysis changes
     * match text('[data-e2e=analysis-editor-markdown]') contains 'Editor alpha revised marker. Editor bravo paragraph marker.'
 
     # Discard is local: the saved Charlie text remains unchanged.
+    * click('[data-e2e=analysis-editor-structure-toggle]')
+    * waitFor('[data-e2e=analysis-editor-tree-item-editor-charlie-paragraph-marker]')
     * click('[data-e2e=analysis-editor-tree-item-editor-charlie-paragraph-marker]')
+    * waitFor('[data-e2e=analysis-editor-edit-text]')
+    * click('[data-e2e=analysis-editor-edit-text]')
     * waitFor('[data-e2e=analysis-editor-text]')
     * clear('[data-e2e=analysis-editor-text]')
     * input('[data-e2e=analysis-editor-text]', 'Editor text should be discarded.')
@@ -129,6 +157,9 @@ Feature: UI - Edit and persist Docling analysis changes
 
     # Persist a selected-range deletion. The range delete asks no
     # confirmation (store.queueDeleteElements), so no dialog is expected.
+    # Charlie is still selected from the discarded edit: clear it first.
+    * click('[data-e2e=analysis-editor-clear-selection]')
+    * click('[data-e2e=analysis-editor-select-mode]')
     * click('[data-e2e=analysis-editor-item-editor-charlie-paragraph-marker] [data-e2e=analysis-editor-merge-select]')
     * click('[data-e2e=analysis-editor-item-editor-delta-paragraph-marker] [data-e2e=analysis-editor-merge-select]')
     * match text('[data-e2e=analysis-editor-selection-count]') contains '2'
@@ -157,6 +188,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=analysis-editor-structure-toggle]')
+    * click('[data-e2e=analysis-editor-structure-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-structure-one-alpha-paragraph-marker]')
     * click('[data-e2e=analysis-editor-tree-item-structure-one-alpha-paragraph-marker]')
     * waitFor('[data-e2e=analysis-editor-choose-move]')
@@ -193,8 +226,12 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=analysis-editor-structure-toggle]')
+    * click('[data-e2e=analysis-editor-structure-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]')
     * click('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]')
+    * waitFor('[data-e2e=analysis-editor-edit-text]')
+    * click('[data-e2e=analysis-editor-edit-text]')
     * waitFor('[data-e2e=analysis-editor-text]')
     * clear('[data-e2e=analysis-editor-text]')
     * input('[data-e2e=analysis-editor-text]', replacement)
@@ -216,8 +253,12 @@ Feature: UI - Edit and persist Docling analysis changes
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=analysis-editor-structure-toggle]')
+    * click('[data-e2e=analysis-editor-structure-toggle]')
     * waitFor('[data-e2e=analysis-editor-tree-item-editor-alpha-recovered-marker]')
     * click('[data-e2e=analysis-editor-tree-item-editor-alpha-recovered-marker]')
+    * waitFor('[data-e2e=analysis-editor-edit-text]')
+    * click('[data-e2e=analysis-editor-edit-text]')
     * waitFor('[data-e2e=analysis-editor-text]')
     * match value('[data-e2e=analysis-editor-text]') == replacement
 
@@ -225,6 +266,8 @@ Feature: UI - Edit and persist Docling analysis changes
     # The now-stale draft must not be offered or applied after refresh
     # (the stored draft's expectedAppliedThroughSequence no longer matches).
     * click('[data-e2e=analysis-editor-tree-item-editor-charlie-paragraph-marker]')
+    * waitFor('[data-e2e=analysis-editor-edit-text]')
+    * click('[data-e2e=analysis-editor-edit-text]')
     * waitFor('[data-e2e=analysis-editor-text]')
     * clear('[data-e2e=analysis-editor-text]')
     * input('[data-e2e=analysis-editor-text]', 'Editor stale draft must be rejected.')

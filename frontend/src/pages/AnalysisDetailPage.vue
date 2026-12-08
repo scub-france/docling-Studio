@@ -3,51 +3,73 @@
     <div v-if="loading" class="state">{{ t('analyses.loading') }}</div>
     <div v-else-if="error || !analysis" class="state state--error">{{ t('analyses.failed') }}</div>
     <template v-else>
-      <header class="detail-header">
-        <RouterLink :to="{ name: ROUTES.ANALYSIS_LIBRARY }" class="back-link">
+      <header class="detail-header" :class="{ 'detail-header--editing': editing }">
+        <RouterLink v-if="!editing" :to="{ name: ROUTES.ANALYSIS_LIBRARY }" class="back-link">
           ← {{ t('analyses.title') }}
         </RouterLink>
-        <div>
-          <p class="eyebrow">{{ analysis.status }}</p>
+        <div class="detail-title">
+          <p class="eyebrow-line">
+            <span class="eyebrow">{{
+              editing ? t('analysisEditor.editing') : analysis.status
+            }}</span>
+            <span v-if="editing" class="meta"
+              >{{ analysis.id }} · {{ formatDate(analysis.createdAt) }}</span
+            >
+          </p>
           <h1>{{ analysis.documentFilename || analysis.documentId }}</h1>
-          <p class="meta">{{ analysis.id }} · {{ formatDate(analysis.createdAt) }}</p>
+          <p v-if="!editing" class="meta">
+            {{ analysis.id }} · {{ formatDate(analysis.createdAt) }}
+          </p>
         </div>
         <div class="detail-actions">
-          <RouterLink
-            :to="{ name: ROUTES.DOC_WORKSPACE, params: { id: analysis.documentId } }"
-            class="open-document-link"
-            data-e2e="analysis-open-document"
+          <AnalysisEditorToolbar
+            v-if="editing"
+            :history-open="editorPanel === 'history'"
+            @toggle-history="editorPanel = editorPanel === 'history' ? null : 'history'"
           >
-            {{ t('analyses.openDocument') }}
-          </RouterLink>
-          <button
-            class="analysis-editor-toggle"
-            v-if="!editMode && editorEnabled"
-            type="button"
-            data-e2e="analysis-edit-toggle"
-            :disabled="!analysis.hasDocumentJson"
-            @click="editMode = true"
-          >
-            {{ t('workspace.editAnalysis') }}
-          </button>
-          <button
-            class="analysis-editor-toggle"
-            v-else-if="editMode && editorEnabled"
-            type="button"
-            data-e2e="analysis-inspect-toggle"
-            @click="closeEditor"
-          >
-            {{ t('workspace.inspectAnalysis') }}
-          </button>
-          <DownloadDropdown
-            :doc-id="analysis.documentId"
-            :analysis-id="analysis.id"
-            :edited="editMode && editorEnabled"
-          />
+            <DownloadDropdown
+              :doc-id="analysis.documentId"
+              :analysis-id="analysis.id"
+              :edited="true"
+            />
+            <button
+              class="analysis-editor-toggle"
+              type="button"
+              data-e2e="analysis-inspect-toggle"
+              @click="closeEditor"
+            >
+              {{ t('workspace.inspectAnalysis') }}
+            </button>
+          </AnalysisEditorToolbar>
+          <template v-else>
+            <RouterLink
+              :to="{ name: ROUTES.DOC_WORKSPACE, params: { id: analysis.documentId } }"
+              class="open-document-link"
+              data-e2e="analysis-open-document"
+            >
+              {{ t('analyses.openDocument') }}
+            </RouterLink>
+            <button
+              v-if="editorEnabled"
+              class="analysis-editor-toggle"
+              type="button"
+              data-e2e="analysis-edit-toggle"
+              :disabled="!analysis.hasDocumentJson"
+              @click="editMode = true"
+            >
+              {{ t('workspace.editAnalysis') }}
+            </button>
+            <DownloadDropdown
+              :doc-id="analysis.documentId"
+              :analysis-id="analysis.id"
+              :edited="false"
+            />
+          </template>
         </div>
       </header>
       <AnalysisEditor
-        v-if="editMode && editorEnabled"
+        v-if="editing"
+        v-model:panel="editorPanel"
         :document-id="analysis.documentId"
         :analysis-id="analysis.id"
         :preview-pages="previewPages"
@@ -75,6 +97,7 @@ import DocParseTab from './DocParseTab.vue'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
 import {
   AnalysisEditor,
+  AnalysisEditorToolbar,
   parseAnalysisPages,
   useAnalysisEditorStore,
 } from '../features/analysis-editor'
@@ -89,11 +112,15 @@ const editMode = ref(false)
 const editorStore = useAnalysisEditorStore()
 const featureFlags = useFeatureFlagStore()
 const editorEnabled = computed(() => featureFlags.isEnabled('analysisEditor'))
+const editing = computed(() => editMode.value && editorEnabled.value)
+/** The editor drawer open over the page; the toolbar's History button toggles it. */
+const editorPanel = ref<'structure' | 'history' | null>(null)
 const previewPages = computed<Page[]>(() => parseAnalysisPages(analysis.value))
 
 function closeEditor(): void {
   if (editorStore.hasUnsavedChanges && !window.confirm(t('analysisEditor.leaveConfirm'))) return
   editMode.value = false
+  editorPanel.value = null
 }
 
 function formatDate(value: string): string {
@@ -171,6 +198,34 @@ watch(editorEnabled, (enabled) => {
   padding: 18px 24px 14px;
   border-bottom: 1px solid var(--border);
 }
+.detail-header--editing {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 16px;
+}
+.detail-title {
+  min-width: 0;
+  flex: 1 1 280px;
+}
+.eyebrow-line {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 10px;
+}
+.eyebrow-line .meta {
+  margin-top: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail-header--editing h1 {
+  overflow: hidden;
+  font-size: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .back-link {
   display: inline-block;
   margin-bottom: 14px;
@@ -236,6 +291,13 @@ h1 {
 .analysis-editor-toggle:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+/* In the editor, the page's own actions match the toolbar buttons around them. */
+.detail-header--editing .analysis-editor-toggle,
+.detail-header--editing :deep(.download-btn) {
+  height: 28px;
+  box-sizing: border-box;
+  font-weight: 500;
 }
 .analysis-detail :deep(.parse-tab) {
   min-height: 0;
