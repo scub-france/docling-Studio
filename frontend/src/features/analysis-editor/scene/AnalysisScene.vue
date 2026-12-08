@@ -685,9 +685,10 @@ defineExpose({
     transform: scale(0.985);
   }
 }
-/* On a narrow stage the note would run under the dock. The stage, not the
- * window: a drawer open beside the scene narrows it just the same. */
-@container scene (max-width: 900px) {
+/* The note needs room beside the centred dock: below this width it would
+ * touch it, then run under it. The stage, not the window: a drawer open
+ * beside the scene narrows it just the same. */
+@container scene (max-width: 1280px) {
   .scene-foot {
     display: none;
   }
