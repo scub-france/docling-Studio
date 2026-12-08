@@ -307,7 +307,8 @@ describe('AnalysisViewer', () => {
     const wrapper = mountViewer({ askOpen: true })
     await flushPromises()
     expect(wrapper.find(hook('ask-panel')).exists()).toBe(true)
-    expect(wrapper.find(hook('trace-panel')).exists()).toBe(true)
+    // No question asked yet: the trace strip leaves the stage its full height.
+    expect(wrapper.find(hook('trace-panel')).exists()).toBe(false)
 
     await wrapper.get(hook('ask-composer-input')).setValue('What is it about?')
     await wrapper.get(hook('ask-run-btn')).trigger('click')

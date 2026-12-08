@@ -609,6 +609,8 @@ defineExpose({
   min-height: 0;
   flex: 1;
   overflow: hidden;
+  /* Lets the scene adapt to its own width, whatever opens beside it. */
+  container: scene / inline-size;
 }
 .page-scroller {
   position: absolute;
@@ -683,8 +685,9 @@ defineExpose({
     transform: scale(0.985);
   }
 }
-/* On a narrow stage the note would run under the dock. */
-@media (max-width: 1100px) {
+/* On a narrow stage the note would run under the dock. The stage, not the
+ * window: a drawer open beside the scene narrows it just the same. */
+@container scene (max-width: 900px) {
   .scene-foot {
     display: none;
   }

@@ -41,7 +41,7 @@
         </AnalysisScene>
         <Transition name="trace">
           <TraceTimeline
-            v-if="askShown"
+            v-if="traceShown"
             class="viewer-trace"
             :trace="reasoning.activeTrace"
             :running="reasoning.running"
@@ -142,6 +142,13 @@ const state = computed<{ title: string; detail?: string } | null>(() => {
 // Same gate as the old Ask tab: the backend runs reasoning and ASK_MODE shows it.
 const reasoningAvailable = computed(() => featureFlags.isEnabled('reasoning'))
 const askShown = computed(() => askOpen.value && reasoningAvailable.value)
+/**
+ * The trace strip takes a third of the stage: it only shows once a question
+ * has been asked. Before that, the drawer's own empty state says what to do.
+ */
+const traceShown = computed(
+  () => askShown.value && (reasoning.running || reasoning.activeTrace !== null),
+)
 
 /** The elements the selected step read: pointed out while the trace shows. */
 const NONE: ReadonlySet<string> = new Set()
