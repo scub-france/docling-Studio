@@ -3,7 +3,7 @@
     <input ref="fileInput" type="file" accept=".json,application/json" hidden @change="onImport" />
     <button
       type="button"
-      class="document-actions-trigger"
+      class="document-actions-trigger ui-btn ui-btn--icon"
       :title="t('documentActions.title')"
       :aria-label="t('documentActions.title')"
       :aria-expanded="open"
@@ -12,14 +12,14 @@
       @click="open = !open"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="5" cy="12" r="1.5" />
-        <circle cx="12" cy="12" r="1.5" />
-        <circle cx="19" cy="12" r="1.5" />
+        <circle cx="5" cy="12" r="1.6" />
+        <circle cx="12" cy="12" r="1.6" />
+        <circle cx="19" cy="12" r="1.6" />
       </svg>
     </button>
     <div
       v-if="open"
-      class="document-actions-menu"
+      class="document-actions-menu ui-pop"
       role="menu"
       :aria-label="t('documentActions.title')"
     >
@@ -103,63 +103,81 @@ onUnmounted(() => document.removeEventListener('click', onClickOutside))
 .document-actions {
   position: relative;
 }
-.document-actions-trigger {
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.document-actions-trigger:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+.document-actions-trigger[aria-expanded='true'] {
+  background: var(--bg-elevated);
 }
 .document-actions-trigger svg {
-  width: 18px;
+  width: 16px;
+  height: 16px;
   fill: currentColor;
 }
 .document-actions-menu {
   position: absolute;
   z-index: 20;
-  top: calc(100% + 4px);
+  top: calc(100% + 6px);
   right: 0;
-  min-width: 172px;
-  padding: 4px;
+  min-width: 196px;
+  padding: 5px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
   box-shadow: var(--shadow-lg);
 }
 .document-actions-menu button {
-  display: block;
+  display: flex;
+  align-items: center;
   width: 100%;
-  padding: 7px 9px;
+  height: 32px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text);
-  cursor: pointer;
-  font-size: 12px;
+  font: inherit;
+  font-size: 13px;
   text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
 }
 .document-actions-menu button:hover:not(:disabled) {
-  background: var(--bg-hover);
+  background: var(--bg-elevated);
+}
+.document-actions-menu button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .document-actions-menu button:disabled {
   cursor: wait;
-  opacity: 0.6;
+  opacity: 0.5;
 }
+/* Destructive, so it sits last, after a hairline. */
 .document-actions-menu .document-actions-delete {
+  position: relative;
+  margin-top: 9px;
   color: var(--error);
+}
+.document-actions-menu .document-actions-delete::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  left: -5px;
+  border-top: 1px solid var(--border);
+}
+.document-actions-menu .document-actions-delete:hover {
+  background: var(--error-muted);
 }
 .document-actions-error {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  width: 220px;
+  width: 240px;
   color: var(--error);
-  font-size: 11px;
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .document-actions-menu button {
+    transition: none;
+  }
 }
 </style>

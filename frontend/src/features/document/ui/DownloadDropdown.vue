@@ -3,7 +3,11 @@
     <button
       ref="buttonRef"
       type="button"
-      :class="['download-btn', buttonClass, { 'download-btn--icon': iconOnly }]"
+      :class="[
+        'download-btn ui-btn',
+        iconOnly ? 'download-btn--icon ui-btn--ghost ui-btn--icon ui-btn--sm' : '',
+        buttonClass,
+      ]"
       :title="t('docs.download')"
       :aria-expanded="open ? 'true' : 'false'"
       aria-haspopup="menu"
@@ -18,12 +22,17 @@
       <svg v-if="iconOnly" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14" />
       </svg>
-      <span v-else>{{ t('docs.download') }}</span>
+      <template v-else>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14" />
+        </svg>
+        <span>{{ t('docs.download') }}</span>
+      </template>
     </button>
     <div
       v-if="open"
       :id="menuId"
-      class="dropdown-menu"
+      class="dropdown-menu ui-pop"
       :class="`dropdown-menu--${direction}`"
       role="menu"
       :aria-label="t('docs.download')"
@@ -219,38 +228,10 @@ onUnmounted(() => {
   display: inline-block;
 }
 
-.download-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  font-size: 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all var(--transition);
-}
-
-.download-btn--icon {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-}
-.download-btn--icon:hover {
-  color: var(--accent);
-  background: transparent;
-}
-.download-btn--icon svg {
-  width: 17px;
-  height: 17px;
+.download-btn svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -258,52 +239,79 @@ onUnmounted(() => {
   stroke-linejoin: round;
 }
 
-.download-btn:hover {
-  color: var(--accent);
-  border-color: var(--accent);
+.download-btn[aria-expanded='true'] {
+  background: var(--bg-elevated);
+}
+
+/* In a table row: a calm ghost icon, like the row's other actions. */
+.download-btn--icon {
+  color: var(--text-muted);
+}
+
+.download-btn--icon:hover:not(:disabled),
+.download-btn--icon[aria-expanded='true'] {
+  color: var(--text);
+}
+
+.download-btn--icon svg {
+  width: 16px;
+  height: 16px;
 }
 
 .dropdown-menu {
   position: absolute;
-  right: 0;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: var(--shadow-lg);
-  min-width: 140px;
   z-index: 50;
+  right: 0;
   display: flex;
+  min-width: 168px;
   flex-direction: column;
-  padding: 4px 0;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
 }
 
 .dropdown-menu--down {
   top: 100%;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 .dropdown-menu--up {
   bottom: 100%;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 .dropdown-item {
+  display: flex;
+  align-items: center;
   width: 100%;
-  padding: 6px 12px;
-  font-size: 12px;
-  text-align: left;
-  color: var(--text);
-  background: transparent;
+  height: 32px;
+  padding: 0 10px;
   border: 0;
-  transition: background var(--transition);
-  display: block;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
   cursor: pointer;
+  transition: background-color 120ms ease;
 }
 
 .dropdown-item:hover,
 .dropdown-item:focus-visible {
-  background: var(--bg-hover);
-  color: var(--accent);
+  background: var(--bg-elevated);
   outline: none;
+}
+
+.dropdown-item:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dropdown-item {
+    transition: none;
+  }
 }
 </style>

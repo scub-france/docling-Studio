@@ -17,25 +17,27 @@
       hidden
       @change="onCombinedSelect"
     />
-    <div v-if="store.uploading" class="upload-state">
-      <div class="spinner" />
-      <span>{{ t('upload.uploading') }}</span>
+    <div v-if="store.uploading" class="upload-state" aria-live="polite">
+      <span class="spinner" aria-hidden="true" />
+      <span class="upload-text">{{ t('upload.uploading') }}</span>
     </div>
     <div v-else class="upload-state">
-      <svg
-        class="upload-icon"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.5"
-      >
-        <path d="M12 16V4m0 0L8 8m4-4l4 4M4 17v2a1 1 0 001 1h14a1 1 0 001-1v-2" />
-      </svg>
-      <span class="upload-text">{{ t('upload.drop') }}</span>
+      <span class="upload-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24" class="upload-icon">
+          <path d="M12 15V4m0 0L8 8m4-4 4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
+        </svg>
+      </span>
+      <!-- A real button so the zone is reachable from the keyboard; its click
+           bubbles to the zone, which opens the picker as a mouse click does. -->
+      <button type="button" class="upload-text">{{ t('upload.drop') }}</button>
       <span class="upload-hint" data-e2e="upload-hint">{{ uploadHint }}</span>
       <span v-if="store.error" class="upload-error" data-e2e="upload-error">{{ store.error }}</span>
     </div>
-    <button class="combined-upload" type="button" @click.stop="combinedInput?.click()">
+    <button
+      class="combined-upload ui-btn ui-btn--ghost ui-btn--sm"
+      type="button"
+      @click.stop="combinedInput?.click()"
+    >
       {{ t('analysisImport.uploadTogether') }}
     </button>
   </div>
@@ -125,16 +127,28 @@ async function onCombinedSelect(event: Event): Promise<void> {
 </script>
 
 <style scoped>
+/* A calm well: dashed hairline on the well surface, accent only while a file
+   is dragged over it. */
 .upload-zone {
-  border: 2px dashed var(--border-light);
-  border-radius: var(--radius);
-  padding: 32px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 28px 20px 18px;
+  border: 1.5px dashed var(--border-light);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
   text-align: center;
   cursor: pointer;
-  transition: all var(--transition);
+  transition:
+    background-color 180ms var(--ease-out),
+    border-color 180ms var(--ease-out);
 }
 
-.upload-zone:hover,
+.upload-zone:hover {
+  border-color: var(--text-faint);
+}
+
 .upload-zone.dragging {
   border-color: var(--accent);
   background: var(--accent-muted);
@@ -142,55 +156,98 @@ async function onCombinedSelect(event: Event): Promise<void> {
 
 .upload-zone.uploading {
   pointer-events: none;
-  opacity: 0.7;
 }
 
 .upload-state {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-height: 92px;
+  justify-content: center;
+}
+
+.upload-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 6px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-secondary);
+  transition:
+    color 180ms var(--ease-out),
+    transform 180ms var(--ease-out);
+}
+
+.upload-zone:hover .upload-badge,
+.upload-zone.dragging .upload-badge {
+  color: var(--accent-text);
+}
+
+.upload-zone.dragging .upload-badge {
+  transform: translateY(-2px);
 }
 
 .upload-icon {
-  width: 36px;
-  height: 36px;
-  color: var(--text-muted);
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .upload-text {
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
   font-size: 14px;
-  color: var(--text-secondary);
   font-weight: 500;
+  cursor: pointer;
+}
+
+.upload-text:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .upload-hint {
-  font-size: 12px;
   color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
 }
 
 .upload-error {
-  font-size: 13px;
   color: var(--error);
+  font-size: 13px;
   font-weight: 500;
 }
 
-.combined-upload {
-  margin-top: 12px;
-  border: none;
-  background: transparent;
-  color: var(--accent);
-  cursor: pointer;
-  font-size: 12px;
-  text-decoration: underline;
-}
-
 .spinner {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border: 2px solid var(--border-light);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upload-zone,
+  .upload-badge {
+    transition: none;
+  }
+  .upload-zone.dragging .upload-badge {
+    transform: none;
+  }
 }
 </style>

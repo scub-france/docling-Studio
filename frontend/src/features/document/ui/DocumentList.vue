@@ -9,27 +9,28 @@
       @click="store.select(doc.id)"
     >
       <div class="doc-info">
-        <DocumentIcon class="doc-icon" />
+        <svg class="doc-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+          <path d="M14 3v5h5" />
+        </svg>
         <div class="doc-meta">
           <span class="doc-name" data-e2e="doc-name">{{ doc.filename }}</span>
           <span class="doc-size"
             >{{ formatSize(doc.fileSize)
-            }}{{ doc.pageCount ? ` — ${doc.pageCount} pages` : '' }}</span
+            }}{{ doc.pageCount ? ` · ${doc.pageCount} pages` : '' }}</span
           >
         </div>
       </div>
       <button
-        class="doc-delete"
+        type="button"
+        class="doc-delete ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
         data-e2e="doc-delete"
-        @click.stop="store.remove(doc.id)"
         title="Delete"
+        aria-label="Delete"
+        @click.stop="store.remove(doc.id)"
       >
-        <svg viewBox="0 0 20 20" fill="currentColor">
-          <path
-            fill-rule="evenodd"
-            d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
-            clip-rule="evenodd"
-          />
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 6l12 12M18 6 6 18" />
         </svg>
       </button>
     </div>
@@ -39,7 +40,6 @@
 <script setup lang="ts">
 import { useDocumentStore } from '../store'
 import { formatSize } from '../../../shared/format'
-import { DocumentIcon } from '@/shared/ui/icons'
 const store = useDocumentStore()
 </script>
 
@@ -47,21 +47,23 @@ const store = useDocumentStore()
 .doc-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .doc-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 6px 0 10px;
+  border-radius: var(--radius);
   cursor: pointer;
-  transition: background var(--transition);
+  transition: background-color var(--transition);
 }
 
 .doc-item:hover {
-  background: var(--bg-hover);
+  background: var(--bg-elevated);
 }
 
 .doc-item.selected {
@@ -78,8 +80,16 @@ const store = useDocumentStore()
 .doc-icon {
   width: 16px;
   height: 16px;
-  color: var(--accent);
-  flex-shrink: 0;
+  flex: none;
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.doc-item.selected .doc-icon {
+  stroke: var(--accent-text);
 }
 
 .doc-meta {
@@ -89,41 +99,47 @@ const store = useDocumentStore()
 }
 
 .doc-name {
+  overflow: hidden;
+  color: var(--text);
   font-size: 13px;
   font-weight: 500;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .doc-size {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-muted);
-  font-family: 'IBM Plex Mono', monospace;
 }
 
+/* Shown on hover or focus only, so a long list stays quiet. */
 .doc-delete {
-  background: none;
-  border: none;
-  padding: 4px;
-  cursor: pointer;
-  color: var(--text-muted);
-  border-radius: 4px;
-  display: flex;
   opacity: 0;
-  transition: all var(--transition);
 }
 
-.doc-item:hover .doc-delete {
+.doc-item:hover .doc-delete,
+.doc-delete:focus-visible {
   opacity: 1;
 }
-.doc-delete:hover {
+
+.doc-delete:hover:not(:disabled) {
+  background: var(--error-muted);
   color: var(--error);
-  background: rgba(239, 68, 68, 0.1);
 }
+
 .doc-delete svg {
   width: 14px;
   height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+@media (hover: none) {
+  .doc-delete {
+    opacity: 1;
+  }
 }
 </style>

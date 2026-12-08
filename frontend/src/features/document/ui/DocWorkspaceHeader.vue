@@ -1,85 +1,50 @@
 <template>
-  <header class="workspace-header" data-e2e="workspace-header">
-    <div class="workspace-header-main">
-      <DocumentIcon class="doc-icon" />
-      <h1 class="workspace-title" :title="doc.filename">{{ doc.filename }}</h1>
-      <div class="workspace-header-actions">
-        <slot name="actions" />
+  <header class="workspace-header ui-page-header" data-e2e="workspace-header">
+    <div class="ui-page-header__main">
+      <div class="ui-eyebrow">
+        <RouterLink :to="{ name: ROUTES.DOCS_LIBRARY }">{{ t('docs.title') }}</RouterLink>
+        <span class="eyebrow-sep" aria-hidden="true">/</span>
+        <span v-if="doc.fileSize">{{ formatSize(doc.fileSize) }}</span>
+        <span v-if="doc.fileSize" class="eyebrow-sep" aria-hidden="true">·</span>
+        <span>{{ formatRelativeTime(doc.lifecycleStateAt ?? doc.createdAt) }}</span>
       </div>
+      <h1 class="ui-title" :title="doc.filename">{{ doc.filename }}</h1>
     </div>
-    <div class="workspace-header-meta">
-      <span v-if="doc.fileSize" class="meta-item">{{ formatSize(doc.fileSize) }}</span>
-      <span class="meta-item">{{ formatRelativeTime(doc.lifecycleStateAt ?? doc.createdAt) }}</span>
+    <div class="workspace-header-actions">
+      <slot name="actions" />
     </div>
   </header>
 </template>
 
 <script setup lang="ts">
+import { RouterLink } from 'vue-router'
 import type { Document } from '../../../shared/types'
 import { formatSize, formatRelativeTime } from '../../../shared/format'
-import { DocumentIcon } from '@/shared/ui/icons'
+import { useI18n } from '../../../shared/i18n'
+import { ROUTES } from '../../../shared/routing/names'
 
 defineProps<{
   doc: Document
 }>()
+
+const { t } = useI18n()
 </script>
 
 <style scoped>
 .workspace-header {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 10;
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border);
-  padding: 12px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
-.workspace-header-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.doc-icon {
-  width: 16px;
-  height: 16px;
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
-.workspace-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-  min-width: 0;
+.eyebrow-sep {
+  color: var(--text-faint);
 }
 
 .workspace-header-actions {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
   margin-left: auto;
-  flex-shrink: 0;
-}
-
-.workspace-header-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.meta-item {
-  font-size: 11px;
-  color: var(--text-muted);
-  font-family: 'IBM Plex Mono', monospace;
 }
 </style>

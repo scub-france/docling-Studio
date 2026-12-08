@@ -1,55 +1,56 @@
 <template>
   <div class="home-page">
-    <div class="home-center">
-      <div class="hero">
-        <img src="/logo.png" alt="Docling Studio" class="hero-logo" />
-        <h1 class="hero-title">{{ t('home.title') }}</h1>
-        <p class="hero-subtitle">{{ t('home.subtitle') }}</p>
+    <header class="ui-page-header">
+      <div class="ui-page-header__main">
+        <div class="ui-eyebrow">{{ t('nav.home') }}</div>
+        <h1 class="ui-title">{{ t('home.title') }}</h1>
       </div>
+      <!-- The counts lead to their lists: real numbers only, no stat tiles. -->
+      <nav v-if="docCount > 0 || analysisCount > 0" class="home-links">
+        <RouterLink to="/documents" class="ui-btn ui-btn--ghost">
+          {{ t('home.documents') }}
+          <span class="home-count">{{ docCount }}</span>
+        </RouterLink>
+        <RouterLink to="/history" class="ui-btn ui-btn--ghost">
+          {{ t('home.analyses') }}
+          <span class="home-count">{{ analysisCount }}</span>
+        </RouterLink>
+      </nav>
+    </header>
 
-      <!-- Quick upload -->
-      <div class="home-upload">
-        <DocumentUpload @uploaded="onUploaded" />
-      </div>
+    <div class="home-body">
+      <div class="home-center">
+        <section class="home-hero">
+          <img src="/logo.png" alt="" class="home-logo" />
+          <p class="home-lead">{{ t('home.subtitle') }}</p>
+          <DocumentUpload class="home-upload" @uploaded="onUploaded" />
+        </section>
 
-      <!-- Stats -->
-      <div class="home-stats" v-if="docCount > 0 || analysisCount > 0">
-        <div class="stat-card" @click="$router.push('/documents')">
-          <DocumentIcon class="stat-icon" />
-          <div class="stat-value">{{ docCount }}</div>
-          <div class="stat-label">{{ t('home.documents') }}</div>
-        </div>
-        <div class="stat-card" @click="$router.push('/history')">
-          <svg class="stat-icon" viewBox="0 0 20 20" fill="currentColor">
-            <path
-              fill-rule="evenodd"
-              d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z"
-              clip-rule="evenodd"
-            />
-          </svg>
-          <div class="stat-value">{{ analysisCount }}</div>
-          <div class="stat-label">{{ t('home.analyses') }}</div>
-        </div>
-      </div>
-
-      <!-- Recent documents -->
-      <div class="home-recent" v-if="documentStore.documents.length > 0">
-        <label class="section-label">{{ t('home.recentDocs') }}</label>
-        <div class="recent-list">
-          <button
-            v-for="doc in recentDocs"
-            :key="doc.id"
-            class="recent-item"
-            @click="openInStudio(doc)"
-          >
-            <DocumentIcon class="recent-icon" />
-            <div class="recent-meta">
-              <span class="recent-name">{{ doc.filename }}</span>
-              <span class="recent-detail">{{ doc.pageCount ? doc.pageCount + ' pages' : '' }}</span>
-            </div>
-            <ChevronRightIcon class="recent-arrow" />
-          </button>
-        </div>
+        <section v-if="documentStore.documents.length > 0" class="home-recent">
+          <h2 class="ui-section-title">{{ t('home.recentDocs') }}</h2>
+          <ul class="recent-list ui-card">
+            <li v-for="doc in recentDocs" :key="doc.id" class="recent-entry">
+              <button
+                type="button"
+                class="recent-item ui-row ui-row--link"
+                @click="openInStudio(doc)"
+              >
+                <svg class="recent-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                  <path d="M14 3v5h5" />
+                </svg>
+                <span class="recent-name">{{ doc.filename }}</span>
+                <span class="recent-detail">{{
+                  doc.pageCount ? doc.pageCount + ' pages' : ''
+                }}</span>
+                <span class="recent-detail recent-date">{{ formatAdded(doc) }}</span>
+                <svg class="recent-arrow" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 6 6 6-6 6" />
+                </svg>
+              </button>
+            </li>
+          </ul>
+        </section>
       </div>
     </div>
   </div>
@@ -57,13 +58,14 @@
 
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { useDocumentStore } from '../features/document/store'
 import { useHistoryStore } from '../features/history/index'
 import { DocumentUpload } from '../features/document/index'
 import { useI18n } from '../shared/i18n'
 import type { Document } from '../shared/types'
-import { ChevronRightIcon, DocumentIcon } from '@/shared/ui/icons'
+import { formatRelativeTime } from '../shared/format'
+import { appLocale } from '../shared/appConfig'
 
 const router = useRouter()
 const documentStore = useDocumentStore()
@@ -73,6 +75,10 @@ const { t } = useI18n()
 const docCount = computed(() => documentStore.documents.length)
 const analysisCount = computed(() => historyStore.analyses.length)
 const recentDocs = computed(() => documentStore.documents.slice(0, 5))
+
+function formatAdded(doc: Document): string {
+  return formatRelativeTime(doc.createdAt, appLocale.value)
+}
 
 function onUploaded() {
   router.push('/studio')
@@ -92,189 +98,176 @@ onMounted(() => {
 <style scoped>
 .home-page {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
   height: 100%;
-  padding: 40px;
+  overflow: hidden;
+}
+
+.home-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.home-count {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.home-body {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 
 .home-center {
-  max-width: 520px;
+  display: flex;
   width: 100%;
-  display: flex;
+  max-width: 600px;
   flex-direction: column;
-  align-items: center;
-  gap: 32px;
+  gap: 40px;
+  margin: 0 auto;
+  padding: clamp(32px, 8vh, 88px) 24px 56px;
 }
 
-/* Hero */
-.hero {
+/* One sentence, then the well: the thing to do here is to bring a PDF. */
+.home-hero {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 18px;
   text-align: center;
+  animation: home-rise 280ms var(--ease-out);
 }
 
-.hero-logo {
-  width: 72px;
-  height: 72px;
-  object-fit: contain;
-  margin-bottom: 4px;
+.home-logo {
+  width: 48px;
+  height: 48px;
   border-radius: var(--radius-lg);
+  object-fit: contain;
 }
 
-.hero-title {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text);
-}
-
-.hero-subtitle {
-  font-size: 15px;
+.home-lead {
+  max-width: 440px;
+  margin: 0 0 6px;
   color: var(--text-secondary);
-  max-width: 400px;
+  font-size: 15px;
   line-height: 1.6;
 }
 
-/* Upload */
 .home-upload {
   width: 100%;
 }
 
-/* Stats */
-.home-stats {
-  display: flex;
-  gap: 16px;
-  width: 100%;
-}
-
-.stat-card {
-  flex: 1;
+.home-recent {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 16px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  cursor: pointer;
-  transition: all var(--transition);
+  gap: 10px;
 }
 
-.stat-card:hover {
-  border-color: var(--accent);
-  background: var(--bg-elevated);
-}
-
-.stat-icon {
-  width: 20px;
-  height: 20px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-}
-
-.stat-card:hover .stat-icon {
-  color: var(--accent);
-}
-
-.stat-value {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--accent);
-  font-family: 'IBM Plex Mono', monospace;
-}
-
-.stat-label {
-  font-size: 12px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 500;
-}
-
-/* Recent docs */
-.home-recent {
-  width: 100%;
-}
-
-.section-label {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
-  margin-bottom: 8px;
+.home-recent .ui-section-title {
+  padding: 0 4px;
 }
 
 .recent-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  overflow: hidden;
+  list-style: none;
 }
 
+.recent-entry {
+  border-bottom: 1px solid var(--border);
+}
+
+.recent-entry:last-child {
+  border-bottom: 0;
+}
+
+/* The hairline is on the list item, so the button row carries none. */
 .recent-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: all var(--transition);
-  text-align: left;
   width: 100%;
+  border: 0;
+  background: transparent;
   color: inherit;
+  font: inherit;
+  text-align: left;
 }
 
-.recent-item:hover {
-  background: var(--bg-surface);
-  border-color: var(--border);
+.recent-item:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
 }
 
 .recent-icon {
   width: 16px;
   height: 16px;
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
-.recent-meta {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
+  flex: none;
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .recent-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text);
-  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .recent-detail {
-  font-size: 12px;
+  flex: none;
   color: var(--text-muted);
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.recent-date {
+  min-width: 72px;
+  text-align: right;
 }
 
 .recent-arrow {
   width: 14px;
   height: 14px;
-  color: var(--text-muted);
-  flex-shrink: 0;
+  flex: none;
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   opacity: 0;
-  transition: opacity var(--transition);
+  transform: translateX(-3px);
+  transition:
+    opacity var(--transition),
+    transform 180ms var(--ease-out);
 }
 
-.recent-item:hover .recent-arrow {
+.recent-item:hover .recent-arrow,
+.recent-item:focus-visible .recent-arrow {
   opacity: 1;
+  transform: none;
+}
+
+@keyframes home-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-hero {
+    animation: none;
+  }
+  .recent-arrow {
+    transition: none;
+    transform: none;
+  }
 }
 </style>

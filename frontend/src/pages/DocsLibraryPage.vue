@@ -1,25 +1,44 @@
 <template>
   <div class="library-page">
+    <header class="ui-page-header">
+      <div class="ui-page-header__main">
+        <div class="ui-eyebrow">
+          <span>{{ t('breadcrumb.studio') }}</span>
+          <template v-if="docStore.documents.length">
+            <span class="eyebrow-sep" aria-hidden="true">/</span>
+            <span>{{ docStore.documents.length }}</span>
+          </template>
+        </div>
+        <h1 class="ui-title">{{ t('docs.title') }}</h1>
+      </div>
+      <!-- Filter bar (#212) -->
+      <label v-if="docStore.documents.length" class="filter-field">
+        <span class="sr-only">{{ t('docs.filterSearch') }}</span>
+        <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="6" />
+          <path d="m16 16 4 4" />
+        </svg>
+        <input
+          v-model="searchInput"
+          type="search"
+          class="ui-input"
+          :placeholder="t('docs.filterSearch')"
+        />
+      </label>
+      <RouterLink :to="{ name: ROUTES.DOCS_NEW }" class="ui-btn ui-btn--primary">
+        <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        {{ t('docs.import') }}
+      </RouterLink>
+    </header>
+
     <!-- Flash: redirected here because all workspace modes are disabled (#210) -->
     <div v-if="showFlashAllModesDisabled" class="flash flash--warning" role="alert">
       {{ t('flags.allModesDisabled') }}
     </div>
 
-    <!-- Page header -->
-    <div class="library-header">
-      <h1 class="library-title">{{ t('docs.title') }}</h1>
-      <RouterLink :to="{ name: ROUTES.DOCS_NEW }" class="btn-primary">
-        {{ t('docs.import') }}
-      </RouterLink>
-    </div>
-
-    <!-- Filter bar (#212) -->
     <div class="content-wrapper">
-      <label v-if="docStore.documents.length" class="filter-field">
-        <span>{{ t('docs.filterSearch') }}</span>
-        <input v-model="searchInput" type="search" :placeholder="t('docs.filterSearch')" />
-      </label>
-
       <!-- Loading skeleton -->
       <div v-if="docStore.loading" class="loading-state">
         <div class="spinner" />
@@ -27,28 +46,6 @@
 
       <!-- Table (#211) -->
       <template v-else-if="docStore.documents.length">
-        <!-- Batch analysis (#354) -->
-        <div v-if="selected.size" class="bulk-bar" data-e2e="docs-bulk-bar">
-          <span class="bulk-count">{{ t('docs.selectedCount', { n: selected.size }) }}</span>
-          <button
-            type="button"
-            class="btn-primary"
-            :disabled="launching"
-            data-e2e="docs-analyze-selected"
-            @click="analyzeSelected"
-          >
-            {{ launching ? t('docs.analyzeStarting') : t('docs.analyzeSelected') }}
-          </button>
-          <button
-            type="button"
-            class="btn-secondary"
-            :disabled="launching"
-            data-e2e="docs-clear-selection"
-            @click="clearSelection"
-          >
-            {{ t('docs.clearSelection') }}
-          </button>
-        </div>
         <div
           v-if="launchFailures.length"
           class="flash flash--error"
@@ -63,7 +60,7 @@
           </ul>
         </div>
 
-        <div class="table-wrapper">
+        <div class="table-card ui-card">
           <table class="doc-table" data-e2e="docs-table">
             <thead>
               <tr>
@@ -80,7 +77,7 @@
                 </th>
                 <th>{{ t('docs.colName') }}</th>
                 <th class="col-updated">{{ t('docs.colUpdated') }}</th>
-                <th class="col-download">
+                <th class="col-actions">
                   <span class="sr-only">{{ t('docs.download') }}</span>
                 </th>
               </tr>
@@ -90,6 +87,7 @@
                 v-for="doc in filteredDocs"
                 :key="doc.id"
                 class="doc-row"
+                :class="{ 'doc-row--selected': selected.has(doc.id) }"
                 data-e2e="doc-row"
                 :data-doc-id="doc.id"
                 @click="openDoc(doc.id)"
@@ -105,16 +103,21 @@
                   />
                 </td>
                 <td class="col-name">
-                  <DocumentIcon class="doc-icon" />
-                  <span class="doc-filename" :title="doc.filename">{{ doc.filename }}</span>
+                  <div class="name-cell">
+                    <svg class="doc-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                      <path d="M14 3v5h5" />
+                    </svg>
+                    <span class="doc-filename" :title="doc.filename">{{ doc.filename }}</span>
+                  </div>
                 </td>
                 <td class="col-updated">
                   <span class="updated-time">{{ formatUpdated(doc) }}</span>
                 </td>
-                <td class="col-download" @click.stop>
+                <td class="col-actions" @click.stop>
                   <div class="row-actions">
                     <button
-                      class="icon-button"
+                      class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
                       type="button"
                       :title="t('docs.openVisualization')"
                       :aria-label="t('docs.openVisualization')"
@@ -127,7 +130,7 @@
                     </button>
                     <DownloadDropdown :doc-id="doc.id" icon-only pdf-only />
                     <button
-                      class="icon-button"
+                      class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
                       type="button"
                       :disabled="analysisStore.running"
                       :title="t('newAnalysis.title')"
@@ -145,7 +148,7 @@
                       @imported="onAnalysisImported"
                     />
                     <button
-                      class="icon-button"
+                      class="icon-button icon-button--danger ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
                       type="button"
                       :title="t('docs.delete')"
                       :aria-label="t('docs.delete')"
@@ -162,37 +165,66 @@
           </table>
 
           <!-- Filtered empty state -->
-          <div v-if="!filteredDocs.length" class="empty-state empty-state--filtered">
-            <p class="empty-title">{{ t('docs.emptyFiltered') }}</p>
-            <button class="btn-secondary" @click="clearFilters">{{ t('docs.filterClear') }}</button>
+          <div v-if="!filteredDocs.length" class="ui-empty">
+            <p class="ui-empty__title">{{ t('docs.emptyFiltered') }}</p>
+            <button type="button" class="ui-btn" @click="clearFilters">
+              {{ t('docs.filterClear') }}
+            </button>
           </div>
         </div>
       </template>
+
+      <!-- Empty corpus state -->
+      <div
+        v-if="!docStore.loading && !docStore.documents.length"
+        class="ui-empty"
+        data-e2e="docs-empty"
+      >
+        <span class="empty-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+            <path d="M14 3v5h5" />
+          </svg>
+        </span>
+        <p class="ui-empty__title">{{ t('docs.emptyTitle') }}</p>
+        <p>{{ t('docs.emptySubtitle') }}</p>
+        <RouterLink :to="{ name: ROUTES.DOCS_NEW }" class="ui-btn">
+          {{ t('docs.emptyAction') }}
+        </RouterLink>
+      </div>
     </div>
 
-    <!-- Empty corpus state -->
-    <div
-      v-if="!docStore.loading && !docStore.documents.length"
-      class="empty-state"
-      data-e2e="docs-empty"
-    >
-      <svg
-        class="empty-icon"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1"
+    <!-- Batch analysis (#354): floats over the list while rows are selected. -->
+    <Transition name="bulk">
+      <div
+        v-if="selected.size"
+        class="bulk-bar ui-glass"
+        role="region"
+        :aria-label="t('docs.selectedCount', { n: selected.size })"
+        data-e2e="docs-bulk-bar"
       >
-        <path
-          d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"
-        />
-      </svg>
-      <p class="empty-title">{{ t('docs.emptyTitle') }}</p>
-      <p class="empty-subtitle">{{ t('docs.emptySubtitle') }}</p>
-      <RouterLink :to="{ name: ROUTES.DOCS_NEW }" class="btn-primary">
-        {{ t('docs.emptyAction') }}
-      </RouterLink>
-    </div>
+        <span class="bulk-count">{{ t('docs.selectedCount', { n: selected.size }) }}</span>
+        <span class="ui-glass__sep" aria-hidden="true" />
+        <button
+          type="button"
+          class="ui-glass__btn"
+          :disabled="launching"
+          data-e2e="docs-clear-selection"
+          @click="clearSelection"
+        >
+          {{ t('docs.clearSelection') }}
+        </button>
+        <button
+          type="button"
+          class="ui-glass__btn bulk-go"
+          :disabled="launching"
+          data-e2e="docs-analyze-selected"
+          @click="analyzeSelected"
+        >
+          {{ launching ? t('docs.analyzeStarting') : t('docs.analyzeSelected') }}
+        </button>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -212,7 +244,6 @@ import { ROUTES } from '../shared/routing/names'
 import type { Document } from '../shared/types'
 import { formatRelativeTime } from '../shared/format'
 import { appLocale } from '../shared/appConfig'
-import { DocumentIcon } from '@/shared/ui/icons'
 
 const docStore = useDocumentStore()
 const analysisStore = useAnalysisStore()
@@ -359,118 +390,85 @@ onMounted(() => {
 
 <style scoped>
 .library-page {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  overflow: hidden;
   position: relative;
-}
-
-.library-header {
-  padding: 32px clamp(20px, 5vw, 72px) 24px;
-}
-.library-title {
-  font-size: 28px;
-}
-
-/* Header */
-.library-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 20px 24px 16px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
+  height: 100%;
+  flex-direction: column;
+  overflow: hidden;
 }
 
-.library-title {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text);
+.eyebrow-sep {
+  color: var(--text-faint);
 }
 
-/* Flash */
+/* Filter bar (#212): a search field with its glass, beside the call to action. */
+.filter-field {
+  position: relative;
+  display: block;
+  width: min(260px, 100%);
+}
+
+.filter-field .ui-input {
+  padding-left: 32px;
+}
+
+.filter-icon {
+  position: absolute;
+  top: 50%;
+  left: 11px;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.btn-icon {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* Banners */
 .flash {
-  margin: 12px 24px 0;
-  padding: 10px 14px;
-  border-radius: var(--radius-sm);
-  font-size: 13px;
   flex-shrink: 0;
+  margin: 16px clamp(20px, 4vw, 48px) 0;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  font-size: 13px;
 }
 
 .flash--warning {
-  color: #92400e;
-  background: #fef3c7;
-  border: 1px solid #fde68a;
+  background: var(--warning-muted);
+  color: var(--warning);
 }
 
-/* Batch analysis (#354) */
 .content-wrapper .flash {
-  margin: 0 0 12px;
+  margin: 0 0 14px;
 }
+
 .flash--error {
+  background: var(--error-muted);
   color: var(--error);
-  border: 1px solid var(--error);
 }
+
 .flash--error ul {
   margin: 6px 0 0;
   padding-left: 18px;
 }
-.bulk-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: var(--accent-muted);
-}
-.bulk-count {
-  margin-right: auto;
-  color: var(--text);
-  font-size: 13px;
-}
-.col-select {
-  width: 36px;
-}
-.select-box {
-  cursor: pointer;
-  accent-color: var(--accent);
-}
 
-.filter-field {
-  display: grid;
-  gap: 7px;
-  max-width: 420px;
-  margin: 0 0 20px;
-  color: var(--text-muted);
-  font:
-    500 11px 'IBM Plex Mono',
-    monospace;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-.filter-field input {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text);
-  font: 14px inherit;
-  text-transform: none;
-  letter-spacing: normal;
-  outline: none;
-}
-.filter-field input:focus {
-  border-color: var(--accent);
-}
+/* The bottom padding keeps the last rows clear of the floating bulk bar. */
 .content-wrapper {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px clamp(20px, 5vw, 72px) 24px;
+  padding: 24px clamp(20px, 4vw, 48px) 96px;
 }
 
 /* Loading */
@@ -481,16 +479,16 @@ onMounted(() => {
 }
 
 .spinner {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border: 2px solid var(--border-light);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.6s linear infinite;
 }
 
-/* Table */
-.table-wrapper {
+/* Table (#211) */
+.table-card {
   overflow-x: auto;
 }
 
@@ -500,191 +498,242 @@ onMounted(() => {
   font-size: 13px;
 }
 
-.doc-table thead {
-  position: sticky;
-  top: 0;
-  background: var(--bg);
-  z-index: 1;
-}
-
 .doc-table th {
-  padding: 10px 12px;
-  text-align: left;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  height: 38px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--border);
-}
-
-.col-updated {
-  width: 130px;
-  white-space: nowrap;
-}
-
-.col-download {
-  width: 96px;
-  text-align: center !important;
-}
-.row-actions {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-.icon-button {
-  width: 32px;
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
   color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.doc-table td {
+  height: 48px;
+  padding: 0 12px;
+  vertical-align: middle;
+}
+
+.doc-row {
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background-color var(--transition);
+}
+
+.doc-row:last-child {
+  border-bottom: 0;
+}
+
+.doc-row:hover {
+  background: var(--bg-elevated);
+}
+
+.doc-row--selected,
+.doc-row--selected:hover {
+  background: var(--accent-muted);
+}
+
+.col-select {
+  width: 44px;
+  padding-right: 0 !important;
+  padding-left: 16px !important;
+}
+
+.select-box {
+  display: block;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
   cursor: pointer;
 }
-.icon-button:hover {
-  color: var(--accent);
+
+.select-box:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
-.icon-button svg {
-  width: 19px;
-  height: 19px;
+
+.name-cell {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.doc-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
   fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
+  stroke: var(--text-muted);
+  stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.doc-row {
-  cursor: pointer;
-  transition: background var(--transition);
-  border-bottom: 1px solid var(--border);
-}
-
-.doc-row:hover {
-  background: var(--bg-hover);
-}
-
-.doc-table td {
-  padding: 12px 12px;
-  vertical-align: middle;
-}
-
-.col-name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.doc-icon {
-  width: 14px;
-  height: 14px;
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
 .doc-filename {
   overflow: hidden;
+  color: var(--text);
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
-  color: var(--text);
+}
+
+.col-updated {
+  width: 140px;
+  white-space: nowrap;
 }
 
 .updated-time {
   color: var(--text-muted);
-  font-size: 12px;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: var(--font-mono);
+  font-size: 11px;
 }
 
-/* Empty states */
-.empty-state {
-  display: flex;
-  flex-direction: column;
+.col-actions {
+  width: 176px;
+  padding-right: 10px !important;
+  text-align: right !important;
+}
+
+.row-actions {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 80px 24px;
-  text-align: center;
+  justify-content: flex-end;
+  gap: 2px;
 }
 
-.empty-icon {
-  width: 48px;
-  height: 48px;
+/* Row actions stay calm, muted until the row is under the pointer. */
+.icon-button,
+.row-actions :deep(.download-btn--icon),
+.row-actions :deep(.analysis-import-button) {
   color: var(--text-muted);
 }
 
-.empty-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.empty-subtitle {
-  font-size: 13px;
+.doc-row:hover .icon-button,
+.doc-row:hover .row-actions :deep(.download-btn--icon),
+.doc-row:hover .row-actions :deep(.analysis-import-button) {
   color: var(--text-secondary);
 }
 
-.empty-state--filtered {
-  padding: 40px 24px;
+.icon-button:hover:not(:disabled),
+.row-actions :deep(.download-btn--icon:hover:not(:disabled)),
+.row-actions :deep(.analysis-import-button:hover:not(:disabled)) {
+  color: var(--text);
 }
 
-/* Buttons */
-.btn-primary {
+.icon-button--danger:hover:not(:disabled) {
+  background: var(--error-muted);
+  color: var(--error);
+}
+
+.icon-button svg,
+.row-actions :deep(.analysis-import-button svg) {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Empty corpus */
+.empty-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--on-accent);
-  background: var(--accent);
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  text-decoration: none;
-  transition: background var(--transition);
-}
-
-.btn-primary:hover {
-  background: var(--accent-hover);
-}
-
-.btn-primary:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.btn-secondary {
-  padding: 7px 14px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-elevated);
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: all var(--transition);
+  border-radius: 50%;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-muted);
 }
 
-.btn-secondary:hover {
-  background: var(--bg-hover);
-  color: var(--text);
+.empty-badge svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Batch analysis (#354): the floating bar and its one bright action. */
+.bulk-bar {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 5px 5px 14px;
+  border-radius: var(--radius-lg);
+  transform: translateX(-50%);
+}
+
+.bulk-count {
+  color: var(--glass-text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.bulk-go,
+.bulk-go:hover:not(:disabled) {
+  background: var(--glass-on);
+  color: var(--glass-on-text);
+  font-weight: 600;
+}
+
+.bulk-go:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.bulk-go:disabled {
+  background: var(--glass-hover);
+  color: var(--glass-text);
+}
+
+.bulk-enter-active,
+.bulk-leave-active {
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+
+.bulk-enter-from,
+.bulk-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 10px);
 }
 
 .sr-only {
   position: absolute;
   width: 1px;
   height: 1px;
-  padding: 0;
   margin: -1px;
+  padding: 0;
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
   border: 0;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-row {
+    transition: none;
+  }
+  .bulk-enter-active,
+  .bulk-leave-active {
+    transition: none;
+  }
 }
 </style>

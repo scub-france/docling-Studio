@@ -1,8 +1,7 @@
 <template>
   <div class="preview-with-overlay" data-e2e="preview-with-overlay">
-    <div class="preview-toolbar">
+    <div v-if="totalPages > 1" class="preview-toolbar">
       <div
-        v-if="totalPages > 1"
         class="preview-mode-switch"
         role="group"
         :aria-label="t('workspace.previewMode.label')"
@@ -29,56 +28,59 @@
           {{ t('workspace.previewMode.scroll') }}
         </button>
       </div>
-      <div v-if="totalPages > 1" class="page-paginator" data-e2e="page-paginator">
-        <div class="page-paginator-nav">
-          <button
-            type="button"
-            class="page-nav-btn"
-            :disabled="currentPage <= 1"
-            :title="t('workspace.pagePrev')"
-            :aria-label="t('workspace.pagePrev')"
-            data-e2e="page-prev"
-            @click="onPageChange(currentPage - 1)"
-          >
-            ‹
-          </button>
-          <label class="page-input-group">
-            <input
-              v-model="pageInput"
-              type="text"
-              inputmode="numeric"
-              class="page-input"
-              :style="{ width: `${pageInputSize}ch` }"
-              :aria-label="t('workspace.pageNumber')"
-              data-e2e="page-input"
-              @focus="pageInputFocused = true"
-              @blur="onPageInputBlur"
-              @keydown.enter.prevent="commitPageInput"
-              @keydown.esc.prevent="resetPageInput"
-            />
-            <span class="page-input-separator">/</span>
-            <span class="page-input-total">{{ totalPages }}</span>
-          </label>
-          <button
-            type="button"
-            class="page-nav-btn"
-            :disabled="currentPage >= totalPages"
-            :title="t('workspace.pageNext')"
-            :aria-label="t('workspace.pageNext')"
-            data-e2e="page-next"
-            @click="onPageChange(currentPage + 1)"
-          >
-            ›
-          </button>
-        </div>
+      <div class="page-paginator" data-e2e="page-paginator">
+        <button
+          type="button"
+          class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+          :disabled="currentPage <= 1"
+          :title="t('workspace.pagePrev')"
+          :aria-label="t('workspace.pagePrev')"
+          data-e2e="page-prev"
+          @click="onPageChange(currentPage - 1)"
+        >
+          <svg class="page-nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m15 6-6 6 6 6" />
+          </svg>
+        </button>
+        <label class="page-input-group">
+          <input
+            v-model="pageInput"
+            type="text"
+            inputmode="numeric"
+            class="page-input"
+            :style="{ width: `${pageInputSize}ch` }"
+            :aria-label="t('workspace.pageNumber')"
+            data-e2e="page-input"
+            @focus="pageInputFocused = true"
+            @blur="onPageInputBlur"
+            @keydown.enter.prevent="commitPageInput"
+            @keydown.esc.prevent="resetPageInput"
+          />
+          <span class="page-input-separator">/</span>
+          <span class="page-input-total">{{ totalPages }}</span>
+        </label>
+        <button
+          type="button"
+          class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+          :disabled="currentPage >= totalPages"
+          :title="t('workspace.pageNext')"
+          :aria-label="t('workspace.pageNext')"
+          data-e2e="page-next"
+          @click="onPageChange(currentPage + 1)"
+        >
+          <svg class="page-nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m9 6 6 6-6 6" />
+          </svg>
+        </button>
       </div>
     </div>
 
-    <div class="preview-stage" ref="stageRef">
+    <div class="preview-stage ui-canvas" ref="stageRef">
       <section
         v-for="page in renderedPages"
         :key="page.page_number"
         class="preview-page"
+        :style="getCardStyle(page)"
         :data-e2e="`preview-page-${page.page_number}`"
         :ref="(el) => registerPageCard(page.page_number, el as HTMLElement | null)"
       >
@@ -242,6 +244,12 @@ function registerRaster(pageNumber: number, el: unknown): void {
 
 function registerFrame(pageNumber: number, el: HTMLElement | null): void {
   frameRefs[pageNumber] = el
+}
+
+/** The caption above a sheet spans the sheet's own width, not the stage's. */
+function getCardStyle(page: Page): Record<string, string> {
+  const geometry = computePageFrameGeometry(page, PREVIEW_DPI)
+  return geometry ? { maxWidth: geometry.maxWidth } : {}
 }
 
 /** Inline geometry that makes a card hold its height with no image mounted. */
@@ -571,37 +579,49 @@ onBeforeUnmount(() => {
 .preview-with-overlay {
   display: flex;
   flex-direction: column;
-  gap: 10px;
   height: 100%;
   overflow: hidden;
 }
 
+/* A thin bar over the stage: view mode on the left, pages on the right. */
 .preview-toolbar {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex: none;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
 }
 
+/* Segmented control: the active segment is a raised surface on the well. */
 .preview-mode-switch {
   display: inline-flex;
   align-items: center;
+  gap: 2px;
   padding: 2px;
+  border-radius: var(--radius);
   background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
 }
 
 .preview-mode-btn {
-  padding: 4px 10px;
-  background: transparent;
+  height: 26px;
+  padding: 0 11px;
   border: 0;
-  border-radius: calc(var(--radius-sm) - 2px);
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--text-secondary);
-  font-size: 11px;
-  font-family: 'IBM Plex Mono', monospace;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
-  transition: all var(--transition);
+  transition:
+    background-color var(--transition),
+    box-shadow var(--transition),
+    color var(--transition);
 }
 
 .preview-mode-btn:hover {
@@ -609,53 +629,63 @@ onBeforeUnmount(() => {
 }
 
 .preview-mode-btn.active {
-  background: var(--accent-muted);
-  color: var(--accent);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+}
+
+.preview-mode-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .page-paginator {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-  flex: 1;
-  min-width: 0;
-  padding: 4px 0;
-}
-
-.page-paginator-nav {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
-.page-paginator-nav--compact {
-  margin-left: 0;
+.page-nav-icon {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .page-input-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 8px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border-light);
   border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-family: 'IBM Plex Mono', monospace;
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
+}
+
+.page-input-group:hover {
+  border-color: var(--text-faint);
 }
 
 .page-input-group:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  box-shadow: var(--focus-ring);
 }
 
 .page-input {
   min-width: 0;
   padding: 0;
-  background: transparent;
   border: 0;
+  background: transparent;
   color: var(--text);
   font: inherit;
   text-align: right;
@@ -665,53 +695,23 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
-.page-input-separator,
-.page-input-total {
-  color: var(--text-muted);
-}
-
-.page-nav-btn {
-  min-width: 24px;
-  padding: 2px 8px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font-size: 14px;
-  line-height: 1;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all var(--transition);
-}
-
-.page-nav-btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text);
-  border-color: var(--accent);
-}
-
-.page-nav-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
+/* The stage: a dotted canvas, each page a sheet on it. */
 .preview-stage {
   flex: 1;
-  overflow: auto;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 12px;
   min-height: 0;
+  overflow: auto;
+  padding: 24px 24px 48px;
 }
 
 .preview-page {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  margin: 0 auto;
 }
 
 .preview-page + .preview-page {
-  margin-top: 18px;
+  margin-top: 28px;
 }
 
 .preview-page-header {
@@ -719,16 +719,14 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.preview-page-label,
-.preview-page-meta {
+  padding: 0 2px;
+  font-family: var(--font-mono);
   font-size: 11px;
-  font-family: 'IBM Plex Mono', monospace;
 }
 
 .preview-page-label {
-  color: var(--text);
+  color: var(--text-secondary);
+  font-weight: 500;
 }
 
 .preview-page-meta {
@@ -740,15 +738,24 @@ onBeforeUnmount(() => {
  * the raster mounts, and stays put when it is evicted. `max-width` reproduces
  * the raster's natural width, so a page narrower than the column is not
  * upscaled; `width: 100%` is what the old `fit-content` resolved to for every
- * page wider than it. */
+ * page wider than it. No border: the sheet is set off by its shadow, so the
+ * raster's origin is the frame's own (see `resolveViewportBbox`). The fill is
+ * the paper itself, white in both themes, so it is not a theme token. */
 .preview-frame {
   position: relative;
   display: block;
   width: 100%;
   margin: 0 auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   overflow: hidden;
-  background: var(--bg-surface);
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: var(--shadow-page);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview-mode-btn,
+  .page-input-group {
+    transition: none;
+  }
 }
 </style>

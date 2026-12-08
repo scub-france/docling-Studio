@@ -1,85 +1,118 @@
 <template>
   <div class="documents-page">
-    <div class="page-header">
-      <h1 class="page-title">{{ t('nav.documents') }}</h1>
+    <header class="ui-page-header">
+      <div class="ui-page-header__main">
+        <div class="ui-eyebrow">
+          <span>{{ t('breadcrumb.studio') }}</span>
+          <template v-if="docStore.documents.length">
+            <span class="eyebrow-sep" aria-hidden="true">/</span>
+            <span>{{ filteredDocs.length }}/{{ docStore.documents.length }}</span>
+          </template>
+        </div>
+        <h1 class="ui-title">{{ t('nav.documents') }}</h1>
+      </div>
       <div class="header-actions">
-        <input
-          v-model="searchQuery"
-          type="text"
-          class="search-input"
-          :placeholder="t('ingestion.search')"
-        />
-        <div v-if="ingestionEnabled" class="filter-group">
+        <label class="search-field">
+          <span class="sr-only">{{ t('ingestion.search') }}</span>
+          <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="6" />
+            <path d="m16 16 4 4" />
+          </svg>
+          <input
+            v-model="searchQuery"
+            type="text"
+            class="ui-input"
+            :placeholder="t('ingestion.search')"
+          />
+        </label>
+        <div v-if="ingestionEnabled" class="segmented" role="group">
           <button
             v-for="f in filters"
             :key="f.value"
-            class="filter-btn"
+            type="button"
+            class="segmented-btn"
             :class="{ active: activeFilter === f.value }"
+            :aria-pressed="activeFilter === f.value"
             @click="activeFilter = f.value"
           >
             {{ f.label }}
           </button>
         </div>
-        <div class="sort-group">
-          <button class="sort-btn" :class="{ active: sortBy === 'name' }" @click="sortBy = 'name'">
+        <div class="segmented" role="group">
+          <button
+            type="button"
+            class="segmented-btn"
+            :class="{ active: sortBy === 'name' }"
+            :aria-pressed="sortBy === 'name'"
+            @click="sortBy = 'name'"
+          >
             {{ t('ingestion.sortName') }}
           </button>
-          <button class="sort-btn" :class="{ active: sortBy === 'date' }" @click="sortBy = 'date'">
+          <button
+            type="button"
+            class="segmented-btn"
+            :class="{ active: sortBy === 'date' }"
+            :aria-pressed="sortBy === 'date'"
+            @click="sortBy = 'date'"
+          >
             {{ t('ingestion.sortDate') }}
           </button>
         </div>
       </div>
-    </div>
+    </header>
     <div class="page-content">
-      <div v-if="filteredDocs.length === 0" class="tab-empty">
+      <div v-if="filteredDocs.length === 0" class="ui-empty">
         {{ t('history.emptyDocs') }}
       </div>
-      <div v-else class="doc-items">
-        <div v-for="doc in filteredDocs" :key="doc.id" class="doc-row">
-          <div class="doc-row-info">
-            <DocumentIcon class="doc-row-icon" />
-            <div class="doc-row-meta">
-              <span class="doc-row-name">{{ doc.filename }}</span>
-              <span class="doc-row-detail">
-                {{ formatSize(doc.fileSize) }}
-                <template v-if="doc.pageCount"> — {{ doc.pageCount }} pages</template>
-                <template v-if="doc.createdAt"> — {{ formatDate(doc.createdAt) }}</template>
-              </span>
-            </div>
+      <ul v-else class="doc-items ui-card">
+        <li v-for="doc in filteredDocs" :key="doc.id" class="doc-row ui-row">
+          <svg class="doc-row-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+            <path d="M14 3v5h5" />
+          </svg>
+          <div class="doc-row-meta">
+            <span class="doc-row-name">{{ doc.filename }}</span>
+            <span class="doc-row-detail">
+              {{ formatSize(doc.fileSize) }}
+              <template v-if="doc.pageCount"> · {{ doc.pageCount }} pages</template>
+              <template v-if="doc.createdAt"> · {{ formatDate(doc.createdAt) }}</template>
+            </span>
           </div>
+          <template v-if="ingestionEnabled">
+            <span
+              v-if="ingestionStore.ingestedDocs[doc.id]"
+              class="ui-chip ui-chip--label ui-chip--success"
+              :title="t('ingestion.chunksIndexed', { n: ingestionStore.ingestedDocs[doc.id] })"
+            >
+              {{ t('ingestion.indexed') }}
+              <span class="badge-count">{{ ingestionStore.ingestedDocs[doc.id] }}</span>
+            </span>
+            <span v-else class="ui-chip ui-chip--label">
+              {{ t('ingestion.notIndexed') }}
+            </span>
+          </template>
           <div class="doc-row-actions">
-            <template v-if="ingestionEnabled">
-              <span
-                v-if="ingestionStore.ingestedDocs[doc.id]"
-                class="status-badge indexed"
-                :title="t('ingestion.chunksIndexed', { n: ingestionStore.ingestedDocs[doc.id] })"
-              >
-                {{ t('ingestion.indexed') }}
-                <span class="badge-count">{{ ingestionStore.ingestedDocs[doc.id] }}</span>
-              </span>
-              <span v-else class="status-badge not-indexed">
-                {{ t('ingestion.notIndexed') }}
-              </span>
-            </template>
             <button
-              class="action-btn"
+              type="button"
+              class="action-btn ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
               :title="t('ingestion.openInStudio')"
+              :aria-label="t('ingestion.openInStudio')"
               @click="openInStudio(doc)"
             >
-              <svg viewBox="0 0 20 20" fill="currentColor">
-                <path
-                  d="M10.394 2.08a1 1 0 00-.788 0l-7 3a1 1 0 000 1.84L5.25 8.051a.999.999 0 01.356-.257l4-1.714a1 1 0 11.788 1.838l-2.727 1.17 1.94.831a1 1 0 00.787 0l7-3a1 1 0 000-1.838l-7-3z"
-                />
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
+                <circle cx="12" cy="12" r="2.5" />
               </svg>
             </button>
             <button
-              class="action-btn"
+              type="button"
+              class="action-btn ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
               :disabled="analysisStore.running"
               :title="t('newAnalysis.title')"
               :aria-label="t('newAnalysis.title')"
               @click="startAnalysis(doc.id)"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="11" cy="11" r="6" />
                 <path d="m16 16 5 5" />
               </svg>
@@ -87,18 +120,30 @@
             <AnalysisImportButton icon-only :document-id="doc.id" @imported="onAnalysisImported" />
             <button
               v-if="ingestionEnabled && ingestionStore.ingestedDocs[doc.id]"
-              class="action-btn unindex"
+              type="button"
+              class="action-btn action-btn--warning ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
               :title="t('ingestion.deleteIndex')"
+              :aria-label="t('ingestion.deleteIndex')"
               @click="confirmRemoveFromIndex(doc.id)"
             >
-              <UploadIcon />
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7h16M4 12h10M4 17h7M16 15l5 5m0-5-5 5" />
+              </svg>
             </button>
-            <button class="action-btn delete" @click="handleDelete(doc.id)">
-              <TrashIcon />
+            <button
+              type="button"
+              class="action-btn action-btn--danger ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+              :title="t('docs.delete')"
+              :aria-label="t('docs.delete')"
+              @click="handleDelete(doc.id)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
+              </svg>
             </button>
           </div>
-        </div>
-      </div>
+        </li>
+      </ul>
     </div>
   </div>
 </template>
@@ -113,7 +158,6 @@ import { AnalysisImportButton, useAnalysisStore } from '../features/analysis'
 import { useI18n } from '../shared/i18n'
 import { formatSize } from '../shared/format'
 import type { Document } from '../shared/types'
-import { DocumentIcon, TrashIcon, UploadIcon } from '@/shared/ui/icons'
 
 const docStore = useDocumentStore()
 const featureStore = useFeatureFlagStore()
@@ -202,218 +246,203 @@ onMounted(() => {
 <style scoped>
 .documents-page {
   display: flex;
-  flex-direction: column;
   height: 100%;
+  flex-direction: column;
   overflow: hidden;
 }
 
-.page-header {
-  padding: 16px 24px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.page-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text);
+.eyebrow-sep {
+  color: var(--text-faint);
 }
 
 .header-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
-.search-input {
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--text);
-  font-size: 13px;
-  width: 180px;
-  outline: none;
-  transition: border-color var(--transition);
+.search-field {
+  position: relative;
+  display: block;
+  width: 220px;
 }
 
-.search-input:focus {
-  border-color: var(--accent);
+.search-field .ui-input {
+  padding-left: 32px;
 }
 
-.filter-group,
-.sort-group {
-  display: flex;
+.search-icon {
+  position: absolute;
+  top: 50%;
+  left: 11px;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* Segmented control: the active segment is a raised surface on the well. */
+.segmented {
+  display: inline-flex;
+  align-items: center;
   gap: 2px;
-  background: var(--bg-surface);
-  border-radius: var(--radius-sm);
-  padding: 2px;
-  border: 1px solid var(--border);
+  height: 34px;
+  box-sizing: border-box;
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
 }
 
-.filter-btn,
-.sort-btn {
-  padding: 4px 10px;
-  border: none;
-  background: none;
+.segmented-btn {
+  height: 100%;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--text-secondary);
+  font: inherit;
   font-size: 12px;
   font-weight: 500;
-  border-radius: 4px;
   cursor: pointer;
-  transition: all var(--transition);
+  transition:
+    background-color var(--transition),
+    box-shadow var(--transition),
+    color var(--transition);
 }
 
-.filter-btn.active,
-.sort-btn.active {
-  background: var(--accent);
-  color: var(--on-accent);
+.segmented-btn:hover {
+  color: var(--text);
+}
+
+.segmented-btn.active {
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+}
+
+.segmented-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .page-content {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-}
-
-.tab-empty {
-  text-align: center;
-  color: var(--text-muted);
-  padding: 60px 20px;
-  font-size: 14px;
+  padding: 24px clamp(20px, 4vw, 48px) 48px;
 }
 
 .doc-items {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px;
-}
-
-.doc-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  transition: all 150ms ease;
+  overflow: hidden;
+  list-style: none;
 }
 
 .doc-row:hover {
-  border-color: var(--accent);
   background: var(--bg-elevated);
 }
 
-.doc-row-info {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  flex: 1;
-}
-
 .doc-row-icon {
-  width: 18px;
-  height: 18px;
-  color: var(--accent);
-  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .doc-row-meta {
   display: flex;
-  flex-direction: column;
+  flex: 1;
   min-width: 0;
+  flex-direction: column;
+  padding: 7px 0;
 }
 
 .doc-row-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text);
-  white-space: nowrap;
   overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .doc-row-detail {
-  font-size: 12px;
   color: var(--text-muted);
-  margin-top: 2px;
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.badge-count {
+  opacity: 0.8;
 }
 
 .doc-row-actions {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+  gap: 2px;
 }
 
-.status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 10px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-
-.status-badge.indexed {
-  background: color-mix(in srgb, var(--success) 15%, transparent);
-  color: var(--success);
-}
-
-.status-badge.not-indexed {
-  background: color-mix(in srgb, var(--text-muted) 15%, transparent);
+/* Row actions stay calm, muted until the row is under the pointer. */
+.action-btn,
+.doc-row-actions :deep(.analysis-import-button) {
   color: var(--text-muted);
 }
 
-.badge-count {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
+.doc-row:hover .action-btn,
+.doc-row:hover .doc-row-actions :deep(.analysis-import-button) {
+  color: var(--text-secondary);
 }
 
-.action-btn {
-  background: none;
-  border: none;
-  padding: 6px;
-  cursor: pointer;
-  color: var(--text-muted);
-  border-radius: 4px;
-  display: flex;
-  opacity: 0;
-  transition: all var(--transition);
+.action-btn:hover:not(:disabled),
+.doc-row-actions :deep(.analysis-import-button:hover:not(:disabled)) {
+  color: var(--text);
 }
 
-.doc-row:hover .action-btn {
-  opacity: 1;
-}
-
-.action-btn:hover {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
-.action-btn.delete:hover {
+.action-btn--danger:hover:not(:disabled) {
+  background: var(--error-muted);
   color: var(--error);
-  background: color-mix(in srgb, var(--error) 10%, transparent);
 }
 
-.action-btn.unindex:hover {
+.action-btn--warning:hover:not(:disabled) {
+  background: var(--warning-muted);
   color: var(--warning);
-  background: color-mix(in srgb, var(--warning) 10%, transparent);
 }
 
-.action-btn svg {
+.action-btn svg,
+.doc-row-actions :deep(.analysis-import-button svg) {
   width: 16px;
   height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .segmented-btn {
+    transition: none;
+  }
 }
 </style>
