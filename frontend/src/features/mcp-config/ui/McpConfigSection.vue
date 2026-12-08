@@ -1,8 +1,8 @@
 <template>
   <AccordionSection id="mcp" :title="t('settings.mcp.title')" data-e2e="mcp-config-section">
     <template #status>
-      <span v-if="state" class="pill" :class="state">
-        <span class="dot" aria-hidden="true" />{{ stateLabel }}
+      <span v-if="state" class="ui-chip" :class="stateChipClass">
+        <span class="ui-chip__dot" aria-hidden="true" />{{ stateLabel }}
       </span>
     </template>
 
@@ -21,7 +21,7 @@
             <span class="row-label">{{ t('settings.mcp.serverOn') }}</span>
             <span
               v-if="store.view.sources.enabled === 'db'"
-              class="changed-badge"
+              class="ui-chip ui-chip--label ui-chip--accent"
               data-e2e="mcp-config-source-enabled"
               >{{ t('settings.mcp.modified') }}</span
             >
@@ -91,7 +91,7 @@
                 <span class="code-name">claude_desktop_config.json</span>
                 <button
                   type="button"
-                  class="bar-btn"
+                  class="ui-btn ui-btn--sm bar-btn"
                   data-e2e="mcp-config-copy-desktop"
                   @click="copy('desktop', desktopJson)"
                 >
@@ -116,7 +116,7 @@
                 <span class="code-name">{{ t('settings.mcp.terminal') }}</span>
                 <button
                   type="button"
-                  class="bar-btn"
+                  class="ui-btn ui-btn--sm bar-btn"
                   data-e2e="mcp-config-copy-code"
                   @click="copy('code', codeCmd)"
                 >
@@ -138,7 +138,9 @@
             <template v-for="group in toolGroups" :key="group.key">
               <span class="tool-kind">{{ t(group.label) }}</span>
               <span class="tool-chips">
-                <span v-for="name in group.names" :key="name" class="tool-chip">{{ name }}</span>
+                <span v-for="name in group.names" :key="name" class="ui-chip tool-chip">{{
+                  name
+                }}</span>
               </span>
             </template>
           </div>
@@ -159,7 +161,7 @@
           <label for="mcp-max-rounds" class="row-label">{{ t('settings.mcp.maxRounds') }}</label>
           <span
             v-if="store.view.sources.maxRounds === 'db'"
-            class="changed-badge"
+            class="ui-chip ui-chip--label ui-chip--accent"
             data-e2e="mcp-config-source-max-rounds"
             >{{ t('settings.mcp.modified') }}</span
           >
@@ -220,7 +222,7 @@
           }}</label>
           <span
             v-if="store.view.sources.maxReadTokens === 'db'"
-            class="changed-badge"
+            class="ui-chip ui-chip--label ui-chip--accent"
             data-e2e="mcp-config-source-max-read-tokens"
             >{{ t('settings.mcp.modified') }}</span
           >
@@ -262,7 +264,7 @@
           <label for="mcp-base-url" class="row-label">{{ t('settings.mcp.baseUrl') }}</label>
           <span
             v-if="store.view.sources.studioBaseUrl === 'db'"
-            class="changed-badge"
+            class="ui-chip ui-chip--label ui-chip--accent"
             data-e2e="mcp-config-source-base-url"
             >{{ t('settings.mcp.modified') }}</span
           >
@@ -286,7 +288,7 @@
       <input
         id="mcp-base-url"
         v-model="store.form.studioBaseUrl"
-        class="text-input"
+        class="ui-input text-input"
         type="text"
         :disabled="store.view.readOnly"
         data-e2e="mcp-config-base-url"
@@ -305,7 +307,7 @@
       <div class="footer-actions">
         <button
           type="button"
-          class="btn"
+          class="ui-btn"
           :title="t('settings.mcp.resetHint')"
           :disabled="store.view.readOnly || store.saving"
           data-e2e="mcp-config-reset"
@@ -315,7 +317,7 @@
         </button>
         <button
           type="button"
-          class="btn primary"
+          class="ui-btn ui-btn--primary"
           :disabled="store.view.readOnly || store.saving || !store.dirty"
           data-e2e="mcp-config-save"
           @click="store.save()"
@@ -344,8 +346,8 @@
           </thead>
           <tbody>
             <tr v-for="row in restartOnly" :key="row.name">
-              <td class="mono">{{ row.name }}</td>
-              <td class="mono">{{ row.value }}</td>
+              <td class="ui-mono env-value">{{ row.name }}</td>
+              <td class="ui-mono env-value">{{ row.value }}</td>
               <td class="effect">{{ row.effect }}</td>
             </tr>
           </tbody>
@@ -425,6 +427,12 @@ const stateLabel = computed(() => {
   if (state.value === 'on') return t('settings.mcp.badgeOn')
   if (state.value === 'off') return t('settings.mcp.badgeOff')
   return t('settings.mcp.badgeUnmounted')
+})
+/** Green while it serves, red when turned off here, neutral when not mounted. */
+const stateChipClass = computed(() => {
+  if (state.value === 'on') return 'ui-chip--success'
+  if (state.value === 'off') return 'ui-chip--error'
+  return ''
 })
 const statusHint = computed(() => {
   if (state.value === 'on') return t('settings.mcp.serverHint')
@@ -530,59 +538,28 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* One grid for every row: controls 36 px high, 8 px corners, right-aligned. */
+/* One grid for every row: controls 34 px high, 9 px corners, right-aligned,
+   the height and the corners of the shared fields and buttons. */
 
 .notice {
   margin: 12px 20px 0;
-  font-size: 13px;
   padding: 8px 12px;
-  border-radius: var(--radius);
   border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--bg-elevated);
   color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.notice.error {
+  margin-bottom: 12px;
+  border-color: transparent;
+  background: var(--error-muted);
 }
 
 .notice.error,
 .error-text {
   color: var(--error);
-}
-
-.notice.error {
-  margin-bottom: 12px;
-}
-
-.pill {
-  height: 22px;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 500;
-  border-radius: 999px;
-  color: var(--text-secondary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-light);
-}
-
-.pill .dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.pill.on {
-  color: var(--success);
-  background: color-mix(in srgb, var(--success) 14%, transparent);
-  border-color: transparent;
-}
-
-.pill.off {
-  color: var(--error);
-  background: color-mix(in srgb, var(--error) 14%, transparent);
-  border-color: transparent;
 }
 
 .label-line {
@@ -593,30 +570,18 @@ onMounted(() => {
 }
 
 .row-label {
-  font-size: 14px;
+  color: var(--text);
+  font-size: 13.5px;
   font-weight: 500;
   line-height: 20px;
-  color: var(--text);
-}
-
-.changed-badge {
-  height: 18px;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 8px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--accent);
-  background: var(--accent-muted);
-  border-radius: 999px;
 }
 
 .link-btn {
   padding: 0;
-  border: none;
+  border: 0;
+  border-radius: 4px;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
@@ -627,23 +592,25 @@ onMounted(() => {
 }
 
 .link-btn:disabled {
-  cursor: not-allowed;
   opacity: 0.5;
+  cursor: not-allowed;
 }
 
+/* No shared switch yet: an on/off track with its knob. */
 .switch {
-  width: 44px;
-  height: 24px;
-  box-sizing: border-box;
-  padding: 3px;
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: flex-start;
-  border: none;
-  border-radius: 999px;
+  width: 40px;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radius-pill);
   background: var(--border-light);
   cursor: pointer;
-  transition: background var(--transition);
+  transition: background-color var(--transition);
 }
 
 .switch.on {
@@ -652,8 +619,8 @@ onMounted(() => {
 }
 
 .switch:disabled {
-  cursor: not-allowed;
   opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .knob {
@@ -661,17 +628,16 @@ onMounted(() => {
   height: 18px;
   border-radius: 50%;
   background: var(--on-accent);
+  box-shadow: var(--shadow-sm);
 }
 
 .switch:focus-visible,
 .group-btn:focus-visible,
-.bar-btn:focus-visible,
-.btn:focus-visible,
 .link-btn:focus-visible,
 .stepper button:focus-visible,
 .sub-summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .with-icon {
@@ -684,49 +650,53 @@ onMounted(() => {
   color: var(--warning);
 }
 
+/* The address and its copy button, joined in one field. */
 .input-group {
-  height: 36px;
-  box-sizing: border-box;
   display: inline-flex;
   align-items: stretch;
   max-width: 100%;
+  height: 34px;
+  box-sizing: border-box;
+  overflow: hidden;
   border: 1px solid var(--border-light);
   border-radius: var(--radius);
-  overflow: hidden;
+  background: var(--bg-surface);
 }
 
 .url {
   display: flex;
   align-items: center;
   min-width: 0;
-  padding: 0 12px;
+  padding: 0 11px;
   overflow: hidden;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 13px;
-  color: var(--text);
-  background: var(--bg);
 }
 
 .group-btn {
-  flex: none;
-  width: 96px;
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border: none;
+  width: 92px;
+  border: 0;
   border-left: 1px solid var(--border-light);
-  background: var(--bg-elevated);
+  background: var(--bg-surface);
   color: var(--text);
+  font: inherit;
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color var(--transition);
 }
 
 .group-btn:hover {
-  color: var(--accent);
+  background: var(--bg-elevated);
 }
 
 .sub {
@@ -734,14 +704,15 @@ onMounted(() => {
 }
 
 .sub-summary {
-  min-height: 60px;
-  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 20px;
-  cursor: pointer;
+  min-height: 52px;
+  box-sizing: border-box;
+  padding: 0 16px 0 20px;
   list-style: none;
+  cursor: pointer;
+  transition: background-color var(--transition);
 }
 
 .sub-summary::-webkit-details-marker {
@@ -749,26 +720,26 @@ onMounted(() => {
 }
 
 .sub-summary:hover {
-  background: var(--bg-hover);
+  background: var(--bg-elevated);
 }
 
 .sub-label {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
-  font-weight: 500;
   color: var(--text);
+  font-size: 13.5px;
+  font-weight: 500;
 }
 
 .sub-meta {
-  font-size: 13px;
-  color: var(--text-secondary);
+  color: var(--text-muted);
+  font-size: 12.5px;
 }
 
 .sub-chevron {
   flex-shrink: 0;
-  color: var(--text-secondary);
-  transition: transform var(--transition);
+  color: var(--text-muted);
+  transition: transform 180ms var(--ease-out);
 }
 
 .sub[open] .sub-chevron {
@@ -776,81 +747,69 @@ onMounted(() => {
 }
 
 .sub-body {
-  padding: 0 20px 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  padding: 4px 20px 20px;
 }
 
 .step {
   margin: 0;
-  font-size: 13px;
   color: var(--text-secondary);
+  font-size: 13px;
 }
 
 .code-box {
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  overflow: hidden;
 }
 
 .code-bar {
-  height: 40px;
-  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  height: 40px;
+  box-sizing: border-box;
   padding: 0 6px 0 14px;
-  background: var(--bg-elevated);
   border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
 }
 
 .code-name {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 12px;
   color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
 }
 
+/* The same width whether it reads "Copy" or "Copied". */
 .bar-btn {
-  width: 84px;
-  height: 28px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.bar-btn:hover {
-  color: var(--accent);
-  border-color: var(--accent);
+  min-width: 80px;
 }
 
 .code-block {
   margin: 0;
   padding: 14px;
   overflow-x: auto;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 12.5px;
-  line-height: 1.6;
+  background: var(--bg-surface);
   color: var(--text);
-  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
   user-select: all;
 }
 
 .tool-grid {
   display: grid;
   grid-template-columns: 140px minmax(0, 1fr);
-  gap: 10px 16px;
   align-items: center;
+  gap: 10px 16px;
 }
 
 .tool-kind {
-  font-size: 13px;
   color: var(--text-secondary);
+  font-size: 13px;
 }
 
 .tool-chips {
@@ -859,116 +818,111 @@ onMounted(() => {
   gap: 6px;
 }
 
+/* Tool names are machine-written. */
 .tool-chip {
-  height: 26px;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 8px;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 12px;
   color: var(--text);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
 }
 
 .stepper {
-  width: 140px;
-  height: 36px;
-  box-sizing: border-box;
   display: flex;
+  width: 140px;
+  height: 34px;
+  box-sizing: border-box;
+  overflow: hidden;
   border: 1px solid var(--border-light);
   border-radius: var(--radius);
-  overflow: hidden;
+  background: var(--bg-surface);
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
 }
 
 .stepper button {
-  width: 36px;
   flex: none;
-  border: none;
+  width: 34px;
+  border: 0;
   background: var(--bg-elevated);
-  color: var(--text);
+  color: var(--text-secondary);
+  font: inherit;
   font-size: 16px;
   font-weight: 500;
   cursor: pointer;
+  transition:
+    background-color var(--transition),
+    color var(--transition);
 }
 
 .stepper button:hover:not(:disabled) {
-  color: var(--accent);
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 .stepper button:disabled {
-  cursor: not-allowed;
   opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .stepper input {
   flex: 1;
   min-width: 0;
-  border: none;
-  border-left: 1px solid var(--border-light);
+  border: 0;
   border-right: 1px solid var(--border-light);
-  background: var(--bg);
+  border-left: 1px solid var(--border-light);
+  background: transparent;
   color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
   text-align: center;
-  font:
-    14px 'IBM Plex Mono',
-    monospace;
 }
 
 .unit-input {
-  width: 140px;
-  height: 36px;
-  box-sizing: border-box;
   display: flex;
   align-items: center;
+  width: 140px;
+  height: 34px;
+  box-sizing: border-box;
+  overflow: hidden;
   border: 1px solid var(--border-light);
   border-radius: var(--radius);
-  background: var(--bg);
-  overflow: hidden;
+  background: var(--bg-surface);
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
 }
 
 .unit-input input {
   flex: 1;
   min-width: 0;
   height: 100%;
-  border: none;
+  padding: 0 8px;
+  border: 0;
   background: transparent;
   color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
   text-align: right;
-  font:
-    14px 'IBM Plex Mono',
-    monospace;
-  padding: 0 8px;
 }
 
 .unit {
-  padding-right: 12px;
-  font-size: 13px;
-  color: var(--text-secondary);
+  padding-right: 11px;
+  color: var(--text-muted);
+  font-size: 12.5px;
 }
 
 .text-input {
   width: 260px;
   max-width: 100%;
-  height: 36px;
-  box-sizing: border-box;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--text);
-  font:
-    13px 'IBM Plex Mono',
-    monospace;
-  padding: 0 12px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
 }
 
 /* No spinner arrows: the stepper and the unit say what the number is. */
 input[type='number']::-webkit-inner-spin-button,
 input[type='number']::-webkit-outer-spin-button {
-  -webkit-appearance: none;
   margin: 0;
+  -webkit-appearance: none;
 }
 
 input[type='number'] {
@@ -976,28 +930,33 @@ input[type='number'] {
   appearance: textfield;
 }
 
-.stepper input:focus-visible,
-.unit-input:focus-within,
-.text-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+/* The composite fields take the focus ring of the shared ones. */
+.stepper:focus-within,
+.unit-input:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.stepper input:focus,
+.unit-input input:focus {
+  outline: none;
 }
 
 .stepper input:disabled,
 .unit-input input:disabled,
 .text-input:disabled {
-  cursor: not-allowed;
   opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .budget-footer {
-  min-height: 60px;
-  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 24px;
+  min-height: 58px;
+  box-sizing: border-box;
   padding: 12px 20px;
   border-top: 1px solid var(--border);
   background: var(--bg-elevated);
@@ -1005,52 +964,18 @@ input[type='number'] {
 
 .footer-note {
   flex: 1 1 260px;
-  font-size: 13px;
   color: var(--text-secondary);
+  font-size: 12.5px;
 }
 
 .footer-note.dirty {
-  color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 500;
 }
 
 .footer-actions {
   display: flex;
   gap: 8px;
-}
-
-.btn {
-  height: 36px;
-  padding: 0 14px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text);
-  background: transparent;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-
-.btn:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.btn.primary {
-  padding: 0 18px;
-  font-weight: 600;
-  color: var(--on-bright);
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.btn.primary:hover:not(:disabled) {
-  color: var(--on-bright);
-  background: var(--accent-hover);
-}
-
-.btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
 }
 
 .advanced-body {
@@ -1070,11 +995,11 @@ input[type='number'] {
 .env-table th {
   height: 40px;
   padding: 0 16px;
-  text-align: left;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
   font-size: 12px;
   font-weight: 500;
-  color: var(--text-secondary);
-  border-bottom: 1px solid var(--border);
+  text-align: left;
 }
 
 .env-table td {
@@ -1089,13 +1014,12 @@ input[type='number'] {
 }
 
 .env-table tr:last-child td {
-  border-bottom: none;
+  border-bottom: 0;
 }
 
-.mono {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 12.5px;
+.env-value {
   color: var(--text);
+  font-size: 12px;
 }
 
 .effect {
@@ -1104,7 +1028,19 @@ input[type='number'] {
 
 .procedure {
   margin: 12px 0 0;
-  font-size: 13px;
   color: var(--text-secondary);
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch,
+  .group-btn,
+  .sub-summary,
+  .sub-chevron,
+  .stepper,
+  .stepper button,
+  .unit-input {
+    transition: none;
+  }
 }
 </style>

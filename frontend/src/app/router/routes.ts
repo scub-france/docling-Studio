@@ -97,17 +97,6 @@ export const routes: RouteRecordRaw[] = [
       mode: parseMode(route.query.mode),
     }),
   },
-  {
-    path: '/runs',
-    name: ROUTES.RUNS,
-    component: () => import('../../pages/RunsPage.vue'),
-  },
-  {
-    path: '/runs/:id',
-    name: ROUTES.RUN_DETAIL,
-    component: () => import('../../pages/RunDetailPage.vue'),
-    props: true,
-  },
 
   // ---------------------------------------------------------------------------
   // 404 — must come last.

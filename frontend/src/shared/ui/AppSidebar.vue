@@ -6,7 +6,8 @@
         :key="item.key"
         :to="item.to"
         class="nav-item"
-        :class="{ active: isActive(item), 'nav-item--primary': item.primary }"
+        :class="{ active: isActive(item) }"
+        :title="open ? undefined : t(item.labelKey)"
         :data-e2e="`nav-${item.key}`"
       >
         <component :is="item.icon" class="nav-icon" />
@@ -28,21 +29,23 @@
           class="status-dot"
           :class="ingestionStore.opensearchConnected ? 'connected' : 'disconnected'"
         />
-        <span class="status-label">OpenSearch</span>
+        <span class="status-label ui-mono">OpenSearch</span>
       </div>
-      <a
-        class="github-badge"
-        href="https://github.com/scub-france/Docling-Studio"
-        target="_blank"
-        rel="noopener"
-      >
-        <img
-          src="https://img.shields.io/github/stars/scub-france/Docling-Studio?style=social"
-          alt="GitHub Stars"
-          height="20"
-        />
-      </a>
-      <span class="version">v{{ version }}</span>
+      <div class="footer-row">
+        <span class="version ui-mono">v{{ version }}</span>
+        <a
+          class="github-badge"
+          href="https://github.com/scub-france/Docling-Studio"
+          target="_blank"
+          rel="noopener"
+        >
+          <img
+            src="https://img.shields.io/github/stars/scub-france/Docling-Studio?style=social"
+            alt="GitHub Stars"
+            height="20"
+          />
+        </a>
+      </div>
     </div>
   </aside>
 </template>
@@ -69,57 +72,44 @@ defineProps({
   open: { type: Boolean, default: false },
 })
 
-// Inline SVG icon components — keeping them here avoids dragging in an
-// icon lib and keeps the visual weight close to the previous sidebar.
-const HomeIcon: Component = () =>
-  h('svg', { viewBox: '0 0 20 20', fill: 'currentColor' }, [
-    h('path', {
-      d: 'M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z',
-    }),
-  ])
+/** A 24px stroke icon drawn from `paths`, in the current text colour. */
+function strokeIcon(...paths: string[]): Component {
+  return () =>
+    h(
+      'svg',
+      {
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': 1.8,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'aria-hidden': 'true',
+      },
+      paths.map((d) => h('path', { d })),
+    )
+}
 
-const DocsIcon: Component = () =>
-  h('svg', { viewBox: '0 0 20 20', fill: 'currentColor' }, [
-    h('path', {
-      'fill-rule': 'evenodd',
-      'clip-rule': 'evenodd',
-      d: 'M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z',
-    }),
-  ])
-
-const RunsIcon: Component = () =>
-  h('svg', { viewBox: '0 0 20 20', fill: 'currentColor' }, [
-    h('path', {
-      'fill-rule': 'evenodd',
-      'clip-rule': 'evenodd',
-      d: 'M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z',
-    }),
-  ])
-
-const SettingsIcon: Component = () =>
-  h('svg', { viewBox: '0 0 20 20', fill: 'currentColor' }, [
-    h('path', {
-      'fill-rule': 'evenodd',
-      'clip-rule': 'evenodd',
-      d: 'M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z',
-    }),
-  ])
-
-const AnalysesIcon: Component = () =>
-  h('svg', { viewBox: '0 0 20 20', fill: 'currentColor' }, [
-    h('path', {
-      'fill-rule': 'evenodd',
-      'clip-rule': 'evenodd',
-      d: 'M3 4a2 2 0 012-2h10a2 2 0 012 2v12a2 2 0 01-2 2H5a2 2 0 01-2-2V4zm3 1a1 1 0 000 2h8a1 1 0 100-2H6zm0 4a1 1 0 100 2h8a1 1 0 100-2H6zm0 4a1 1 0 100 2h5a1 1 0 100-2H6z',
-    }),
-  ])
+// Inline stroke icons, so the sidebar needs no icon library.
+const HomeIcon = strokeIcon('M3 10.5 12 3l9 7.5', 'M5 9v11h5v-6h4v6h5V9')
+const DocsIcon = strokeIcon(
+  'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z',
+  'M14 3v5h5',
+)
+const AnalysesIcon = strokeIcon(
+  'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z',
+  'M7 8h10M7 12h10M7 16h6',
+)
+const SettingsIcon = strokeIcon(
+  'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+)
 
 type NavItem = {
   key: string
   to: RouteLocationRaw
   labelKey: string
   icon: Component
-  primary?: boolean
   matchPrefixes: readonly string[]
 }
 
@@ -136,7 +126,6 @@ const items: NavItem[] = [
     to: { name: ROUTES.DOCS_LIBRARY },
     labelKey: 'nav.docs',
     icon: DocsIcon,
-    primary: true,
     matchPrefixes: ['/docs'],
   },
   {
@@ -145,13 +134,6 @@ const items: NavItem[] = [
     labelKey: 'nav.analyses',
     icon: AnalysesIcon,
     matchPrefixes: ['/analyses'],
-  },
-  {
-    key: 'runs',
-    to: { name: ROUTES.RUNS },
-    labelKey: 'nav.runs',
-    icon: RunsIcon,
-    matchPrefixes: ['/runs'],
   },
   {
     key: 'settings',
@@ -179,47 +161,50 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* Open: icons and labels. Folded: a rail of icons, each named by its title. */
 .sidebar {
-  background: var(--bg-surface);
-  border-right: 1px solid var(--border);
+  --rail-width: 56px;
+
   display: flex;
+  flex: none;
   flex-direction: column;
+  width: var(--rail-width);
   height: 100%;
   overflow: hidden;
-  width: 0;
-  min-width: 0;
-  transition:
-    width 250ms ease,
-    min-width 250ms ease;
+  border-right: 1px solid var(--border);
+  background: var(--bg-surface);
+  transition: width 200ms var(--ease-out);
 }
 
 .sidebar.open {
   width: var(--sidebar-width);
-  min-width: var(--sidebar-width);
 }
 
 .sidebar-nav {
-  flex: 1;
-  padding: 12px 8px;
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
+  padding: 12px 10px;
   overflow: hidden;
 }
 
 .nav-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  text-decoration: none;
-  font-size: 14px;
-  font-weight: 500;
-  transition: all var(--transition);
-  white-space: nowrap;
+  gap: 11px;
+  height: 36px;
+  padding: 0 10px;
   overflow: hidden;
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color var(--transition),
+    color var(--transition);
 }
 
 .nav-item:hover {
@@ -227,37 +212,101 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 
+.nav-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* A soft pill: the icon carries the accent, the label stays plain text. */
 .nav-item.active {
-  background: var(--accent-muted);
-  color: var(--accent);
-}
-
-.nav-item--primary .nav-label {
-  font-weight: 600;
-}
-
-.nav-item--primary:not(.active) {
+  background: var(--bg-elevated);
   color: var(--text);
 }
 
+.nav-item.active .nav-icon {
+  color: var(--accent);
+}
+
 .nav-icon {
-  width: 18px;
-  height: 18px;
-  min-width: 18px;
-  flex-shrink: 0;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* Labels fade rather than vanish, so they stay in the accessible name. */
+.nav-label {
+  transition: opacity 160ms var(--ease-out);
+}
+
+.sidebar:not(.open) .nav-label {
+  opacity: 0;
 }
 
 .sidebar-footer {
-  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 20px 14px;
+  overflow: hidden;
   border-top: 1px solid var(--border);
   white-space: nowrap;
-  overflow: hidden;
+}
+
+.opensearch-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: default;
+}
+
+.status-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.status-dot.connected {
+  background: var(--success);
+}
+
+.status-dot.disconnected {
+  background: var(--error);
+}
+
+.status-label,
+.version {
+  color: var(--text-muted);
+}
+
+.footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: opacity 160ms var(--ease-out);
+}
+
+/* Folded, the footer keeps only the status dot, centred under the icons. */
+.sidebar:not(.open) .sidebar-footer {
+  padding-inline: 0;
+  align-items: center;
+}
+
+.sidebar:not(.open) .status-label {
+  display: none;
+}
+
+.sidebar:not(.open) .footer-row {
+  visibility: hidden;
+  height: 0;
+  opacity: 0;
 }
 
 .github-badge {
-  display: block;
-  margin-bottom: 8px;
-  opacity: 0.7;
+  display: flex;
+  border-radius: var(--radius-sm);
+  opacity: 0.75;
   transition: opacity var(--transition);
 }
 
@@ -265,40 +314,18 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
-.version {
-  font-size: 12px;
-  color: var(--text-muted);
-  font-family: 'IBM Plex Mono', monospace;
+.github-badge:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  opacity: 1;
 }
 
-.opensearch-status {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 10px;
-  cursor: default;
-}
-
-.status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.status-dot.connected {
-  background: var(--success);
-  box-shadow: 0 0 4px var(--success);
-}
-
-.status-dot.disconnected {
-  background: var(--error);
-  box-shadow: 0 0 4px var(--error);
-}
-
-.status-label {
-  font-size: 11px;
-  color: var(--text-muted);
-  font-family: 'IBM Plex Mono', monospace;
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  .nav-item,
+  .nav-label,
+  .footer-row {
+    transition: none;
+  }
 }
 </style>

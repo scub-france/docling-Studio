@@ -200,6 +200,66 @@
   background: var(--bg-elevated);
 }
 
+/* A menu that drops from a button. */
+.ui-menu {
+  min-width: 180px;
+  box-sizing: border-box;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+}
+.ui-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 32px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.ui-menu__item:hover:not(:disabled),
+.ui-menu__item:focus-visible {
+  outline: none;
+  background: var(--bg-elevated);
+}
+.ui-menu__item:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+.ui-menu__item--danger {
+  color: var(--error);
+}
+
+/* A dashed well that takes a dropped file. Add `--over` while dragging over it. */
+.ui-well {
+  border: 1.5px dashed var(--border-light);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  transition:
+    border-color var(--transition),
+    background-color var(--transition);
+}
+.ui-well:hover {
+  border-color: var(--text-faint);
+}
+.ui-well--over {
+  border-color: var(--accent);
+  background: var(--accent-muted);
+}
+
 /* ----------------------------------------------------------------- fields */
 
 .ui-input,
@@ -249,6 +309,154 @@
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 500;
+}
+
+/* A field with a leading icon: put the icon and a bare input inside. */
+.ui-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 11px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
+}
+.ui-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+.ui-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.ui-search input::placeholder {
+  color: var(--text-muted);
+}
+
+/* A slim progress bar: set `--value` (0 to 100) on the element. */
+.ui-progress {
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--bg-hover);
+}
+.ui-progress::after {
+  display: block;
+  width: calc(var(--value, 0) * 1%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  content: '';
+  transition: width 240ms var(--ease-out);
+}
+
+/* Read by a screen reader, not shown. */
+.ui-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A choice between a few options: buttons with aria-pressed inside. */
+.ui-segmented {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+}
+.ui-segmented > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: calc(var(--radius) - 3px);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--transition),
+    color var(--transition),
+    box-shadow var(--transition);
+}
+.ui-segmented > button:hover {
+  color: var(--text);
+}
+.ui-segmented > button[aria-pressed='true'],
+.ui-segmented > button[aria-selected='true'],
+.ui-segmented > button.active {
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+}
+.ui-segmented > button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* An on/off switch: a button with role="switch" and aria-checked. */
+.ui-switch {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--border-light);
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+.ui-switch::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  content: '';
+  transition: transform 160ms var(--ease-out);
+}
+.ui-switch[aria-checked='true'] {
+  background: var(--accent);
+}
+.ui-switch[aria-checked='true']::after {
+  transform: translateX(14px);
+}
+.ui-switch:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.ui-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* ------------------------------------------------------------ page chrome */
@@ -400,10 +608,33 @@
   font-size: 13px;
   text-align: center;
 }
+/* The round badge that carries the icon of an empty state. */
+.ui-empty__icon {
+  display: flex;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+}
 .ui-empty__title {
   color: var(--text);
   font-size: 15px;
   font-weight: 600;
+}
+
+/* A small spinner, the size of the text around it. Uses the `spin` keyframes of App.vue. */
+.ui-spinner {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex: none;
+  border: 2px solid var(--border-light);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
 }
 
 /* A dot that breathes while something is pending. */
@@ -439,7 +670,13 @@
   .ui-btn,
   .ui-card--link,
   .ui-row,
-  .ui-glass__btn {
+  .ui-glass__btn,
+  .ui-segmented > button,
+  .ui-switch,
+  .ui-switch::after,
+  .ui-progress::after,
+  .ui-menu__item,
+  .ui-well {
     transition: none;
   }
   .ui-card--link:hover {

@@ -1,5 +1,5 @@
 <template>
-  <section class="acc-section">
+  <section class="acc-section ui-card">
     <h2 class="acc-heading">
       <button
         type="button"
@@ -16,12 +16,12 @@
           class="acc-chevron"
           :class="{ open }"
           aria-hidden="true"
-          width="16"
-          height="16"
+          width="15"
+          height="15"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          stroke-width="2"
+          stroke-width="1.8"
           stroke-linecap="round"
           stroke-linejoin="round"
         >
@@ -64,10 +64,8 @@ onBeforeUnmount(() => accordion?.unregister(props.id))
 </script>
 
 <style scoped>
+/* The card itself is `.ui-card`; the header and the body share its corners. */
 .acc-section {
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 
@@ -76,29 +74,32 @@ onBeforeUnmount(() => accordion?.unregister(props.id))
 }
 
 .acc-toggle {
-  width: 100%;
-  height: 56px;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 20px;
+  width: 100%;
+  height: 52px;
+  padding: 0 16px 0 20px;
+  border: 0;
   background: transparent;
-  border: none;
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
+  letter-spacing: -0.006em;
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--transition);
 }
 
 .acc-toggle:hover {
-  background: var(--bg-hover);
+  background: var(--bg-elevated);
 }
 
+/* Inset: the card clips anything drawn outside its corners. */
 .acc-toggle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .acc-title {
@@ -107,18 +108,18 @@ onBeforeUnmount(() => accordion?.unregister(props.id))
 }
 
 .acc-summary {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--text-secondary);
-  white-space: nowrap;
   overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 400;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .acc-chevron {
   flex-shrink: 0;
-  color: var(--text-secondary);
-  transition: transform var(--transition);
+  color: var(--text-muted);
+  transition: transform 180ms var(--ease-out);
 }
 
 .acc-chevron.open {
@@ -127,5 +128,12 @@ onBeforeUnmount(() => accordion?.unregister(props.id))
 
 .acc-body {
   border-top: 1px solid var(--border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .acc-toggle,
+  .acc-chevron {
+    transition: none;
+  }
 }
 </style>

@@ -25,8 +25,6 @@ export const ROUTES = {
   DOCS_LIBRARY: 'docs-library',
   DOCS_NEW: 'docs-new',
   DOC_WORKSPACE: 'doc-workspace',
-  RUNS: 'runs',
-  RUN_DETAIL: 'run-detail',
 } as const
 
 export type RouteName = (typeof ROUTES)[keyof typeof ROUTES]

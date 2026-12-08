@@ -10,17 +10,13 @@ Feature: UI — Sidebar navigation
     # Verify all navigation items exist (each has data-e2e starting with nav-)
     * assert karate.sizeOf(locateAll('[data-e2e^=nav-]')) >= 4
 
-    # Navigate to Studio via data-e2e (i18n-safe)
-    * click('[data-e2e=nav-studio]')
-    * waitForUrl('/studio')
+    # Navigate to Documents via data-e2e (i18n-safe)
+    * click('[data-e2e=nav-docs]')
+    * waitForUrl('/docs')
 
-    # Navigate to Documents
-    * click('[data-e2e=nav-documents]')
-    * waitForUrl('/documents')
-
-    # Navigate to History
-    * click('[data-e2e=nav-history]')
-    * waitForUrl('/history')
+    # Navigate to Analyses
+    * click('[data-e2e=nav-analyses]')
+    * waitForUrl('/analyses')
 
     # Navigate to Settings
     * click('[data-e2e=nav-settings]')
