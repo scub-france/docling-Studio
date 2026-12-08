@@ -1,16 +1,16 @@
 <template>
   <section class="tracepanel" data-e2e="trace-panel">
     <div class="trace-head">
-      <span class="trace-head-title">{{ t('trace.title') }}</span>
-      <span v-if="trace" class="trace-model-chip" data-e2e="trace-model-chip">{{
-        trace.modelId
-      }}</span>
-      <span v-if="running" class="trace-running">
-        <span class="pulse-dot" />
+      <h2 class="ui-section-title trace-head-title">{{ t('trace.title') }}</h2>
+      <span v-if="trace" class="ui-chip ui-mono trace-model-chip" data-e2e="trace-model-chip"
+        ><span class="trace-model-name" :title="trace.modelId">{{ trace.modelId }}</span></span
+      >
+      <span v-if="running" class="ui-chip ui-chip--label ui-chip--info">
+        <span class="ui-chip__dot pulse-dot" aria-hidden="true" />
         {{ t('trace.running') }}
       </span>
       <div class="spacer" />
-      <span v-if="trace && !running" class="trace-head-stats" data-e2e="trace-stats">
+      <span v-if="trace && !running" class="ui-mono trace-head-stats" data-e2e="trace-stats">
         {{ t('trace.stats', { n: steps.length, dur: formatDuration(trace.totalDurationMs) }) }}
       </span>
     </div>
@@ -58,7 +58,11 @@
       </div>
 
       <div v-if="!timed" class="trace-footnote" data-e2e="trace-footnote">
-        ⓘ {{ t('trace.footnote') }}
+        <svg class="footnote-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5M12 8h.01" />
+        </svg>
+        {{ t('trace.footnote') }}
       </div>
     </template>
 
@@ -97,45 +101,38 @@ const ticks = computed(() =>
 </script>
 
 <style scoped>
+/* Built as a full-width strip on the surface colour, under a document stage. */
 .tracepanel {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: var(--bg-surface);
-  border-top: 1px solid var(--border);
   overflow: hidden;
+  border-top: 1px solid var(--border);
+  background: var(--bg-surface);
 }
 
 .trace-head {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
-  padding: 10px 16px 8px;
-  flex-shrink: 0;
+  min-height: 44px;
+  padding: 8px 16px;
 }
 
 .trace-head-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text);
+  flex: none;
 }
 
+/* A model id can be long: the chip keeps one line and shows the rest on hover. */
 .trace-model-chip {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10.5px;
-  background: var(--bg-elevated);
-  border-radius: 5px;
-  padding: 1px 6px;
-  color: var(--text-secondary);
+  min-width: 0;
+  max-width: 280px;
 }
-
-.trace-running {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  color: var(--accent);
+.trace-model-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .spacer {
@@ -143,30 +140,29 @@ const ticks = computed(() =>
 }
 
 .trace-head-stats {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11.5px;
-  color: var(--text-muted);
+  flex: none;
+  color: var(--text-secondary);
 }
 
 .trace-axis {
   display: grid;
+  flex-shrink: 0;
   grid-template-columns: 84px minmax(220px, 1.45fr) minmax(220px, 1fr) 104px;
   gap: 12px;
-  padding: 0 16px 2px;
-  flex-shrink: 0;
+  padding: 0 16px 4px;
 }
 
 .axis-track {
-  grid-column: 3;
   position: relative;
-  height: 12px;
+  grid-column: 3;
+  height: 14px;
 }
 
 .axis-tick {
   position: absolute;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 9.5px;
   color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
   transform: translateX(-50%);
 }
 
@@ -180,15 +176,29 @@ const ticks = computed(() =>
 
 .trace-rows {
   flex: 1;
-  overflow-y: auto;
   min-height: 0;
+  overflow-y: auto;
 }
 
 .trace-footnote {
+  display: flex;
   flex-shrink: 0;
-  padding: 6px 16px 8px;
-  font-size: 10.5px;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px 10px;
+  border-top: 1px solid var(--border);
   color: var(--text-muted);
+  font-size: 11px;
+}
+
+.footnote-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
 }
 
 .trace-warming {
@@ -196,27 +206,24 @@ const ticks = computed(() =>
   align-items: center;
   gap: 8px;
   padding: 16px;
-  font-size: 12px;
   color: var(--text-muted);
+  font-size: 12px;
+}
+
+.trace-warming .pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--info);
 }
 
 .pulse-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: trace-pulse 1.1s ease-in-out infinite;
+  animation: trace-breathe 1.4s ease-in-out infinite;
 }
 
-@keyframes trace-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
+@keyframes trace-breathe {
   50% {
     opacity: 0.35;
-    transform: scale(0.75);
   }
 }
 

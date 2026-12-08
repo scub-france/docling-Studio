@@ -1,29 +1,38 @@
 <template>
   <div class="composer">
-    <textarea
-      v-model="query"
-      class="composer-input"
-      rows="2"
-      :placeholder="t('ask.placeholder')"
-      data-e2e="ask-composer-input"
-      @keydown.enter.exact.prevent="submit"
-    />
-    <div class="composer-row">
-      <input
-        v-model="model"
-        class="composer-model"
-        :placeholder="t('ask.modelPlaceholder')"
-        data-e2e="ask-composer-model"
+    <!-- One framed field: the question on top, the model and Run under it. -->
+    <div class="composer-field">
+      <textarea
+        v-model="query"
+        class="composer-input"
+        rows="2"
+        :placeholder="t('ask.placeholder')"
+        :aria-label="t('ask.placeholder')"
+        data-e2e="ask-composer-input"
+        @keydown.enter.exact.prevent="submit"
       />
-      <button
-        class="btn-run"
-        :disabled="!!reason"
-        :title="reason || t('ask.run')"
-        data-e2e="ask-run-btn"
-        @click="submit"
-      >
-        {{ t('ask.run') }}
-      </button>
+      <div class="composer-row">
+        <input
+          v-model="model"
+          class="composer-model"
+          :placeholder="t('ask.modelPlaceholder')"
+          :aria-label="t('ask.modelPlaceholder')"
+          data-e2e="ask-composer-model"
+        />
+        <button
+          type="button"
+          class="ui-btn ui-btn--primary ui-btn--sm"
+          :disabled="!!reason"
+          :title="reason || t('ask.run')"
+          data-e2e="ask-run-btn"
+          @click="submit"
+        >
+          {{ t('ask.run') }}
+          <svg class="run-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12h14M13 6l6 6-6 6" />
+          </svg>
+        </button>
+      </div>
     </div>
     <div v-if="reason" class="composer-reason" data-e2e="ask-run-reason">{{ reason }}</div>
   </div>
@@ -63,79 +72,103 @@ function submit(): void {
 
 <style scoped>
 .composer {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 14px;
   border-top: 1px solid var(--border);
-  padding: 10px 12px;
+  background: var(--bg-surface);
+}
+
+/* The frame lights up as soon as either field inside it has the focus. */
+.composer-field {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  flex-shrink: 0;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
+}
+.composer-field:hover {
+  border-color: var(--text-faint);
+}
+.composer-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
 }
 
 .composer-input {
   width: 100%;
-  resize: none;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  padding: 8px 10px;
-  font-size: 12.5px;
-  font-family: inherit;
+  min-height: 52px;
+  padding: 10px 12px 4px;
+  border: 0;
+  background: transparent;
   color: var(--text);
-  background: var(--bg);
-  box-sizing: border-box;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: none;
 }
-
 .composer-input:focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.composer-input::placeholder,
+.composer-model::placeholder {
+  color: var(--text-muted);
 }
 
 .composer-row {
   display: flex;
-  gap: 8px;
   align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 8px;
 }
 
 .composer-model {
   flex: 1;
   min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 8px;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
   color: var(--text);
-  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  transition: border-color var(--transition);
 }
-
+.composer-model:hover {
+  border-color: var(--border-light);
+}
 .composer-model:focus {
-  outline: none;
   border-color: var(--accent);
+  outline: none;
 }
 
-.btn-run {
-  border: none;
-  border-radius: 8px;
-  padding: 6px 16px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--on-accent);
-  background: var(--accent);
-  cursor: pointer;
-  transition: background var(--transition);
-}
-
-.btn-run:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.btn-run:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
+.run-icon {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .composer-reason {
-  font-size: 11px;
+  padding: 0 4px;
   color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-field,
+  .composer-model {
+    transition: none;
+  }
 }
 </style>

@@ -1,51 +1,70 @@
 <template>
   <div class="search-page">
-    <div class="page-header">
-      <h1 class="page-title">{{ t('nav.search') }}</h1>
-    </div>
+    <header class="ui-page-header">
+      <div class="ui-page-header__main">
+        <p class="ui-eyebrow">
+          <span>{{ t('nav.search') }}</span>
+          <template v-if="searchStore.results.length">
+            <span aria-hidden="true">·</span>
+            <span>{{ searchStore.results.length }}</span>
+          </template>
+        </p>
+        <h1 class="ui-title">{{ t('nav.search') }}</h1>
+      </div>
+    </header>
 
-    <div v-if="!ingestionEnabled || !ingestionStore.available" class="tab-empty">
-      {{ t('ingestion.unavailable') }}
-    </div>
-
-    <template v-else>
-      <div class="chunk-search-bar">
-        <input
-          v-model="searchInput"
-          type="text"
-          class="search-input"
-          :placeholder="t('ingestion.searchChunks')"
-          @keyup.enter="runSearch"
-        />
-        <div v-if="searchStore.searching" class="spinner-xs" />
+    <div class="page-content">
+      <div v-if="!ingestionEnabled || !ingestionStore.available" class="ui-empty">
+        {{ t('ingestion.unavailable') }}
       </div>
 
-      <div v-if="searchStore.results.length > 0" class="search-results">
-        <div v-for="(result, idx) in searchStore.results" :key="idx" class="search-result-item">
-          <div class="result-header">
-            <span class="result-filename">{{ result.filename }}</span>
-            <span class="result-meta"
-              >p.{{ result.pageNumber }} — chunk #{{ result.chunkIndex }}</span
-            >
-            <span class="result-score">{{ result.score.toFixed(1) }}</span>
-          </div>
-          <p class="result-content">
-            {{ result.content.slice(0, 200) }}{{ result.content.length > 200 ? '…' : '' }}
-          </p>
+      <template v-else>
+        <label class="search-field">
+          <span class="sr-only">{{ t('ingestion.searchChunks') }}</span>
+          <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="m20 20-4.2-4.2" />
+          </svg>
+          <input
+            v-model="searchInput"
+            type="text"
+            class="ui-input search-input"
+            :placeholder="t('ingestion.searchChunks')"
+            :aria-busy="searchStore.searching"
+            @keyup.enter="runSearch"
+          />
+          <span v-if="searchStore.searching" class="spinner" aria-hidden="true" />
+        </label>
+
+        <ul v-if="searchStore.results.length > 0" class="ui-card search-results">
+          <li v-for="(result, idx) in searchStore.results" :key="idx" class="result">
+            <div class="result-header">
+              <span class="result-filename">{{ result.filename }}</span>
+              <span class="ui-mono result-meta"
+                >p.{{ result.pageNumber }} · chunk #{{ result.chunkIndex }}</span
+              >
+              <span class="ui-chip ui-chip--accent ui-mono result-score">{{
+                result.score.toFixed(1)
+              }}</span>
+            </div>
+            <p class="result-content">
+              {{ result.content.slice(0, 200) }}{{ result.content.length > 200 ? '…' : '' }}
+            </p>
+          </li>
+        </ul>
+
+        <div
+          v-if="searchStore.query && !searchStore.searching && searchStore.results.length === 0"
+          class="ui-empty"
+        >
+          {{ t('ingestion.noResults', { q: searchStore.query }) }}
         </div>
-      </div>
 
-      <div
-        v-if="searchStore.query && !searchStore.searching && searchStore.results.length === 0"
-        class="tab-empty"
-      >
-        {{ t('ingestion.noResults', { q: searchStore.query }) }}
-      </div>
-
-      <div v-if="!searchStore.query" class="tab-empty">
-        {{ t('search.hint') }}
-      </div>
-    </template>
+        <div v-if="!searchStore.query" class="ui-empty">
+          {{ t('search.hint') }}
+        </div>
+      </template>
+    </div>
   </div>
 </template>
 
@@ -87,105 +106,115 @@ onMounted(() => {
   overflow: hidden;
 }
 
-.page-header {
-  padding: 16px 24px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
+.page-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px clamp(16px, 4vw, 40px) 40px;
 }
 
-.page-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text);
+/* The field is what the page is for: wider and taller than a form field. */
+.search-field {
+  position: relative;
+  display: block;
+  max-width: 880px;
+  margin: 0 auto 20px;
 }
-
-.tab-empty {
-  text-align: center;
+.search-icon {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  width: 17px;
+  height: 17px;
+  transform: translateY(-50%);
   color: var(--text-muted);
-  padding: 60px 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.search-input {
+  height: 44px;
+  padding: 0 44px 0 40px;
+  box-shadow: var(--shadow-sm);
   font-size: 14px;
 }
-
-/* Chunk search */
-.chunk-search-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 24px;
-  border-bottom: 1px solid var(--border);
-}
-
-.search-input {
-  flex: 1;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--text);
-  font-size: 13px;
-  outline: none;
-  transition: border-color var(--transition);
-}
-
 .search-input:focus {
-  border-color: var(--accent);
+  box-shadow: var(--focus-ring), var(--shadow-sm);
 }
-
-.spinner-xs {
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--border);
+.spinner {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  width: 15px;
+  height: 15px;
+  margin-top: -7.5px;
+  border: 2px solid var(--border-light);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+  animation: spin 0.7s linear infinite;
 }
 
-/* Search results */
 .search-results {
-  flex: 1;
-  overflow-y: auto;
+  max-width: 880px;
+  margin: 0 auto;
+  list-style: none;
+  overflow: hidden;
 }
-
-.search-result-item {
-  padding: 10px 24px;
+.result {
+  padding: 14px 18px;
   border-bottom: 1px solid var(--border);
 }
-
-.search-result-item:last-child {
-  border-bottom: none;
+.result:last-child {
+  border-bottom: 0;
 }
-
 .result-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: 10px;
+  margin-bottom: 6px;
 }
-
 .result-filename {
-  font-weight: 600;
-  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-
 .result-meta {
-  font-size: 11px;
+  flex: none;
   color: var(--text-muted);
-  font-family: 'IBM Plex Mono', monospace;
 }
-
 .result-score {
   margin-left: auto;
-  font-size: 11px;
   font-weight: 600;
-  color: var(--accent);
-  font-family: 'IBM Plex Mono', monospace;
+}
+.result-content {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  line-height: 1.6;
 }
 
-.result-content {
-  font-size: 13px;
-  color: var(--text-muted);
-  line-height: 1.5;
-  margin: 0;
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The spinner is the only sign of work in progress: slowed, not stopped. */
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2s;
+  }
 }
 </style>

@@ -50,38 +50,52 @@ const stats = computed(() => {
 </script>
 
 <style scoped>
+/* A quiet card: hairline and surface at rest, amber once selected (the
+   selection colour of the app), so the chosen turn reads like a chosen block. */
 .turn {
+  padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
   transition:
     border-color var(--transition),
-    background var(--transition);
+    background-color var(--transition),
+    box-shadow var(--transition);
 }
 
 .turn:hover {
-  border-color: var(--border);
-  background: var(--bg-hover);
+  border-color: var(--border-light);
+  background: var(--bg-elevated);
+}
+
+.turn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .turn.selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-  background: var(--accent-muted);
+  border-color: var(--chunk-highlight);
+  background: var(--highlight-muted);
+  box-shadow: 0 0 0 3px var(--highlight-ring);
+}
+
+.turn.selected:focus-visible {
+  box-shadow: var(--focus-ring);
 }
 
 .turn-q {
-  font-size: 12.5px;
-  font-weight: 600;
   color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
   line-height: 1.45;
 }
 
 .turn-a {
   margin-top: 6px;
-  font-size: 12px;
   color: var(--text-secondary);
+  font-size: 12.5px;
   line-height: 1.55;
   white-space: pre-wrap;
 }
@@ -95,22 +109,23 @@ const stats = computed(() => {
 }
 
 .turn-a-running {
-  font-style: italic;
   color: var(--text-muted);
+  font-style: italic;
 }
 
 .turn-meta {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
+  min-width: 0;
+  margin-top: 10px;
 }
 
 .turn-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  width: 7px;
+  height: 7px;
   flex-shrink: 0;
+  border-radius: 50%;
 }
 
 .turn-dot.converged {
@@ -122,38 +137,38 @@ const stats = computed(() => {
 }
 
 .turn-dot.running {
-  background: var(--accent);
-  animation: turn-pulse 1.1s ease-in-out infinite;
+  background: var(--info);
+  animation: turn-breathe 1.4s ease-in-out infinite;
+}
+
+.turn-time,
+.turn-stats {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
 }
 
 .turn-time {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10.5px;
+  flex: none;
   color: var(--text-muted);
 }
 
 .turn-stats {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10.5px;
-  color: var(--text-secondary);
-  white-space: nowrap;
   overflow: hidden;
+  color: var(--text-secondary);
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-@keyframes turn-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
+@keyframes turn-breathe {
   50% {
     opacity: 0.35;
-    transform: scale(0.75);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .turn {
+    transition: none;
+  }
   .turn-dot.running {
     animation: none;
   }

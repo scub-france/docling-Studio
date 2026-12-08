@@ -10,18 +10,27 @@
     @keydown.space.prevent="emit('select', step.id)"
   >
     <span class="cell-badge">
-      <span class="kind-badge" :style="{ color: colors.fg, background: colors.bg }">
+      <!-- The kind colour sits in the dot and the bar; the word stays in a
+           neutral ink so it passes contrast in both themes. -->
+      <span class="ui-chip ui-chip--label kind-badge">
+        <span class="ui-chip__dot" :style="{ background: colors.fg }" aria-hidden="true" />
         {{ step.kind }}
       </span>
     </span>
     <span class="cell-title">
       <span class="title-text" :title="step.title">{{ step.title }}</span>
       <span class="chips">
-        <span v-if="step.kind === 'read' && answered" class="chip chip-answered">{{
-          answeredLabel
+        <span
+          v-if="step.kind === 'read' && answered"
+          class="ui-chip ui-chip--label ui-chip--success"
+          >{{ answeredLabel }}</span
+        >
+        <span v-else-if="step.kind === 'read'" class="ui-chip ui-chip--label">{{
+          exploredLabel
         }}</span>
-        <span v-else-if="step.kind === 'read'" class="chip chip-explored">{{ exploredLabel }}</span>
-        <span v-if="step.citations.length > 0" class="chip chip-ref">{{ step.citations[0] }}</span>
+        <span v-if="step.citations.length > 0" class="ui-chip ui-mono chip-ref">{{
+          step.citations[0]
+        }}</span>
       </span>
     </span>
     <span class="cell-track">
@@ -70,42 +79,55 @@ const meta = computed(() => {
   grid-template-columns: 84px minmax(220px, 1.45fr) minmax(220px, 1fr) 104px;
   gap: 12px;
   align-items: center;
+  min-height: 36px;
   padding: 0 16px;
-  min-height: 34px;
-  border-top: 1px solid var(--border-light);
+  border-top: 1px solid var(--border);
   cursor: pointer;
-  transition: opacity var(--transition);
+  transition: background-color var(--transition);
 }
 
 .trace-row:hover {
-  background: var(--bg-hover);
+  background: var(--bg-elevated);
 }
 
+.trace-row:focus-visible {
+  outline: none;
+  box-shadow: inset var(--focus-ring);
+}
+
+/* Selected: the app's amber, with a marker on the leading edge of the row. */
 .trace-row.active {
-  background: var(--accent-muted);
+  background: var(--highlight-muted);
+  box-shadow: inset 2px 0 0 var(--chunk-highlight);
 }
 
-.trace-row.explored {
-  opacity: 0.62;
+.trace-row.active:focus-visible {
+  box-shadow:
+    inset 2px 0 0 var(--chunk-highlight),
+    inset var(--focus-ring);
 }
 
-.trace-row.explored:hover,
-.trace-row.explored.active {
+/* A read that did not answer steps back, without dropping text below 4.5:1. */
+.trace-row.explored .title-text {
+  color: var(--text-secondary);
+}
+
+.trace-row.explored .bar {
+  opacity: 0.5;
+}
+
+.trace-row.explored:hover .title-text,
+.trace-row.explored.active .title-text {
+  color: var(--text);
+}
+
+.trace-row.explored:hover .bar,
+.trace-row.explored.active .bar {
   opacity: 1;
 }
 
 .cell-badge {
   display: flex;
-}
-
-.kind-badge {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 9.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  border-radius: 5px;
-  padding: 2px 6px;
 }
 
 .cell-title {
@@ -116,77 +138,67 @@ const meta = computed(() => {
 }
 
 .title-text {
-  font-size: 12px;
-  color: var(--text);
-  white-space: nowrap;
   overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chips {
   display: flex;
-  gap: 5px;
   flex-shrink: 0;
+  gap: 5px;
 }
 
-.chip {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 9.5px;
-  font-weight: 600;
-  border-radius: 999px;
-  padding: 1px 6px;
-  white-space: nowrap;
-}
-
-.chip-answered {
-  background: color-mix(in srgb, var(--success) 18%, transparent);
-  color: var(--success);
-}
-
-.chip-explored {
-  background: var(--bg-elevated);
-  color: var(--text-muted);
-}
-
+/* A citation is a machine-written anchor: framed, not filled. */
 .chip-ref {
-  background: var(--bg);
+  height: 18px;
   border: 1px solid var(--border);
-  color: var(--text-secondary);
-  border-radius: 5px;
+  background: transparent;
+  font-size: 10px;
 }
 
 .cell-track {
   position: relative;
-  height: 8px;
+  height: 6px;
+  border-radius: var(--radius-pill);
   background: linear-gradient(
     to right,
-    var(--border-light) 1px,
+    var(--border) 1px,
     transparent 1px 25%,
-    var(--border-light) 25% calc(25% + 1px),
+    var(--border) 25% calc(25% + 1px),
     transparent calc(25% + 1px) 50%,
-    var(--border-light) 50% calc(50% + 1px),
+    var(--border) 50% calc(50% + 1px),
     transparent calc(50% + 1px) 75%,
-    var(--border-light) 75% calc(75% + 1px),
+    var(--border) 75% calc(75% + 1px),
     transparent calc(75% + 1px)
   );
-  border-radius: 4px;
 }
 
 .bar {
   position: absolute;
   top: 0;
-  height: 8px;
-  border-radius: 4px;
   min-width: 3px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  transition: opacity var(--transition);
 }
 
 .cell-meta {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10.5px;
-  color: var(--text-muted);
-  text-align: right;
-  white-space: nowrap;
   overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-align: right;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trace-row,
+  .bar {
+    transition: none;
+  }
 }
 </style>

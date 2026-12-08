@@ -1,41 +1,42 @@
 <template>
   <div class="history-list">
-    <div v-if="store.analyses.length === 0" class="history-empty">
+    <div v-if="store.analyses.length === 0" class="ui-empty">
       {{ t('history.empty') }}
     </div>
-    <div v-else class="history-items">
-      <div
+    <ul v-else class="ui-card history-items">
+      <li
         v-for="analysis in store.analyses"
         :key="analysis.id"
-        class="history-item"
-        @click="openAnalysis(analysis)"
+        class="ui-row ui-row--link history-item"
       >
-        <div class="item-main">
-          <div class="item-header">
-            <span class="item-filename">{{ analysis.documentFilename }}</span>
-            <span
-              v-if="analysis.status === 'COMPLETED'"
-              class="item-status status-completed"
-              :title="analysis.status"
-            >
-              <svg class="status-dot" viewBox="0 0 8 8" fill="currentColor">
-                <circle cx="4" cy="4" r="4" />
-              </svg>
-            </span>
-            <span v-else class="item-status" :class="getStatusClass(analysis.status)">
-              {{ analysis.status }}
-            </span>
-          </div>
-          <div class="item-meta">
-            <span>{{ formatDate(analysis.createdAt) }}</span>
-            <span v-if="analysis.completedAt"> — {{ formatDuration(analysis) }}</span>
-          </div>
-        </div>
-        <button class="item-delete" @click.stop="store.remove(analysis.id)" title="Delete">
-          <TrashIcon />
+        <!-- The name is the real button; its ::after stretches over the row so
+             the whole row still opens the analysis, keyboard included. -->
+        <button type="button" class="item-open" @click="openAnalysis(analysis)">
+          {{ analysis.documentFilename }}
         </button>
-      </div>
-    </div>
+        <span class="ui-chip ui-chip--label item-status" :class="STATUS_CHIP[analysis.status]">
+          <span class="ui-chip__dot" aria-hidden="true" />
+          {{ analysis.status }}
+        </span>
+        <span class="ui-mono item-meta">
+          <time :datetime="analysis.createdAt">{{ formatDate(analysis.createdAt) }}</time>
+          <template v-if="analysis.completedAt">
+            <span aria-hidden="true"> · </span>{{ formatDuration(analysis) }}
+          </template>
+        </span>
+        <button
+          type="button"
+          class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm item-delete"
+          :title="t('analyses.delete')"
+          :aria-label="t('analyses.delete')"
+          @click.stop="store.remove(analysis.id)"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
+          </svg>
+        </button>
+      </li>
+    </ul>
   </div>
 </template>
 
@@ -43,8 +44,15 @@
 import { useRouter } from 'vue-router'
 import { useHistoryStore } from '../store'
 import { useI18n } from '../../../shared/i18n'
-import type { AnalysisSummary } from '../../../shared/types'
-import { TrashIcon } from '@/shared/ui/icons'
+import type { AnalysisStatus, AnalysisSummary } from '../../../shared/types'
+
+// Same tones as the Analyses list: queued waits, running works.
+const STATUS_CHIP: Readonly<Record<AnalysisStatus, string>> = {
+  PENDING: 'ui-chip--warning',
+  RUNNING: 'ui-chip--info',
+  COMPLETED: 'ui-chip--success',
+  FAILED: 'ui-chip--error',
+}
 
 const store = useHistoryStore()
 const router = useRouter()
@@ -52,15 +60,6 @@ const { t } = useI18n()
 
 function openAnalysis(analysis: AnalysisSummary) {
   router.push({ name: 'studio', query: { analysisId: analysis.id } })
-}
-
-function getStatusClass(status: string) {
-  return {
-    'status-pending': status === 'PENDING',
-    'status-running': status === 'RUNNING',
-    'status-completed': status === 'COMPLETED',
-    'status-failed': status === 'FAILED',
-  }
 }
 
 function formatDate(iso: string) {
@@ -77,121 +76,76 @@ function formatDuration(analysis: AnalysisSummary) {
 </script>
 
 <style scoped>
-.history-list {
-  padding: 0;
-}
-
-.history-empty {
-  text-align: center;
-  color: var(--text-muted);
-  padding: 60px 20px;
-  font-size: 14px;
-}
-
 .history-items {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px;
+  max-width: 1120px;
+  margin: 0 auto;
+  list-style: none;
+  overflow: hidden;
 }
 
 .history-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  transition: all 150ms ease;
+  position: relative;
+  min-height: 52px;
+  gap: 14px;
+}
+
+.item-open {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
 }
-
-.history-item:hover {
-  border-color: var(--accent);
-  background: var(--bg-elevated);
+.item-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
-
-.item-main {
-  flex: 1;
-  min-width: 0;
+.item-open:focus-visible {
+  outline: none;
 }
-
-.item-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.item-filename {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.item-status {
-  font-size: 11px;
-  font-weight: 600;
-  font-family: 'IBM Plex Mono', monospace;
-  padding: 2px 8px;
-  border-radius: 10px;
-  flex-shrink: 0;
-}
-
-.status-dot {
-  width: 8px;
-  height: 8px;
-}
-
-.status-pending {
-  background: rgba(234, 179, 8, 0.15);
-  color: var(--warning);
-}
-.status-running {
-  background: rgba(59, 130, 246, 0.15);
-  color: var(--info);
-}
-.status-completed {
-  background: none;
-  color: var(--success);
-  padding: 0;
-}
-.status-failed {
-  background: rgba(239, 68, 68, 0.15);
-  color: var(--error);
+.item-open:focus-visible::after {
+  box-shadow: inset var(--focus-ring);
 }
 
 .item-meta {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-top: 4px;
-  font-family: 'IBM Plex Mono', monospace;
+  flex: none;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
+/* Above the stretched open target, so a click here never opens the row. */
 .item-delete {
-  background: none;
-  border: none;
-  padding: 6px;
-  cursor: pointer;
+  position: relative;
+  z-index: 1;
   color: var(--text-muted);
-  border-radius: 4px;
-  display: flex;
-  opacity: 0;
-  transition: all var(--transition);
+}
+.item-delete:hover:not(:disabled) {
+  background: var(--error-muted);
+  color: var(--error);
+}
+.icon {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.history-item:hover .item-delete {
-  opacity: 1;
-}
-.item-delete:hover {
-  color: var(--error);
-  background: rgba(239, 68, 68, 0.1);
-}
-.item-delete svg {
-  width: 16px;
-  height: 16px;
+@media (max-width: 640px) {
+  .item-meta {
+    display: none;
+  }
 }
 </style>

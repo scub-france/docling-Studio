@@ -42,20 +42,22 @@ const { t } = useI18n()
 </script>
 
 <style scoped>
+/* Built to sit in a 360–420px column on the surface colour (the Ask drawer). */
 .convo {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  background: var(--bg-surface);
 }
 
 .convo-list {
-  flex: 1;
-  overflow-y: auto;
-  min-height: 0;
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
 }
 </style>
