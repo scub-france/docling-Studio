@@ -610,10 +610,10 @@ onBeforeUnmount(() => {
 
 <style scoped>
 /* ===== IMPORT PAGE ===== */
+/* Centred with an auto margin, not with align/justify: when the recent list
+ * is taller than the screen, a centred flex child is cut off at the top. */
 .import-page {
   display: flex;
-  align-items: center;
-  justify-content: center;
   height: 100%;
   padding: 40px;
   overflow-y: auto;
@@ -622,6 +622,7 @@ onBeforeUnmount(() => {
 .import-center {
   max-width: 480px;
   width: 100%;
+  margin: auto;
   display: flex;
   flex-direction: column;
   align-items: center;

@@ -5,7 +5,7 @@
         <div class="ui-eyebrow">
           <span>{{ t('breadcrumb.studio') }}</span>
           <template v-if="docStore.documents.length">
-            <span class="eyebrow-sep" aria-hidden="true">/</span>
+            <span class="eyebrow-sep" aria-hidden="true">·</span>
             <span>{{ docStore.documents.length }}</span>
           </template>
         </div>
