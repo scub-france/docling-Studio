@@ -1,5 +1,5 @@
 import type { Document, DocTreeNode, Page } from '../../shared/types'
-import { apiFetch } from '@/shared/api/http'
+import { apiFetch, apiFetchResponse } from '@/shared/api/http'
 import { analysisIdQuery } from '@/shared/api/query'
 
 export function fetchDocuments(): Promise<Document[]> {
@@ -76,7 +76,9 @@ export async function downloadExport(
   analysisId?: string,
   edited = false,
 ): Promise<ExportDownload> {
-  const response = await fetch(getExportUrl(id, format, analysisId, edited))
+  // Bearer-authenticated fetch: a plain `<a href>` or raw `fetch` cannot
+  // carry the token once the API requires authentication.
+  const response = await apiFetchResponse(getExportUrl(id, format, analysisId, edited))
   if (!response.ok) return { ok: false, status: response.status }
   return {
     ok: true,

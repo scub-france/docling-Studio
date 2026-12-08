@@ -7,11 +7,14 @@ receive a non-optional service and never touch `app.state` themselves.
 
 from __future__ import annotations
 
-from typing import Annotated
+import inspect
+from collections.abc import Callable
+from typing import Annotated, Any
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
 
 from api.state import AppState, get_app_state, require
+from domain.identity import AuthenticationError, Principal, RequestCredentials
 from domain.ports import CurrentAnalysisReader
 from services.analysis_edit_service import AnalysisEditService
 from services.analysis_service import AnalysisService
@@ -34,6 +37,124 @@ from services.version_service import VersionService
 AnalysisIdQuery = Annotated[str | None, Query(alias="analysisId")]
 
 AppStateDep = Annotated[AppState, Depends(get_app_state)]
+
+
+def get_optional_app_state(request: Request) -> AppState:
+    """Resolve `AppState` (honoring `get_app_state` overrides) or a bare default before boot."""
+    override = request.app.dependency_overrides.get(get_app_state)
+    if override is not None:
+        return override()
+    return getattr(request.app.state, "container", None) or AppState()
+
+
+OptionalAppStateDep = Annotated[AppState, Depends(get_optional_app_state)]
+
+
+def _extract_bearer_token(request: Request) -> str | None:
+    auth_header = request.headers.get("authorization")
+    if not auth_header:
+        return None
+    scheme, sep, credentials = auth_header.strip().partition(" ")
+    if not sep or scheme.lower() != "bearer":
+        return None
+    token = credentials.strip()
+    return token or None
+
+
+def _extract_request_credentials(request: Request) -> RequestCredentials:
+    return RequestCredentials(
+        bearer_token=_extract_bearer_token(request),
+        headers=dict(request.headers),
+    )
+
+
+# Every FastAPI route requires verified credentials while an authenticator or
+# token verifier is wired (`AUTH_MODE=oidc` / `fake-oidc`):
+# `require_authenticated_caller` is an app-level dependency installed by
+# `main.create_app`, so a route added later is protected without opting in.
+# The only exceptions are endpoints explicitly marked with `public_endpoint`
+# — keep that set short and justify every entry (the full list is pinned by
+# `tests/test_api_auth_enforcement.py`):
+#
+# * `GET /api/health` — liveness/readiness probes (compose, Kubernetes, nginx)
+#   and the SPA's capability bootstrap, which run before any login.
+# * `GET /api/auth/config` — the login screen reads it to learn the issuer,
+#   client id and scopes; it cannot need the token it helps obtain.
+# * `/api/fake-oidc/*` — the dev identity provider itself (discovery, JWKS,
+#   persona picker, authorize, token, logout; userinfo checks its own token).
+#   Its router is only mounted when `AUTH_MODE=fake-oidc`; in `oidc` mode
+#   those paths do not exist (404).
+#
+# The marker sits on the endpoint callable rather than on a path list because
+# FastAPI resolves included routers lazily and hands dependencies the router's
+# own route (whose path lacks the include prefix).
+#
+# The MCP transport (`/mcp`) is a plain Starlette route, not a FastAPI route,
+# so this dependency never wraps it.
+_PUBLIC_ENDPOINT_ATTR = "__docling_public_endpoint__"
+
+
+def public_endpoint[F: Callable[..., Any]](endpoint: F) -> F:
+    """Mark `endpoint` as reachable without authentication (see the allow-list above)."""
+    setattr(endpoint, _PUBLIC_ENDPOINT_ATTR, True)
+    return endpoint
+
+
+def is_public_endpoint(endpoint: object) -> bool:
+    """True when `endpoint` (or its unwrapped callable) was marked with `public_endpoint`."""
+    if endpoint is None:
+        return False
+    if getattr(endpoint, _PUBLIC_ENDPOINT_ATTR, False):
+        return True
+    unwrapped = inspect.unwrap(endpoint) if callable(endpoint) else None
+    return bool(unwrapped is not None and getattr(unwrapped, _PUBLIC_ENDPOINT_ATTR, False))
+
+
+async def _verify_principal(request: Request, state: AppState) -> Principal:
+    if state.request_authenticator is None and state.token_verifier is None:
+        return Principal.system_default()
+    cached = getattr(request.state, "principal", None)
+    if isinstance(cached, Principal):
+        return cached
+    try:
+        if state.request_authenticator is not None:
+            credentials = _extract_request_credentials(request)
+            principal = await state.request_authenticator.authenticate(credentials)
+        else:
+            assert state.token_verifier is not None
+            principal = await state.token_verifier.verify_token(_extract_bearer_token(request))
+    except AuthenticationError as exc:
+        headers = {"WWW-Authenticate": "Bearer"} if exc.http_status == 401 else None
+        raise HTTPException(
+            status_code=exc.http_status,
+            detail=str(exc),
+            headers=headers,
+        ) from exc
+    request.state.principal = principal
+    return principal
+
+
+async def require_authenticated_caller(request: Request, state: OptionalAppStateDep) -> None:
+    """App-wide guard: every FastAPI route needs a verified principal unless allow-listed.
+
+    A no-op when no authenticator is wired (unwired test app), and delegates to
+    `DisabledRequestAuthenticator` / `DisabledTokenVerifier` in `AUTH_MODE=disabled`
+    which answers every route as the system principal. The verified principal is
+    cached on `request.state`, so `CurrentPrincipalDep` does not verify twice.
+    """
+    if state.request_authenticator is None and state.token_verifier is None:
+        return
+    if is_public_endpoint(getattr(request.scope.get("route"), "endpoint", None)):
+        return
+    await _verify_principal(request, state)
+
+
+async def get_current_principal(request: Request, state: AppStateDep) -> Principal:
+    """Resolve the caller's `Principal` from request credentials, or system default when unwired."""
+    return await _verify_principal(request, state)
+
+
+CurrentPrincipalDep = Annotated[Principal, Depends(get_current_principal)]
 
 
 def get_document_service(state: AppStateDep) -> DocumentService:

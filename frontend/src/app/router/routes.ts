@@ -108,6 +108,11 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('../../pages/RunDetailPage.vue'),
     props: true,
   },
+  {
+    path: '/auth/callback',
+    name: ROUTES.AUTH_CALLBACK,
+    component: () => import('../../pages/AuthCallbackPage.vue'),
+  },
 
   // ---------------------------------------------------------------------------
   // 404 — must come last.

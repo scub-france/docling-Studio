@@ -1,9 +1,15 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { apiFetch } from './http'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { registerAccessTokenProvider } from '../auth'
+import { apiFetch, apiFetchResponse } from './http'
 
 describe('apiFetch', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    registerAccessTokenProvider(null)
+  })
+
+  afterEach(() => {
+    registerAccessTokenProvider(null)
   })
 
   it('sets Content-Type to application/json by default', async () => {
@@ -90,12 +96,138 @@ describe('apiFetch', () => {
       ok: true,
       status: 200,
       json: () => Promise.resolve({}),
-    })
+    } as Response)
 
     await apiFetch('/api/test', { headers: { 'X-Custom': 'value' } })
 
-    const headers = spy.mock.calls[0][1].headers
+    const headers = spy.mock.calls[0][1]?.headers as Record<string, string>
     expect(headers['Content-Type']).toBe('application/json')
     expect(headers['X-Custom']).toBe('value')
+  })
+
+  it('omits Authorization header when no token provider is registered', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({}),
+    } as Response)
+
+    await apiFetch('/api/test')
+
+    const headers = spy.mock.calls[0][1]?.headers as Record<string, string>
+    expect(headers['Authorization']).toBeUndefined()
+  })
+
+  it('injects Authorization Bearer header when token provider is registered', async () => {
+    registerAccessTokenProvider(async () => 'eyJhbGciOi.test.token')
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({}),
+    } as Response)
+
+    await apiFetch('/api/test')
+
+    const headers = spy.mock.calls[0][1]?.headers as Record<string, string>
+    expect(headers['Authorization']).toBe('Bearer eyJhbGciOi.test.token')
+  })
+
+  it('omits Authorization header when skipAuth is true even with a registered provider', async () => {
+    const getter = vi.fn(() => 'secret-token')
+    registerAccessTokenProvider(getter)
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({}),
+    } as Response)
+
+    await apiFetch('/api/public', { skipAuth: true })
+
+    const headers = spy.mock.calls[0][1]?.headers as Record<string, string>
+    expect(headers['Authorization']).toBeUndefined()
+    expect(getter).not.toHaveBeenCalled()
+  })
+
+  it('preserves caller Authorization header over registered token provider', async () => {
+    const getter = vi.fn(() => 'provider-token')
+    registerAccessTokenProvider(getter)
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({}),
+    } as Response)
+
+    await apiFetch('/api/custom', {
+      headers: { Authorization: 'Bearer custom' },
+    })
+
+    const headers = spy.mock.calls[0][1]?.headers as Record<string, string>
+    expect(headers['Authorization']).toBe('Bearer custom')
+    expect(getter).not.toHaveBeenCalled()
+  })
+
+  it('preserves lowercase caller authorization header over registered token provider', async () => {
+    const getter = vi.fn(() => 'provider-token')
+    registerAccessTokenProvider(getter)
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({}),
+    } as Response)
+
+    await apiFetch('/api/custom-lower', {
+      headers: { authorization: 'Bearer custom-lower' },
+    })
+
+    const headers = spy.mock.calls[0][1]?.headers as Record<string, string>
+    expect(headers['authorization']).toBe('Bearer custom-lower')
+    expect(headers['Authorization']).toBeUndefined()
+    expect(getter).not.toHaveBeenCalled()
+  })
+})
+
+describe('apiFetchResponse', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    registerAccessTokenProvider(null)
+  })
+
+  afterEach(() => {
+    registerAccessTokenProvider(null)
+  })
+
+  it('injects Authorization Bearer header without setting Content-Type', async () => {
+    registerAccessTokenProvider(async () => 'binary-token')
+    const rawResponse = { ok: true, status: 200 } as Response
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(rawResponse)
+
+    const result = await apiFetchResponse('/api/documents/1/preview')
+
+    expect(result).toBe(rawResponse)
+    const headers = spy.mock.calls[0][1]?.headers as Record<string, string>
+    expect(headers['Authorization']).toBe('Bearer binary-token')
+    expect(headers['Content-Type']).toBeUndefined()
+  })
+
+  it('returns non-ok responses without throwing so callers can inspect status', async () => {
+    const unauthorized = { ok: false, status: 401 } as Response
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(unauthorized)
+
+    const result = await apiFetchResponse('/api/documents/1/export?format=pdf')
+    expect(result.status).toBe(401)
+  })
+
+  it('omits Authorization when skipAuth is true', async () => {
+    const getter = vi.fn(() => 'binary-token')
+    registerAccessTokenProvider(getter)
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue({ ok: true, status: 200 } as Response)
+
+    await apiFetchResponse('/api/public-binary', { skipAuth: true })
+
+    const headers = spy.mock.calls[0][1]?.headers as Record<string, string>
+    expect(headers['Authorization']).toBeUndefined()
+    expect(getter).not.toHaveBeenCalled()
   })
 })

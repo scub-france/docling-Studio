@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+
+- **Pluggable OIDC authentication (`AUTH_MODE=oidc` / `fake-oidc`)**: added domain identity primitives (`Principal`, `RequestCredentials`, `RequestAuthenticator` and `TokenVerifier` ports), multi-IdP claim mapping (`standard` and `zitadel` presets plus `OIDC_ORG_ID_CLAIM` / `OIDC_ROLES_CLAIM` overrides), cached JWKS RS256/ES256 verification (`OidcJwksTokenVerifier`), a built-in dev/CI identity provider (`AUTH_MODE=fake-oidc` at `/api/fake-oidc/*` with `alice`, `bob`, `charlie`, and `dana` personas), `/api/auth/config` and `/api/auth/me`, and frontend OIDC PKCE sign-in with top-bar identity and dev persona switcher controls (`AuthStatusControl`, `/auth/callback`).
+
+### Security
+
+- **Authenticated principal required on every `/api` route in OIDC mode**: with `AUTH_MODE=oidc` (or `fake-oidc`), an app-level dependency now requires verified credentials on every FastAPI `/api/*` route by default (`401` with `WWW-Authenticate: Bearer` when missing or invalid, `403` when the caller lacks an organization claim), closing previously open document, analysis, analysis-editor, version, chunk, store, ingestion and MCP-status endpoints. Only `GET /api/health` and `GET /api/auth/config` stay public (plus `/api/fake-oidc/*` when `AUTH_MODE=fake-oidc`); `/mcp` stays outside the FastAPI API guard, and `AUTH_MODE=disabled` stays open as the system principal. In the web app, PDF.js `Range` streaming, fallback page images, and document exports send the `Authorization: Bearer` header (rendering images/exports via `blob:` URLs rather than query-string tokens). Note: documents, analyses and stores remain shared across authenticated users on an instance (no per-`org_id` data isolation yet). See [docs/configuration.md](docs/configuration.md#api-authentication) and [SECURITY.md](SECURITY.md#api-authentication-auth_modeoidc).
+
 ## [0.7.4] - 2026-12-06
 
 ### Added

@@ -10,8 +10,8 @@
       @error="failed = true"
     />
     <img
-      v-else-if="failed"
-      :src="getPreviewUrl(documentId, page)"
+      v-else-if="failed && imageUrl"
+      :src="imageUrl"
       :alt="`Page ${page}`"
       class="fallback-image"
       @load="(event) => emit('ready', event.target as HTMLImageElement)"
@@ -20,7 +20,8 @@
 </template>
 
 <script setup lang="ts">
-import { toRef, watch } from 'vue'
+import { computed, toRef, watch } from 'vue'
+import { useAuthorizedObjectUrl } from '@/shared/api/useAuthorizedObjectUrl'
 import { getPreviewUrl } from '../api'
 import PdfPageCanvas from './PdfPageCanvas.vue'
 import { usePdfDocument } from './usePdfDocument'
@@ -28,6 +29,10 @@ import { usePdfDocument } from './usePdfDocument'
 const props = defineProps<{ documentId: string; page: number }>()
 const emit = defineEmits<{ ready: [element: HTMLElement | null] }>()
 const { document, failed } = usePdfDocument(toRef(props, 'documentId'))
+// Fetched with the Bearer token: a plain `<img src>` cannot authenticate.
+const { objectUrl: imageUrl } = useAuthorizedObjectUrl(
+  computed(() => (failed.value ? getPreviewUrl(props.documentId, props.page) : undefined)),
+)
 
 watch(
   () => [props.documentId, props.page],
