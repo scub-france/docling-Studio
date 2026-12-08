@@ -24,6 +24,14 @@ class TestSettingsDefaults:
         assert s.paste_allowed_image_types == ["image/png", "image/jpeg", "image/webp"]
         assert s.batch_page_size == 0
         assert s.analysis_editor_enabled is True
+        assert s.chunking_enabled is True
+        assert s.ingestion_enabled is True
+        assert s.graph_view_enabled is True
+        assert s.analysis_import_enabled is True
+        assert s.paste_image_enabled is True
+        assert s.admin_config_write_enabled is True
+        assert s.disclaimer_banner_enabled is False
+        assert s.feature_flags_rules_path == ""
         assert s.upload_dir == "./uploads"
         assert s.db_path == "./data/docling_studio.db"
         assert "http://localhost:3000" in s.cors_origins
@@ -340,3 +348,27 @@ class TestSettingsFromEnv:
         s = Settings.from_env()
         assert len(s.cors_origins) == 3
         assert s.cors_origins[2] == "http://c.com"
+
+
+class TestPromotedFeatureFlagSettings:
+    def test_feature_flags_rules_path_trimmed(self, monkeypatch):
+        monkeypatch.setenv("FEATURE_FLAGS_RULES_PATH", " /etc/docling/flags.json ")
+        assert Settings.from_env().feature_flags_rules_path == "/etc/docling/flags.json"
+
+    def test_promoted_feature_switch_env_vars(self, monkeypatch):
+        monkeypatch.setenv("CHUNKING_ENABLED", "false")
+        monkeypatch.setenv("INGESTION_ENABLED", "0")
+        monkeypatch.setenv("GRAPH_VIEW_ENABLED", "no")
+        monkeypatch.setenv("ANALYSIS_IMPORT_ENABLED", "off")
+        monkeypatch.setenv("PASTE_IMAGE_ENABLED", "false")
+        monkeypatch.setenv("ADMIN_CONFIG_WRITE_ENABLED", "false")
+        monkeypatch.setenv("DISCLAIMER_BANNER_ENABLED", "true")
+
+        s = Settings.from_env()
+        assert s.chunking_enabled is False
+        assert s.ingestion_enabled is False
+        assert s.graph_view_enabled is False
+        assert s.analysis_import_enabled is False
+        assert s.paste_image_enabled is False
+        assert s.admin_config_write_enabled is False
+        assert s.disclaimer_banner_enabled is True
