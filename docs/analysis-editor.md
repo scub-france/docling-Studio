@@ -11,7 +11,8 @@ The analysis editor lets you correct the text and structure that Docling extract
 
 ### The editing screen
 
-- The PDF page fills the screen, one page at a time. The bar at the bottom switches between **Page** and **Markdown**, turns pages, zooms from 50 to 200%, and turns on **Boxes** (every element's box, colored by type) and **Order** (reading-order numbers).
+- The PDF pages fill the screen and scroll one under the other. The bar at the bottom switches between **Page** and **Markdown**, shows the page in view, jumps to the previous or next page, zooms from 50 to 200% around the middle of the view, and turns on **Boxes** (every element's box, colored by type) and **Order** (reading-order numbers).
+- The page and the tree follow each other. Hovering a block shows its type and lights its row in the tree; hovering a row lights its block. Selecting a block opens the sections above its row and scrolls the tree to it; selecting a row scrolls the page to its block, on whichever page it is.
 - **Structure** opens the element tree in a drawer on the left. **Select** adds a checkbox to each row, **Collapse all** and **Expand all** fold the tree, and **Layers** counts the elements of each type.
 - **History**, in the header, opens the saved edits in a drawer on the right.
 - An amber dot marks an element that a pending or saved edit changed. A block that a pending deletion or merge removes stays on the page under a **Deleted** or **Merged** veil until you save.

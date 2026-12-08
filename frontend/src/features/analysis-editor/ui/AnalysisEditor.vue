@@ -20,37 +20,48 @@
       />
       <div class="editor-canvas">
         <div class="stage-area">
-          <div ref="stage" class="editor-stage" data-editor-stage>
-            <div v-show="tab === 'page'" class="page-stage">
+          <div ref="stage" class="editor-stage" data-editor-stage @scroll.passive="onStageScroll">
+            <div
+              v-show="tab === 'page'"
+              class="page-stage"
+              :style="{ paddingTop: `${STAGE_PAD_TOP}px`, gap: `${PAGE_GAP}px` }"
+            >
               <EditorPageView
-                v-if="shownPage"
+                v-for="(page, index) in pages"
+                :key="page.page_number"
                 :document-id="documentId"
-                :page="shownPage"
-                :zoom="zoom"
+                :pdf-document="pdfDocument"
+                :pdf-failed="pdfFailed"
+                :page="page"
+                :box="slots[index]"
+                :live="isLive(index)"
                 :element-by-ref="store.loading ? emptyRefs : elementByRef"
                 :selected-refs="selectedRefs"
-                :anchor-ref="anchorRef"
+                :anchor-ref="anchor && anchor.index === index ? anchor.ref : null"
                 :changed-ids="changedIds"
-                :veils="veils"
+                :veils="veilsByPage.get(page.page_number) ?? noVeils"
                 :order-by-ref="orderByRef"
                 :next-ref="nextRef"
                 :show-boxes="showBoxes"
                 :show-order="showOrder"
                 :interactive="!store.loading"
                 :describe="describe"
+                :type-label="typeLabel"
                 @pick="pick"
+                @raster-error="onRasterError"
               >
-                <template #default="{ anchor, width }">
+                <template #default="{ anchor: anchorRect, width }">
                   <BlockBar
-                    v-if="barVisible && anchor && anchorOnPage"
-                    :placement="placeBlockBar(anchor, width)"
+                    v-if="barVisible && anchorRect"
+                    :key="anchor?.ref"
+                    :placement="placeBlockBar(anchorRect, width)"
                     :order-number="selectedOrder"
                     @move="startMove"
                     @clear="clearSelection"
                   />
                 </template>
               </EditorPageView>
-              <p v-else-if="!store.loading" class="editor-state">
+              <p v-if="!pages.length && !store.loading" class="editor-state">
                 {{ t('analysisEditor.noPages') }}
               </p>
             </div>
@@ -64,27 +75,31 @@
             </div>
           </div>
 
-          <div v-if="barVisible && !anchorOnPage" class="docked-bar">
-            <BlockBar
-              :placement="null"
-              :order-number="selectedOrder"
-              @move="startMove"
-              @clear="clearSelection"
-            />
-          </div>
+          <Transition name="dock">
+            <div v-if="barVisible && !anchorOnPage" class="docked-bar">
+              <BlockBar
+                :placement="null"
+                :order-number="selectedOrder"
+                @move="startMove"
+                @clear="clearSelection"
+              />
+            </div>
+          </Transition>
 
-          <button
-            v-if="panel !== 'structure' && !store.loading"
-            type="button"
-            class="structure-chip"
-            data-e2e="analysis-editor-structure-toggle"
-            aria-expanded="false"
-            @click="panel = 'structure'"
-          >
-            <svg v-bind="icon" aria-hidden="true"><path d="M4 6h16M8 12h12M12 18h8" /></svg>
-            <span>{{ t('analysisEditor.structure') }}</span>
-            <span class="chip-count">{{ store.elements.length }}</span>
-          </button>
+          <Transition name="chip">
+            <button
+              v-if="panel !== 'structure' && !store.loading"
+              type="button"
+              class="structure-chip"
+              data-e2e="analysis-editor-structure-toggle"
+              aria-expanded="false"
+              @click="panel = 'structure'"
+            >
+              <svg v-bind="icon" aria-hidden="true"><path d="M4 6h16M8 12h12M12 18h8" /></svg>
+              <span>{{ t('analysisEditor.structure') }}</span>
+              <span class="chip-count">{{ store.elements.length }}</span>
+            </button>
+          </Transition>
 
           <div class="view-pill" role="toolbar" :aria-label="t('analysisEditor.viewControls')">
             <div class="segmented" role="group" :aria-label="t('analysisEditor.viewMode')">
@@ -113,12 +128,12 @@
                 data-e2e="page-prev"
                 :disabled="pageIndex <= 0"
                 :aria-label="t('workspace.pagePrev')"
-                @click="goToPage(pageIndex - 1)"
+                @click="stepPage(-1)"
               >
                 <svg v-bind="icon" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
               </button>
               <span class="pill-value" data-e2e="analysis-editor-page-number">{{
-                t('analysisEditor.pageCount', { n: currentPage, total: pageNumbers.length })
+                t('analysisEditor.pageCount', { n: pageIndex + 1, total: pageNumbers.length })
               }}</span>
               <button
                 type="button"
@@ -126,7 +141,7 @@
                 data-e2e="page-next"
                 :disabled="pageIndex >= pageNumbers.length - 1"
                 :aria-label="t('workspace.pageNext')"
-                @click="goToPage(pageIndex + 1)"
+                @click="stepPage(1)"
               >
                 <svg v-bind="icon" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
               </button>
@@ -136,7 +151,7 @@
                 class="pill-icon"
                 :disabled="zoom === stepZoom(zoom, -1)"
                 :aria-label="t('analysisEditor.zoomOut')"
-                @click="zoom = stepZoom(zoom, -1)"
+                @click="setZoom(stepZoom(zoom, -1))"
               >
                 <svg v-bind="icon" aria-hidden="true"><path d="M5 12h14" /></svg>
               </button>
@@ -146,7 +161,7 @@
                 class="pill-icon"
                 :disabled="zoom === stepZoom(zoom, 1)"
                 :aria-label="t('analysisEditor.zoomIn')"
-                @click="zoom = stepZoom(zoom, 1)"
+                @click="setZoom(stepZoom(zoom, 1))"
               >
                 <svg v-bind="icon" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
               </button>
@@ -179,35 +194,40 @@
           </div>
         </div>
 
-        <StructureDrawer
-          v-if="panel === 'structure'"
-          v-model:select-mode="selectMode"
-          v-model:collapsed="collapsed"
-          :tree="store.tree"
-          :element-count="store.elements.length"
-          :selected-ids="selectedIds"
-          :moving-id="movingId"
-          :moving-label="movingLabel"
-          :blocked-ids="blockedIds"
-          :changed-ids="changedIds"
-          :order-by-id="showOrder ? orderById : undefined"
-          :next-id="showOrder ? nextId : null"
-          :is-movable="isMovable"
-          :layers="layers"
-          @select="pickFromTree"
-          @drop="drop"
-          @drag-start="(id) => (movingId = id)"
-          @cancel-move="movingId = null"
-          @close="closePanel"
-        />
-        <HistoryDrawer
-          v-if="panel === 'history'"
-          :history="store.history"
-          :can-change="store.canChangeSavedHistory"
-          :label-of="labelOf"
-          @set-active="(sequence, active) => store.setSavedCommandActive(sequence, active)"
-          @close="panel = null"
-        />
+        <Transition name="drawer-left">
+          <StructureDrawer
+            v-if="panel === 'structure'"
+            v-model:select-mode="selectMode"
+            v-model:collapsed="collapsed"
+            :tree="store.tree"
+            :element-count="store.elements.length"
+            :selected-ids="selectedIds"
+            :reveal-id="store.selectedElementId"
+            :moving-id="movingId"
+            :moving-label="movingLabel"
+            :blocked-ids="blockedIds"
+            :changed-ids="changedIds"
+            :order-by-id="showOrder ? orderById : undefined"
+            :next-id="showOrder ? nextId : null"
+            :is-movable="isMovable"
+            :layers="layers"
+            @select="pickFromTree"
+            @drop="drop"
+            @drag-start="(id) => (movingId = id)"
+            @cancel-move="movingId = null"
+            @close="closePanel"
+          />
+        </Transition>
+        <Transition name="drawer-right">
+          <HistoryDrawer
+            v-if="panel === 'history'"
+            :history="store.history"
+            :can-change="store.canChangeSavedHistory"
+            :label-of="labelOf"
+            @set-active="(sequence, active) => store.setSavedCommandActive(sequence, active)"
+            @close="panel = null"
+          />
+        </Transition>
       </div>
     </template>
   </section>
@@ -215,32 +235,41 @@
 
 <script setup lang="ts">
 /**
- * The analysis editor: the PDF page fills the screen, the selected block gets
- * a bar of actions, and the structure tree and the history open as drawers.
- * The header actions (status, undo, save) live in `AnalysisEditorToolbar`.
+ * The analysis editor: the PDF pages scroll in one column, the selected block
+ * gets a bar of actions, and the structure tree and the history open as
+ * drawers. The header actions (status, undo, save) live in
+ * `AnalysisEditorToolbar`.
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import type { Page } from '../../../shared/types'
 import { useI18n } from '../../../shared/i18n'
 import { parseAnalysisPages } from '../../../shared/analysisPages'
+import { usePdfDocument } from '../../document'
 import {
   DEFAULT_ZOOM,
+  PAGE_GAP,
+  STAGE_PAD_TOP,
   collectChangedIds,
   collectPendingRemovals,
+  computeRevealScroll,
   countByType,
+  findPageIndexAt,
+  findPagesBetween,
+  layoutPages,
   placeBlockBar,
   stepZoom,
   toPixelRect,
 } from '../editorView'
 import { useAnalysisEditorStore } from '../store'
-import type { EditorElement } from '../types'
+import type { EditorElement, EditorTreeNode } from '../types'
 import BlockBar from './BlockBar.vue'
 import EditorBanners from './EditorBanners.vue'
 import EditorPageView from './EditorPageView.vue'
 import HistoryDrawer from './HistoryDrawer.vue'
 import StructureDrawer from './StructureDrawer.vue'
 import { useElementLabels } from './elementLabels'
+import { provideHoverLink } from './hoverLink'
 
 const props = defineProps<{ documentId: string; analysisId?: string; previewPages?: Page[] }>()
 /** The open drawer, shared with the header toolbar's History button. */
@@ -248,7 +277,9 @@ const panel = defineModel<'structure' | 'history' | null>('panel', { default: nu
 
 const store = useAnalysisEditorStore()
 const { t } = useI18n()
-const { describe, excerpt } = useElementLabels()
+const { describe, excerpt, typeLabel } = useElementLabels()
+const { document: pdfDocument, failed: pdfFailed } = usePdfDocument(toRef(props, 'documentId'))
+provideHoverLink()
 const icon = {
   width: 15,
   height: 15,
@@ -263,13 +294,13 @@ const icon = {
 const stage = ref<HTMLElement | null>(null)
 const tab = ref<'page' | 'markdown'>('page')
 const zoom = ref<number>(DEFAULT_ZOOM)
-const currentPage = ref(1)
 const showBoxes = ref(false)
 const showOrder = ref(false)
 const selectMode = ref(false)
 const collapsed = ref(new Set<string>())
 const movingId = ref<string | null>(null)
 const emptyRefs = new Map<string, EditorElement>()
+const noVeils: readonly { bbox: [number, number, number, number]; label: string }[] = []
 
 const elementsById = computed(() => new Map(store.elements.map((element) => [element.id, element])))
 const elementByRef = computed(
@@ -281,11 +312,51 @@ const pages = computed<readonly Page[]>(() =>
   store.loading ? (props.previewPages ?? []) : store.pages,
 )
 const pageNumbers = computed(() => pages.value.map((page) => page.page_number))
-const pageIndex = computed(() => pageNumbers.value.indexOf(currentPage.value))
-const shownPage = computed(
-  () =>
-    pages.value.find((page) => page.page_number === currentPage.value) ?? pages.value[0] ?? null,
-)
+
+// The pages scroll in one column. Where each one sits is computed from its
+// size, so the page under the view and the scroll target of a block never
+// depend on what is drawn yet.
+const slots = computed(() => layoutPages(pages.value, zoom.value))
+const scrollTop = ref(0)
+const viewHeight = ref(0)
+const atEnd = ref(false)
+const pageIndex = computed(() => {
+  if (!slots.value.length) return -1
+  if (atEnd.value) return slots.value.length - 1
+  return findPageIndexAt(slots.value, scrollTop.value + viewHeight.value / 2)
+})
+/** Pages in the view, and one view height around it: only these draw their raster and boxes. */
+const liveRange = computed(() => {
+  const margin = Math.max(viewHeight.value, 600)
+  return (
+    findPagesBetween(
+      slots.value,
+      scrollTop.value - margin,
+      scrollTop.value + viewHeight.value + margin,
+    ) ?? { first: 0, last: 0 }
+  )
+})
+function isLive(index: number): boolean {
+  return index >= liveRange.value.first && index <= liveRange.value.last
+}
+/** Every box of an element on the pages, by Docling `self_ref`. */
+const boxesByRef = computed(() => {
+  const boxes = new Map<string, { index: number; bbox: [number, number, number, number] }[]>()
+  pages.value.forEach((page, index) => {
+    for (const item of page.elements) {
+      if (!item.self_ref || !toPixelRect(item.bbox, 1)) continue
+      const list = boxes.get(item.self_ref)
+      if (list) list.push({ index, bbox: item.bbox })
+      else boxes.set(item.self_ref, [{ index, bbox: item.bbox }])
+    }
+  })
+  return boxes
+})
+
+/** The PDF cannot render a page: every page falls back to the server-rendered PNG. */
+function onRasterError(source: 'pdf' | 'image'): void {
+  if (source === 'pdf') pdfFailed.value = true
+}
 
 // Selection: one element, or two and more in `mergeSelection`.
 const multiIds = computed(() => (store.mergeSelection.length >= 2 ? store.mergeSelection : []))
@@ -311,20 +382,31 @@ const selectedRefs = computed(
 const barVisible = computed(
   () => !store.loading && (multiIds.value.length > 0 || Boolean(store.selectedElement)),
 )
-function hasBoxOn(page: Page | null, ref: string | undefined): boolean {
-  if (!page || !ref) return false
-  return page.elements.some((item) => item.self_ref === ref && toPixelRect(item.bbox, 1))
-}
-const anchorRef = computed(() => {
+/**
+ * The selected block the bar attaches to, and its page: a block of the page in
+ * view when the selection has one, else the first block in reading order.
+ */
+const anchor = computed(() => {
   const ids = multiIds.value.length
     ? sortByOrder(multiIds.value)
     : store.selectedElementId
       ? [store.selectedElementId]
       : []
   const refs = ids.flatMap((id) => elementsById.value.get(id)?.selfRef ?? [])
-  return refs.find((ref) => hasBoxOn(shownPage.value, ref)) ?? null
+  const inView = refs.find((ref) =>
+    boxesByRef.value.get(ref)?.some((box) => box.index === pageIndex.value),
+  )
+  if (inView) return { ref: inView, index: pageIndex.value }
+  for (const ref of refs) {
+    const box = boxesByRef.value.get(ref)?.[0]
+    if (box) return { ref, index: box.index }
+  }
+  return null
 })
-const anchorOnPage = computed(() => tab.value === 'page' && anchorRef.value !== null)
+/** The bar sits on its block while that page is drawn; otherwise the editor docks it. */
+const anchorOnPage = computed(
+  () => tab.value === 'page' && anchor.value !== null && isLive(anchor.value.index),
+)
 
 // Reading order of the elements that have a box on a page.
 const orderedVisibleIds = computed(() => {
@@ -364,9 +446,10 @@ function sortByOrder(ids: readonly string[]): string[] {
 // Edit marks: a dot on changed elements, a veil over the boxes the draft removes.
 const changedIds = computed(() => collectChangedIds(store.pendingCommands, store.history))
 const savedPages = computed(() => parseAnalysisPages(store.saved?.result ?? null))
-const veils = computed(() => {
+const veilsByPage = computed(() => {
+  const byPage = new Map<number, { bbox: [number, number, number, number]; label: string }[]>()
   const removals = collectPendingRemovals(store.pendingCommands, store.saved?.model.elements ?? [])
-  if (!removals.size || store.loading) return []
+  if (!removals.size || store.loading) return byPage
   const savedById = new Map((store.saved?.model.elements ?? []).map((item) => [item.id, item]))
   const kindByRef = new Map(
     [...removals].flatMap(([id, kind]) => {
@@ -374,11 +457,14 @@ const veils = computed(() => {
       return ref ? [[ref, kind] as const] : []
     }),
   )
-  const page = savedPages.value.find((item) => item.page_number === currentPage.value)
-  return (page?.elements ?? []).flatMap((item) => {
-    const kind = item.self_ref ? kindByRef.get(item.self_ref) : undefined
-    return kind ? [{ bbox: item.bbox, label: t(`analysisEditor.removed.${kind}`) }] : []
-  })
+  for (const page of savedPages.value) {
+    const veils = page.elements.flatMap((item) => {
+      const kind = item.self_ref ? kindByRef.get(item.self_ref) : undefined
+      return kind ? [{ bbox: item.bbox, label: t(`analysisEditor.removed.${kind}`) }] : []
+    })
+    if (veils.length) byPage.set(page.page_number, veils)
+  }
+  return byPage
 })
 
 const layers = computed(() => countByType(store.elements))
@@ -403,12 +489,67 @@ function labelOf(id: string): string | null {
   return elementsById.value.get(id)?.text ?? null
 }
 
-/** Show the page of an element picked elsewhere than on the current page. */
-function focusPage(id: string): void {
-  const element = elementsById.value.get(id)
-  if (!element?.provenance.length) return
-  if (element.provenance.some((source) => source.page === currentPage.value)) return
-  currentPage.value = element.provenance[0].page
+function prefersReducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+}
+
+/** Read the scroll position and the height of the view from the stage. */
+function syncViewport(): void {
+  const el = stage.value
+  if (!el || tab.value !== 'page') return
+  scrollTop.value = el.scrollTop
+  viewHeight.value = el.clientHeight
+  atEnd.value = el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+}
+let scrollFrame = 0
+function onStageScroll(): void {
+  if (scrollFrame) return
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0
+    syncViewport()
+  })
+}
+
+/** Glide to a nearby offset; jump to a far one, so the pages in between are not drawn for nothing. */
+function scrollStageTo(top: number): void {
+  const el = stage.value
+  if (!el) return
+  const far = Math.abs(top - el.scrollTop) > 3 * Math.max(el.clientHeight, 1)
+  if (typeof el.scrollTo === 'function') {
+    el.scrollTo({ top, behavior: far || prefersReducedMotion() ? 'auto' : 'smooth' })
+  } else {
+    el.scrollTop = top
+  }
+}
+
+/** Bring the block of an element picked in the tree into view, on whichever page it is. */
+function revealElement(id: string): void {
+  const el = stage.value
+  const ref = elementsById.value.get(id)?.selfRef
+  const box = ref ? boxesByRef.value.get(ref)?.[0] : undefined
+  const slot = box ? slots.value[box.index] : undefined
+  const rect = box && slot ? toPixelRect(box.bbox, slot.scale) : null
+  if (!el || !slot || !rect) return
+  const top = slot.top + rect.y
+  const target = computeRevealScroll({ top, bottom: top + rect.h }, el.scrollTop, el.clientHeight)
+  if (target !== null) scrollStageTo(target)
+}
+
+/** Zoom around the middle of the view: the same part of the page stays under the eye. */
+async function setZoom(next: number): Promise<void> {
+  if (next === zoom.value) return
+  const el = stage.value
+  const centre = (el?.scrollTop ?? 0) + viewHeight.value / 2
+  const index = findPageIndexAt(slots.value, centre)
+  const before = slots.value[index]
+  const ratio = before ? (centre - before.top) / before.height : 0
+  zoom.value = next
+  await nextTick()
+  const after = slots.value[index]
+  if (el && after) {
+    el.scrollTop = Math.max(0, after.top + ratio * after.height - viewHeight.value / 2)
+  }
+  syncViewport()
 }
 
 /**
@@ -439,15 +580,28 @@ function pick(id: string, additive: boolean): void {
 function pickFromTree(id: string, additive: boolean): void {
   if (movingId.value) return
   pick(id, additive)
-  if (tab.value === 'page') focusPage(id)
+  if (tab.value === 'page') revealElement(id)
 }
 function clearSelection(): void {
   store.mergeSelection = []
   store.selectedElementId = null
 }
-function goToPage(index: number): void {
-  const page = pageNumbers.value[index]
-  if (page !== undefined) currentPage.value = page
+/**
+ * Previous or next page. While a glide is under way the step counts from the
+ * page it is heading to, so two quick clicks turn two pages.
+ */
+let pageTarget: number | null = null
+let pageTargetTimer: ReturnType<typeof setTimeout> | undefined
+function stepPage(delta: 1 | -1): void {
+  syncViewport()
+  const from = pageTarget ?? pageIndex.value
+  const index = Math.min(Math.max(from + delta, 0), slots.value.length - 1)
+  const slot = slots.value[index]
+  if (!slot) return
+  pageTarget = index
+  clearTimeout(pageTargetTimer)
+  pageTargetTimer = setTimeout(() => (pageTarget = null), 800)
+  scrollStageTo(slot.top - STAGE_PAD_TOP)
 }
 function startMove(): void {
   movingId.value = store.selectedElementId
@@ -501,14 +655,23 @@ function onBeforeUnload(event: BeforeUnloadEvent): void {
   event.returnValue = ''
 }
 
+let stageObserver: ResizeObserver | null = null
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('beforeunload', onBeforeUnload)
+  if (stage.value && typeof ResizeObserver !== 'undefined') {
+    stageObserver = new ResizeObserver(syncViewport)
+    stageObserver.observe(stage.value)
+  }
+  syncViewport()
   store.load(props.documentId, props.analysisId)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('beforeunload', onBeforeUnload)
+  stageObserver?.disconnect()
+  if (scrollFrame) cancelAnimationFrame(scrollFrame)
+  clearTimeout(pageTargetTimer)
   store.cancelPreview()
 })
 onBeforeRouteLeave(() => confirmLeave())
@@ -524,14 +687,43 @@ watch(
         store.elements.filter((element) => element.children.length).map((element) => element.id),
       )
     }
-    if (!pageNumbers.value.includes(currentPage.value) && pageNumbers.value.length) {
-      currentPage.value = pageNumbers.value[0]
-    }
+    void nextTick(syncViewport)
   },
 )
-watch(currentPage, () => {
-  if (stage.value) stage.value.scrollTop = 0
+
+// The page and the Markdown share the stage: each keeps its own scroll position.
+let pageScroll = 0
+watch(tab, async (next) => {
+  if (next === 'markdown') pageScroll = scrollTop.value
+  await nextTick()
+  if (!stage.value) return
+  stage.value.scrollTop = next === 'page' ? pageScroll : 0
+  syncViewport()
 })
+
+// The tree follows the selection: the sections above the selected row open.
+const treeParents = computed(() => {
+  const parents = new Map<string, string>()
+  const visit = (node: EditorTreeNode): void => {
+    for (const child of node.children) {
+      parents.set(child.elementId, node.elementId)
+      visit(child)
+    }
+  }
+  store.tree.forEach(visit)
+  return parents
+})
+watch(
+  () => store.selectedElementId,
+  (id) => {
+    if (!id) return
+    const next = new Set(collapsed.value)
+    for (let parent = treeParents.value.get(id); parent; parent = treeParents.value.get(parent)) {
+      next.delete(parent)
+    }
+    if (next.size !== collapsed.value.size) collapsed.value = next
+  },
+)
 watch(
   () => [props.documentId, props.analysisId] as const,
   ([id, analysisId], [oldId, oldAnalysisId]) => {
@@ -566,11 +758,15 @@ watch(
   inset: 0;
   overflow: auto;
 }
-/* The top padding keeps the page clear of the structure chip. */
+/* The pages, one under the other. The top padding (set with the gap from
+ * `editorView`) keeps the first page clear of the structure chip. */
 .page-stage {
+  display: flex;
   min-width: fit-content;
   box-sizing: border-box;
-  padding: 56px 24px 96px;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 24px 96px;
 }
 .markdown-stage {
   box-sizing: border-box;
@@ -622,6 +818,50 @@ watch(
 .structure-chip:hover {
   border-color: var(--accent);
 }
+/* The drawers slide in from their edge and the page glides aside with them. */
+.drawer-left-enter-active,
+.drawer-left-leave-active,
+.drawer-right-enter-active,
+.drawer-right-leave-active {
+  transition: margin 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+.drawer-left-enter-from,
+.drawer-left-leave-to {
+  margin-left: -320px;
+}
+.drawer-right-enter-from,
+.drawer-right-leave-to {
+  margin-right: -340px;
+}
+/* The chip comes back once the drawer has left. */
+.chip-enter-active {
+  transition: opacity 160ms ease 140ms;
+}
+.chip-enter-from {
+  opacity: 0;
+}
+.dock-enter-active,
+.dock-leave-active {
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease;
+}
+.dock-enter-from,
+.dock-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -6px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer-left-enter-active,
+  .drawer-left-leave-active,
+  .drawer-right-enter-active,
+  .drawer-right-leave-active,
+  .chip-enter-active,
+  .dock-enter-active,
+  .dock-leave-active {
+    transition: none;
+  }
+}
 .chip-count {
   color: var(--text-secondary);
   font:
@@ -665,6 +905,9 @@ watch(
   font: inherit;
   font-size: 12px;
   font-weight: 500;
+  transition:
+    background-color var(--transition),
+    color var(--transition);
 }
 .segmented button[aria-pressed='true'] {
   background: var(--bg-surface);

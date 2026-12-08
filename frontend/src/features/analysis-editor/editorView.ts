@@ -32,6 +32,81 @@ export function computePageBox(
   }
 }
 
+/** Space above the first page (clear of the structure chip) and between two pages, in pixels. */
+export const STAGE_PAD_TOP = 56
+export const PAGE_GAP = 24
+
+/** Where one page sits in the scrolled column: its top from the start of the column, and its size. */
+export interface PageSlot {
+  top: number
+  width: number
+  height: number
+  scale: number
+}
+
+/** The pages stacked one under the other at `zoom`, each with its place in the column. */
+export function layoutPages(
+  pages: readonly { width: number; height: number }[],
+  zoom: number,
+): PageSlot[] {
+  let top = STAGE_PAD_TOP
+  return pages.map((page) => {
+    const slot = { top, ...computePageBox(page, zoom) }
+    top += slot.height + PAGE_GAP
+    return slot
+  })
+}
+
+/** Index of the page at `offset` in the column: the one it falls in, or the nearest above. */
+export function findPageIndexAt(slots: readonly PageSlot[], offset: number): number {
+  let index = 0
+  for (let i = 1; i < slots.length; i += 1) {
+    if (slots[i].top - PAGE_GAP / 2 > offset) break
+    index = i
+  }
+  return index
+}
+
+/** First and last index of the pages that touch `[from, to]`; null when none does. */
+export function findPagesBetween(
+  slots: readonly PageSlot[],
+  from: number,
+  to: number,
+): { first: number; last: number } | null {
+  let first = -1
+  let last = -1
+  slots.forEach((slot, index) => {
+    if (slot.top + slot.height < from || slot.top > to) return
+    if (first < 0) first = index
+    last = index
+  })
+  return first < 0 ? null : { first, last }
+}
+
+/**
+ * Scroll offset that brings `[top, bottom]` into a view of `viewHeight` at
+ * `scrollTop`, or null when it already shows. `clearTop` and `clearBottom`
+ * are the strips the block bar and the view controls cover. A block is
+ * centred; one taller than the view is aligned on its top.
+ */
+export function computeRevealScroll(
+  span: { top: number; bottom: number },
+  scrollTop: number,
+  viewHeight: number,
+  clearTop = 64,
+  clearBottom = 72,
+): number | null {
+  const visible =
+    span.top >= scrollTop + clearTop && span.bottom <= scrollTop + viewHeight - clearBottom
+  if (visible) return null
+  const height = span.bottom - span.top
+  const target =
+    height > viewHeight - clearTop - clearBottom
+      ? span.top - clearTop
+      : span.top + height / 2 - viewHeight / 2
+  return Math.max(0, Math.round(target))
+}
+
 /** A `[l, t, r, b]` top-left page bbox in pixels; null when it has no area. */
 export function toPixelRect(bbox: [number, number, number, number], scale: number): Rect | null {
   const [l, t, r, b] = bbox

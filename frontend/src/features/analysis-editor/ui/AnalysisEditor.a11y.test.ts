@@ -332,6 +332,62 @@ describe('AnalysisEditor', () => {
     wrapper.unmount()
   })
 
+  it('draws every page in one column and counts them', async () => {
+    const second = {
+      ...PAGES[0],
+      page_number: 2,
+      elements: [{ ...PAGES[0].elements[2], self_ref: '#/texts/9' }],
+    }
+    const { wrapper } = await mountEditor({
+      ...editorResponse,
+      result: { ...editorResponse.result, pagesJson: JSON.stringify([PAGES[0], second]) },
+    })
+
+    const frames = wrapper.findAll('[data-e2e="analysis-editor-page"]')
+    expect(frames.map((frame) => frame.attributes('data-page'))).toEqual(['1', '2'])
+    expect(wrapper.get('[data-e2e="analysis-editor-page-number"]').text()).toBe('1 / 2')
+    expect(wrapper.get('[data-e2e="page-prev"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-e2e="page-next"]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('lights the row of a hovered block and the block of a hovered row', async () => {
+    const { wrapper } = await mountEditor()
+    await wrapper.get('[data-e2e="analysis-editor-structure-toggle"]').trigger('click')
+    const row = (label: string) => wrapper.get(`[data-e2e="analysis-editor-tree-item-${label}"]`)
+
+    await wrapper.get(block(FIRST.selfRef)).trigger('mouseenter')
+    expect(row('accessible-paragraph').classes()).toContain('structure-row--hovered')
+    expect(row('second-paragraph').classes()).not.toContain('structure-row--hovered')
+    expect(wrapper.get(`${block(FIRST.selfRef)} .block-tag`).text()).toBe('Texte')
+
+    await row('second-paragraph').trigger('mouseenter')
+    expect(wrapper.get(block(SECOND.selfRef)).classes()).toContain('block--linked')
+    expect(wrapper.get(block(FIRST.selfRef)).classes()).not.toContain('block--linked')
+
+    await row('second-paragraph').trigger('mouseleave')
+    expect(wrapper.find('.block--linked').exists()).toBe(false)
+    expect(wrapper.find('.block-tag').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('opens the folded section of a block picked on the page', async () => {
+    const [heading, first, second] = editorResponse.tree
+    const { wrapper } = await mountEditor({
+      ...editorResponse,
+      tree: [{ ...heading, children: [first, second] }],
+    })
+    await wrapper.get('[data-e2e="analysis-editor-structure-toggle"]').trigger('click')
+    const paragraph = '[data-e2e="analysis-editor-tree-item-accessible-paragraph"]'
+
+    await wrapper.get('[aria-label="Replier la section"]').trigger('click')
+    expect(wrapper.find(paragraph).exists()).toBe(false)
+
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    expect(wrapper.get(paragraph).attributes('aria-selected')).toBe('true')
+    wrapper.unmount()
+  })
+
   it('clears the selection with Escape, then closes the drawer', async () => {
     const { wrapper, store } = await mountEditor()
     await wrapper.get('[data-e2e="analysis-editor-structure-toggle"]').trigger('click')

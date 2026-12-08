@@ -51,6 +51,7 @@
       </button>
     </div>
     <div
+      ref="body"
       class="drawer-body"
       role="tree"
       :aria-label="t('analysisEditor.structure')"
@@ -94,8 +95,8 @@
 </template>
 
 <script setup lang="ts">
-/** The structure tree, in a drawer over the left of the page. */
-import { computed } from 'vue'
+/** The structure tree, in a drawer on the left of the page. */
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from '../../../shared/i18n'
 import { getElementColor } from '../../../shared/elementColors'
 import type { EditorTreeNode } from '../types'
@@ -105,6 +106,8 @@ const props = defineProps<{
   tree: readonly EditorTreeNode[]
   elementCount: number
   selectedIds: ReadonlySet<string>
+  /** The selected element: the tree scrolls to its row when it is out of sight. */
+  revealId?: string | null
   movingId: string | null
   /** Label of the element being moved, shown in the move banner. */
   movingLabel: string | null
@@ -151,6 +154,34 @@ const parentIds = computed(() => {
   return ids
 })
 const anyOpen = computed(() => parentIds.value.some((id) => !collapsed.value.has(id)))
+
+const body = ref<HTMLElement | null>(null)
+
+/** Scroll the row of `revealId` to the middle of the tree, unless it already shows. */
+function revealRow(smooth: boolean): void {
+  const id = props.revealId
+  const container = body.value
+  if (!id || !container) return
+  const row = container.querySelector<HTMLElement>(`[data-node-id=${JSON.stringify(id)}]`)
+  if (!row) return
+  const view = container.getBoundingClientRect()
+  const box = row.getBoundingClientRect()
+  if (box.top >= view.top && box.bottom <= view.bottom) return
+  // Glide to a nearby row, jump to a far one: a long glide through the tree is slow.
+  const far = Math.abs(box.top - view.top) > 3 * view.height
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  row.scrollIntoView?.({
+    block: 'center',
+    behavior: smooth && !far && !reduced ? 'smooth' : 'auto',
+  })
+}
+
+// The row may sit in a section the editor is opening in the same tick.
+watch(
+  () => props.revealId,
+  () => void nextTick(() => revealRow(true)),
+)
+onMounted(() => revealRow(false))
 
 function toggleOne(id: string): void {
   const next = new Set(collapsed.value)

@@ -208,6 +208,11 @@ watch(editorEnabled, (enabled) => {
   min-width: 0;
   flex: 1 1 280px;
 }
+/* The title gives way first, so the toolbar stays on its row when it grows
+ * (a history count, a longer status) instead of dropping under the title. */
+.detail-header--editing .detail-title {
+  flex-basis: 160px;
+}
 .eyebrow-line {
   display: flex;
   min-width: 0;

@@ -16,7 +16,9 @@ Le canevas de design contient aussi les artboards « Main » et « Today ». La 
 
 ## Ce qui change pour l'utilisateur
 
-- **La page PDF au centre.** Une page à la fois, zoom de 50 à 200 % (90 % par défaut, 100 % = taille réelle).
+- **Les pages PDF au centre.** Toutes les pages défilent l'une sous l'autre ; seules celles proches de la vue sont dessinées. Zoom de 50 à 200 % (90 % par défaut, 100 % = taille réelle), centré sur le milieu de la vue.
+- **L'arbre et la page liés.** Le survol d'un bloc éclaire sa ligne dans l'arbre et affiche son type ; le survol d'une ligne éclaire son bloc. Une sélection faite sur la page déplie et fait défiler l'arbre ; une sélection faite dans l'arbre fait défiler la page jusqu'au bloc.
+- **Des transitions.** Les tiroirs glissent et la page se décale en douceur ; la barre du bloc, les voiles et les pages apparaissent en fondu. Tout est coupé avec « réduire les animations ».
 - **Une barre d'actions sur le bloc sélectionné.** Elle contient le niveau de titre, Modifier le texte (popover), Déplacer, Supprimer, Détails et Fermer.
 - **Une sélection multiple.** Maj ou Ctrl/Cmd + clic sélectionne plusieurs blocs. La barre affiche alors « N sélectionnés », Fusionner et Supprimer N.
 - **Le tiroir Structure, à gauche.** Il contient l'arbre, un mode Sélection (une case par ligne), Tout replier/déplier, les cibles de déplacement (Avant, Après, Dans la section) et la légende Calques (nombre d'éléments par type).
@@ -26,7 +28,7 @@ Le canevas de design contient aussi les artboards « Main » et « Today ». La 
   - le statut (« N modifications non enregistrées »), Annuler, Rétablir et Historique ;
   - Télécharger et Voir l'analyse ;
   - Annuler les modifications et Enregistrer.
-- **Une barre en bas.** Page ou Markdown, pages précédente et suivante, zoom, Cadres (toutes les boîtes, couleur par type) et Ordre (numéros d'ordre de lecture).
+- **Une barre en bas.** Page ou Markdown, page en vue, pages précédente et suivante, zoom, Cadres (toutes les boîtes, couleur par type) et Ordre (numéros d'ordre de lecture).
 - **Des marques d'édition.** Un point ambre signale un élément modifié. Les blocs supprimés ou fusionnés restent sous un voile « Supprimé » ou « Fusionné » jusqu'à l'enregistrement.
 - **Des raccourcis clavier.**
   - Échap annule le déplacement, puis vide la sélection, puis ferme le tiroir.
@@ -44,8 +46,9 @@ Le backend ne change pas : aucune différence dans `document-parser/` entre `v0.
 
 | Fichier | Rôle |
 | --- | --- |
-| `editorView.ts` (+ `editorView.test.ts`) | Logique pure : zoom, taille de page, bbox en pixels, marge de 3 px, placement de la barre, éléments modifiés, voiles, comptage par type |
-| `ui/EditorPageView.vue` | Page PDF avec un bouton par boîte d'élément, voiles, numéros d'ordre, points ambre |
+| `editorView.ts` (+ `editorView.test.ts`) | Logique pure : zoom, taille de page, colonne de pages (position de chaque page, page sous la vue, pages à dessiner, défilement vers un bloc), bbox en pixels, marge de 3 px, placement de la barre, éléments modifiés, voiles, comptage par type |
+| `ui/hoverLink.ts` | Survol partagé entre la page et l'arbre |
+| `ui/EditorPageView.vue` | Une page de la colonne : un bouton par boîte d'élément, étiquette de type au survol, voiles, numéros d'ordre, points ambre |
 | `ui/BlockBar.vue` | Barre d'actions du bloc, popover texte, popover détails |
 | `ui/StructureDrawer.vue`, `ui/StructureRow.vue` | Tiroir Structure, arbre récursif, mode Sélection, cibles de déplacement |
 | `ui/HistoryDrawer.vue` | Tiroir Historique (remplace `AnalysisEditHistoryPanel.vue`) |
@@ -87,7 +90,7 @@ Le backend ne change pas : aucune différence dans `document-parser/` entre `v0.
 | Contrôle | Résultat |
 | --- | --- |
 | `npm run lint`, `format:check`, `type-check`, `build` | OK |
-| `npm run test:run` | 71 fichiers, 543 tests OK, dont `editorView.test.ts` (9) et `AnalysisEditor.a11y.test.ts` (10 : axe avec chaque tiroir ouvert, annulation dans l'historique, enregistrement refusé, sélection et voile de fusion, mode Sélection, niveau de titre, numéros d'ordre, Markdown pendant le chargement, Échap, Ctrl+Z) |
+| `npm run test:run` | 71 fichiers, 554 tests OK, dont `editorView.test.ts` (16) et `AnalysisEditor.a11y.test.ts` (13 : colonne de pages, survol lié, section dépliée par une sélection, axe avec chaque tiroir ouvert, annulation dans l'historique, enregistrement refusé, sélection et voile de fusion, mode Sélection, niveau de titre, numéros d'ordre, Markdown pendant le chargement, Échap, Ctrl+Z) |
 | Karate `AnalysisEditorRunner` | 4/4 scénarios, contre l'image `0.7.4-local` (avec `RATE_LIMIT_RPM=0`) et le front Vite de la branche |
 | Captures visuelles | Thèmes clair et sombre à 1440×900 |
 
@@ -97,6 +100,8 @@ Le backend ne change pas : aucune différence dans `document-parser/` entre `v0.
 - Firefox et Safari, et les écrans sous 1280 px.
 - Un vrai lecteur d'écran : seulement axe-core sous jsdom.
 - Les scripts `record-analysis-editor*.mjs` : sélecteurs mis à jour mais pas exécutés.
+- Karate après le passage au défilement continu : le scénario n'utilise ni la pagination ni la fermeture des tiroirs, mais il n'a pas été relancé.
+- Les transitions et le défilement fluide à l'œil : vérifiés par l'état du DOM, le panneau navigateur étant masqué pendant les essais.
 
 ## Reprendre en local
 

@@ -5,6 +5,7 @@
       role="treeitem"
       tabindex="0"
       :data-e2e="`analysis-editor-tree-item-${slug}`"
+      :data-node-id="node.elementId"
       :aria-label="rowLabel"
       :aria-selected="selected"
       :aria-level="depth + 1"
@@ -14,6 +15,7 @@
       "
       :class="{
         'structure-row--selected': selected,
+        'structure-row--hovered': hovered,
         'structure-row--heading': heading,
         'structure-row--moving': node.elementId === movingId,
         'structure-row--next': node.elementId === nextId,
@@ -21,6 +23,8 @@
       :style="{ paddingLeft: `${4 + depth * 16}px` }"
       :draggable="isMovable(node.elementId)"
       @click="activate"
+      @mouseenter="setHovered(node.elementId)"
+      @mouseleave="setHovered(null)"
       @keydown.enter.prevent="activate"
       @keydown.space.prevent="activate"
       @keydown.right.prevent="
@@ -147,6 +151,7 @@ import { useI18n } from '../../../shared/i18n'
 import { getElementColor } from '../../../shared/elementColors'
 import { isHeadingType } from '../editorView'
 import type { EditorTreeNode } from '../types'
+import { useHoverLink } from './hoverLink'
 
 const props = defineProps<{
   node: EditorTreeNode
@@ -171,6 +176,9 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { hoveredId, setHovered } = useHoverLink()
+/** Lit when its block is under the pointer on the page. */
+const hovered = computed(() => hoveredId.value === props.node.elementId)
 const slug = computed(
   () =>
     props.node.label
@@ -209,11 +217,18 @@ function activate(event: MouseEvent | KeyboardEvent): void {
   color: var(--text);
   cursor: pointer;
   font-size: 13px;
+  transition: background-color 100ms ease;
 }
-.structure-row:hover {
+.structure-row:hover,
+.structure-row--hovered {
   background: var(--bg-elevated);
 }
-.structure-row--selected {
+/* The same ring as the block it lights on the page. */
+.structure-row--hovered:not(.structure-row--selected) {
+  box-shadow: inset 0 0 0 1px var(--chunk-highlight);
+}
+.structure-row--selected,
+.structure-row--selected:hover {
   background: var(--accent-muted);
 }
 .structure-row--moving {

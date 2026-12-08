@@ -359,6 +359,13 @@ function deleteElement(): void {
   color: var(--text);
   font-family: Inter, sans-serif;
   white-space: nowrap;
+  animation: bar-in 140ms ease-out;
+}
+@keyframes bar-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 .bar-title {
   display: inline-flex;
@@ -425,6 +432,7 @@ function deleteElement(): void {
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 100ms ease;
 }
 .bar-icon {
   width: 30px;
@@ -457,6 +465,13 @@ function deleteElement(): void {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
   color: var(--text);
   font-family: Inter, sans-serif;
+  animation: bar-in 140ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .block-bar,
+  .popover {
+    animation: none;
+  }
 }
 .popover--text {
   display: flex;

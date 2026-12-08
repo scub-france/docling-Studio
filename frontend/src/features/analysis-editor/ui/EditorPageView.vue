@@ -2,80 +2,109 @@
   <div
     class="page-frame"
     data-e2e="analysis-editor-page"
+    :data-page="page.page_number"
     :style="{ width: `${box.width}px`, height: `${box.height}px` }"
+    @mouseleave="setHovered(null)"
   >
-    <PageRaster
-      v-if="pdfDocument || pdfFailed"
-      :key="`${page.page_number}-${pdfFailed ? 'image' : 'pdf'}`"
-      :document-id="documentId"
-      :document="pdfDocument"
-      :failed="pdfFailed"
-      :page-number="page.page_number"
-      priority="high"
-      @error="onRasterError"
-    />
-    <span
-      v-for="(veil, index) in veilRects"
-      :key="`veil-${index}`"
-      class="veil"
-      :style="rectStyle(veil.rect)"
-    >
-      <span class="veil-label">{{ veil.label }}</span>
-    </span>
-    <button
-      v-for="block in blocks"
-      :key="block.key"
-      :ref="(el) => registerBlock(block.ref, block.first, el as HTMLElement | null)"
-      type="button"
-      class="block"
-      :class="{
-        'block--selected': block.selected,
-        'block--outlined': showBoxes && !block.selected,
-        'block--ordered': showOrder && !showBoxes && !block.selected,
-      }"
-      :style="{ ...rectStyle(block.rect), '--type-color': block.color }"
-      :aria-label="block.label"
-      :aria-pressed="block.selected"
-      :disabled="!interactive"
-      :data-e2e="`analysis-editor-block-${block.slug}`"
-      @click="(event) => emit('pick', block.id, event.shiftKey || event.metaKey || event.ctrlKey)"
-    >
-      <span v-if="block.changed && block.first" class="edit-dot" aria-hidden="true" />
+    <template v-if="live">
+      <div class="raster" :class="{ 'raster--ready': rasterReady }">
+        <PageRaster
+          v-if="pdfDocument || pdfFailed"
+          :key="pdfFailed ? 'image' : 'pdf'"
+          :document-id="documentId"
+          :document="pdfDocument"
+          :failed="pdfFailed"
+          :page-number="page.page_number"
+          priority="high"
+          @ready="rasterReady = true"
+          @error="(source) => emit('raster-error', source)"
+        />
+      </div>
       <span
-        v-if="block.order !== undefined && block.first"
-        class="order-badge"
-        :class="{ 'order-badge--selected': block.selected, 'order-badge--next': block.next }"
-        aria-hidden="true"
-        >{{ block.order }}</span
+        v-for="(veil, index) in veilRects"
+        :key="`veil-${index}`"
+        class="veil"
+        :style="rectStyle(veil.rect)"
       >
-    </button>
-    <slot :anchor="anchorRect" :width="box.width" />
+        <span class="veil-label">{{ veil.label }}</span>
+      </span>
+      <button
+        v-for="block in blocks"
+        :key="block.key"
+        type="button"
+        class="block"
+        :class="{
+          'block--selected': block.selected,
+          'block--outlined': showBoxes && !block.selected,
+          'block--ordered': showOrder && !showBoxes && !block.selected,
+          'block--linked': block.id === hoveredId && !block.selected,
+        }"
+        :style="{ ...rectStyle(block.rect), '--type-color': block.color }"
+        :aria-label="block.label"
+        :aria-pressed="block.selected"
+        :disabled="!interactive"
+        :data-e2e="`analysis-editor-block-${block.slug}`"
+        @click="(event) => emit('pick', block.id, event.shiftKey || event.metaKey || event.ctrlKey)"
+        @mouseenter="setHovered(block.id)"
+        @focus="setHovered(block.id)"
+        @blur="setHovered(null)"
+      >
+        <span
+          v-if="block.first && block.id === hoveredId && !block.selected"
+          class="block-tag"
+          :class="{ 'block-tag--shifted': showOrder }"
+          aria-hidden="true"
+        >
+          <span class="tag-dot" />{{ block.typeLabel }}
+        </span>
+        <span v-if="block.changed && block.first" class="edit-dot" aria-hidden="true" />
+        <span
+          v-if="block.order !== undefined && block.first"
+          class="order-badge"
+          :class="{ 'order-badge--selected': block.selected, 'order-badge--next': block.next }"
+          aria-hidden="true"
+          >{{ block.order }}</span
+        >
+      </button>
+      <slot :anchor="anchorRect" :width="box.width" />
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
 /**
- * One PDF page at a fixed zoom, with a button over each element box.
+ * One PDF page of the scrolled column, with a button over each element box.
  *
- * The page itself is never repainted: edits show as marks around it (selection
- * ring, edit dot, a veil over removed elements). The default slot is laid over
- * the page and receives the selected block's rectangle, for the block bar.
+ * The frame always keeps the page's size; the raster and the boxes are only
+ * there while the page is `live` (in or near the view). The page itself is
+ * never repainted: edits show as marks around it (selection ring, edit dot, a
+ * veil over removed elements). The default slot is laid over the page and
+ * receives the selected block's rectangle, for the block bar.
  */
-import { computed, nextTick, toRef, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { Page, Rect } from '../../../shared/types'
 import { getElementColor } from '../../../shared/elementColors'
-import { PageRaster, usePdfDocument } from '../../document'
-import { BLOCK_PAD, computePageBox, inflateRect, toPixelRect } from '../editorView'
+import { PageRaster } from '../../document'
+import { BLOCK_PAD, inflateRect, toPixelRect } from '../editorView'
 import type { EditorElement } from '../types'
+import { useHoverLink } from './hoverLink'
 
 const props = defineProps<{
   documentId: string
+  /** The document's PDF, loaded once by the editor; null until it is ready. */
+  pdfDocument: PDFDocumentProxy | null
+  /** The PDF is unusable: the page draws the server-rendered PNG instead. */
+  pdfFailed: boolean
   page: Page
-  zoom: number
+  /** Display size of the page, and the factor from page points to pixels. */
+  box: { width: number; height: number; scale: number }
+  /** In or near the view: draw the raster and the boxes. */
+  live: boolean
   /** Editor elements by Docling `self_ref`, from the same result as `page`. */
   elementByRef: ReadonlyMap<string, EditorElement>
   selectedRefs: ReadonlySet<string>
-  /** The selected element the block bar attaches to. */
+  /** The selected element the block bar attaches to, when it is on this page. */
   anchorRef: string | null
   changedIds: ReadonlySet<string>
   /** Boxes of removed elements, from the saved result, with their label. */
@@ -88,18 +117,18 @@ const props = defineProps<{
   interactive: boolean
   /** Accessible name of a block, from its element. */
   describe: (element: EditorElement) => string
+  /** Short name of an element's type, shown on the hovered block. */
+  typeLabel: (element: EditorElement) => string
 }>()
 
-const emit = defineEmits<{ pick: [id: string, additive: boolean] }>()
+const emit = defineEmits<{
+  pick: [id: string, additive: boolean]
+  'raster-error': [source: 'pdf' | 'image']
+}>()
 
-const { document: pdfDocument, failed: pdfFailed } = usePdfDocument(toRef(props, 'documentId'))
-const box = computed(() => computePageBox(props.page, props.zoom))
-const blockElements = new Map<string, HTMLElement>()
-
-/** The PDF cannot render this page: fall back to the server-rendered PNG. */
-function onRasterError(source: 'pdf' | 'image'): void {
-  if (source === 'pdf') pdfFailed.value = true
-}
+const { hoveredId, setHovered } = useHoverLink()
+/** The raster fades in once drawn, instead of popping onto the white page. */
+const rasterReady = ref(false)
 
 function slugify(value: string): string {
   return value.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -110,7 +139,7 @@ const blocks = computed(() => {
   return props.page.elements.flatMap((pageElement, index) => {
     const ref = pageElement.self_ref
     const element = ref ? props.elementByRef.get(ref) : undefined
-    const rect = toPixelRect(pageElement.bbox, box.value.scale)
+    const rect = toPixelRect(pageElement.bbox, props.box.scale)
     if (!ref || !element || !rect) return []
     const first = !seen.has(ref)
     seen.add(ref)
@@ -124,6 +153,7 @@ const blocks = computed(() => {
         first,
         color: getElementColor(element.type),
         label: props.describe(element),
+        typeLabel: props.typeLabel(element),
         selected: props.selectedRefs.has(ref),
         changed: props.changedIds.has(element.id),
         order: props.showOrder ? props.orderByRef?.get(ref) : undefined,
@@ -135,7 +165,7 @@ const blocks = computed(() => {
 
 const veilRects = computed(() =>
   props.veils.flatMap((veil) => {
-    const rect = toPixelRect(veil.bbox, box.value.scale)
+    const rect = toPixelRect(veil.bbox, props.box.scale)
     return rect ? [{ rect: inflateRect(rect, BLOCK_PAD), label: veil.label }] : []
   }),
 )
@@ -154,26 +184,12 @@ function rectStyle(rect: Rect): Record<string, string> {
   }
 }
 
-function registerBlock(ref: string, first: boolean, el: HTMLElement | null): void {
-  if (!first) return
-  if (el) blockElements.set(ref, el)
-  else blockElements.delete(ref)
-}
-
-/** Bring the anchored block into view when it was picked off screen (tree, markdown). */
-function revealAnchor(): void {
-  const el = props.anchorRef ? blockElements.get(props.anchorRef) : undefined
-  const stage = el?.closest<HTMLElement>('[data-editor-stage]')
-  if (!el || !stage) return
-  const block = el.getBoundingClientRect()
-  const view = stage.getBoundingClientRect()
-  const visible = block.top >= view.top + 48 && block.bottom <= view.bottom - 64
-  if (!visible) el.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'smooth' })
-}
-
+// A raster that is unmounted, or swapped for the PNG, has to be drawn again.
 watch(
-  () => [props.anchorRef, props.page.page_number] as const,
-  () => void nextTick(revealAnchor),
+  () => [props.live, props.pdfFailed] as const,
+  () => {
+    rasterReady.value = false
+  },
 )
 </script>
 
@@ -181,17 +197,26 @@ watch(
 .page-frame {
   position: relative;
   flex: none;
-  margin: 0 auto;
   background: #ffffff;
   box-shadow:
     0 0 0 1px var(--border),
     0 4px 16px rgba(0, 0, 0, 0.08);
+}
+.raster {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+.raster--ready {
+  opacity: 1;
 }
 .veil {
   position: absolute;
   border-radius: 3px;
   background: rgba(250, 250, 250, 0.84);
   pointer-events: none;
+  animation: fade-in 180ms ease-out;
 }
 .veil-label {
   position: absolute;
@@ -217,8 +242,17 @@ watch(
   border-radius: 3px;
   background: transparent;
   cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
 }
 .block:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--chunk-highlight);
+}
+/* Lit from the structure tree, or by the keyboard: the same ring, a little fuller. */
+.block--linked:not(:disabled) {
+  background: color-mix(in srgb, var(--chunk-highlight) 7%, transparent);
   box-shadow: inset 0 0 0 1px var(--chunk-highlight);
 }
 .block:focus-visible {
@@ -239,6 +273,35 @@ watch(
   border: 2px solid var(--chunk-highlight);
   background: color-mix(in srgb, var(--chunk-highlight) 10%, transparent);
 }
+.block-tag {
+  position: absolute;
+  bottom: 100%;
+  left: -1px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 2px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #18181b;
+  color: #fafafa;
+  font:
+    500 10px/14px Inter,
+    sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: tag-in 120ms ease-out;
+}
+.block-tag--shifted {
+  left: 14px;
+}
+.tag-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--type-color);
+}
 .edit-dot {
   position: absolute;
   top: -5px;
@@ -249,6 +312,7 @@ watch(
   border: 2px solid #ffffff;
   border-radius: 50%;
   background: var(--chunk-highlight);
+  animation: dot-in 200ms ease-out;
 }
 .order-badge {
   position: absolute;
@@ -266,6 +330,7 @@ watch(
     600 10px/18px 'IBM Plex Mono',
     monospace;
   text-align: center;
+  animation: fade-in 140ms ease-out;
 }
 .order-badge--selected {
   border-color: var(--chunk-highlight);
@@ -274,5 +339,33 @@ watch(
 .order-badge--next {
   border-color: #16a34a;
   color: #166534;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes tag-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+@keyframes dot-in {
+  from {
+    transform: scale(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .raster,
+  .block {
+    transition: none;
+  }
+  .veil,
+  .block-tag,
+  .edit-dot,
+  .order-badge {
+    animation: none;
+  }
 }
 </style>
