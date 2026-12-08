@@ -317,8 +317,18 @@ onBeforeUnmount(() => store.stopFollowing())
   color: var(--error);
 }
 
-@media (max-width: 900px) {
+/* The file name is what people look for: the other cells give way first.
+ * The widths count the 240px sidebar beside the list. */
+@media (max-width: 1100px) {
   .cell-id {
+    display: none;
+  }
+  .cell-status {
+    width: auto;
+  }
+}
+@media (max-width: 860px) {
+  .cell-date {
     display: none;
   }
 }
@@ -328,12 +338,6 @@ onBeforeUnmount(() => store.stopFollowing())
   }
   .header-actions {
     flex: 1 1 100%;
-  }
-  .cell-date {
-    display: none;
-  }
-  .cell-status {
-    width: auto;
   }
 }
 @media (prefers-reduced-motion: reduce) {

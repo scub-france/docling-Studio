@@ -67,9 +67,6 @@ import type { Document, Page } from '../shared/types'
 import { deleteDocument, fetchDocument, fetchDocumentPages } from '../features/document/api'
 import { useAnalysisStore } from '../features/analysis/store'
 import { DocumentActionsMenu } from '../features/document'
-import { useCrumbs } from '../shared/breadcrumb/store'
-import { truncate } from '../shared/breadcrumb/text'
-import type { Crumb } from '../shared/breadcrumb/types'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import AnalysisProgressBar from '../features/analysis/ui/AnalysisProgressBar.vue'
@@ -129,16 +126,6 @@ watch(
     }
   },
 )
-
-const crumbs = computed<Crumb[]>(() => [
-  { kind: 'link', label: t('breadcrumb.studio'), to: { name: ROUTES.HOME } },
-  {
-    kind: 'link',
-    label: doc.value ? truncate(doc.value.filename, 40) : truncate(props.id, 40),
-    to: { name: ROUTES.DOC_WORKSPACE, params: { id: props.id } },
-  },
-])
-useCrumbs(crumbs)
 
 // #344 — the analysis running on this document, whose progress shows under the header.
 const runningAnalysis = computed(() => {

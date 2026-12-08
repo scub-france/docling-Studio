@@ -50,8 +50,6 @@ const messages: Messages = {
       'L’agent lira des sections du document analysé jusqu’à pouvoir répondre — et vous montrera son raisonnement.',
 
     // Breadcrumb (0.6.0 doc workspace — #208)
-    'breadcrumb.aria': "Fil d'Ariane",
-    'breadcrumb.studio': 'Studio',
 
     // Feature flags (0.6.0 — #210)
     'flags.allModesDisabled':
@@ -590,8 +588,6 @@ const messages: Messages = {
       'The agent will read sections of the parsed document until it can answer — and show you its reasoning.',
 
     // Breadcrumb (0.6.0 doc workspace — #208)
-    'breadcrumb.aria': 'Breadcrumb',
-    'breadcrumb.studio': 'Studio',
 
     // Feature flags (0.6.0 — #210)
     'flags.allModesDisabled':

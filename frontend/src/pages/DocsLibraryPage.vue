@@ -3,7 +3,7 @@
     <header class="ui-page-header">
       <div class="ui-page-header__main">
         <div class="ui-eyebrow">
-          <span>{{ t('breadcrumb.studio') }}</span>
+          <span>{{ t('nav.studio') }}</span>
           <template v-if="docStore.documents.length">
             <span class="eyebrow-sep" aria-hidden="true">·</span>
             <span>{{ docStore.documents.length }}</span>

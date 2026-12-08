@@ -62,7 +62,6 @@
     <div class="app-body">
       <AppSidebar :open="sidebarOpen" />
       <main class="main">
-        <AppBreadcrumb :crumbs="breadcrumbStore.crumbs" />
         <!-- A short fade between screens. No key on the page: a change of
              params alone (another analysis, another document) keeps reusing
              the mounted page as before, so only a change of screen fades. -->
@@ -80,8 +79,6 @@
 import { ref, computed } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { AppSidebar } from '@/shared/ui'
-import AppBreadcrumb from '../shared/breadcrumb/AppBreadcrumb.vue'
-import { useBreadcrumbStore } from '../shared/breadcrumb/store'
 import { useSettingsStore } from '../features/settings/store'
 import { useFeatureFlag } from '../features/feature-flags'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
@@ -102,7 +99,6 @@ const STROKE_ICON = {
 
 const settings = useSettingsStore()
 const flagStore = useFeatureFlagStore()
-const breadcrumbStore = useBreadcrumbStore()
 const { t } = useI18n()
 const route = useRoute()
 const isDev = import.meta.env.DEV
