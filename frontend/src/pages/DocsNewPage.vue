@@ -23,8 +23,8 @@
       <div class="docs-new-center">
         <!-- Drop zone -->
         <div
-          class="drop-zone"
-          :class="{ dragging, disabled: isUploading }"
+          class="ui-well drop-zone"
+          :class="{ dragging, 'ui-well--over': dragging, disabled: isUploading }"
           data-e2e="drop-zone"
           @dragover.prevent="onDragOver"
           @dragleave.prevent="dragging = false"
@@ -251,30 +251,15 @@ async function uploadOne(item: UploadItem): Promise<void> {
   padding: 32px 24px 56px;
 }
 
-/* Drop zone: the same calm well as the quick upload, accent only on drag. */
+/* Drop zone: the shared dashed well, accent only on drag. */
 .drop-zone {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
   padding: 44px 24px;
-  border: 1.5px dashed var(--border-light);
-  border-radius: var(--radius-lg);
-  background: var(--bg-elevated);
   text-align: center;
   cursor: pointer;
-  transition:
-    background-color 180ms var(--ease-out),
-    border-color 180ms var(--ease-out);
-}
-
-.drop-zone:hover {
-  border-color: var(--text-faint);
-}
-
-.drop-zone.dragging {
-  border-color: var(--accent);
-  background: var(--accent-muted);
 }
 
 .drop-zone.disabled {
@@ -425,7 +410,6 @@ async function uploadOne(item: UploadItem): Promise<void> {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .drop-zone,
   .drop-badge {
     transition: none;
   }

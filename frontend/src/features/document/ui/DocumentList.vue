@@ -15,7 +15,7 @@
         </svg>
         <div class="doc-meta">
           <span class="doc-name" data-e2e="doc-name">{{ doc.filename }}</span>
-          <span class="doc-size"
+          <span class="ui-mono doc-size"
             >{{ formatSize(doc.fileSize)
             }}{{ doc.pageCount ? ` · ${doc.pageCount} pages` : '' }}</span
           >
@@ -23,7 +23,7 @@
       </div>
       <button
         type="button"
-        class="doc-delete ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+        class="doc-delete ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
         data-e2e="doc-delete"
         title="Delete"
         aria-label="Delete"
@@ -109,8 +109,6 @@ const store = useDocumentStore()
 
 .doc-size {
   color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
 }
 
 /* Shown on hover or focus only, so a long list stays quiet. */
@@ -121,11 +119,6 @@ const store = useDocumentStore()
 .doc-item:hover .doc-delete,
 .doc-delete:focus-visible {
   opacity: 1;
-}
-
-.doc-delete:hover:not(:disabled) {
-  background: var(--error-muted);
-  color: var(--error);
 }
 
 .doc-delete svg {

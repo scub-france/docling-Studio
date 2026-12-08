@@ -37,16 +37,13 @@
           v-if="store.server.enabled"
           type="button"
           role="switch"
-          class="switch"
-          :class="{ on: store.view.enabled }"
+          class="ui-switch"
           :aria-checked="store.view.enabled"
           :aria-label="t('settings.mcp.title')"
           :disabled="store.view.readOnly || store.saving"
           data-e2e="mcp-config-switch"
           @click="store.setEnabled(!store.view.enabled)"
-        >
-          <span class="knob" aria-hidden="true" />
-        </button>
+        />
       </AccordionRow>
 
       <template v-if="store.server.enabled">
@@ -243,7 +240,7 @@
           </button>
         </template>
       </template>
-      <span class="unit-input">
+      <span class="ui-search unit-input">
         <input
           id="mcp-max-read-tokens"
           v-model.number="store.form.maxReadTokens"
@@ -596,42 +593,6 @@ onMounted(() => {
   cursor: not-allowed;
 }
 
-/* No shared switch yet: an on/off track with its knob. */
-.switch {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: flex-start;
-  width: 40px;
-  height: 22px;
-  box-sizing: border-box;
-  padding: 2px;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--border-light);
-  cursor: pointer;
-  transition: background-color var(--transition);
-}
-
-.switch.on {
-  justify-content: flex-end;
-  background: var(--accent);
-}
-
-.switch:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.knob {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--on-accent);
-  box-shadow: var(--shadow-sm);
-}
-
-.switch:focus-visible,
 .group-btn:focus-visible,
 .link-btn:focus-visible,
 .stepper button:focus-visible,
@@ -877,37 +838,17 @@ onMounted(() => {
   text-align: center;
 }
 
+/* The shared field with a trailing unit instead of a leading icon. */
 .unit-input {
-  display: flex;
-  align-items: center;
   width: 140px;
-  height: 34px;
-  box-sizing: border-box;
-  overflow: hidden;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius);
-  background: var(--bg-surface);
-  transition:
-    border-color var(--transition),
-    box-shadow var(--transition);
 }
 
 .unit-input input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0 8px;
-  border: 0;
-  background: transparent;
-  color: var(--text);
   font-family: var(--font-mono);
-  font-size: 13px;
   text-align: right;
 }
 
 .unit {
-  padding-right: 11px;
-  color: var(--text-muted);
   font-size: 12.5px;
 }
 
@@ -931,14 +872,12 @@ input[type='number'] {
 }
 
 /* The composite fields take the focus ring of the shared ones. */
-.stepper:focus-within,
-.unit-input:focus-within {
+.stepper:focus-within {
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
 }
 
-.stepper input:focus,
-.unit-input input:focus {
+.stepper input:focus {
   outline: none;
 }
 
@@ -1033,13 +972,11 @@ input[type='number'] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .switch,
   .group-btn,
   .sub-summary,
   .sub-chevron,
   .stepper,
-  .stepper button,
-  .unit-input {
+  .stepper button {
     transition: none;
   }
 }

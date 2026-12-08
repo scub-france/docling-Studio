@@ -109,7 +109,7 @@
       </div>
       <div class="chunk-list">
         <div
-          class="chunk-card"
+          class="ui-card chunk-card"
           data-e2e="chunk-card"
           v-for="(chunk, localIdx) in pagination.paginatedItems.value"
           :key="toGlobalIndex(localIdx)"
@@ -121,10 +121,14 @@
             <span class="chunk-index" data-e2e="chunk-index"
               >#{{ toGlobalIndex(localIdx) + 1 }}</span
             >
-            <span class="ui-chip chunk-meta" data-e2e="chunk-tokens" v-if="chunk.tokenCount">
+            <span
+              class="ui-chip ui-mono chunk-meta"
+              data-e2e="chunk-tokens"
+              v-if="chunk.tokenCount"
+            >
               {{ chunk.tokenCount }} tokens
             </span>
-            <span class="ui-chip chunk-meta" v-if="chunk.sourcePage">
+            <span class="ui-chip ui-mono chunk-meta" v-if="chunk.sourcePage">
               p.{{ chunk.sourcePage }}
             </span>
             <span
@@ -160,7 +164,7 @@
               </button>
               <button
                 type="button"
-                class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm chunk-action chunk-action--danger"
+                class="ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm chunk-action"
                 data-e2e="chunk-delete-btn"
                 :title="t('chunking.delete')"
                 :aria-label="t('chunking.delete')"
@@ -233,7 +237,7 @@
 
     <!-- Delete confirmation dialog -->
     <div v-if="deleteConfirmIdx !== -1" class="chunk-confirm-overlay" data-e2e="chunk-confirm">
-      <div class="chunk-confirm-dialog ui-pop" role="alertdialog" aria-modal="true">
+      <div class="ui-card chunk-confirm-dialog ui-pop" role="alertdialog" aria-modal="true">
         <p class="chunk-confirm-text">{{ t('chunking.deleteConfirm') }}</p>
         <div class="chunk-confirm-actions">
           <button
@@ -578,10 +582,6 @@ async function doRechunk() {
 /* A card per chunk; hovered, it turns amber like its boxes on the page. */
 .chunk-card {
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
   cursor: default;
   transition:
     border-color var(--transition),
@@ -615,8 +615,6 @@ async function doRechunk() {
 .chunk-meta {
   height: 20px;
   padding: 0 7px;
-  font-family: var(--font-mono);
-  font-size: 11px;
 }
 
 .chunk-actions {
@@ -637,11 +635,6 @@ async function doRechunk() {
 .chunk-card:hover .chunk-action,
 .chunk-action:focus-visible {
   opacity: 1;
-}
-
-.chunk-action--danger:hover:not(:disabled) {
-  background: var(--error-muted);
-  color: var(--error);
 }
 
 .chunk-action-icon {
@@ -694,7 +687,7 @@ async function doRechunk() {
   justify-content: center;
 }
 
-/* --- Delete confirmation: a card over a veil of the page colour --- */
+/* --- Delete confirmation: a card over the shared veil --- */
 .chunk-confirm-overlay {
   position: absolute;
   inset: 0;
@@ -702,14 +695,7 @@ async function doRechunk() {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.chunk-confirm-overlay::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--bg);
-  opacity: 0.72;
+  background: var(--veil);
 }
 
 .chunk-confirm-dialog {
@@ -717,9 +703,6 @@ async function doRechunk() {
   width: 90%;
   max-width: 300px;
   padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
   box-shadow: var(--shadow-lg);
 }
 

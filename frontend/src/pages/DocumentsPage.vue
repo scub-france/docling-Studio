@@ -12,25 +12,19 @@
         <h1 class="ui-title">{{ t('nav.documents') }}</h1>
       </div>
       <div class="header-actions">
-        <label class="search-field">
-          <span class="sr-only">{{ t('ingestion.search') }}</span>
+        <label class="ui-search search-field">
+          <span class="ui-sr-only">{{ t('ingestion.search') }}</span>
           <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="6" />
             <path d="m16 16 4 4" />
           </svg>
-          <input
-            v-model="searchQuery"
-            type="text"
-            class="ui-input"
-            :placeholder="t('ingestion.search')"
-          />
+          <input v-model="searchQuery" type="text" :placeholder="t('ingestion.search')" />
         </label>
-        <div v-if="ingestionEnabled" class="segmented" role="group">
+        <div v-if="ingestionEnabled" class="ui-segmented" role="group">
           <button
             v-for="f in filters"
             :key="f.value"
             type="button"
-            class="segmented-btn"
             :class="{ active: activeFilter === f.value }"
             :aria-pressed="activeFilter === f.value"
             @click="activeFilter = f.value"
@@ -38,10 +32,9 @@
             {{ f.label }}
           </button>
         </div>
-        <div class="segmented" role="group">
+        <div class="ui-segmented" role="group">
           <button
             type="button"
-            class="segmented-btn"
             :class="{ active: sortBy === 'name' }"
             :aria-pressed="sortBy === 'name'"
             @click="sortBy = 'name'"
@@ -50,7 +43,6 @@
           </button>
           <button
             type="button"
-            class="segmented-btn"
             :class="{ active: sortBy === 'date' }"
             :aria-pressed="sortBy === 'date'"
             @click="sortBy = 'date'"
@@ -132,7 +124,7 @@
             </button>
             <button
               type="button"
-              class="action-btn action-btn--danger ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+              class="action-btn ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
               :title="t('docs.delete')"
               :aria-label="t('docs.delete')"
               @click="handleDelete(doc.id)"
@@ -263,71 +255,17 @@ onMounted(() => {
 }
 
 .search-field {
-  position: relative;
-  display: block;
   width: 220px;
 }
 
-.search-field .ui-input {
-  padding-left: 32px;
-}
-
 .search-icon {
-  position: absolute;
-  top: 50%;
-  left: 11px;
   width: 15px;
   height: 15px;
+  flex: none;
   fill: none;
-  stroke: var(--text-muted);
+  stroke: currentColor;
   stroke-width: 1.8;
   stroke-linecap: round;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-/* Segmented control: the active segment is a raised surface on the well. */
-.segmented {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 34px;
-  box-sizing: border-box;
-  padding: 3px;
-  border-radius: var(--radius);
-  background: var(--bg-elevated);
-}
-
-.segmented-btn {
-  height: 100%;
-  padding: 0 11px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color var(--transition),
-    box-shadow var(--transition),
-    color var(--transition);
-}
-
-.segmented-btn:hover {
-  color: var(--text);
-}
-
-.segmented-btn.active {
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
-  color: var(--text);
-}
-
-.segmented-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
 }
 
 .page-content {
@@ -407,11 +345,6 @@ onMounted(() => {
   color: var(--text);
 }
 
-.action-btn--danger:hover:not(:disabled) {
-  background: var(--error-muted);
-  color: var(--error);
-}
-
 .action-btn--warning:hover:not(:disabled) {
   background: var(--warning-muted);
   color: var(--warning);
@@ -426,23 +359,5 @@ onMounted(() => {
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  border: 0;
-  white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .segmented-btn {
-    transition: none;
-  }
 }
 </style>

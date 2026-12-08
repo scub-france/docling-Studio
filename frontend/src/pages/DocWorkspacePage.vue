@@ -2,7 +2,7 @@
   <div class="workspace-page">
     <!-- Loading doc -->
     <div v-if="loadingDoc" class="workspace-state ui-canvas">
-      <span class="spinner" />
+      <span class="ui-spinner spinner" />
     </div>
 
     <!-- Doc error -->
@@ -54,7 +54,7 @@
         <div v-else-if="pagesFailed" class="viewer-state ui-canvas">
           <p class="ui-empty workspace-error">{{ t('workspace.previewUnavailable') }}</p>
         </div>
-        <div v-else class="viewer-state ui-canvas"><span class="spinner" /></div>
+        <div v-else class="viewer-state ui-canvas"><span class="ui-spinner spinner" /></div>
       </div>
     </template>
   </div>
@@ -246,11 +246,6 @@ watch(
 }
 
 .spinner {
-  width: 26px;
-  height: 26px;
-  border: 2px solid var(--border-light);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+  font-size: 26px;
 }
 </style>

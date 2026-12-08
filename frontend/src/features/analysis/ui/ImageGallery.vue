@@ -11,12 +11,12 @@
             <span class="ui-chip__dot" :style="{ background: ELEMENT_COLORS.picture }" />
             Picture
           </span>
-          <span class="card-page">{{ t('results.page') }} {{ img.page }}</span>
+          <span class="ui-mono card-page">{{ t('results.page') }} {{ img.page }}</span>
         </div>
         <div class="card-content" v-if="img.content">
           {{ img.content.substring(0, 100) }}
         </div>
-        <div class="card-bbox">
+        <div class="ui-mono card-bbox">
           <span class="bbox-label">bbox</span>
           <span>{{ img.bbox.map((v) => Math.round(v)).join(', ') }}</span>
         </div>
@@ -87,8 +87,6 @@ const images = computed(() => {
 .card-page,
 .card-bbox {
   color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
 }
 
 .card-content {

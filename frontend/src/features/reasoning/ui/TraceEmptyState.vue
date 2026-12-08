@@ -1,6 +1,6 @@
 <template>
   <div class="ui-empty empty" :data-e2e="dataE2e">
-    <div class="empty-badge" aria-hidden="true">{{ badge }}</div>
+    <div class="ui-empty__icon empty-badge" aria-hidden="true">{{ badge }}</div>
     <div class="ui-empty__title empty-title">{{ title }}</div>
     <div v-if="subtitle" class="empty-sub">{{ subtitle }}</div>
     <ol v-if="onboarding" class="empty-steps">
@@ -47,13 +47,10 @@ withDefaults(
   padding: 28px 20px;
 }
 
+/* The shared round badge, smaller and in the accent: it carries a step mark. */
 .empty-badge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: 50%;
   background: var(--accent-muted);
   color: var(--accent-text);
   font-family: var(--font-mono);

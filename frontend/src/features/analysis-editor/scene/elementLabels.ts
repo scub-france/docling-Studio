@@ -7,8 +7,9 @@ export function useElementLabels() {
   const { t } = useI18n()
 
   function typeLabel(element: Labelled): string {
-    if (element.type === 'section_header') {
-      return t('analysisEditor.headingN', { n: element.headingLevel ?? 1 })
+    // The read view does not know the level of a heading: it names it plainly.
+    if (element.type === 'section_header' && element.headingLevel !== null) {
+      return t('analysisEditor.headingN', { n: element.headingLevel })
     }
     const key = `analysisEditor.type.${element.type}`
     const label = t(key)

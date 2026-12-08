@@ -19,23 +19,35 @@
     </button>
     <div
       v-if="open"
-      class="document-actions-menu ui-pop"
+      class="ui-menu document-actions-menu ui-pop"
       role="menu"
       :aria-label="t('documentActions.title')"
     >
       <button
         type="button"
         role="menuitem"
+        class="ui-menu__item"
         :disabled="startDisabled"
         data-e2e="document-actions-new-analysis"
         @click="start"
       >
         {{ t('newAnalysis.title') }}
       </button>
-      <button type="button" role="menuitem" :disabled="importing" @click="fileInput?.click()">
+      <button
+        type="button"
+        role="menuitem"
+        class="ui-menu__item"
+        :disabled="importing"
+        @click="fileInput?.click()"
+      >
         {{ importing ? t('analysisImport.importing') : t('analysisImport.button') }}
       </button>
-      <button type="button" role="menuitem" class="document-actions-delete" @click="remove">
+      <button
+        type="button"
+        role="menuitem"
+        class="ui-menu__item ui-menu__item--danger document-actions-delete"
+        @click="remove"
+      >
         {{ t('docs.delete') }}
       </button>
     </div>
@@ -117,44 +129,18 @@ onUnmounted(() => document.removeEventListener('click', onClickOutside))
   top: calc(100% + 6px);
   right: 0;
   min-width: 196px;
-  padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-lg);
 }
-.document-actions-menu button {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 120ms ease;
-}
-.document-actions-menu button:hover:not(:disabled) {
-  background: var(--bg-elevated);
-}
-.document-actions-menu button:focus-visible {
-  outline: none;
+.document-actions-menu .ui-menu__item:focus-visible {
   box-shadow: var(--focus-ring);
 }
-.document-actions-menu button:disabled {
+/* Waiting on an import, not forbidden. */
+.document-actions-menu .ui-menu__item:disabled {
   cursor: wait;
-  opacity: 0.5;
 }
 /* Destructive, so it sits last, after a hairline. */
 .document-actions-menu .document-actions-delete {
   position: relative;
   margin-top: 9px;
-  color: var(--error);
 }
 .document-actions-menu .document-actions-delete::before {
   content: '';
@@ -174,10 +160,5 @@ onUnmounted(() => document.removeEventListener('click', onClickOutside))
   width: 240px;
   color: var(--error);
   font-size: 12px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .document-actions-menu button {
-    transition: none;
-  }
 }
 </style>

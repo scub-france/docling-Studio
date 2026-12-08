@@ -36,27 +36,27 @@
     <dl class="nd-fields">
       <template v-if="selfRef">
         <dt>self_ref</dt>
-        <dd class="nd-mono">{{ selfRef }}</dd>
+        <dd class="ui-mono">{{ selfRef }}</dd>
       </template>
 
       <template v-if="doclingLabel">
         <dt>docling_label</dt>
-        <dd class="nd-mono">{{ doclingLabel }}</dd>
+        <dd class="ui-mono">{{ doclingLabel }}</dd>
       </template>
 
       <template v-if="level != null">
         <dt>level</dt>
-        <dd class="nd-mono">{{ level }}</dd>
+        <dd class="ui-mono">{{ level }}</dd>
       </template>
 
       <template v-if="pageNo != null">
         <dt>{{ t('graph.page') }}</dt>
-        <dd class="nd-mono">p.{{ pageNo }}</dd>
+        <dd class="ui-mono">p.{{ pageNo }}</dd>
       </template>
 
       <template v-if="chunkIndex != null">
         <dt>chunk index</dt>
-        <dd class="nd-mono">#{{ chunkIndex }}</dd>
+        <dd class="ui-mono">#{{ chunkIndex }}</dd>
       </template>
     </dl>
 
@@ -235,11 +235,6 @@ function formatPreviewText(n: GraphNode): string {
   min-width: 0;
   color: var(--text);
   overflow-wrap: anywhere;
-}
-
-.nd-mono {
-  font-family: var(--font-mono);
-  font-size: 11px;
 }
 
 .nd-text-block,

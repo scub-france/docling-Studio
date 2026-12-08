@@ -40,22 +40,19 @@
                 "
                 class="header-progress"
               >
-                <span class="header-progress-track">
-                  <span
-                    class="header-progress-fill"
-                    :style="{
-                      width:
-                        Math.min(
+                <span
+                  class="ui-progress header-progress-track"
+                  :style="{
+                    '--value': Math.min(
+                      100,
+                      Math.round(
+                        ((analysisStore.currentAnalysis.progressCurrent ?? 0) /
+                          analysisStore.currentAnalysis.progressTotal) *
                           100,
-                          Math.round(
-                            ((analysisStore.currentAnalysis.progressCurrent ?? 0) /
-                              analysisStore.currentAnalysis.progressTotal) *
-                              100,
-                          ),
-                        ) + '%',
-                    }"
-                  />
-                </span>
+                      ),
+                    ),
+                  }"
+                />
                 <span
                   >{{ analysisStore.currentAnalysis.progressCurrent ?? 0 }}/{{
                     analysisStore.currentAnalysis.progressTotal
@@ -76,7 +73,7 @@
       </div>
 
       <!-- Modes: a segmented control. Karate reads the `active` class. -->
-      <div class="mode-toggle">
+      <div class="ui-segmented mode-toggle">
         <button
           type="button"
           class="toggle-btn"
@@ -683,75 +680,20 @@ onBeforeUnmount(() => {
 }
 
 .header-progress-track {
-  width: 64px;
-  height: 3px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--bg-hover);
-}
-
-.header-progress-fill {
   display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-  transition: width 280ms var(--ease-out);
+  width: 64px;
 }
 
-/* Segmented control: the active mode is a raised surface on the well. */
-.mode-toggle {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-elevated);
-}
-
-.toggle-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color var(--transition),
-    box-shadow var(--transition),
-    color var(--transition);
-}
-
+/* The modes: the shared segmented control, with an icon that lights up on
+   the active mode and a disabled state. */
 .toggle-icon {
   width: 15px;
   height: 15px;
   flex-shrink: 0;
 }
 
-.toggle-btn:hover:not(:disabled) {
-  color: var(--text);
-}
-
-.toggle-btn.active {
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
-  color: var(--text);
-}
-
 .toggle-btn.active .toggle-icon {
   color: var(--accent-text);
-}
-
-.toggle-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
 }
 
 .toggle-btn:disabled {
@@ -1009,8 +951,6 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .header-progress-fill,
-  .toggle-btn,
   .resize-handle::before,
   .resize-grip {
     transition: none;

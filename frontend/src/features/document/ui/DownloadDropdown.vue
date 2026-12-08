@@ -32,7 +32,7 @@
     <div
       v-if="open"
       :id="menuId"
-      class="dropdown-menu ui-pop"
+      class="ui-menu dropdown-menu ui-pop"
       :class="`dropdown-menu--${direction}`"
       role="menu"
       :aria-label="t('docs.download')"
@@ -47,7 +47,7 @@
         :key="option.format"
         :ref="(el) => setMenuItemRef(el, index)"
         type="button"
-        class="dropdown-item"
+        class="ui-menu__item dropdown-item"
         role="menuitem"
         @click="downloadFormat(option.format)"
       >
@@ -263,13 +263,7 @@ onUnmounted(() => {
   z-index: 50;
   right: 0;
   display: flex;
-  min-width: 168px;
   flex-direction: column;
-  padding: 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-lg);
 }
 
 .dropdown-menu--down {
@@ -282,36 +276,7 @@ onUnmounted(() => {
   margin-bottom: 6px;
 }
 
-.dropdown-item {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 120ms ease;
-}
-
-.dropdown-item:hover,
-.dropdown-item:focus-visible {
-  background: var(--bg-elevated);
-  outline: none;
-}
-
 .dropdown-item:focus-visible {
   box-shadow: var(--focus-ring);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dropdown-item {
-    transition: none;
-  }
 }
 </style>

@@ -54,10 +54,10 @@ export function stationKind(type: string): StationKind {
   return type === 'table' ? 'table' : 'text'
 }
 
-/** The short mono tag before a row of Side by side: H2, T, ¶, •, TAB, IMG. */
+/** The short mono tag before a row of Side by side: H2 (H when the level is unknown), T, ¶, •, TAB, IMG. */
 export function rowTag(element: Pick<SceneElement, 'type' | 'headingLevel'>): string {
   if (element.type === 'title') return 'T'
-  if (element.type === 'section_header') return `H${element.headingLevel ?? 1}`
+  if (element.type === 'section_header') return `H${element.headingLevel ?? ''}`
   if (element.type === 'list_item') return '•'
   if (element.type === 'table') return 'TAB'
   if (element.type === 'picture') return 'IMG'

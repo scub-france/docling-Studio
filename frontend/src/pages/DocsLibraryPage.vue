@@ -12,18 +12,13 @@
         <h1 class="ui-title">{{ t('docs.title') }}</h1>
       </div>
       <!-- Filter bar (#212) -->
-      <label v-if="docStore.documents.length" class="filter-field">
-        <span class="sr-only">{{ t('docs.filterSearch') }}</span>
+      <label v-if="docStore.documents.length" class="ui-search filter-field">
+        <span class="ui-sr-only">{{ t('docs.filterSearch') }}</span>
         <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="6" />
           <path d="m16 16 4 4" />
         </svg>
-        <input
-          v-model="searchInput"
-          type="search"
-          class="ui-input"
-          :placeholder="t('docs.filterSearch')"
-        />
+        <input v-model="searchInput" type="search" :placeholder="t('docs.filterSearch')" />
       </label>
       <RouterLink :to="{ name: ROUTES.DOCS_NEW }" class="ui-btn ui-btn--primary">
         <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -41,7 +36,7 @@
     <div class="content-wrapper">
       <!-- Loading skeleton -->
       <div v-if="docStore.loading" class="loading-state">
-        <div class="spinner" />
+        <span class="ui-spinner spinner" />
       </div>
 
       <!-- Table (#211) -->
@@ -78,7 +73,7 @@
                 <th>{{ t('docs.colName') }}</th>
                 <th class="col-updated">{{ t('docs.colUpdated') }}</th>
                 <th class="col-actions">
-                  <span class="sr-only">{{ t('docs.download') }}</span>
+                  <span class="ui-sr-only">{{ t('docs.download') }}</span>
                 </th>
               </tr>
             </thead>
@@ -148,7 +143,7 @@
                       @imported="onAnalysisImported"
                     />
                     <button
-                      class="icon-button icon-button--danger ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                      class="icon-button ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
                       type="button"
                       :title="t('docs.delete')"
                       :aria-label="t('docs.delete')"
@@ -180,7 +175,7 @@
         class="ui-empty"
         data-e2e="docs-empty"
       >
-        <span class="empty-badge" aria-hidden="true">
+        <span class="ui-empty__icon empty-badge" aria-hidden="true">
           <svg viewBox="0 0 24 24">
             <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
             <path d="M14 3v5h5" />
@@ -401,29 +396,19 @@ onMounted(() => {
   color: var(--text-faint);
 }
 
-/* Filter bar (#212): a search field with its glass, beside the call to action. */
+/* Filter bar (#212): a search field beside the call to action. */
 .filter-field {
-  position: relative;
-  display: block;
   width: min(260px, 100%);
 }
 
-.filter-field .ui-input {
-  padding-left: 32px;
-}
-
 .filter-icon {
-  position: absolute;
-  top: 50%;
-  left: 11px;
   width: 15px;
   height: 15px;
+  flex: none;
   fill: none;
-  stroke: var(--text-muted);
+  stroke: currentColor;
   stroke-width: 1.8;
   stroke-linecap: round;
-  transform: translateY(-50%);
-  pointer-events: none;
 }
 
 .btn-icon {
@@ -479,12 +464,7 @@ onMounted(() => {
 }
 
 .spinner {
-  width: 26px;
-  height: 26px;
-  border: 2px solid var(--border-light);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+  font-size: 26px;
 }
 
 /* Table (#211) */
@@ -624,11 +604,6 @@ onMounted(() => {
   color: var(--text);
 }
 
-.icon-button--danger:hover:not(:disabled) {
-  background: var(--error-muted);
-  color: var(--error);
-}
-
 .icon-button svg,
 .row-actions :deep(.analysis-import-button svg) {
   width: 16px;
@@ -641,20 +616,6 @@ onMounted(() => {
 }
 
 /* Empty corpus */
-.empty-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 4px;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
-  color: var(--text-muted);
-}
-
 .empty-badge svg {
   width: 19px;
   height: 19px;
@@ -713,18 +674,6 @@ onMounted(() => {
 .bulk-leave-to {
   opacity: 0;
   transform: translate(-50%, 10px);
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  border: 0;
-  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

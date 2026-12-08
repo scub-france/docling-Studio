@@ -1,8 +1,8 @@
 <template>
   <div
-    class="upload-zone"
+    class="ui-well upload-zone"
     data-e2e="upload-zone"
-    :class="{ dragging, uploading: store.uploading }"
+    :class="{ dragging, 'ui-well--over': dragging, uploading: store.uploading }"
     @dragover.prevent="dragging = true"
     @dragleave.prevent="dragging = false"
     @drop.prevent="onDrop"
@@ -18,7 +18,7 @@
       @change="onCombinedSelect"
     />
     <div v-if="store.uploading" class="upload-state" aria-live="polite">
-      <span class="spinner" aria-hidden="true" />
+      <span class="ui-spinner spinner" aria-hidden="true" />
       <span class="upload-text">{{ t('upload.uploading') }}</span>
     </div>
     <div v-else class="upload-state">
@@ -30,7 +30,7 @@
       <!-- A real button so the zone is reachable from the keyboard; its click
            bubbles to the zone, which opens the picker as a mouse click does. -->
       <button type="button" class="upload-text">{{ t('upload.drop') }}</button>
-      <span class="upload-hint" data-e2e="upload-hint">{{ uploadHint }}</span>
+      <span class="ui-mono upload-hint" data-e2e="upload-hint">{{ uploadHint }}</span>
       <span v-if="store.error" class="upload-error" data-e2e="upload-error">{{ store.error }}</span>
     </div>
     <button
@@ -127,31 +127,15 @@ async function onCombinedSelect(event: Event): Promise<void> {
 </script>
 
 <style scoped>
-/* A calm well: dashed hairline on the well surface, accent only while a file
-   is dragged over it. */
+/* The shared dashed well; accent only while a file is dragged over it. */
 .upload-zone {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 14px;
   padding: 28px 20px 18px;
-  border: 1.5px dashed var(--border-light);
-  border-radius: var(--radius-lg);
-  background: var(--bg-elevated);
   text-align: center;
   cursor: pointer;
-  transition:
-    background-color 180ms var(--ease-out),
-    border-color 180ms var(--ease-out);
-}
-
-.upload-zone:hover {
-  border-color: var(--text-faint);
-}
-
-.upload-zone.dragging {
-  border-color: var(--accent);
-  background: var(--accent-muted);
 }
 
 .upload-zone.uploading {
@@ -222,8 +206,6 @@ async function onCombinedSelect(event: Event): Promise<void> {
 
 .upload-hint {
   color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
 }
 
 .upload-error {
@@ -233,16 +215,10 @@ async function onCombinedSelect(event: Event): Promise<void> {
 }
 
 .spinner {
-  width: 22px;
-  height: 22px;
-  border: 2px solid var(--border-light);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+  font-size: 22px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .upload-zone,
   .upload-badge {
     transition: none;
   }

@@ -171,14 +171,6 @@ export type Theme = 'dark' | 'light'
 // E4/E5 — Doc workspace tree + chunks (#216–#222)
 // ---------------------------------------------------------------------------
 
-/** Node in the parsed document tree returned by GET /api/documents/:id/tree */
-export interface DocTreeNode {
-  ref: string
-  type: string
-  label: string
-  children: DocTreeNode[]
-}
-
 /** Source element referenced by a chunk (Docling self_ref + label). */
 export interface ChunkDocItem {
   selfRef: string

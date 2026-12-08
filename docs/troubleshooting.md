@@ -1,10 +1,10 @@
 # Troubleshooting
 
-## The Ask tab does not show up
+## The Ask button does not show up
 
-The Ask tab is only on result pages (**Analyses**, then a row), in the right panel.
+The **Ask** button is only on result pages (**Analyses**, then a row), in the header. It opens Ask in a panel on the right.
 
-Ask is hidden unless the backend runs with `ASK_MODE=visible`. Hidden, there is no Ask tab and no **Settings** › **Reasoning** either.
+Ask is hidden unless the backend runs with `ASK_MODE=visible`. Hidden, there is no Ask button and no **Settings** › **Reasoning** either.
 
 If it is still missing, open **Settings** › **Reasoning**:
 

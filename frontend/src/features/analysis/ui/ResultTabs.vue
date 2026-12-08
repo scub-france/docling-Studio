@@ -6,7 +6,7 @@
   >
     <!-- Tabs as a segmented control, the page counter on the right. -->
     <div class="results-bar">
-      <div class="tabs-header" data-e2e="tabs-header" role="tablist">
+      <div class="ui-segmented tabs-header" data-e2e="tabs-header" role="tablist">
         <button
           v-for="tab in tabs"
           :key="tab.id"
@@ -23,7 +23,7 @@
       </div>
 
       <div class="page-indicator" data-e2e="page-indicator" v-if="totalPages > 0">
-        <span class="ui-chip page-chip">{{
+        <span class="ui-chip ui-mono">{{
           t('results.pageOf', { current: currentPage, total: totalPages })
         }}</span>
       </div>
@@ -38,7 +38,7 @@
         <div
           v-for="(el, idx) in currentElements"
           :key="idx"
-          class="element-card"
+          class="ui-card element-card"
           data-e2e="element-card"
           :class="{ highlighted: highlightedIndex === idx }"
           @mouseenter="$emit('highlight-element', idx)"
@@ -160,15 +160,14 @@
         <span class="batch-progress-percent">{{ progressPercent }}%</span>
       </div>
       <div
-        class="batch-progress-track"
+        class="ui-progress batch-progress-track"
         role="progressbar"
         aria-valuemin="0"
         aria-valuemax="100"
         :aria-valuenow="progressPercent"
         :aria-label="t('studio.analysisRunning')"
-      >
-        <div class="batch-progress-fill" :style="{ width: progressPercent + '%' }" />
-      </div>
+        :style="{ '--value': progressPercent }"
+      />
       <span class="batch-progress-sub">
         {{ store.currentAnalysis.progressCurrent ?? 0 }} /
         {{ store.currentAnalysis.progressTotal }} pages
@@ -176,7 +175,7 @@
     </div>
     <!-- Fallback: no batch info -->
     <template v-else>
-      <div class="spinner-large" />
+      <span class="ui-spinner spinner-large" />
       <span>{{ t('studio.analysisRunning') }}</span>
     </template>
   </div>
@@ -351,54 +350,6 @@ async function copyElement(idx: number, content: string) {
   border-bottom: 1px solid var(--border);
 }
 
-/* Segmented control: the active tab is a raised surface on the well. */
-.tabs-header {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-elevated);
-}
-
-.tab-btn {
-  height: 26px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color var(--transition),
-    box-shadow var(--transition),
-    color var(--transition);
-}
-
-.tab-btn:hover {
-  color: var(--text);
-}
-
-.tab-btn.active {
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
-  color: var(--text);
-}
-
-.tab-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
-.page-chip {
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
 .tab-content {
   flex: 1;
   overflow-y: auto;
@@ -423,10 +374,6 @@ async function copyElement(idx: number, content: string) {
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
   cursor: default;
   transition:
     border-color var(--transition),
@@ -571,12 +518,7 @@ async function copyElement(idx: number, content: string) {
 }
 
 .spinner-large {
-  width: 28px;
-  height: 28px;
-  border: 2px solid var(--border-light);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  font-size: 28px;
 }
 
 /* --- Batch progress --- */
@@ -607,20 +549,6 @@ async function copyElement(idx: number, content: string) {
   font-weight: 600;
 }
 
-.batch-progress-track {
-  height: 4px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--bg-hover);
-}
-
-.batch-progress-fill {
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-  transition: width 280ms var(--ease-out);
-}
-
 .batch-progress-sub {
   align-self: flex-start;
   color: var(--text-muted);
@@ -629,10 +557,8 @@ async function copyElement(idx: number, content: string) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tab-btn,
   .element-card,
-  .copy-btn,
-  .batch-progress-fill {
+  .copy-btn {
     transition: none;
   }
 }

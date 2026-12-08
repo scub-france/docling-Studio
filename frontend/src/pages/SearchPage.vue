@@ -19,8 +19,8 @@
       </div>
 
       <template v-else>
-        <label class="search-field">
-          <span class="sr-only">{{ t('ingestion.searchChunks') }}</span>
+        <label class="ui-search search-field">
+          <span class="ui-sr-only">{{ t('ingestion.searchChunks') }}</span>
           <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="6.5" />
             <path d="m20 20-4.2-4.2" />
@@ -28,12 +28,11 @@
           <input
             v-model="searchInput"
             type="text"
-            class="ui-input search-input"
             :placeholder="t('ingestion.searchChunks')"
             :aria-busy="searchStore.searching"
             @keyup.enter="runSearch"
           />
-          <span v-if="searchStore.searching" class="spinner" aria-hidden="true" />
+          <span v-if="searchStore.searching" class="ui-spinner spinner" aria-hidden="true" />
         </label>
 
         <ul v-if="searchStore.results.length > 0" class="ui-card search-results">
@@ -115,45 +114,30 @@ onMounted(() => {
 
 /* The field is what the page is for: wider and taller than a form field. */
 .search-field {
-  position: relative;
-  display: block;
   max-width: 880px;
+  height: 44px;
   margin: 0 auto 20px;
+  padding: 0 14px;
+  gap: 10px;
+  box-shadow: var(--shadow-sm);
+}
+.search-field:focus-within {
+  box-shadow: var(--focus-ring), var(--shadow-sm);
+}
+.search-field input {
+  font-size: 14px;
 }
 .search-icon {
-  position: absolute;
-  top: 50%;
-  left: 14px;
   width: 17px;
   height: 17px;
-  transform: translateY(-50%);
-  color: var(--text-muted);
+  flex: none;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
   stroke-linecap: round;
-  pointer-events: none;
-}
-.search-input {
-  height: 44px;
-  padding: 0 44px 0 40px;
-  box-shadow: var(--shadow-sm);
-  font-size: 14px;
-}
-.search-input:focus {
-  box-shadow: var(--focus-ring), var(--shadow-sm);
 }
 .spinner {
-  position: absolute;
-  top: 50%;
-  right: 14px;
-  width: 15px;
-  height: 15px;
-  margin-top: -7.5px;
-  border: 2px solid var(--border-light);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
+  font-size: 15px;
 }
 
 .search-results {
@@ -197,18 +181,6 @@ onMounted(() => {
   color: var(--text-secondary);
   font-size: 13.5px;
   line-height: 1.6;
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
 }
 
 /* The spinner is the only sign of work in progress: slowed, not stopped. */

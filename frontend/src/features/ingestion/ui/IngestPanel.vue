@@ -2,19 +2,20 @@
   <div class="ingest-panel" data-e2e="ingest-panel">
     <!-- Unavailable state -->
     <div v-if="!ingestionStore.available" class="ui-empty ingest-empty">
-      <svg
-        class="empty-icon"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.8"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 7.5v5M12 16h.01" />
-      </svg>
+      <span class="ui-empty__icon" aria-hidden="true">
+        <svg
+          class="empty-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7.5v5M12 16h.01" />
+        </svg>
+      </span>
       <p>{{ t('ingestion.unavailable') }}</p>
     </div>
 
@@ -160,9 +161,8 @@ async function runIngestion() {
 }
 
 .empty-icon {
-  width: 28px;
-  height: 28px;
-  color: var(--text-muted);
+  width: 20px;
+  height: 20px;
 }
 
 /* Summary */

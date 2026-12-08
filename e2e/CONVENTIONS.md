@@ -32,7 +32,7 @@ Each project has its own classpath, so each has its own `common/helpers/`. The `
 * waitForAny('[data-e2e=result-tabs]', '[data-e2e=result-error]')
 
 # GOOD: waits for any other condition. The expression must return true.
-* waitUntil("document.querySelector('[data-e2e=parse-show-all]').disabled")
+* waitUntil("document.querySelector('[data-e2e=analysis-editor-save]').disabled")
 ```
 
 By default a wait tries 60 times, 2 seconds apart (`configure retry` in `karate-config.js`). In API tests, poll with `retry until`, placed before `method`:

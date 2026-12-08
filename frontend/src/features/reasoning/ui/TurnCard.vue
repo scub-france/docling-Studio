@@ -1,6 +1,6 @@
 <template>
   <div
-    class="turn"
+    class="ui-card turn"
     :class="{ selected }"
     data-e2e="ask-turn-card"
     role="button"
@@ -54,10 +54,6 @@ const stats = computed(() => {
    selection colour of the app), so the chosen turn reads like a chosen block. */
 .turn {
   padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
   cursor: pointer;
   transition:
     border-color var(--transition),

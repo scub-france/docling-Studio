@@ -26,7 +26,7 @@
         </span>
         <button
           type="button"
-          class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm item-delete"
+          class="ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm item-delete"
           :title="t('analyses.delete')"
           :aria-label="t('analyses.delete')"
           @click.stop="store.remove(analysis.id)"
@@ -128,10 +128,6 @@ function formatDuration(analysis: AnalysisSummary) {
   position: relative;
   z-index: 1;
   color: var(--text-muted);
-}
-.item-delete:hover:not(:disabled) {
-  background: var(--error-muted);
-  color: var(--error);
 }
 .icon {
   width: 15px;

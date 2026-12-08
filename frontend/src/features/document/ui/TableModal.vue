@@ -50,7 +50,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 </script>
 
 <style scoped>
-/* The scrim reuses the glass tint: dark in both themes, like every overlay. */
+/* The scrim is the shared veil behind a dialog. */
 .table-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -59,7 +59,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: color-mix(in srgb, var(--glass-bg) 55%, transparent);
+  background: var(--veil);
   animation: table-modal-fade 180ms ease-out;
 }
 

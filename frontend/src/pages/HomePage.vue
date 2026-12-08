@@ -9,11 +9,11 @@
       <nav v-if="docCount > 0 || analysisCount > 0" class="home-links">
         <RouterLink to="/documents" class="ui-btn ui-btn--ghost">
           {{ t('home.documents') }}
-          <span class="home-count">{{ docCount }}</span>
+          <span class="ui-mono home-count">{{ docCount }}</span>
         </RouterLink>
         <RouterLink to="/history" class="ui-btn ui-btn--ghost">
           {{ t('home.analyses') }}
-          <span class="home-count">{{ analysisCount }}</span>
+          <span class="ui-mono home-count">{{ analysisCount }}</span>
         </RouterLink>
       </nav>
     </header>
@@ -40,10 +40,10 @@
                   <path d="M14 3v5h5" />
                 </svg>
                 <span class="recent-name">{{ doc.filename }}</span>
-                <span class="recent-detail">{{
+                <span class="ui-mono recent-detail">{{
                   doc.pageCount ? doc.pageCount + ' pages' : ''
                 }}</span>
-                <span class="recent-detail recent-date">{{ formatAdded(doc) }}</span>
+                <span class="ui-mono recent-detail recent-date">{{ formatAdded(doc) }}</span>
                 <svg class="recent-arrow" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="m9 6 6 6-6 6" />
                 </svg>
@@ -111,8 +111,6 @@ onMounted(() => {
 
 .home-count {
   color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
 }
 
 .home-body {
@@ -223,8 +221,6 @@ onMounted(() => {
 .recent-detail {
   flex: none;
   color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
 }
 
 .recent-date {

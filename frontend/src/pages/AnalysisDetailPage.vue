@@ -1,7 +1,9 @@
 <template>
   <section class="analysis-detail">
-    <div v-if="loading" class="state">{{ t('analyses.loading') }}</div>
-    <div v-else-if="error || !analysis" class="state state--error">{{ t('analyses.failed') }}</div>
+    <div v-if="loading" class="ui-empty">{{ t('analyses.loading') }}</div>
+    <div v-else-if="error || !analysis" class="ui-empty state--error">
+      {{ t('analyses.failed') }}
+    </div>
     <template v-else>
       <header class="detail-header ui-page-header">
         <div class="ui-page-header__main">
@@ -286,10 +288,6 @@ watch(editorEnabled, (enabled) => {
     600 10px/16px var(--font-mono),
     monospace;
   text-align: center;
-}
-.state {
-  padding: 56px 24px;
-  color: var(--text-secondary);
 }
 .state--error {
   color: var(--error);

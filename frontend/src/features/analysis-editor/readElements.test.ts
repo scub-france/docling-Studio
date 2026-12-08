@@ -48,27 +48,23 @@ describe('buildReadElements', () => {
     expect(elements.map((element) => element.id)).toEqual(['#/texts/0', '#/texts/1'])
   })
 
-  it('takes the heading level from level and the depth from the open headings', () => {
+  it('gives headings no level and sets what follows a heading one step in', () => {
     const elements = buildReadElements([
       page(1, [
+        item('text', 'Preamble', '#/texts/9'),
         item('title', 'Guide', '#/texts/0'),
-        item('section_header', 'Intro', '#/texts/1', 1),
         item('text', 'Body', '#/texts/2'),
+        // `level` is the depth in Docling's tree: it says nothing of the heading.
         item('section_header', 'Detail', '#/texts/3', 2),
-        item('list_item', 'Point', '#/texts/4'),
-        item('section_header', 'Next', '#/texts/5', 1),
-        item('section_header', 'Zero', '#/texts/6', 0),
+        item('list_item', 'Point', '#/texts/4', 3),
       ]),
     ])
     expect(elements.map((element) => [element.text, element.headingLevel, element.depth])).toEqual([
+      ['Preamble', null, 0],
       ['Guide', null, 0],
-      ['Intro', 1, 1],
-      ['Body', null, 2],
-      ['Detail', 2, 2],
-      ['Point', null, 3],
-      ['Next', 1, 1],
-      // A section header always counts as level 1 at least.
-      ['Zero', 1, 1],
+      ['Body', null, 1],
+      ['Detail', null, 0],
+      ['Point', null, 1],
     ])
   })
 

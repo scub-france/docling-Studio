@@ -18,7 +18,7 @@
             >db</span
           >
         </span>
-        <div class="segmented" role="group" aria-labelledby="reasoning-enabled-label">
+        <div class="ui-segmented segmented" role="group" aria-labelledby="reasoning-enabled-label">
           <button
             type="button"
             :class="{ active: store.form.enabled }"
@@ -251,53 +251,16 @@ onMounted(() => {
   gap: 8px;
 }
 
-/* The same well as the theme and language choices of the General section. */
+/* The shared segmented control; wider options and a disabled state. */
 .segmented {
-  display: inline-flex;
-  gap: 2px;
   width: fit-content;
-  height: 34px;
-  box-sizing: border-box;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-elevated);
 }
 
-.segmented button {
+.segmented > button {
   min-width: 84px;
-  height: 26px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color var(--transition),
-    color var(--transition),
-    box-shadow var(--transition);
 }
 
-.segmented button:hover:not(.active):not(:disabled) {
-  color: var(--text);
-}
-
-.segmented button.active {
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
-  color: var(--text);
-}
-
-.segmented button:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
-.segmented button:disabled {
+.segmented > button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -376,11 +339,5 @@ onMounted(() => {
 
 .provenance {
   word-break: break-all;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .segmented button {
-    transition: none;
-  }
 }
 </style>

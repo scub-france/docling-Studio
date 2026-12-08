@@ -98,6 +98,7 @@ describe('labels', () => {
     expect(stationKind('table')).toBe('table')
     expect(stationKind('list_item')).toBe('text')
     expect(rowTag(element('h', 'section_header', 2))).toBe('H2')
+    expect(rowTag({ type: 'section_header', headingLevel: null })).toBe('H')
     expect(rowTag(element('t', 'title'))).toBe('T')
     expect(rowTag(element('l', 'list_item'))).toBe('•')
     expect(rowTag(element('t', 'table'))).toBe('TAB')

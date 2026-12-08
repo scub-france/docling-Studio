@@ -2,7 +2,7 @@
   <div class="preview-with-overlay" data-e2e="preview-with-overlay">
     <div v-if="totalPages > 1" class="preview-toolbar">
       <div
-        class="preview-mode-switch"
+        class="ui-segmented preview-mode-switch"
         role="group"
         :aria-label="t('workspace.previewMode.label')"
         data-e2e="preview-mode-switch"
@@ -597,48 +597,6 @@ onBeforeUnmount(() => {
   background: var(--bg-surface);
 }
 
-/* Segmented control: the active segment is a raised surface on the well. */
-.preview-mode-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius);
-  background: var(--bg-elevated);
-}
-
-.preview-mode-btn {
-  height: 26px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color var(--transition),
-    box-shadow var(--transition),
-    color var(--transition);
-}
-
-.preview-mode-btn:hover {
-  color: var(--text);
-}
-
-.preview-mode-btn.active {
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
-  color: var(--text);
-}
-
-.preview-mode-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
 .page-paginator {
   display: inline-flex;
   align-items: center;
@@ -753,7 +711,6 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .preview-mode-btn,
   .page-input-group {
     transition: none;
   }

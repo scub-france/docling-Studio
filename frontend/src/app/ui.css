@@ -87,6 +87,15 @@
   background: var(--error-muted);
 }
 
+/* A quiet action that removes something: add it to a ghost button. Calm at
+ * rest, red only when hovered or focused. */
+.ui-btn--delete:hover:not(:disabled),
+.ui-btn--delete:focus-visible {
+  border-color: transparent;
+  background: var(--error-muted);
+  color: var(--error);
+}
+
 .ui-btn--sm {
   height: 28px;
   padding: 0 10px;

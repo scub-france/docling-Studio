@@ -28,7 +28,7 @@
     <AccordionSection id="general" :title="t('settings.general')" :summary="generalSummary">
       <AccordionRow :label="t('settings.theme')">
         <!-- Light first: it is the default look. -->
-        <div class="segmented" role="group" :aria-label="t('settings.theme')">
+        <div class="ui-segmented segmented" role="group" :aria-label="t('settings.theme')">
           <button
             type="button"
             :class="{ active: store.theme === 'light' }"
@@ -48,7 +48,7 @@
         </div>
       </AccordionRow>
       <AccordionRow :label="t('settings.language')">
-        <div class="segmented" role="group" :aria-label="t('settings.language')">
+        <div class="ui-segmented segmented" role="group" :aria-label="t('settings.language')">
           <button
             type="button"
             :class="{ active: store.locale === 'fr' }"
@@ -155,50 +155,9 @@ const generalSummary = computed(() =>
   margin-bottom: -4px;
 }
 
-/* Two or three exclusive choices in a well; the chosen one is lifted onto
-   the surface. No shared class draws this yet. */
-.segmented {
-  display: inline-flex;
-  gap: 2px;
-  height: 34px;
-  box-sizing: border-box;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-elevated);
-}
-
-.segmented button {
+/* The shared segmented control, with options of an even width. */
+.segmented > button {
   min-width: 84px;
-  height: 26px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color var(--transition),
-    color var(--transition),
-    box-shadow var(--transition);
-}
-
-.segmented button:hover:not(.active) {
-  color: var(--text);
-}
-
-.segmented button.active {
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-sm);
-  color: var(--text);
-}
-
-.segmented button:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
 }
 
 .version {
@@ -221,11 +180,5 @@ const generalSummary = computed(() =>
 .about-link:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .segmented button {
-    transition: none;
-  }
 }
 </style>

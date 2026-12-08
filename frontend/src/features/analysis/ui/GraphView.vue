@@ -1,7 +1,7 @@
 <template>
   <div class="graph-view" data-e2e="graph-view">
     <div v-if="loading" class="graph-placeholder">
-      <div class="spinner-large" />
+      <span class="ui-spinner spinner-large" />
       <span>{{ t('results.graphLoading') }}</span>
     </div>
     <div v-else-if="error" class="graph-placeholder error" data-e2e="graph-error">
@@ -624,12 +624,7 @@ defineExpose({ load })
 }
 
 .spinner-large {
-  width: 28px;
-  height: 28px;
-  border: 2px solid var(--border-light);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  font-size: 28px;
 }
 
 @media (prefers-reduced-motion: reduce) {

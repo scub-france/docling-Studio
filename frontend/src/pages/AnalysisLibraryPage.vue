@@ -12,15 +12,14 @@
         <h1 class="ui-title">{{ t('analyses.title') }}</h1>
       </div>
       <div class="header-actions">
-        <label v-if="showList" class="filter-field">
-          <span class="sr-only">{{ t('analyses.filterDocument') }}</span>
+        <label v-if="showList" class="ui-search filter-field">
+          <span class="ui-sr-only">{{ t('analyses.filterDocument') }}</span>
           <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="6.5" />
             <path d="m20 20-4.2-4.2" />
           </svg>
           <input
             v-model="documentFilter"
-            class="ui-input filter-input"
             type="search"
             :placeholder="t('analyses.filterPlaceholder')"
           />
@@ -83,14 +82,13 @@
             </span>
             <span
               v-if="getProgressPercent(analysis) !== null"
-              class="progress"
+              class="ui-progress progress"
               role="progressbar"
               aria-valuemin="0"
               aria-valuemax="100"
               :aria-valuenow="getProgressPercent(analysis) ?? 0"
-            >
-              <span class="progress-fill" :style="{ width: `${getProgressPercent(analysis)}%` }" />
-            </span>
+              :style="{ '--value': getProgressPercent(analysis) ?? 0 }"
+            />
           </span>
           <time class="ui-mono cell-date" :datetime="analysis.createdAt">
             {{ formatDate(analysis.createdAt) }}
@@ -109,7 +107,7 @@
               </svg>
             </RouterLink>
             <button
-              class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm row-delete"
+              class="ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
               type="button"
               :title="t('analyses.delete')"
               :aria-label="t('analyses.delete')"
@@ -223,22 +221,12 @@ onBeforeUnmount(() => store.stopFollowing())
   gap: 8px;
 }
 .filter-field {
-  position: relative;
-  display: block;
   width: 260px;
 }
 .filter-icon {
-  position: absolute;
-  top: 50%;
-  left: 11px;
   width: 15px;
   height: 15px;
-  transform: translateY(-50%);
-  color: var(--text-muted);
-  pointer-events: none;
-}
-.filter-input {
-  padding-left: 33px;
+  flex: none;
 }
 .icon,
 .filter-icon {
@@ -294,19 +282,7 @@ onBeforeUnmount(() => store.stopFollowing())
   width: 196px;
 }
 .progress {
-  position: relative;
   width: 56px;
-  height: 3px;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--bg-hover);
-}
-.progress-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: inherit;
-  background: var(--info);
-  transition: width 240ms var(--ease-out);
 }
 /* A running or queued analysis breathes, a finished one sits still. */
 .dot-active {
@@ -337,23 +313,8 @@ onBeforeUnmount(() => store.stopFollowing())
   align-items: center;
   gap: 2px;
 }
-.row-delete:hover:not(:disabled) {
-  background: var(--error-muted);
-  color: var(--error);
-}
 .state-error {
   color: var(--error);
-}
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
 }
 
 @media (max-width: 900px) {
@@ -379,9 +340,6 @@ onBeforeUnmount(() => store.stopFollowing())
   .is-loading .icon,
   .dot-active {
     animation: none;
-  }
-  .progress-fill {
-    transition: none;
   }
 }
 </style>

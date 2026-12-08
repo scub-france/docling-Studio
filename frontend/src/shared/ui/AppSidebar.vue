@@ -51,8 +51,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, onMounted, onBeforeUnmount, type Component } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { computed, h, onMounted, onBeforeUnmount, ref, type Component } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
 
 import { useFeatureFlagStore } from '../../features/feature-flags/store'
@@ -144,8 +144,17 @@ const items: NavItem[] = [
   },
 ]
 
+// Until the first navigation has resolved the route is still "/": marking an
+// entry active then would light Home for an instant on every hard load.
+const routeReady = ref(false)
+void useRouter()
+  .isReady()
+  .then(() => {
+    routeReady.value = true
+  })
+
 function isActive(item: NavItem): boolean {
-  return matchesActive(route.path, item.matchPrefixes)
+  return routeReady.value && matchesActive(route.path, item.matchPrefixes)
 }
 
 onMounted(() => {
