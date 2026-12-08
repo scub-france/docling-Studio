@@ -372,6 +372,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     saved,
     history,
     preview,
+    pendingCommands,
     effective,
     elements,
     tree,

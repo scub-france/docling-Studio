@@ -57,17 +57,34 @@ async function showMarkdown(page) {
 }
 
 async function showPdf(page) {
-  await page.locator('.preview-tabs button').first().click()
+  await page.locator('[data-e2e=analysis-editor-page-tab]').click()
 }
 
 async function openEditor(page, analysisId) {
   await page.goto(new URL(`/analyses/${analysisId}`, baseUrl).toString())
   await page.locator('[data-e2e=analysis-edit-toggle]').click()
   await page.locator('[data-editor=analysis-editor]').waitFor()
+  // The structure tree is a drawer; open it so the clips can use its rows.
+  await page.locator('[data-e2e=analysis-editor-structure-toggle]').click()
   await page
     .locator('[data-editor=analysis-editor] [role="tree"] [role="treeitem"]')
     .first()
     .waitFor()
+}
+
+/** Select a tree row, then open the text field of its block bar. */
+async function openText(page, slug) {
+  await page.locator(`[data-e2e=analysis-editor-tree-item-${slug}]`).click()
+  await page.locator('[data-e2e=analysis-editor-edit-text]').click()
+  return page.locator('[data-e2e=analysis-editor-text]')
+}
+
+/** Start a fresh multi-selection: clear the current one, turn on the tree checkboxes. */
+async function startSelecting(page) {
+  const clear = page.locator('[data-e2e=analysis-editor-clear-selection]')
+  if (await clear.isVisible()) await clear.click()
+  const toggle = page.locator('[data-e2e=analysis-editor-select-mode]')
+  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click()
 }
 
 async function save(page) {
@@ -143,8 +160,9 @@ try {
     await openEditor(page, analysisId)
     await page.waitForTimeout(700)
 
-    await page.locator('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]').click()
-    await page.locator('[data-e2e=analysis-editor-text]').fill('Editor alpha revised marker.')
+    await (
+      await openText(page, 'editor-alpha-paragraph-marker')
+    ).fill('Editor alpha revised marker.')
     await page.locator('[data-e2e=analysis-editor-unsaved]').waitFor()
     await save(page)
     await page.reload()
@@ -183,8 +201,9 @@ try {
     await page.waitForTimeout(700)
 
     // Replace text, demonstrate pending undo/redo, then save and reload.
-    await page.locator('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]').click()
-    await page.locator('[data-e2e=analysis-editor-text]').fill('Editor alpha showcase marker.')
+    await (
+      await openText(page, 'editor-alpha-paragraph-marker')
+    ).fill('Editor alpha showcase marker.')
     await page.locator('[data-e2e=analysis-editor-unsaved]').waitFor()
     await showMarkdown(page)
     await page.locator('[data-e2e=analysis-editor-undo]').click()
@@ -214,6 +233,7 @@ try {
     await page.waitForTimeout(900)
 
     // Merge adjacent text selections and save the merged projection.
+    await startSelecting(page)
     await page
       .locator(
         '[data-e2e=analysis-editor-item-editor-alpha-showcase-marker] [data-e2e=analysis-editor-merge-select]',
@@ -237,7 +257,8 @@ try {
     )
     await page.waitForTimeout(900)
 
-    // Select-range deletion asks for confirmation before queuing the command.
+    // A range deletion is queued at once, with no confirmation.
+    await startSelecting(page)
     await page
       .locator(
         '[data-e2e=analysis-editor-item-editor-charlie-paragraph-marker] [data-e2e=analysis-editor-merge-select]',
@@ -264,8 +285,7 @@ try {
     await page.waitForTimeout(900)
 
     // Discard a new local draft and leave the saved projection untouched.
-    await page.locator('[data-e2e=analysis-editor-tree-item-text-section-alpha]').click()
-    await page.locator('[data-e2e=analysis-editor-text]').fill('This edit is discarded.')
+    await (await openText(page, 'text-section-alpha')).fill('This edit is discarded.')
     await page.locator('[data-e2e=analysis-editor-unsaved]').waitFor()
     await page.locator('[data-e2e=analysis-editor-discard]').click()
     await showMarkdown(page)

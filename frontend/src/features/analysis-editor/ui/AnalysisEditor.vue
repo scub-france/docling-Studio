@@ -1,129 +1,16 @@
 <template>
   <section class="analysis-editor" data-e2e="parse-tab" data-editor="analysis-editor">
-    <header class="editor-toolbar">
-      <div class="toolbar-title">
-        <span class="eyebrow">{{ t('analysisEditor.title') }}</span>
-        <span v-if="store.hasUnsavedChanges" class="unsaved" data-e2e="analysis-editor-unsaved">{{
-          t('analysisEditor.unsaved')
-        }}</span>
-        <span
-          class="selection-status"
-          data-e2e="analysis-editor-selection-count"
-          aria-live="polite"
-        >
-          {{ t('analysisEditor.selectedCount', { n: selectionCount }) }}
-        </span>
-      </div>
-      <div class="toolbar-actions">
-        <button
-          type="button"
-          data-e2e="analysis-editor-undo"
-          :disabled="!store.canUndo"
-          :title="t('analysisEditor.undoHint')"
-          @click="store.undo()"
-        >
-          {{ t('analysisEditor.undo') }}
-        </button>
-        <button
-          type="button"
-          data-e2e="analysis-editor-redo"
-          :disabled="!store.canRedo"
-          :title="t('analysisEditor.redoHint')"
-          @click="store.redo()"
-        >
-          {{ t('analysisEditor.redo') }}
-        </button>
-        <button
-          type="button"
-          class="history-button"
-          data-e2e="analysis-editor-history"
-          :class="{ active: historyOpen }"
-          @click="historyOpen = !historyOpen"
-        >
-          {{ t('analysisEditor.history', { n: store.history.length }) }}
-        </button>
-        <button
-          v-if="store.mergeSelection.length"
-          data-e2e="analysis-editor-merge"
-          type="button"
-          class="merge-toolbar-button"
-          :disabled="!store.mergeAllowed"
-          :title="store.mergeValidationKey ? t(store.mergeValidationKey) : undefined"
-          @click="store.mergeSelected()"
-        >
-          {{ t('analysisEditor.mergeSelected', { n: store.mergeSelection.length }) }}
-        </button>
-        <span v-if="store.mergeValidationKey" class="operation-feedback">{{
-          t(store.mergeValidationKey)
-        }}</span>
-        <button
-          v-if="store.mergeSelection.length > 1"
-          data-e2e="analysis-editor-delete-range"
-          type="button"
-          class="delete-range-button"
-          @click="store.queueDeleteElements(store.mergeSelection)"
-        >
-          {{ t('analysisEditor.deleteSelected', { n: store.mergeSelection.length }) }}
-        </button>
-        <button
-          v-if="store.selectedElement && isMovable(store.selectedElement.id)"
-          type="button"
-          data-e2e="analysis-editor-choose-move"
-          :aria-pressed="Boolean(draggedId)"
-          @click="toggleMoveDestination"
-        >
-          {{
-            draggedId ? t('analysisEditor.cancelMove') : t('analysisEditor.chooseMoveDestination')
-          }}
-        </button>
-        <button
-          type="button"
-          :disabled="!store.hasUnsavedChanges || store.previewing"
-          data-e2e="analysis-editor-preview"
-          @click="store.previewNow()"
-        >
-          {{ store.previewing ? t('analysisEditor.previewing') : t('analysisEditor.preview') }}
-        </button>
-        <button
-          data-e2e="analysis-editor-discard"
-          type="button"
-          :disabled="!store.hasUnsavedChanges"
-          @click="discard"
-        >
-          {{ t('analysisEditor.discard') }}
-        </button>
-        <button
-          type="button"
-          class="primary"
-          data-e2e="analysis-editor-save"
-          :disabled="!store.hasUnsavedChanges || store.saving"
-          @click="save"
-        >
-          {{ store.saving ? t('analysisEditor.saving') : t('analysisEditor.save') }}
-        </button>
-      </div>
-    </header>
-    <div v-if="store.loading" class="editor-loading-preview">
-      <PagePreviewWithOverlay
-        v-if="previewPages?.length"
-        :document-id="documentId"
-        :pages="previewPages"
-        :current-page="currentPage"
-        :hidden-types="new Set<string>()"
-        :show-labels="false"
-        @update:current-page="currentPage = $event"
-      />
-      <div class="state">{{ t('analysisEditor.loading') }}</div>
+    <div v-if="store.error && !store.loading" class="editor-state editor-state--error" role="alert">
+      {{ store.error }}
     </div>
-    <div v-else-if="store.error" class="state error">{{ store.error }}</div>
     <template v-else>
       <EditorBanners
+        v-if="!store.loading"
         :preview-error="store.previewError"
         :save-error="store.saveError"
         :history-error="store.historyError"
         :conflict="store.conflict"
         :recovered-count="store.recoveredPendingCount"
-        :save-notice="saveNotice"
         :chunks-stale="Boolean(store.effective?.chunksStale)"
         @reload-conflict="store.reloadAfterConflict()"
         @copy-conflict="copyConflictDetails"
@@ -131,135 +18,315 @@
         @restore-draft="store.restoreRecoveredPending()"
         @discard-draft="store.discardRecoveredPending()"
       />
-      <AnalysisEditHistoryPanel
-        v-if="historyOpen"
-        :history="store.history"
-        :can-change="store.canChangeSavedHistory"
-        @set-active="(sequence, active) => store.setSavedCommandActive(sequence, active)"
-      />
-      <div class="editor-grid">
-        <aside class="structure-column">
-          <div class="column-heading">
-            <span>{{ t('analysisEditor.readingOrder') }}</span>
-            <button type="button" class="tree-fold-button" @click="toggleTreeOpen">
-              {{
-                treeDefaultOpen ? t('analysisEditor.collapseAll') : t('analysisEditor.expandAll')
-              }}
-            </button>
+      <div class="editor-canvas">
+        <div class="stage-area">
+          <div ref="stage" class="editor-stage" data-editor-stage>
+            <div v-show="tab === 'page'" class="page-stage">
+              <EditorPageView
+                v-if="shownPage"
+                :document-id="documentId"
+                :page="shownPage"
+                :zoom="zoom"
+                :element-by-ref="store.loading ? emptyRefs : elementByRef"
+                :selected-refs="selectedRefs"
+                :anchor-ref="anchorRef"
+                :changed-ids="changedIds"
+                :veils="veils"
+                :order-by-ref="orderByRef"
+                :next-ref="nextRef"
+                :show-boxes="showBoxes"
+                :show-order="showOrder"
+                :interactive="!store.loading"
+                :describe="describe"
+                @pick="pick"
+              >
+                <template #default="{ anchor, width }">
+                  <BlockBar
+                    v-if="barVisible && anchor && anchorOnPage"
+                    :placement="placeBlockBar(anchor, width)"
+                    :order-number="selectedOrder"
+                    @move="startMove"
+                    @clear="clearSelection"
+                  />
+                </template>
+              </EditorPageView>
+              <p v-else-if="!store.loading" class="editor-state">
+                {{ t('analysisEditor.noPages') }}
+              </p>
+            </div>
+            <div v-if="tab === 'markdown'" class="markdown-stage">
+              <pre
+                v-if="store.effective && !store.loading"
+                class="markdown-preview"
+                data-e2e="analysis-editor-markdown"
+                >{{ store.effective?.result.contentMarkdown }}</pre
+              >
+            </div>
           </div>
-          <div role="tree" :aria-label="t('analysisEditor.readingOrder')">
-            <EditableStructureNode
-              v-for="node in store.tree"
-              :key="`${node.elementId}-${treeRemountKey}`"
-              :node="node"
-              :selected-id="store.selectedElementId"
-              :checked-ids="store.mergeSelection"
-              :is-text="isMergeable"
-              :is-movable="isMovable"
-              :dragging="Boolean(draggedId)"
-              :default-open="treeDefaultOpen"
-              :order-index-by-id="showReadingOrder ? orderIndexById : undefined"
-              :next-id="showReadingOrder ? nextElementId : null"
-              @select="select"
-              @extend-selection="extendSelection"
-              @toggle-merge="toggleMerge"
-              @toggle-subtree="toggleMergeSubtree"
-              @drag-start="(id) => (draggedId = id)"
-              @drop="drop"
+
+          <div v-if="barVisible && !anchorOnPage" class="docked-bar">
+            <BlockBar
+              :placement="null"
+              :order-number="selectedOrder"
+              @move="startMove"
+              @clear="clearSelection"
             />
           </div>
-        </aside>
-        <main class="preview-column">
-          <div class="preview-tabs">
-            <button :class="{ active: previewMode === 'page' }" @click="previewMode = 'page'">
-              {{ t('analysisEditor.pdfLayout') }}
-            </button>
-            <button
-              :class="{ active: previewMode === 'markdown' }"
-              data-e2e="analysis-editor-markdown-tab"
-              @click="previewMode = 'markdown'"
-            >
-              {{ t('analysisEditor.markdown') }}
-            </button>
-            <button
-              v-if="previewMode === 'page' && store.pages.length"
-              type="button"
-              class="reading-order-toggle"
-              :aria-pressed="showReadingOrder"
-              :title="t('analysisEditor.readingOrderHint')"
-              data-e2e="analysis-editor-reading-order-toggle"
-              @click="showReadingOrder = !showReadingOrder"
-            >
-              {{
-                showReadingOrder
-                  ? t('analysisEditor.hideReadingOrder')
-                  : t('analysisEditor.showReadingOrder')
-              }}
-            </button>
+
+          <button
+            v-if="panel !== 'structure' && !store.loading"
+            type="button"
+            class="structure-chip"
+            data-e2e="analysis-editor-structure-toggle"
+            aria-expanded="false"
+            @click="panel = 'structure'"
+          >
+            <svg v-bind="icon" aria-hidden="true"><path d="M4 6h16M8 12h12M12 18h8" /></svg>
+            <span>{{ t('analysisEditor.structure') }}</span>
+            <span class="chip-count">{{ store.elements.length }}</span>
+          </button>
+
+          <div class="view-pill" role="toolbar" :aria-label="t('analysisEditor.viewControls')">
+            <div class="segmented" role="group" :aria-label="t('analysisEditor.viewMode')">
+              <button
+                type="button"
+                :aria-pressed="tab === 'page'"
+                data-e2e="analysis-editor-page-tab"
+                @click="tab = 'page'"
+              >
+                {{ t('analysisEditor.pageTab') }}
+              </button>
+              <button
+                type="button"
+                :aria-pressed="tab === 'markdown'"
+                data-e2e="analysis-editor-markdown-tab"
+                @click="tab = 'markdown'"
+              >
+                {{ t('analysisEditor.markdown') }}
+              </button>
+            </div>
+            <template v-if="tab === 'page' && pageNumbers.length">
+              <span class="pill-sep" aria-hidden="true" />
+              <button
+                type="button"
+                class="pill-icon"
+                data-e2e="page-prev"
+                :disabled="pageIndex <= 0"
+                :aria-label="t('workspace.pagePrev')"
+                @click="goToPage(pageIndex - 1)"
+              >
+                <svg v-bind="icon" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+              </button>
+              <span class="pill-value" data-e2e="analysis-editor-page-number">{{
+                t('analysisEditor.pageCount', { n: currentPage, total: pageNumbers.length })
+              }}</span>
+              <button
+                type="button"
+                class="pill-icon"
+                data-e2e="page-next"
+                :disabled="pageIndex >= pageNumbers.length - 1"
+                :aria-label="t('workspace.pageNext')"
+                @click="goToPage(pageIndex + 1)"
+              >
+                <svg v-bind="icon" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+              </button>
+              <span class="pill-sep" aria-hidden="true" />
+              <button
+                type="button"
+                class="pill-icon"
+                :disabled="zoom === stepZoom(zoom, -1)"
+                :aria-label="t('analysisEditor.zoomOut')"
+                @click="zoom = stepZoom(zoom, -1)"
+              >
+                <svg v-bind="icon" aria-hidden="true"><path d="M5 12h14" /></svg>
+              </button>
+              <span class="pill-value">{{ zoom }}%</span>
+              <button
+                type="button"
+                class="pill-icon"
+                :disabled="zoom === stepZoom(zoom, 1)"
+                :aria-label="t('analysisEditor.zoomIn')"
+                @click="zoom = stepZoom(zoom, 1)"
+              >
+                <svg v-bind="icon" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              </button>
+              <span class="pill-sep" aria-hidden="true" />
+              <button
+                type="button"
+                class="pill-toggle"
+                data-e2e="analysis-editor-boxes-toggle"
+                :aria-pressed="showBoxes"
+                :title="t('analysisEditor.boxesHint')"
+                @click="showBoxes = !showBoxes"
+              >
+                {{ t('analysisEditor.boxes') }}
+              </button>
+              <button
+                type="button"
+                class="pill-toggle"
+                data-e2e="analysis-editor-reading-order-toggle"
+                :aria-pressed="showOrder"
+                :title="t('analysisEditor.orderHint')"
+                @click="showOrder = !showOrder"
+              >
+                {{ t('analysisEditor.order') }}
+              </button>
+            </template>
           </div>
-          <div v-if="previewMode === 'page'" class="page-preview">
-            <PagePreviewWithOverlay
-              v-if="store.pages.length"
-              :document-id="documentId"
-              :pages="store.pages"
-              :current-page="currentPage"
-              :hidden-types="new Set<string>()"
-              :highlighted-refs="highlightedRefs"
-              :show-labels="!showReadingOrder"
-              :reading-order-by-ref="showReadingOrder ? orderIndexByRef : undefined"
-              :selected-ref="showReadingOrder ? selectedRef : null"
-              :next-ref="showReadingOrder ? nextRef : null"
-              @update:current-page="currentPage = $event"
-              @click-element="onPageElement"
-            />
-            <div v-else class="state">{{ t('analysisEditor.noPages') }}</div>
+
+          <div v-if="store.loading" class="loading-pill" role="status">
+            {{ t('analysisEditor.loading') }}
           </div>
-          <pre v-else class="markdown-preview" data-e2e="analysis-editor-markdown">{{
-            store.effective?.result.contentMarkdown
-          }}</pre>
-        </main>
-        <aside class="properties-column">
-          <ElementEditPanel
-            :element="store.selectedElement"
-            @replace-text="store.queueReplaceText(store.selectedElementId!, $event)"
-            @heading-level="store.queueHeadingLevel(store.selectedElementId!, $event)"
-            @delete-element="store.queueDelete(store.selectedElementId!)"
-          />
-        </aside>
+        </div>
+
+        <StructureDrawer
+          v-if="panel === 'structure'"
+          v-model:select-mode="selectMode"
+          v-model:collapsed="collapsed"
+          :tree="store.tree"
+          :element-count="store.elements.length"
+          :selected-ids="selectedIds"
+          :moving-id="movingId"
+          :moving-label="movingLabel"
+          :blocked-ids="blockedIds"
+          :changed-ids="changedIds"
+          :order-by-id="showOrder ? orderById : undefined"
+          :next-id="showOrder ? nextId : null"
+          :is-movable="isMovable"
+          :layers="layers"
+          @select="pickFromTree"
+          @drop="drop"
+          @drag-start="(id) => (movingId = id)"
+          @cancel-move="movingId = null"
+          @close="closePanel"
+        />
+        <HistoryDrawer
+          v-if="panel === 'history'"
+          :history="store.history"
+          :can-change="store.canChangeSavedHistory"
+          :label-of="labelOf"
+          @set-active="(sequence, active) => store.setSavedCommandActive(sequence, active)"
+          @close="panel = null"
+        />
       </div>
     </template>
   </section>
 </template>
 
 <script setup lang="ts">
+/**
+ * The analysis editor: the PDF page fills the screen, the selected block gets
+ * a bar of actions, and the structure tree and the history open as drawers.
+ * The header actions (status, undo, save) live in `AnalysisEditorToolbar`.
+ */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
-import type { Page, PageElement } from '../../../shared/types'
-import { useAnalysisEditorStore } from '../store'
+import type { Page } from '../../../shared/types'
 import { useI18n } from '../../../shared/i18n'
-import AnalysisEditHistoryPanel from './AnalysisEditHistoryPanel.vue'
-import EditableStructureNode from './EditableStructureNode.vue'
+import { parseAnalysisPages } from '../../../shared/analysisPages'
+import {
+  DEFAULT_ZOOM,
+  collectChangedIds,
+  collectPendingRemovals,
+  countByType,
+  placeBlockBar,
+  stepZoom,
+  toPixelRect,
+} from '../editorView'
+import { useAnalysisEditorStore } from '../store'
+import type { EditorElement } from '../types'
+import BlockBar from './BlockBar.vue'
 import EditorBanners from './EditorBanners.vue'
-import ElementEditPanel from './ElementEditPanel.vue'
-import { PagePreviewWithOverlay } from '../../document'
+import EditorPageView from './EditorPageView.vue'
+import HistoryDrawer from './HistoryDrawer.vue'
+import StructureDrawer from './StructureDrawer.vue'
+import { useElementLabels } from './elementLabels'
 
 const props = defineProps<{ documentId: string; analysisId?: string; previewPages?: Page[] }>()
-const emit = defineEmits<{ discard: []; saved: [] }>()
+/** The open drawer, shared with the header toolbar's History button. */
+const panel = defineModel<'structure' | 'history' | null>('panel', { default: null })
+
 const store = useAnalysisEditorStore()
 const { t } = useI18n()
+const { describe, excerpt } = useElementLabels()
+const icon = {
+  width: 15,
+  height: 15,
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  'stroke-width': 2,
+  'stroke-linecap': 'round',
+  'stroke-linejoin': 'round',
+} as const
+
+const stage = ref<HTMLElement | null>(null)
+const tab = ref<'page' | 'markdown'>('page')
+const zoom = ref<number>(DEFAULT_ZOOM)
 const currentPage = ref(1)
-const previewMode = ref<'page' | 'markdown'>('page')
-const showReadingOrder = ref(false)
-const historyOpen = ref(false)
-const draggedId = ref<string | null>(null)
-const treeDefaultOpen = ref(true)
-const treeRemountKey = ref(0)
-const saveNotice = ref<string | null>(null)
-let saveNoticeTimer: ReturnType<typeof setTimeout> | null = null
-const selectionCount = computed(
-  () => store.mergeSelection.length || (store.selectedElementId ? 1 : 0),
-)
+const showBoxes = ref(false)
+const showOrder = ref(false)
+const selectMode = ref(false)
+const collapsed = ref(new Set<string>())
+const movingId = ref<string | null>(null)
+const emptyRefs = new Map<string, EditorElement>()
+
 const elementsById = computed(() => new Map(store.elements.map((element) => [element.id, element])))
+const elementByRef = computed(
+  () => new Map(store.elements.map((element) => [element.selfRef, element])),
+)
+
+// Pages: the analysis frame while the editor loads, then the draft's own pages.
+const pages = computed<readonly Page[]>(() =>
+  store.loading ? (props.previewPages ?? []) : store.pages,
+)
+const pageNumbers = computed(() => pages.value.map((page) => page.page_number))
+const pageIndex = computed(() => pageNumbers.value.indexOf(currentPage.value))
+const shownPage = computed(
+  () =>
+    pages.value.find((page) => page.page_number === currentPage.value) ?? pages.value[0] ?? null,
+)
+
+// Selection: one element, or two and more in `mergeSelection`.
+const multiIds = computed(() => (store.mergeSelection.length >= 2 ? store.mergeSelection : []))
+const selectedIds = computed(
+  () =>
+    new Set(
+      multiIds.value.length
+        ? multiIds.value
+        : store.selectedElementId
+          ? [store.selectedElementId]
+          : [],
+    ),
+)
+const selectedRefs = computed(
+  () =>
+    new Set(
+      [...selectedIds.value].flatMap((id) => {
+        const ref = elementsById.value.get(id)?.selfRef
+        return ref ? [ref] : []
+      }),
+    ),
+)
+const barVisible = computed(
+  () => !store.loading && (multiIds.value.length > 0 || Boolean(store.selectedElement)),
+)
+function hasBoxOn(page: Page | null, ref: string | undefined): boolean {
+  if (!page || !ref) return false
+  return page.elements.some((item) => item.self_ref === ref && toPixelRect(item.bbox, 1))
+}
+const anchorRef = computed(() => {
+  const ids = multiIds.value.length
+    ? sortByOrder(multiIds.value)
+    : store.selectedElementId
+      ? [store.selectedElementId]
+      : []
+  const refs = ids.flatMap((id) => elementsById.value.get(id)?.selfRef ?? [])
+  return refs.find((ref) => hasBoxOn(shownPage.value, ref)) ?? null
+})
+const anchorOnPage = computed(() => tab.value === 'page' && anchorRef.value !== null)
+
+// Reading order of the elements that have a box on a page.
 const orderedVisibleIds = computed(() => {
   const refsOnPages = new Set(
     store.pages.flatMap((page) => page.elements.map((item) => item.self_ref)),
@@ -269,86 +336,132 @@ const orderedVisibleIds = computed(() => {
     return Boolean(ref && refsOnPages.has(ref))
   })
 })
-const orderIndexById = computed(
+const orderById = computed(
   () => new Map(orderedVisibleIds.value.map((id, index) => [id, index + 1])),
 )
-const orderIndexByRef = computed(
+const orderByRef = computed(
   () =>
     new Map(
       orderedVisibleIds.value.map((id, index) => [elementsById.value.get(id)!.selfRef, index + 1]),
     ),
 )
-const nextElementId = computed(() => {
-  const index = orderedVisibleIds.value.indexOf(store.selectedElementId ?? '')
+const nextId = computed(() => {
+  if (multiIds.value.length || !store.selectedElementId) return null
+  const index = orderedVisibleIds.value.indexOf(store.selectedElementId)
   return index >= 0 ? (orderedVisibleIds.value[index + 1] ?? null) : null
 })
-const selectedRef = computed(() =>
-  store.selectedElementId
-    ? (elementsById.value.get(store.selectedElementId)?.selfRef ?? null)
-    : null,
-)
 const nextRef = computed(() =>
-  nextElementId.value ? (elementsById.value.get(nextElementId.value)?.selfRef ?? null) : null,
+  nextId.value ? (elementsById.value.get(nextId.value)?.selfRef ?? null) : null,
 )
-const isMergeable = (id: string) => {
-  const type = elementsById.value.get(id)?.type
-  return type === 'text' || type === 'paragraph'
+const selectedOrder = computed(() =>
+  store.selectedElementId ? orderById.value.get(store.selectedElementId) : undefined,
+)
+function sortByOrder(ids: readonly string[]): string[] {
+  const order = store.effective?.readingOrder ?? []
+  return [...ids].sort((a, b) => order.indexOf(a) - order.indexOf(b))
 }
-const isMovable = (id: string) =>
-  elementsById.value.get(id)?.supportedOperations.includes('moveElement') ?? false
-const highlightedRefs = computed(() => {
-  const ids = new Set(
-    store.mergeSelection.length
-      ? store.mergeSelection
-      : store.selectedElementId
-        ? [store.selectedElementId]
-        : [],
+
+// Edit marks: a dot on changed elements, a veil over the boxes the draft removes.
+const changedIds = computed(() => collectChangedIds(store.pendingCommands, store.history))
+const savedPages = computed(() => parseAnalysisPages(store.saved?.result ?? null))
+const veils = computed(() => {
+  const removals = collectPendingRemovals(store.pendingCommands, store.saved?.model.elements ?? [])
+  if (!removals.size || store.loading) return []
+  const savedById = new Map((store.saved?.model.elements ?? []).map((item) => [item.id, item]))
+  const kindByRef = new Map(
+    [...removals].flatMap(([id, kind]) => {
+      const ref = savedById.get(id)?.selfRef
+      return ref ? [[ref, kind] as const] : []
+    }),
   )
-  return new Set(
-    store.elements.filter((element) => ids.has(element.id)).map((element) => element.selfRef),
-  )
+  const page = savedPages.value.find((item) => item.page_number === currentPage.value)
+  return (page?.elements ?? []).flatMap((item) => {
+    const kind = item.self_ref ? kindByRef.get(item.self_ref) : undefined
+    return kind ? [{ bbox: item.bbox, label: t(`analysisEditor.removed.${kind}`) }] : []
+  })
 })
 
+const layers = computed(() => countByType(store.elements))
+const blockedIds = computed(() => {
+  const blocked = new Set<string>()
+  const visit = (id: string): void => {
+    blocked.add(id)
+    elementsById.value.get(id)?.children.forEach(visit)
+  }
+  if (movingId.value) visit(movingId.value)
+  return blocked
+})
+const movingLabel = computed(() => {
+  const element = movingId.value ? elementsById.value.get(movingId.value) : undefined
+  return element ? excerpt(element.text, 40) || element.type : null
+})
+
+function isMovable(id: string): boolean {
+  return elementsById.value.get(id)?.supportedOperations.includes('moveElement') ?? false
+}
+function labelOf(id: string): string | null {
+  return elementsById.value.get(id)?.text ?? null
+}
+
+/** Show the page of an element picked elsewhere than on the current page. */
 function focusPage(id: string): void {
-  const element = store.elements.find((candidate) => candidate.id === id)
-  const page = element?.provenance[0]?.page
-  if (page) currentPage.value = page
+  const element = elementsById.value.get(id)
+  if (!element?.provenance.length) return
+  if (element.provenance.some((source) => source.page === currentPage.value)) return
+  currentPage.value = element.provenance[0].page
 }
-/** Select one element and clear the merge selection. */
-function select(id: string): void {
-  store.mergeSelection = []
-  store.selectedElementId = id
-  focusPage(id)
-}
-/** Cmd/Ctrl-click: add the element to (or remove it from) the merge selection. */
-function extendSelection(id: string): void {
-  if (!isMergeable(id)) {
-    select(id)
+
+/**
+ * Plain click: select one element. Additive click (Shift, Cmd/Ctrl, or the
+ * tree's select mode): add it to the selection or take it out.
+ */
+function pick(id: string, additive: boolean): void {
+  if (movingId.value) return
+  if (!additive) {
+    store.mergeSelection = []
+    store.selectedElementId = id
     return
   }
-  if (!store.mergeSelection.length && store.selectedElementId && store.selectedElementId !== id) {
-    if (isMergeable(store.selectedElementId)) store.selectMergeSelection(store.selectedElementId)
+  const current = multiIds.value.length
+    ? [...multiIds.value]
+    : store.selectedElementId
+      ? [store.selectedElementId]
+      : []
+  const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
+  if (next.length >= 2) {
+    store.mergeSelection = next
+    store.selectedElementId = id
+  } else {
+    store.mergeSelection = []
+    store.selectedElementId = next[0] ?? null
   }
-  store.toggleMergeSelection(id)
-  store.selectedElementId = id
-  focusPage(id)
 }
-function toggleMerge(id: string): void {
-  store.toggleMergeSelection(id)
-  store.selectedElementId = id
-  focusPage(id)
+function pickFromTree(id: string, additive: boolean): void {
+  if (movingId.value) return
+  pick(id, additive)
+  if (tab.value === 'page') focusPage(id)
 }
-function toggleMergeSubtree(ids: string[]): void {
-  store.toggleMergeSelectionMany(ids)
+function clearSelection(): void {
+  store.mergeSelection = []
+  store.selectedElementId = null
 }
-function toggleTreeOpen(): void {
-  treeDefaultOpen.value = !treeDefaultOpen.value
-  treeRemountKey.value += 1
+function goToPage(index: number): void {
+  const page = pageNumbers.value[index]
+  if (page !== undefined) currentPage.value = page
 }
-function discard(): void {
-  store.discard()
-  saveNotice.value = null
-  emit('discard')
+function startMove(): void {
+  movingId.value = store.selectedElementId
+  panel.value = 'structure'
+}
+function drop(targetId: string, placement: 'before' | 'after' | 'inside'): void {
+  if (movingId.value && movingId.value !== targetId) {
+    store.moveElement(movingId.value, targetId, placement)
+  }
+  movingId.value = null
+}
+function closePanel(): void {
+  panel.value = null
+  movingId.value = null
 }
 async function copyConflictDetails(): Promise<void> {
   try {
@@ -357,45 +470,20 @@ async function copyConflictDetails(): Promise<void> {
     // Clipboard access is unavailable in some browser contexts.
   }
 }
-async function save(): Promise<void> {
-  await store.save()
-  if (!store.saveError && !store.conflict) {
-    saveNotice.value = t('analysisEditor.saved')
-    if (saveNoticeTimer) clearTimeout(saveNoticeTimer)
-    saveNoticeTimer = setTimeout(() => (saveNotice.value = null), 4000)
-    emit('saved')
-  }
-}
-function drop(targetId: string, placement: 'before' | 'after' | 'inside'): void {
-  if (draggedId.value && draggedId.value !== targetId) {
-    store.moveElement(draggedId.value, targetId, placement)
-  }
-  draggedId.value = null
-}
-function toggleMoveDestination(): void {
-  draggedId.value = draggedId.value ? null : store.selectedElementId
-}
-function onPageElement(element: PageElement, _pageNumber: number, event?: MouseEvent): void {
-  const match = store.elements.find((candidate) => candidate.selfRef === element.self_ref)
-  if (!match) return
-  if (event?.metaKey || event?.ctrlKey) {
-    extendSelection(match.id)
-    return
-  }
-  select(match.id)
-  if (isMergeable(match.id)) store.selectMergeSelection(match.id)
-}
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape' && draggedId.value) {
+  if (event.key === 'Escape') {
+    if (movingId.value) movingId.value = null
+    else if (selectedIds.value.size) clearSelection()
+    else if (panel.value) panel.value = null
+    else return
     event.preventDefault()
-    draggedId.value = null
     return
   }
   if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'z') return
   if (
     event.target instanceof HTMLElement &&
-    event.target.closest('input, textarea, [contenteditable="true"]')
+    event.target.closest('input, textarea, select, [contenteditable="true"]')
   )
     return
   event.preventDefault()
@@ -421,21 +509,29 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('beforeunload', onBeforeUnload)
-  if (saveNoticeTimer) clearTimeout(saveNoticeTimer)
   store.cancelPreview()
 })
 onBeforeRouteLeave(() => confirmLeave())
+
+// Once loaded, the page starts clean, and a long tree starts folded.
 watch(
-  () => store.elements.length,
-  (count, previous) => {
-    if (count > 1000 && previous <= 1000) {
-      // Avoid mounting thousands of nested tree rows before the editor is usable.
-      treeDefaultOpen.value = false
-      treeRemountKey.value += 1
+  () => store.loading,
+  (loading, wasLoading) => {
+    if (loading || !wasLoading) return
+    clearSelection()
+    if (store.elements.length > 1000) {
+      collapsed.value = new Set(
+        store.elements.filter((element) => element.children.length).map((element) => element.id),
+      )
+    }
+    if (!pageNumbers.value.includes(currentPage.value) && pageNumbers.value.length) {
+      currentPage.value = pageNumbers.value[0]
     }
   },
-  { flush: 'sync' },
 )
+watch(currentPage, () => {
+  if (stage.value) stage.value.scrollTop = 0
+})
 watch(
   () => [props.documentId, props.analysisId] as const,
   ([id, analysisId], [oldId, oldAnalysisId]) => {
@@ -444,173 +540,216 @@ watch(
 )
 </script>
 
-<style scoped src="./editorButton.css"></style>
-
 <style scoped>
 .analysis-editor {
   display: flex;
-  flex-direction: column;
-  height: 100%;
   min-height: 0;
-  overflow: hidden;
-  background: var(--bg-surface);
-}
-.editor-loading-preview {
-  position: relative;
   flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-elevated);
+}
+/* The drawers sit beside the page, so they never hide part of it. */
+.editor-canvas {
+  position: relative;
+  display: flex;
   min-height: 0;
+  flex: 1;
 }
-.editor-loading-preview :deep(.preview-with-overlay) {
-  height: 100%;
+.stage-area {
+  position: relative;
+  min-width: 0;
+  flex: 1;
 }
-.editor-loading-preview > .state {
+.editor-stage {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
-  padding: 8px 12px;
-  background: var(--bg-surface);
+  inset: 0;
+  overflow: auto;
+}
+/* The top padding keeps the page clear of the structure chip. */
+.page-stage {
+  min-width: fit-content;
+  box-sizing: border-box;
+  padding: 56px 24px 96px;
+}
+.markdown-stage {
+  box-sizing: border-box;
+  padding: 56px 24px 96px;
+}
+.markdown-preview {
+  max-width: 760px;
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 20px 24px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    12.5px/1.65 'IBM Plex Mono',
+    monospace;
 }
-.editor-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
+.docked-bar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 7;
+  transform: translateX(-50%);
 }
-.toolbar-title,
-.toolbar-actions,
-.preview-tabs {
-  display: flex;
+.structure-chip {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 4;
+  display: inline-flex;
+  height: 32px;
+  box-sizing: border-box;
   align-items: center;
   gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
 }
-.eyebrow,
-.column-heading {
-  color: var(--text-muted);
+.structure-chip:hover {
+  border-color: var(--accent);
+}
+.chip-count {
+  color: var(--text-secondary);
   font:
     11px 'IBM Plex Mono',
     monospace;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
-.unsaved {
-  color: var(--warning);
-  font-size: 11px;
-}
-.selection-status {
-  color: var(--text-muted);
-  font-size: 11px;
-}
-button.primary {
-  border-color: var(--accent);
-  background: var(--accent-muted);
-  color: var(--accent);
-}
-.merge-toolbar-button {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.operation-feedback {
-  max-width: 220px;
-  color: var(--warning);
-  font-size: 11px;
-}
-.delete-range-button {
-  border-color: var(--error);
-  color: var(--error);
-}
-.history-button.active {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.tree-fold-button {
-  margin-left: auto;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: 11px;
-}
-.error {
-  color: var(--error);
-}
-.editor-grid {
-  display: grid;
-  grid-template-columns: 260px minmax(0, 1fr) 280px;
-  flex: 1;
-  min-height: 0;
-}
-.structure-column,
-.properties-column {
-  min-width: 0;
-  overflow: auto;
-  padding: 12px;
-  border-right: 1px solid var(--border);
-}
-.properties-column {
-  border-right: 0;
-  border-left: 1px solid var(--border);
-  padding: 0;
-}
-.column-heading {
-  margin-bottom: 10px;
-}
-.preview-column {
+.view-pill {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  z-index: 4;
   display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  transform: translateX(-50%);
+  white-space: nowrap;
 }
-.preview-tabs {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
+.segmented {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--bg-elevated);
 }
-.preview-tabs button.active {
-  color: var(--accent);
-  border-color: var(--accent);
+.segmented button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
 }
-.reading-order-toggle {
-  margin-left: auto;
+.segmented button[aria-pressed='true'] {
+  background: var(--bg-surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  color: var(--text);
 }
-.reading-order-toggle[aria-pressed='true'] {
-  color: var(--accent);
-  border-color: var(--accent);
+.pill-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--border);
 }
-.page-preview {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 12px;
+.pill-icon {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
 }
-.markdown-preview {
-  flex: 1;
-  overflow: auto;
-  margin: 0;
-  padding: 18px;
-  white-space: pre-wrap;
+.pill-icon:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+.pill-icon:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pill-value {
+  min-width: 40px;
   color: var(--text-secondary);
   font:
-    13px/1.6 'IBM Plex Mono',
+    11px 'IBM Plex Mono',
+    monospace;
+  text-align: center;
+}
+.pill-toggle {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font:
+    11px 'IBM Plex Mono',
     monospace;
 }
-.state {
-  display: grid;
-  place-items: center;
-  flex: 1;
-  color: var(--text-muted);
+.pill-toggle:hover {
+  background: var(--bg-elevated);
+}
+.pill-toggle[aria-pressed='true'] {
+  background: var(--accent-muted);
+  color: var(--text);
+}
+.view-pill button:focus-visible,
+.structure-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.loading-pill {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 4;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
   font-size: 13px;
 }
-@media (max-width: 900px) {
-  .editor-grid {
-    grid-template-columns: 220px minmax(0, 1fr);
-  }
-  .properties-column {
-    grid-column: 1 / -1;
-    border-top: 1px solid var(--border);
-    height: 220px;
-  }
+.editor-state {
+  margin: 0;
+  padding: 48px 24px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+.editor-state--error {
+  color: var(--error);
 }
 </style>

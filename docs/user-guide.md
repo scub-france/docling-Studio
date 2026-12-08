@@ -77,9 +77,9 @@ Click **Show all**, at the right end of the LAYERS bar, to see every box again.
 
 ## Edit an analysis
 
-On a completed result, click **Edit analysis** to correct extracted text and structure. Select an element in the tree or page view, then edit its text or heading level in the properties panel. You can also merge selected paragraphs, delete one or several elements, and change reading order by moving elements in the tree. The preview updates as you work; click **Save** to keep the changes or **Discard changes** to abandon the draft. See [Analysis editor](analysis-editor.md#available-actions) for the controls and limits of each action.
+On a completed result, click **Edit analysis** to correct extracted text and structure. Click a block on the page, or a row in **Structure**, and use the bar of actions that appears on it to edit its text or heading level. You can also merge selected paragraphs, delete one or several elements, and change reading order by moving elements in the tree. The preview updates as you work; click **Save** to keep the changes or **Discard changes** to abandon the draft. See [Analysis editor](analysis-editor.md#available-actions) for the controls and limits of each action.
 
-Click **Show reading order** above the page preview to see matching sequence numbers on page boxes and in the structure tree. The selected element and the next one are highlighted. The numbers follow unsaved moves so you can check the new order before saving.
+Click **Order** in the bar below the page to see matching sequence numbers on page boxes and in the structure tree. The selected element and the next one are highlighted. The numbers follow unsaved moves so you can check the new order before saving.
 
 Use **Undo** and **Redo** for pending changes. To change a saved edit, open **History** and choose **Revert** or **Reapply**. Save or discard pending changes first. A revert that would make later edits invalid is rejected without changing the saved result.
 

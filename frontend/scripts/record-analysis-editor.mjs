@@ -53,10 +53,27 @@ async function openEditor(page, analysisId) {
   await page.goto(new URL(`/analyses/${analysisId}`, baseUrl).toString())
   await page.locator('[data-e2e=analysis-edit-toggle]').click()
   await page.locator('[data-editor=analysis-editor]').waitFor()
+  // The structure tree is a drawer; open it so the walkthrough can use its rows.
+  await page.locator('[data-e2e=analysis-editor-structure-toggle]').click()
   await page
     .locator('[data-editor=analysis-editor] [role="tree"] [role="treeitem"]')
     .first()
     .waitFor()
+}
+
+/** Select a tree row, then open the text field of its block bar. */
+async function openText(page, slug) {
+  await page.locator(`[data-e2e=analysis-editor-tree-item-${slug}]`).click()
+  await page.locator('[data-e2e=analysis-editor-edit-text]').click()
+  return page.locator('[data-e2e=analysis-editor-text]')
+}
+
+/** Start a fresh multi-selection: clear the current one, turn on the tree checkboxes. */
+async function startSelecting(page) {
+  const clear = page.locator('[data-e2e=analysis-editor-clear-selection]')
+  if (await clear.isVisible()) await clear.click()
+  const toggle = page.locator('[data-e2e=analysis-editor-select-mode]')
+  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click()
 }
 
 async function showMarkdown(page) {
@@ -100,8 +117,7 @@ try {
   // Replace a paragraph, save it, and show that the edit survives a reload.
   await openEditor(page, textAnalysisId)
   await pause(page)
-  await page.locator('[data-e2e=analysis-editor-tree-item-editor-alpha-paragraph-marker]').click()
-  await page.locator('[data-e2e=analysis-editor-text]').fill('Editor alpha revised marker.')
+  await (await openText(page, 'editor-alpha-paragraph-marker')).fill('Editor alpha revised marker.')
   await page.locator('[data-e2e=analysis-editor-unsaved]').waitFor()
   await showMarkdown(page)
   await page.locator('[data-e2e=analysis-editor-undo]').click()
@@ -124,9 +140,8 @@ try {
   await saveAndWait(page)
   await page.reload()
   await openEditor(page, textAnalysisId)
-  await page.locator('[data-e2e=analysis-editor-tree-item-editor-alpha-revised-marker]').click()
   if (
-    (await page.locator('[data-e2e=analysis-editor-text]').inputValue()) !==
+    (await (await openText(page, 'editor-alpha-revised-marker')).inputValue()) !==
     'Editor alpha revised marker.'
   ) {
     throw new Error('Text replacement did not survive reload')
@@ -140,6 +155,7 @@ try {
   await pause(page, 1000)
 
   // Merge two paragraphs, persist, reload, and show the merged projection.
+  await startSelecting(page)
   await page
     .locator(
       '[data-e2e=analysis-editor-item-editor-alpha-revised-marker] [data-e2e=analysis-editor-merge-select]',
@@ -164,6 +180,7 @@ try {
   await pause(page, 1000)
 
   // Confirm and persist a range deletion.
+  await startSelecting(page)
   await page
     .locator(
       '[data-e2e=analysis-editor-item-editor-charlie-paragraph-marker] [data-e2e=analysis-editor-merge-select]',
@@ -191,8 +208,7 @@ try {
   await pause(page, 1000)
 
   // Discard a local draft and return to the saved text.
-  await page.locator('[data-e2e=analysis-editor-tree-item-text-section-alpha]').click()
-  await page.locator('[data-e2e=analysis-editor-text]').fill('This local edit will be discarded.')
+  await (await openText(page, 'text-section-alpha')).fill('This local edit will be discarded.')
   await page.locator('[data-e2e=analysis-editor-unsaved]').waitFor()
   await page.locator('[data-e2e=analysis-editor-discard]').click()
   await showMarkdown(page)

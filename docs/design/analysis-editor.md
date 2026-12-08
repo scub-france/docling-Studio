@@ -541,11 +541,15 @@ frontend/src/features/analysis-editor/
 |-- api.ts
 |-- store.ts
 |-- commands.ts
+|-- editorView.ts               # zoom, page and box geometry, edit marks
 `-- ui/
-    |-- AnalysisEditor.vue
-    |-- EditableStructureRail.vue
-    |-- ElementEditPanel.vue
-    `-- AnalysisPreview.vue
+    |-- AnalysisEditor.vue        # page canvas, view bar, drawers
+    |-- AnalysisEditorToolbar.vue # status, undo/redo, history, save (page header)
+    |-- EditorPageView.vue        # PDF page with one button per element box
+    |-- BlockBar.vue              # actions on the selected block, text and details popovers
+    |-- StructureDrawer.vue       # structure tree drawer (StructureRow.vue per row)
+    |-- HistoryDrawer.vue         # saved edits with revert and reapply
+    `-- EditorBanners.vue         # errors, conflict, recovered draft, stale chunks
 ```
 
 The editor store owns:
@@ -561,7 +565,7 @@ The editor store owns:
 The Parse workspace should provide:
 
 - An explicit Edit mode.
-- Editable text in the properties panel.
+- Editable text from the selected block's bar.
 - Heading-level selection.
 - Multi-selection for merge.
 - Drag handles for sibling reading-order changes.
