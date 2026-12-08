@@ -1,0 +1,448 @@
+/*
+ * Shared building blocks of the Studio look, on top of the tokens of App.vue.
+ * Global on purpose: a screen uses these classes instead of redrawing its own
+ * button, chip, card or field. See docs/design/studio-refresh.md.
+ */
+
+/* ---------------------------------------------------------------- buttons */
+
+.ui-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 13px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--transition),
+    border-color var(--transition),
+    box-shadow var(--transition),
+    color var(--transition),
+    transform 80ms ease;
+}
+.ui-btn:hover:not(:disabled) {
+  border-color: var(--border-light);
+  background: var(--bg-elevated);
+}
+.ui-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+.ui-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.ui-btn:disabled,
+.ui-btn[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* The one call to action of a screen. */
+.ui-btn--primary {
+  padding: 0 16px;
+  border-color: transparent;
+  background: var(--accent);
+  box-shadow: var(--shadow-primary);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+.ui-btn--primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent-hover);
+}
+
+/* No frame until hovered: secondary actions and links in a toolbar. */
+.ui-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-secondary);
+}
+.ui-btn--ghost:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.ui-btn--danger {
+  color: var(--error);
+}
+.ui-btn--danger:hover:not(:disabled) {
+  border-color: var(--error);
+  background: var(--error-muted);
+}
+
+.ui-btn--sm {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+
+/* Square, for an icon alone (give it an aria-label). */
+.ui-btn--icon {
+  width: 34px;
+  padding: 0;
+}
+.ui-btn--icon.ui-btn--sm {
+  width: 28px;
+}
+
+/* ------------------------------------------------------------------ chips */
+
+.ui-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+/* A state word in capitals: ÉDITION, TERMINÉE, EN COURS. */
+.ui-chip--label {
+  height: 18px;
+  padding: 0 7px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.ui-chip--accent {
+  background: var(--accent-muted);
+  color: var(--accent-text);
+}
+.ui-chip--success {
+  background: var(--success-muted);
+  color: var(--success);
+}
+.ui-chip--error {
+  background: var(--error-muted);
+  color: var(--error);
+}
+.ui-chip--warning {
+  background: var(--warning-muted);
+  color: var(--warning);
+}
+.ui-chip--info {
+  background: var(--info-muted);
+  color: var(--info);
+}
+.ui-chip__dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* -------------------------------------------------------- cards and lists */
+
+.ui-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+}
+/* A card that leads somewhere. */
+.ui-card--link {
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition),
+    transform 180ms var(--ease-out);
+}
+.ui-card--link:hover {
+  border-color: var(--border-light);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+/* Rows of a list or a table inside a card. */
+.ui-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  transition: background-color var(--transition);
+}
+.ui-row:last-child {
+  border-bottom: 0;
+}
+.ui-row--link {
+  cursor: pointer;
+}
+.ui-row--link:hover {
+  background: var(--bg-elevated);
+}
+
+/* ----------------------------------------------------------------- fields */
+
+.ui-input,
+.ui-select,
+.ui-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  transition:
+    border-color var(--transition),
+    box-shadow var(--transition);
+}
+.ui-input,
+.ui-select {
+  height: 34px;
+  padding: 0 11px;
+}
+.ui-textarea {
+  padding: 8px 11px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.ui-input::placeholder,
+.ui-textarea::placeholder {
+  color: var(--text-muted);
+}
+.ui-input:hover,
+.ui-select:hover,
+.ui-textarea:hover {
+  border-color: var(--text-faint);
+}
+.ui-input:focus,
+.ui-select:focus,
+.ui-textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.ui-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* ------------------------------------------------------------ page chrome */
+
+/* The header of a screen: where you are, its title, its actions. */
+.ui-page-header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 60px;
+  box-sizing: border-box;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+.ui-page-header__main {
+  display: flex;
+  flex: 1 1 260px;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+/* The small line above a title: section, state chip, counts. */
+.ui-eyebrow {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.ui-eyebrow a {
+  color: inherit;
+  text-decoration: none;
+}
+.ui-eyebrow a:hover {
+  color: var(--text);
+}
+.ui-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A section heading inside a page. */
+.ui-section-title {
+  margin: 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+/* Values a machine wrote: ids, dates, sizes, counts. */
+.ui-mono {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+/* The stage behind a document page. */
+.ui-canvas {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1.5px);
+  background-size: 20px 20px;
+}
+
+/* ------------------------------------------------------------------ glass */
+
+/* A floating bar over a page: block bar, view dock. Dark in both themes. */
+.ui-glass {
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  box-shadow: var(--glass-shadow);
+  color: var(--glass-text);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.ui-glass__btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--glass-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.ui-glass__btn:hover:not(:disabled) {
+  background: var(--glass-hover);
+}
+.ui-glass__btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ui-glass__btn:disabled {
+  color: var(--glass-faint);
+  cursor: default;
+}
+.ui-glass__btn--icon {
+  width: 30px;
+  padding: 0;
+  color: var(--glass-muted);
+}
+.ui-glass__btn--danger {
+  color: var(--glass-danger);
+}
+.ui-glass__btn[aria-pressed='true'] {
+  background: var(--glass-on);
+  color: var(--glass-on-text);
+}
+.ui-glass__sep {
+  width: 1px;
+  height: 18px;
+  flex: none;
+  margin: 0 4px;
+  background: var(--glass-sep);
+}
+
+/* ----------------------------------------------------------------- states */
+
+.ui-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 56px 24px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+.ui-empty__title {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* A dot that breathes while something is pending. */
+.ui-pulse {
+  animation: ui-pulse 2s ease-out infinite;
+}
+@keyframes ui-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 7px rgba(245, 158, 11, 0);
+  }
+}
+
+/* A panel or a popover that settles in. */
+.ui-pop {
+  animation: ui-pop 180ms var(--ease-out);
+}
+@keyframes ui-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-pulse,
+  .ui-pop {
+    animation: none;
+  }
+  .ui-btn,
+  .ui-card--link,
+  .ui-row,
+  .ui-glass__btn {
+    transition: none;
+  }
+  .ui-card--link:hover {
+    transform: none;
+  }
+}

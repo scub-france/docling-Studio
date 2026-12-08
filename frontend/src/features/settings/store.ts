@@ -21,7 +21,8 @@ function writeStorageItem(key: string, value: string): void {
 }
 
 export const useSettingsStore = defineStore('settings', () => {
-  const theme = ref<Theme>((readStorageItem(STORAGE_KEYS.theme) as Theme) || 'dark')
+  // Light is the default look; the dark theme stays one click away in the settings.
+  const theme = ref<Theme>((readStorageItem(STORAGE_KEYS.theme) as Theme) || 'light')
   const locale = ref<Locale>((readStorageItem(STORAGE_KEYS.locale) as Locale) || 'fr')
 
   watch(theme, (v) => writeStorageItem(STORAGE_KEYS.theme, v))
