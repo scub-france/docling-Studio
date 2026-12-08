@@ -436,6 +436,8 @@ class StudioImportSubcommandTests(unittest.TestCase):
             requests.append((request.full_url, request.data or b""))
             if request.full_url.endswith("/api/health"):
                 return io.BytesIO(b'{"status":"ok"}')
+            if request.full_url.endswith("/api/auth/config"):
+                return io.BytesIO(b'{"mode":"disabled"}')
             if request.full_url.endswith("/api/documents/upload"):
                 return io.BytesIO(b'{"id":"doc-1"}')
             payload = json.loads(request.data.decode("utf-8"))

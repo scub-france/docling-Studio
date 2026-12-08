@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from docling_studio_cli.auth import clear_cached_tokens, resolve_studio_token
 from docling_studio_cli.models import (
     ProviderCheckResult,
     StudioAnalysisImportPayload,
@@ -29,27 +30,42 @@ def request_json(
     *,
     data: bytes | None = None,
     content_type: str | None = None,
+    bearer_token: str | None = None,
     timeout: int = 600,
 ) -> dict | list:
     headers = {"Accept": "application/json"}
     if content_type:
         headers["Content-Type"] = content_type
+    if bearer_token:
+        headers["Authorization"] = f"Bearer {bearer_token}"
     request = Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
     with urlopen(request, timeout=timeout) as response:
         return json.load(response)
 
 
-def _import_analysis_payload(base: str, doc_id: str, document: dict, *, timeout: int = 600) -> str:
+def _import_analysis_payload(
+    base: str,
+    doc_id: str,
+    document: dict,
+    *,
+    bearer_token: str | None = None,
+    timeout: int = 600,
+) -> str:
     payload = StudioAnalysisImportPayload(document_id=doc_id, document=document)
     try:
         imported_raw = request_json(
             f"{base}/api/analyses/import",
             data=payload.model_dump_json(by_alias=True).encode("utf-8"),
             content_type="application/json",
+            bearer_token=bearer_token,
             timeout=timeout,
         )
     except IncompleteRead:
-        analyses_raw = request_json(f"{base}/api/analyses?documentId={doc_id}", timeout=60)
+        analyses_raw = request_json(
+            f"{base}/api/analyses?documentId={doc_id}",
+            bearer_token=bearer_token,
+            timeout=60,
+        )
         for item in analyses_raw if isinstance(analyses_raw, list) else []:
             parsed_item = StudioAnalysisResponse.model_validate(item)
             if parsed_item.status == "COMPLETED" and (parsed_item.id or parsed_item.analysis_id):
@@ -65,6 +81,13 @@ def import_into_studio(
     document: dict,
     *,
     timeout: int = 600,
+    studio_token: str | None = None,
+    studio_client_id: str | None = None,
+    studio_persona: str | None = None,
+    callback_port: int = 0,
+    open_browser: bool = True,
+    interactive_auth: bool = True,
+    tokens_path: Path | None = None,
 ) -> StudioImportResult:
     try:
         base = validate_http_url(studio_url)
@@ -75,6 +98,22 @@ def import_into_studio(
     # fall back to local files for the former; the latter needs investigation.
     health_raw = request_json(f"{base}/api/health", timeout=5)
     StudioHealthResponse.model_validate(health_raw)
+
+    def _get_token(*, force_refresh: bool = False) -> str | None:
+        return resolve_studio_token(
+            base,
+            explicit_token=studio_token,
+            client_id_override=studio_client_id,
+            persona=studio_persona,
+            callback_port=callback_port,
+            open_browser=open_browser,
+            interactive_auth=interactive_auth,
+            force_refresh=force_refresh,
+            tokens_path=tokens_path,
+            url_opener=urlopen,
+        )
+
+    bearer_token = _get_token()
 
     boundary = f"docling-{uuid.uuid4().hex}"
     filename = pdf.name.replace('"', "_").replace("\r", "_").replace("\n", "_")
@@ -87,27 +126,65 @@ def import_into_studio(
         + pdf.read_bytes()
         + f"\r\n--{boundary}--\r\n".encode()
     )
-    uploaded_raw = request_json(
-        f"{base}/api/documents/upload",
-        data=body,
-        content_type=f"multipart/form-data; boundary={boundary}",
-        timeout=timeout,
-    )
+    try:
+        uploaded_raw = request_json(
+            f"{base}/api/documents/upload",
+            data=body,
+            content_type=f"multipart/form-data; boundary={boundary}",
+            bearer_token=bearer_token,
+            timeout=timeout,
+        )
+    except HTTPError as err:
+        if err.code == 401 and not studio_token:
+            clear_cached_tokens(studio_url=base, tokens_path=tokens_path)
+            bearer_token = _get_token(force_refresh=True)
+            uploaded_raw = request_json(
+                f"{base}/api/documents/upload",
+                data=body,
+                content_type=f"multipart/form-data; boundary={boundary}",
+                bearer_token=bearer_token,
+                timeout=timeout,
+            )
+        else:
+            raise
     uploaded = StudioDocumentUploadResponse.model_validate(uploaded_raw)
     doc_id = uploaded.id
     try:
-        analysis_id = _import_analysis_payload(base, doc_id, document, timeout=timeout)
-    except HTTPError as err:
-        err_body = err.read().decode("utf-8", errors="replace") if err.fp else ""
-        match = re.search(r"version\s+['\"]?(\d+\.\d+\.\d+)['\"]?", err_body) or (
-            re.search(r"\b(1\.\d+\.\d+)\b", err_body) if "version" in err_body.lower() else None
+        analysis_id = _import_analysis_payload(
+            base,
+            doc_id,
+            document,
+            bearer_token=bearer_token,
+            timeout=timeout,
         )
-        if err.code == 400 and match and match.group(1) != document.get("version"):
-            compat_doc = dict(document)
-            compat_doc["version"] = match.group(1)
-            analysis_id = _import_analysis_payload(base, doc_id, compat_doc, timeout=timeout)
+    except HTTPError as err:
+        if err.code == 401 and not studio_token:
+            clear_cached_tokens(studio_url=base, tokens_path=tokens_path)
+            bearer_token = _get_token(force_refresh=True)
+            analysis_id = _import_analysis_payload(
+                base,
+                doc_id,
+                document,
+                bearer_token=bearer_token,
+                timeout=timeout,
+            )
         else:
-            raise
+            err_body = err.read().decode("utf-8", errors="replace") if err.fp else ""
+            match = re.search(r"version\s+['\"]?(\d+\.\d+\.\d+)['\"]?", err_body) or (
+                re.search(r"\b(1\.\d+\.\d+)\b", err_body) if "version" in err_body.lower() else None
+            )
+            if err.code == 400 and match and match.group(1) != document.get("version"):
+                compat_doc = dict(document)
+                compat_doc["version"] = match.group(1)
+                analysis_id = _import_analysis_payload(
+                    base,
+                    doc_id,
+                    compat_doc,
+                    bearer_token=bearer_token,
+                    timeout=timeout,
+                )
+            else:
+                raise
     return StudioImportResult(studio_url=base, document_id=doc_id, analysis_id=analysis_id)
 
 
