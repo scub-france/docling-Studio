@@ -11,6 +11,8 @@ export const STORAGE_KEYS = {
   locale: 'docling-locale',
   // Settings sections the viewer folded (a JSON list of section ids).
   settingsCollapsed: 'docling-settings-collapsed',
+  // The reading line of the analysis scene is shown ('on') or hidden ('off').
+  readingLine: 'docling-reading-line',
 } as const
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS]

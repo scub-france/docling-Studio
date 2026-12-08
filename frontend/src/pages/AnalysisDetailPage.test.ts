@@ -70,6 +70,36 @@ describe('AnalysisDetailPage analysis editor flag', () => {
     wrapper.unmount()
   })
 
+  it('heads the page with the state, the counts and the title', async () => {
+    const flags = useFeatureFlagStore()
+    flags.loaded = true
+    flags.analysisEditorEnabled = true
+    vi.mocked(fetchAnalysis).mockResolvedValue({
+      id: 'analysis-1',
+      documentId: 'doc-1',
+      documentFilename: 'fixture.pdf',
+      status: 'COMPLETED',
+      hasDocumentJson: true,
+      createdAt: '2025-01-01T00:00:00Z',
+      pagesJson: JSON.stringify([
+        { page_number: 1, width: 612, height: 792, elements: [{}, {}] },
+        { page_number: 2, width: 612, height: 792, elements: [{}] },
+      ]),
+    } as never)
+
+    const wrapper = await render()
+    const eyebrow = () => wrapper.get('.ui-eyebrow').text()
+    expect(wrapper.get('h1').text()).toBe('fixture.pdf')
+    expect(eyebrow()).toBe('Analyses/COMPLETED·3 blocs·2 pages')
+    // Edit analysis is the one orange button of the read view.
+    expect(wrapper.get('[data-e2e="analysis-edit-toggle"]').classes()).toContain('ui-btn--primary')
+
+    await wrapper.get('[data-e2e="analysis-edit-toggle"]').trigger('click')
+    expect(eyebrow()).toBe('Analyses/Édition')
+    expect(wrapper.find('[data-e2e="analysis-inspect-toggle"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('mounts sized PDF pages before the full Docling analysis resolves', async () => {
     const flags = useFeatureFlagStore()
     flags.loaded = true

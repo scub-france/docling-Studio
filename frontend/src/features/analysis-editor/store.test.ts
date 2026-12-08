@@ -50,8 +50,8 @@ describe('analysis editor selection state', () => {
       model: { baseAnalysisId: 'analysis-1', elements: [element('a'), element('b')] },
       readingOrder: ['a', 'b'],
     } as never
-    store.toggleMergeSelection('b')
-    store.toggleMergeSelection('a')
+    // Picked in the other order: the merge still follows the reading order.
+    store.mergeSelection = ['b', 'a']
 
     store.mergeSelected()
 

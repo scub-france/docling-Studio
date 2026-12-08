@@ -1,0 +1,292 @@
+<template>
+  <div class="dock ui-glass" role="toolbar" :aria-label="t('analysisEditor.viewControls')">
+    <div ref="viewGroup" class="dock-views" role="group" :aria-label="t('analysisEditor.viewMode')">
+      <span
+        class="dock-indicator"
+        :class="{ 'dock-indicator--ready': indicator.width > 0 }"
+        :style="{ left: `${indicator.left}px`, width: `${indicator.width}px` }"
+        aria-hidden="true"
+      />
+      <button
+        v-for="option in VIEWS"
+        :key="option.id"
+        type="button"
+        class="dock-view"
+        :class="{ 'dock-view--solid': view === option.id && !indicator.width }"
+        :data-view="option.id"
+        :aria-pressed="view === option.id"
+        :data-e2e="`analysis-view-${option.id}`"
+        @click="view = option.id"
+      >
+        <svg v-bind="icon" stroke-width="1.8" aria-hidden="true"><path :d="option.icon" /></svg>
+        {{ t(option.label) }}
+      </button>
+    </div>
+    <template v-if="view !== 'overview' && pageCount > 0">
+      <span class="ui-glass__sep" aria-hidden="true" />
+      <button
+        type="button"
+        class="ui-glass__btn ui-glass__btn--icon dock-icon"
+        data-e2e="page-prev"
+        :disabled="pageIndex <= 0"
+        :aria-label="t('workspace.pagePrev')"
+        @click="emit('step', -1)"
+      >
+        <svg v-bind="icon" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+      </button>
+      <span class="dock-value dock-value--page" data-e2e="analysis-editor-page-number">{{
+        t('analysisEditor.pageCount', { n: pageIndex + 1, total: pageCount })
+      }}</span>
+      <button
+        type="button"
+        class="ui-glass__btn ui-glass__btn--icon dock-icon"
+        data-e2e="page-next"
+        :disabled="pageIndex >= pageCount - 1"
+        :aria-label="t('workspace.pageNext')"
+        @click="emit('step', 1)"
+      >
+        <svg v-bind="icon" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+      </button>
+    </template>
+    <template v-if="view === 'page' && pageCount > 0">
+      <span class="ui-glass__sep" aria-hidden="true" />
+      <button
+        type="button"
+        class="ui-glass__btn ui-glass__btn--icon dock-icon"
+        :disabled="zoom === stepZoom(zoom, -1)"
+        :aria-label="t('analysisEditor.zoomOut')"
+        @click="emit('zoom', stepZoom(zoom, -1))"
+      >
+        <svg v-bind="icon" aria-hidden="true"><path d="M5 12h14" /></svg>
+      </button>
+      <span class="dock-value">{{ zoom }}%</span>
+      <button
+        type="button"
+        class="ui-glass__btn ui-glass__btn--icon dock-icon"
+        :disabled="zoom === stepZoom(zoom, 1)"
+        :aria-label="t('analysisEditor.zoomIn')"
+        @click="emit('zoom', stepZoom(zoom, 1))"
+      >
+        <svg v-bind="icon" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      </button>
+    </template>
+    <span class="ui-glass__sep" aria-hidden="true" />
+    <button
+      type="button"
+      role="switch"
+      class="ui-glass__btn dock-switch"
+      :aria-checked="readingLine"
+      data-e2e="analysis-editor-reading-order-toggle"
+      @click="readingLine = !readingLine"
+    >
+      <span class="switch-track" aria-hidden="true"><span class="switch-knob" /></span>
+      {{ t('analysisEditor.readingLine') }}
+    </button>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * The dock of the scene, bottom centre: the three views (a white indicator
+ * slides under the active one), the page counter, the zoom (Page only) and
+ * the reading-line switch. Nothing else.
+ */
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from '../../../shared/i18n'
+import { appLocale } from '../../../shared/appConfig'
+import { stepZoom } from '../editorView'
+import type { SceneView } from './types'
+
+defineProps<{ pageIndex: number; pageCount: number; zoom: number }>()
+const emit = defineEmits<{ step: [delta: 1 | -1]; zoom: [zoom: number] }>()
+const view = defineModel<SceneView>('view', { required: true })
+const readingLine = defineModel<boolean>('readingLine', { required: true })
+
+const { t } = useI18n()
+const VIEWS: readonly { id: SceneView; label: string; icon: string }[] = [
+  {
+    id: 'overview',
+    label: 'analysisEditor.viewOverview',
+    icon: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  },
+  {
+    id: 'page',
+    label: 'analysisEditor.viewPage',
+    icon: 'M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM9 8h6M9 12h6M9 16h3',
+  },
+  { id: 'twin', label: 'analysisEditor.viewTwin', icon: 'M4 4h6v16H4zM14 4h6v16h-6zM10 12h4' },
+]
+const icon = {
+  width: 15,
+  height: 15,
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  'stroke-width': 2,
+  'stroke-linecap': 'round',
+  'stroke-linejoin': 'round',
+} as const
+
+// The indicator follows the active view button, measured once laid out: the
+// labels change width with the language and the font.
+const viewGroup = ref<HTMLElement | null>(null)
+const indicator = reactive({ left: 0, width: 0 })
+function place(): void {
+  const button = viewGroup.value?.querySelector<HTMLElement>(`[data-view="${view.value}"]`)
+  indicator.left = button?.offsetLeft ?? 0
+  indicator.width = button?.offsetWidth ?? 0
+}
+watch([view, appLocale], () => void nextTick(place))
+let observer: ResizeObserver | null = null
+onMounted(() => {
+  place()
+  void document.fonts?.ready.then(place)
+  if (viewGroup.value && typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(place)
+    observer.observe(viewGroup.value)
+  }
+})
+onBeforeUnmount(() => observer?.disconnect())
+</script>
+
+<style scoped>
+.dock {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  z-index: 6;
+  display: flex;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  overflow-x: auto;
+  border-radius: var(--radius-xl);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  animation: dock-in 280ms var(--ease-out);
+}
+.dock-views {
+  position: relative;
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+.dock-indicator {
+  position: absolute;
+  top: 0;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--glass-on);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transition:
+    left 280ms var(--ease-out),
+    width 280ms var(--ease-out);
+}
+.dock-indicator--ready {
+  opacity: 1;
+}
+.dock-view {
+  position: relative;
+  display: inline-flex;
+  height: 34px;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: color-mix(in srgb, var(--glass-text) 60%, var(--glass-muted));
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  transition: color 200ms ease;
+}
+.dock-view:hover:not([aria-pressed='true']) {
+  color: var(--glass-text);
+}
+.dock-view[aria-pressed='true'] {
+  color: var(--glass-on-text);
+  font-weight: 600;
+}
+/* Before the indicator is measured, the active view carries its own fill. */
+.dock-view--solid {
+  background: var(--glass-on);
+}
+.dock-view:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.dock-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  color: var(--glass-text);
+}
+.dock-value {
+  min-width: 44px;
+  color: var(--glass-text);
+  font: 12px var(--font-mono);
+  text-align: center;
+}
+.dock-value--page {
+  min-width: 56px;
+}
+.dock-switch {
+  height: 34px;
+  gap: 9px;
+  padding: 0 12px 0 10px;
+  border-radius: 11px;
+}
+.dock-switch[aria-checked='false'] {
+  color: color-mix(in srgb, var(--glass-text) 60%, var(--glass-muted));
+}
+.switch-track {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--glass-faint);
+  transition: background-color 160ms ease;
+}
+.dock-switch[aria-checked='true'] .switch-track {
+  background: var(--accent);
+}
+.switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--glass-on);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: left 160ms ease;
+}
+.dock-switch[aria-checked='true'] .switch-knob {
+  left: 14px;
+}
+@keyframes dock-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock {
+    animation: none;
+  }
+  .dock-indicator,
+  .dock-view,
+  .switch-track,
+  .switch-knob {
+    transition: none;
+  }
+}
+</style>

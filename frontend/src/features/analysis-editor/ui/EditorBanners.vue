@@ -17,13 +17,13 @@
     </div>
     <div v-if="conflict" class="banner banner--error" role="alert">
       <span class="banner-text">{{ t('analysisEditor.conflict') }}</span>
-      <button type="button" @click="emit('reloadConflict')">
+      <button type="button" class="ui-btn ui-btn--sm" @click="emit('reloadConflict')">
         {{ t('analysisEditor.conflictReload') }}
       </button>
-      <button type="button" @click="emit('copyConflict')">
+      <button type="button" class="ui-btn ui-btn--sm" @click="emit('copyConflict')">
         {{ t('analysisEditor.conflictCopy') }}
       </button>
-      <button type="button" @click="emit('discardConflict')">
+      <button type="button" class="ui-btn ui-btn--sm" @click="emit('discardConflict')">
         {{ t('analysisEditor.conflictDiscard') }}
       </button>
     </div>
@@ -31,10 +31,20 @@
       <span class="banner-text">{{
         t('analysisEditor.recoveredDraft', { n: recoveredCount })
       }}</span>
-      <button type="button" data-e2e="analysis-editor-restore-draft" @click="emit('restoreDraft')">
+      <button
+        type="button"
+        class="ui-btn ui-btn--sm"
+        data-e2e="analysis-editor-restore-draft"
+        @click="emit('restoreDraft')"
+      >
         {{ t('analysisEditor.restoreDraft') }}
       </button>
-      <button type="button" data-e2e="analysis-editor-discard-draft" @click="emit('discardDraft')">
+      <button
+        type="button"
+        class="ui-btn ui-btn--sm"
+        data-e2e="analysis-editor-discard-draft"
+        @click="emit('discardDraft')"
+      >
         {{ t('analysisEditor.discardDraft') }}
       </button>
     </div>
@@ -94,23 +104,39 @@ const hasBanner = computed(() =>
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
 }
+/* A notice: a tinted strip led by a dot in its status color. */
 .banner {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 8px 16px;
+  padding: 8px 20px;
   color: var(--text);
   font-size: 13px;
+  animation: ui-pop 180ms var(--ease-out);
+}
+.banner::before {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--info);
+  content: '';
 }
 .banner + .banner {
   border-top: 1px solid var(--border);
 }
 .banner--error {
-  box-shadow: inset 3px 0 0 var(--error);
+  background: var(--error-muted);
+}
+.banner--error::before {
+  background: var(--error);
 }
 .banner--warning {
-  box-shadow: inset 3px 0 0 var(--warning);
+  background: var(--warning-muted);
+}
+.banner--warning::before {
+  background: var(--warning);
 }
 .banner-text {
   margin-right: 4px;
@@ -119,18 +145,9 @@ const hasBanner = computed(() =>
   overflow-wrap: anywhere;
   color: var(--text-secondary);
 }
-.banner button {
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-}
-.banner button:hover {
-  border-color: var(--accent);
+@media (prefers-reduced-motion: reduce) {
+  .banner {
+    animation: none;
+  }
 }
 </style>

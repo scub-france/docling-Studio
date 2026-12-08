@@ -52,39 +52,50 @@ async function waitForMarkdown(page, predicate) {
 }
 
 async function showMarkdown(page) {
-  await page.locator('[data-e2e=analysis-editor-markdown-tab]').click()
+  const toggle = page.locator('[data-e2e=analysis-editor-markdown-switch]')
+  if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click()
   await page.locator('[data-e2e=analysis-editor-markdown]').waitFor()
 }
 
-async function showPdf(page) {
-  await page.locator('[data-e2e=analysis-editor-page-tab]').click()
+/** Show the rows of Side by side rather than the Markdown. */
+async function showRows(page) {
+  const toggle = page.locator('[data-e2e=analysis-editor-markdown-switch]')
+  if ((await toggle.getAttribute('aria-checked')) === 'true') await toggle.click()
 }
 
 async function openEditor(page, analysisId) {
   await page.goto(new URL(`/analyses/${analysisId}`, baseUrl).toString())
   await page.locator('[data-e2e=analysis-edit-toggle]').click()
   await page.locator('[data-editor=analysis-editor]').waitFor()
-  // The structure tree is a drawer; open it so the clips can use its rows.
-  await page.locator('[data-e2e=analysis-editor-structure-toggle]').click()
-  await page
-    .locator('[data-editor=analysis-editor] [role="tree"] [role="treeitem"]')
-    .first()
-    .waitFor()
+  // Side by side lists every element of the page in view as a row: the
+  // clips reach elements through these rows.
+  await page.locator('[data-e2e=analysis-view-twin]').click()
+  await page.locator('[data-editor=analysis-editor] [data-row-id]').first().waitFor()
 }
 
-/** Select a tree row, then open the text field of its block bar. */
+/** The button of a row of Side by side, by the slug of its text. */
+function row(page, slug) {
+  return page.locator(`[data-e2e=analysis-editor-twin-row-${slug}] button`)
+}
+
+/** Select a row: the row of an editable element turns into its text field. */
 async function openText(page, slug) {
-  await page.locator(`[data-e2e=analysis-editor-tree-item-${slug}]`).click()
-  await page.locator('[data-e2e=analysis-editor-edit-text]').click()
+  await showRows(page)
+  await row(page, slug).click()
   return page.locator('[data-e2e=analysis-editor-text]')
 }
 
-/** Start a fresh multi-selection: clear the current one, turn on the tree checkboxes. */
+/** Start a fresh multi-selection: clear the current one, show the rows. */
 async function startSelecting(page) {
   const clear = page.locator('[data-e2e=analysis-editor-clear-selection]')
   if (await clear.isVisible()) await clear.click()
-  const toggle = page.locator('[data-e2e=analysis-editor-select-mode]')
-  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click()
+  await showRows(page)
+}
+
+/** The reading line is on by default and remembered: make sure it shows. */
+async function showReadingLine(page) {
+  const toggle = page.locator('[data-e2e=analysis-editor-reading-order-toggle]')
+  if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click()
 }
 
 async function save(page) {
@@ -167,7 +178,7 @@ try {
     await save(page)
     await page.reload()
     await openEditor(page, analysisId)
-    await page.locator('[data-e2e=analysis-editor-tree-item-editor-alpha-revised-marker]').click()
+    await row(page, 'editor-alpha-revised-marker').click()
     await showMarkdown(page)
     await waitForMarkdown(page, () =>
       document
@@ -234,16 +245,8 @@ try {
 
     // Merge adjacent text selections and save the merged projection.
     await startSelecting(page)
-    await page
-      .locator(
-        '[data-e2e=analysis-editor-item-editor-alpha-showcase-marker] [data-e2e=analysis-editor-merge-select]',
-      )
-      .click()
-    await page
-      .locator(
-        '[data-e2e=analysis-editor-item-editor-bravo-paragraph-marker] [data-e2e=analysis-editor-merge-select]',
-      )
-      .click()
+    await row(page, 'editor-alpha-showcase-marker').click()
+    await row(page, 'editor-bravo-paragraph-marker').click({ modifiers: ['Shift'] })
     await page.locator('[data-e2e=analysis-editor-merge]').click()
     await page.locator('[data-e2e=analysis-editor-unsaved]').waitFor()
     await save(page)
@@ -259,16 +262,9 @@ try {
 
     // A range deletion is queued at once, with no confirmation.
     await startSelecting(page)
-    await page
-      .locator(
-        '[data-e2e=analysis-editor-item-editor-charlie-paragraph-marker] [data-e2e=analysis-editor-merge-select]',
-      )
-      .click()
-    await page
-      .locator(
-        '[data-e2e=analysis-editor-item-editor-delta-paragraph-marker] [data-e2e=analysis-editor-merge-select]',
-      )
-      .click()
+    await page.locator('[data-e2e=page-next]').click()
+    await row(page, 'editor-charlie-paragraph-marker').click()
+    await row(page, 'editor-delta-paragraph-marker').click({ modifiers: ['Shift'] })
     await page.locator('[data-e2e=analysis-editor-delete-range]').click()
     await page.locator('[data-e2e=analysis-editor-unsaved]').waitFor()
     await save(page)
@@ -302,37 +298,31 @@ try {
     await openEditor(page, analysisId)
     await page.waitForTimeout(700)
 
-    // Show reading-order numbers on the PDF preview and structure tree.
-    await page.locator('[data-e2e=analysis-editor-reading-order-toggle]').click()
+    // Show the reading line, the numbered stations beside the blocks.
+    await showReadingLine(page)
     await page.waitForTimeout(700)
 
-    // Move a paragraph into another section and change that heading's level.
-    await page
-      .locator('[data-e2e=analysis-editor-tree-item-structure-one-alpha-paragraph-marker]')
-      .click()
+    // Read a paragraph later and change the level of the next section's heading.
+    await row(page, 'structure-one-alpha-paragraph-marker').click()
     await page.waitForTimeout(600)
-    await page.locator('[data-e2e=analysis-editor-choose-move]').click()
-    await page
-      .locator(
-        '[data-e2e=analysis-editor-item-structure-section-two] [data-e2e=analysis-editor-move-inside]',
-      )
-      .click()
+    await page.locator('[data-e2e=analysis-editor-move-later]').click()
     await page.waitForTimeout(700)
-    await page.locator('[data-e2e=analysis-editor-tree-item-structure-section-two]').click()
+    await page.locator('[data-e2e=page-next]').click()
+    await row(page, 'structure-section-two').click()
     await page.locator('[data-e2e=analysis-editor-heading-level]').selectOption('2')
     await page.locator('[data-e2e=analysis-editor-unsaved]').waitFor()
     await page.waitForTimeout(700)
     await save(page)
     await page.reload()
     await openEditor(page, analysisId)
-    await page.locator('[data-e2e=analysis-editor-reading-order-toggle]').click()
+    await showReadingLine(page)
     await page.waitForTimeout(800)
     await showMarkdown(page)
     await waitForMarkdown(page, () => {
       const text = document.querySelector('[data-e2e=analysis-editor-markdown]')?.textContent ?? ''
       return (
         text.includes('### Structure section two') &&
-        text.indexOf('### Structure section two') <
+        text.indexOf('Structure one beta paragraph marker.') <
           text.indexOf('Structure one alpha paragraph marker.')
       )
     })

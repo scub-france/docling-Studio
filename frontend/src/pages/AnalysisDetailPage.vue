@@ -3,29 +3,35 @@
     <div v-if="loading" class="state">{{ t('analyses.loading') }}</div>
     <div v-else-if="error || !analysis" class="state state--error">{{ t('analyses.failed') }}</div>
     <template v-else>
-      <header class="detail-header" :class="{ 'detail-header--editing': editing }">
-        <RouterLink v-if="!editing" :to="{ name: ROUTES.ANALYSIS_LIBRARY }" class="back-link">
-          ← {{ t('analyses.title') }}
-        </RouterLink>
-        <div class="detail-title">
-          <p class="eyebrow-line">
-            <span class="eyebrow">{{
-              editing ? t('analysisEditor.editing') : analysis.status
+      <header class="detail-header ui-page-header">
+        <div class="ui-page-header__main">
+          <div class="ui-eyebrow">
+            <RouterLink :to="{ name: ROUTES.ANALYSIS_LIBRARY }">
+              {{ t('analyses.title') }}
+            </RouterLink>
+            <span class="eyebrow-sep" aria-hidden="true">/</span>
+            <span v-if="editing" class="ui-chip ui-chip--label ui-chip--accent">{{
+              t('analysisEditor.editing')
             }}</span>
-            <span v-if="editing" class="meta"
-              >{{ analysis.id }} · {{ formatDate(analysis.createdAt) }}</span
-            >
-          </p>
-          <h1>{{ analysis.documentFilename || analysis.documentId }}</h1>
-          <p v-if="!editing" class="meta">
-            {{ analysis.id }} · {{ formatDate(analysis.createdAt) }}
-          </p>
+            <template v-else>
+              <span class="ui-chip ui-chip--label" :class="STATUS_CHIP[analysis.status]">{{
+                analysis.status
+              }}</span>
+              <template v-if="previewPages.length">
+                <span class="eyebrow-sep" aria-hidden="true">·</span>
+                <span>{{ blockCount }}</span>
+                <span class="eyebrow-sep" aria-hidden="true">·</span>
+                <span>{{ pageCount }}</span>
+              </template>
+            </template>
+          </div>
+          <h1 class="ui-title">{{ analysis.documentFilename || analysis.documentId }}</h1>
         </div>
         <div class="detail-actions">
           <AnalysisEditorToolbar
             v-if="editing"
-            :history-open="editorPanel === 'history'"
-            @toggle-history="editorPanel = editorPanel === 'history' ? null : 'history'"
+            :history-open="historyOpen"
+            @toggle-history="historyOpen = !historyOpen"
           >
             <DownloadDropdown
               :doc-id="analysis.documentId"
@@ -33,7 +39,7 @@
               :edited="true"
             />
             <button
-              class="analysis-editor-toggle"
+              class="ui-btn ui-btn--ghost"
               type="button"
               data-e2e="analysis-inspect-toggle"
               @click="closeEditor"
@@ -44,14 +50,19 @@
           <template v-else>
             <RouterLink
               :to="{ name: ROUTES.DOC_WORKSPACE, params: { id: analysis.documentId } }"
-              class="open-document-link"
+              class="ui-btn"
               data-e2e="analysis-open-document"
             >
               {{ t('analyses.openDocument') }}
             </RouterLink>
+            <DownloadDropdown
+              :doc-id="analysis.documentId"
+              :analysis-id="analysis.id"
+              :edited="false"
+            />
             <button
               v-if="editorEnabled"
-              class="analysis-editor-toggle"
+              class="ui-btn ui-btn--primary"
               type="button"
               data-e2e="analysis-edit-toggle"
               :disabled="!analysis.hasDocumentJson"
@@ -59,17 +70,12 @@
             >
               {{ t('workspace.editAnalysis') }}
             </button>
-            <DownloadDropdown
-              :doc-id="analysis.documentId"
-              :analysis-id="analysis.id"
-              :edited="false"
-            />
           </template>
         </div>
       </header>
       <AnalysisEditor
         v-if="editing"
-        v-model:panel="editorPanel"
+        v-model:history-open="historyOpen"
         :document-id="analysis.documentId"
         :analysis-id="analysis.id"
         :preview-pages="previewPages"
@@ -90,7 +96,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis'
 import { fetchDocumentPages } from '../features/document'
-import type { Analysis, AnalysisSummary, Page } from '../shared/types'
+import type { Analysis, AnalysisStatus, AnalysisSummary, Page } from '../shared/types'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import DocParseTab from './DocParseTab.vue'
@@ -103,6 +109,14 @@ import {
 } from '../features/analysis-editor'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 
+// One chip tone per lifecycle state, as in the analysis library.
+const STATUS_CHIP: Readonly<Record<AnalysisStatus, string>> = {
+  PENDING: 'ui-chip--warning',
+  RUNNING: 'ui-chip--info',
+  COMPLETED: 'ui-chip--success',
+  FAILED: 'ui-chip--error',
+}
+
 const props = defineProps<{ id: string; focusRef?: string; page?: number }>()
 const { t } = useI18n()
 const analysis = ref<Analysis | null>(null)
@@ -113,20 +127,22 @@ const editorStore = useAnalysisEditorStore()
 const featureFlags = useFeatureFlagStore()
 const editorEnabled = computed(() => featureFlags.isEnabled('analysisEditor'))
 const editing = computed(() => editMode.value && editorEnabled.value)
-/** The editor drawer open over the page; the toolbar's History button toggles it. */
-const editorPanel = ref<'structure' | 'history' | null>(null)
+/** The editor's history drawer; the toolbar's History button toggles it. */
+const historyOpen = ref(false)
 const previewPages = computed<Page[]>(() => parseAnalysisPages(analysis.value))
+const pageCount = computed(() => {
+  const n = previewPages.value.length
+  return n === 1 ? t('analysisEditor.pagesOne') : t('analysisEditor.pagesMany', { n })
+})
+const blockCount = computed(() => {
+  const n = previewPages.value.reduce((sum, page) => sum + page.elements.length, 0)
+  return n === 1 ? t('analysisEditor.blocksOne') : t('analysisEditor.blocksMany', { n })
+})
 
 function closeEditor(): void {
   if (editorStore.hasUnsavedChanges && !window.confirm(t('analysisEditor.leaveConfirm'))) return
   editMode.value = false
-  editorPanel.value = null
-}
-
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(value),
-  )
+  historyOpen.value = false
 }
 
 /** Frame-only analysis built from the light summary and page sizes, shown
@@ -190,119 +206,21 @@ watch(editorEnabled, (enabled) => {
   flex-direction: column;
   overflow: hidden;
 }
-.detail-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 20px;
-  flex-shrink: 0;
-  padding: 18px 24px 14px;
-  border-bottom: 1px solid var(--border);
+.eyebrow-sep {
+  color: var(--text-faint);
 }
-.detail-header--editing {
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
-  padding: 12px 16px;
-}
-.detail-title {
-  min-width: 0;
-  flex: 1 1 280px;
-}
-/* The title gives way first, so the toolbar stays on its row when it grows
+/* The title gives way first, so the actions stay on their row when they grow
  * (a history count, a longer status) instead of dropping under the title. */
-.detail-header--editing .detail-title {
+.detail-header .ui-page-header__main {
   flex-basis: 160px;
 }
-.eyebrow-line {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: 10px;
-}
-.eyebrow-line .meta {
-  margin-top: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.detail-header--editing h1 {
-  overflow: hidden;
-  font-size: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.back-link {
-  display: inline-block;
-  margin-bottom: 14px;
-  color: var(--accent);
-  font-size: 12px;
-  text-decoration: none;
-}
-.eyebrow {
-  color: var(--accent);
-  font:
-    500 11px 'IBM Plex Mono',
-    monospace;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-h1 {
-  margin-top: 3px;
-  font-size: 20px;
-}
-.meta {
-  margin-top: 3px;
-  color: var(--text-muted);
-  font:
-    11px 'IBM Plex Mono',
-    monospace;
-}
 .detail-actions {
-  margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-}
-.open-document-link {
-  padding: 4px 10px;
-  font-size: 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  text-decoration: none;
-  transition: all var(--transition);
-}
-.open-document-link:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.analysis-editor-toggle {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  font-size: 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all var(--transition);
-}
-.analysis-editor-toggle:hover:not(:disabled) {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.analysis-editor-toggle:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-/* In the editor, the page's own actions match the toolbar buttons around them. */
-.detail-header--editing .analysis-editor-toggle,
-.detail-header--editing :deep(.download-btn) {
-  height: 28px;
-  box-sizing: border-box;
-  font-weight: 500;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
 }
 .analysis-detail :deep(.parse-tab) {
   min-height: 0;

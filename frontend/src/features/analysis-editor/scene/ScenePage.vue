@@ -1,0 +1,337 @@
+<template>
+  <div
+    class="scene-page"
+    :class="`scene-page--${mode}`"
+    :data-e2e="mode === 'map' ? undefined : 'analysis-editor-page'"
+    :data-page="page.page_number"
+    :style="{ width: `${box.width}px`, height: `${box.height}px` }"
+    @mouseleave="hover(null)"
+  >
+    <template v-if="live">
+      <div class="scene-raster" :class="{ 'scene-raster--ready': rasterReady }">
+        <PageRaster
+          v-if="pdfDocument || pdfFailed"
+          :key="pdfFailed ? 'image' : 'pdf'"
+          :document-id="documentId"
+          :document="pdfDocument"
+          :failed="pdfFailed"
+          :page-number="page.page_number"
+          :priority="mode === 'map' ? 'low' : 'high'"
+          @ready="rasterReady = true"
+          @error="rasterError"
+        />
+      </div>
+      <span
+        v-for="(veil, index) in veils"
+        :key="`veil-${index}`"
+        class="scene-veil"
+        :style="rectStyle(veil.rect)"
+      >
+        <span v-if="mode === 'page'" class="scene-veil-label">{{ veil.label }}</span>
+      </span>
+      <button
+        v-for="block in blocks"
+        :key="block.key"
+        type="button"
+        class="block"
+        :class="{
+          'block--selected': selected.has(block.id),
+          'block--hot': hoveredId === block.id && !selected.has(block.id),
+          'block--highlight': highlighted.has(block.id),
+        }"
+        :style="{ ...rectStyle(block.rect), '--tint': block.tint }"
+        :aria-label="block.label"
+        :aria-pressed="selected.has(block.id)"
+        :disabled="!interactive"
+        :tabindex="mode === 'map' ? -1 : undefined"
+        :data-e2e="`analysis-editor-block-${block.slug}`"
+        @click="
+          (event) =>
+            pick(
+              block.id,
+              event.shiftKey || event.metaKey || event.ctrlKey,
+              mode === 'map' ? 'overview' : 'page',
+            )
+        "
+        @mouseenter="hover(block.id)"
+        @focus="hover(block.id)"
+        @blur="hover(null)"
+      >
+        <span v-if="block.first && changed.has(block.id)" class="edit-dot" aria-hidden="true" />
+      </button>
+      <ReadingLine v-if="thread" :thread="thread" :map="mode === 'map'" />
+      <slot :anchor="anchorRect" :width="box.width" />
+    </template>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * One PDF page of the scene, with a button over each block, the veils of
+ * removed blocks and the reading line. `page` mode is full size; `map` mode is
+ * an Overview thumbnail: the page fades back and each block is tinted by type.
+ *
+ * The frame always keeps the page's size; the raster, the blocks and the line
+ * are only there while the page is `live` (in or near the view). The default
+ * slot is laid over the page and receives the rectangle of the block the bar
+ * attaches to (`anchorRef`), for the block bar.
+ */
+import { computed, ref, watch } from 'vue'
+import type { Page, Rect } from '../../../shared/types'
+import { PageRaster } from '../../document'
+import { BLOCK_PAD, inflateRect, toPixelRect } from '../editorView'
+import ReadingLine from './ReadingLine.vue'
+import { useSceneContext } from './sceneContext'
+import { boxRef, overviewTint, refSlug, stationKind } from './sceneModel'
+import { buildThread } from './threadGeometry'
+
+const props = defineProps<{
+  page: Page
+  /** Display size of the page, and the factor from page points to pixels. */
+  box: { width: number; height: number; scale: number }
+  live: boolean
+  mode: 'page' | 'map'
+  /** The block the bar attaches to, when it is on this page. */
+  anchorRef?: string | null
+}>()
+
+const {
+  documentId,
+  pdfDocument,
+  pdfFailed,
+  elementByRef,
+  boxesByRef,
+  ranks,
+  rankCount,
+  selected,
+  changed,
+  highlighted,
+  veilsByPage,
+  hoveredId,
+  readingLine,
+  interactive,
+  describe,
+  pick,
+  hover,
+  rasterError,
+} = useSceneContext()
+
+/** The raster fades in once drawn, instead of popping onto the white page. */
+const rasterReady = ref(false)
+/** Docling's boxes hug the glyphs: a frame drawn on the box itself would cut the text. */
+const pad = computed(() => (props.mode === 'map' ? 1 : BLOCK_PAD))
+
+const blocks = computed(() =>
+  props.page.elements.flatMap((item, index) => {
+    const ref = boxRef(props.page.page_number, index, item.self_ref)
+    const element = elementByRef.value.get(ref)
+    const rect = toPixelRect(item.bbox, props.box.scale)
+    if (!element || !rect) return []
+    // The station and the edit dot go on the element's first box only.
+    const first = boxesByRef.value.get(ref)?.[0]
+    return [
+      {
+        key: `${ref}-${index}`,
+        id: element.id,
+        ref,
+        element,
+        slug: refSlug(ref),
+        rect: inflateRect(rect, pad.value),
+        first: first?.pageNumber === props.page.page_number && first.index === index,
+        tint: overviewTint(element.type),
+        label: describe(element),
+      },
+    ]
+  }),
+)
+
+const thread = computed(() => {
+  if (!readingLine.value) return null
+  const rankOf = (id: string): number => ranks.value.get(id) ?? 0
+  const onLine = blocks.value
+    .filter((block) => block.first && rankOf(block.id) > 0)
+    .sort((a, b) => rankOf(a.id) - rankOf(b.id))
+  if (!onLine.length) return null
+  return buildThread(
+    onLine.map((block) => ({
+      id: block.id,
+      kind: stationKind(block.element.type),
+      left: block.rect.x,
+      top: block.rect.y,
+      height: block.rect.h,
+    })),
+    {
+      map: props.mode === 'map',
+      continuesBefore: rankOf(onLine[0].id) > 1,
+      continuesAfter: rankOf(onLine[onLine.length - 1].id) < rankCount.value,
+    },
+  )
+})
+
+const veils = computed(() =>
+  (veilsByPage.value.get(props.page.page_number) ?? []).flatMap((veil) => {
+    const rect = toPixelRect(veil.bbox, props.box.scale)
+    return rect ? [{ rect: inflateRect(rect, pad.value), label: veil.label }] : []
+  }),
+)
+
+const anchorRect = computed<Rect | null>(() => {
+  if (!props.anchorRef) return null
+  return blocks.value.find((block) => block.ref === props.anchorRef)?.rect ?? null
+})
+
+function rectStyle(rect: Rect): Record<string, string> {
+  return {
+    left: `${rect.x}px`,
+    top: `${rect.y}px`,
+    width: `${rect.w}px`,
+    height: `${rect.h}px`,
+  }
+}
+
+// A raster that is unmounted, or swapped for the PNG, has to be drawn again.
+watch(
+  () => [props.live, pdfFailed.value] as const,
+  () => {
+    rasterReady.value = false
+  },
+)
+</script>
+
+<style scoped>
+/* Everything here is drawn on the white PDF page, so its colors are the same
+ * in both themes: amber from the highlight tokens, the rest written out. */
+.scene-page {
+  position: relative;
+  flex: none;
+  background: #ffffff;
+  box-shadow: var(--shadow-page);
+}
+.scene-raster {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+.scene-raster--ready {
+  opacity: 1;
+}
+/* On a thumbnail the page steps back so the tinted blocks read first. */
+.scene-page--map .scene-raster--ready {
+  opacity: 0.5;
+}
+.scene-veil {
+  position: absolute;
+  z-index: 1;
+  border-radius: 4px;
+  background-color: rgba(250, 250, 250, 0.78);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  pointer-events: none;
+  animation: veil-in 220ms var(--ease-out);
+}
+.scene-veil-label {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: #18181b;
+  color: #fafafa;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.block {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+.block:disabled {
+  cursor: default;
+}
+.block:focus-visible {
+  outline: 2px solid var(--chunk-highlight);
+  outline-offset: 2px;
+}
+/* Hovered, or its station or row is: an amber tint. */
+.block--hot:not(:disabled) {
+  background: color-mix(in srgb, var(--chunk-highlight) 9%, transparent);
+}
+/* Read by a step of the reasoning trace: a dashed amber frame. */
+.block--highlight {
+  border-style: dashed;
+  border-color: var(--chunk-highlight);
+  background: color-mix(in srgb, var(--chunk-highlight) 6%, transparent);
+}
+/* Selected: a fine amber ring and a soft halo, no handles. */
+.block--selected {
+  border-style: solid;
+  border-color: var(--chunk-highlight);
+  background: color-mix(in srgb, var(--chunk-highlight) 10%, transparent);
+  box-shadow: 0 0 0 4px var(--highlight-ring);
+}
+/* On a thumbnail, every block is tinted by its type. */
+.scene-page--map .block {
+  border-width: 1px;
+  border-color: var(--tint);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--tint) 30%, transparent);
+}
+.scene-page--map .block--selected,
+.scene-page--map .block--hot {
+  border-color: var(--chunk-highlight);
+  background: color-mix(in srgb, var(--chunk-highlight) 35%, transparent);
+  box-shadow: none;
+}
+.edit-dot {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  background: var(--chunk-highlight);
+  animation: dot-in 200ms var(--ease-out);
+}
+.scene-page--map .edit-dot {
+  top: -4px;
+  right: -4px;
+  width: 8px;
+  height: 8px;
+  border-width: 1.5px;
+}
+@keyframes veil-in {
+  from {
+    opacity: 0;
+    -webkit-backdrop-filter: blur(0);
+    backdrop-filter: blur(0);
+  }
+}
+@keyframes dot-in {
+  from {
+    transform: scale(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene-raster,
+  .block {
+    transition: none;
+  }
+  .scene-veil,
+  .edit-dot {
+    animation: none;
+  }
+}
+</style>

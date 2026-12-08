@@ -1,4 +1,6 @@
 export { useAnalysisEditorStore } from './store'
 export { default as AnalysisEditor } from './ui/AnalysisEditor.vue'
 export { default as AnalysisEditorToolbar } from './ui/AnalysisEditorToolbar.vue'
+export { default as AnalysisScene } from './scene/AnalysisScene.vue'
+export type { SceneBarProps, SceneElement, SceneVeil, SceneView } from './scene/types'
 export * from './types'

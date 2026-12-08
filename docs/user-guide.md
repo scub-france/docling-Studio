@@ -77,7 +77,7 @@ Click **Show all**, at the right end of the LAYERS bar, to see every box again.
 
 ## Edit an analysis
 
-On a completed result, click **Edit analysis** to correct extracted text and structure. Click a block on the page, or a row in **Structure**, and use the bar of actions that appears on it to edit its text or heading level. You can also merge selected paragraphs, delete one or several elements, and change reading order by moving elements in the tree. The preview updates as you work; click **Save** to keep the changes or **Discard changes** to abandon the draft. See [Analysis editor](analysis-editor.md#available-actions) for the controls and limits of each action.
+On a completed result, click **Edit analysis** to correct extracted text and structure. Click a block on the page and use the bar of actions that appears on it: change its heading level, edit its text in **Side by side**, move it earlier or later in the reading order, or delete it. Shift-click several blocks to merge or delete them together. The dock at the bottom switches between **Overview** (every page small), **Page** and **Side by side** (a page beside what Docling read on it), and shows the **Reading line**, the numbered order in which the document is read. The preview updates as you work; click **Save** to keep the changes or **Discard changes** to abandon the draft. See [Analysis editor](analysis-editor.md#available-actions) for the controls and limits of each action.
 
 Click **Order** in the bar below the page to see matching sequence numbers on page boxes and in the structure tree. The selected element and the next one are highlighted. The numbers follow unsaved moves so you can check the new order before saving.
 

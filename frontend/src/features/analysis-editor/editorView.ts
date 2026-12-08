@@ -2,8 +2,9 @@ import type { Rect } from '../../shared/types'
 import type { AnalysisEditCommand, AnalysisEditHistoryEntry, EditorElement } from './types'
 
 /**
- * View logic of the analysis editor, as pure functions: page zoom, where the
- * block bar sits on the page, and which elements carry an edit mark.
+ * View logic of the analysis scene and editor, as pure functions: page zoom,
+ * the scrolled column of pages, where the block bar sits on the page, and
+ * which elements carry an edit mark.
  */
 
 /** Zoom steps of the page view, in percent of the page's printed size. */
@@ -32,8 +33,8 @@ export function computePageBox(
   }
 }
 
-/** Space above the first page (clear of the structure chip) and between two pages, in pixels. */
-export const STAGE_PAD_TOP = 56
+/** Space above the first page (clear of a docked block bar) and between two pages, in pixels. */
+export const STAGE_PAD_TOP = 64
 export const PAGE_GAP = 24
 
 /** Where one page sits in the scrolled column: its top from the start of the column, and its size. */
@@ -86,15 +87,15 @@ export function findPagesBetween(
 /**
  * Scroll offset that brings `[top, bottom]` into a view of `viewHeight` at
  * `scrollTop`, or null when it already shows. `clearTop` and `clearBottom`
- * are the strips the block bar and the view controls cover. A block is
- * centred; one taller than the view is aligned on its top.
+ * are the strips the block bar and the dock cover. A block is centred; one
+ * taller than the view is aligned on its top.
  */
 export function computeRevealScroll(
   span: { top: number; bottom: number },
   scrollTop: number,
   viewHeight: number,
   clearTop = 64,
-  clearBottom = 72,
+  clearBottom = 96,
 ): number | null {
   const visible =
     span.top >= scrollTop + clearTop && span.bottom <= scrollTop + viewHeight - clearBottom
@@ -128,7 +129,7 @@ export function inflateRect(rect: Rect, pad: number): Rect {
 }
 
 /** Height of the block bar, and the gap kept between it, its block and its popover. */
-export const BAR_HEIGHT = 40
+export const BAR_HEIGHT = 42
 const GAP = 6
 
 /** Position of the block bar and of its popover, relative to the page frame. */
@@ -171,7 +172,7 @@ function listChangedIds(type: string, payload: Record<string, unknown>): string[
 
 /**
  * Elements changed by an active saved edit or a pending one: they carry the
- * edit mark on the page and in the tree. Deleted elements are not listed.
+ * edit mark on their block and their row. Deleted elements are not listed.
  */
 export function collectChangedIds(
   pending: readonly AnalysisEditCommand[],
@@ -219,16 +220,7 @@ export function collectPendingRemovals(
   return removals
 }
 
-/** Number of elements of each type, most frequent first, for the layers legend. */
-export function countByType(elements: readonly EditorElement[]): { type: string; count: number }[] {
-  const counts = new Map<string, number>()
-  for (const element of elements) counts.set(element.type, (counts.get(element.type) ?? 0) + 1)
-  return [...counts.entries()]
-    .map(([type, count]) => ({ type, count }))
-    .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type))
-}
-
-/** Title and section headings: they get the level menu and take children. */
+/** Title and section headings: a heading station on the reading line, a level in the bar. */
 export function isHeadingType(type: string): boolean {
   return type === 'title' || type === 'section_header'
 }

@@ -5,10 +5,10 @@
     data-e2e="analysis-edit-history"
   >
     <header class="drawer-head">
-      <h2 class="drawer-title">{{ t('analysisEditor.historyTitle') }}</h2>
+      <h2 class="ui-section-title">{{ t('analysisEditor.historyTitle') }}</h2>
       <button
         type="button"
-        class="drawer-icon"
+        class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
         data-e2e="analysis-editor-history-close"
         :aria-label="t('analysisEditor.closeHistory')"
         @click="emit('close')"
@@ -56,7 +56,7 @@
           <button
             v-if="entry.active !== null"
             type="button"
-            class="history-toggle"
+            class="ui-btn ui-btn--sm history-toggle"
             :data-e2e="`analysis-editor-history-toggle-${entry.sequence}`"
             :disabled="!canChange"
             :aria-label="
@@ -171,60 +171,35 @@ function formatDate(value: string): string {
     top: 0;
     right: 0;
     bottom: 0;
+    box-shadow: var(--shadow-lg);
   }
 }
 .drawer-head {
   display: flex;
-  height: 44px;
+  height: 48px;
   flex: none;
   box-sizing: border-box;
   align-items: center;
   justify-content: space-between;
-  padding: 0 8px 0 16px;
+  padding: 0 10px 0 18px;
   border-bottom: 1px solid var(--border);
-}
-.drawer-title {
-  margin: 0;
-  color: var(--text-secondary);
-  font:
-    600 10px 'IBM Plex Mono',
-    monospace;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.drawer-icon {
-  display: inline-flex;
-  width: 28px;
-  height: 28px;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.drawer-icon:hover {
-  background: var(--bg-elevated);
-  color: var(--text);
 }
 .drawer-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 12px 16px;
+  padding: 6px 18px 18px;
 }
 .history-note {
-  margin: 0 0 8px;
+  margin: 12px 0 4px;
   padding: 10px 12px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   background: var(--bg-elevated);
   color: var(--text-secondary);
   font-size: 13px;
 }
 .history-empty {
-  margin: 0;
+  margin: 12px 0 0;
   color: var(--text-secondary);
   font-size: 13px;
 }
@@ -240,6 +215,9 @@ function formatDate(value: string): string {
   padding: 12px 0;
   border-bottom: 1px solid var(--border);
 }
+.history-entry:last-child {
+  border-bottom: 0;
+}
 .history-text {
   display: flex;
   min-width: 0;
@@ -248,6 +226,7 @@ function formatDate(value: string): string {
   gap: 2px;
 }
 .history-title {
+  color: var(--text);
   font-size: 13px;
   font-weight: 500;
 }
@@ -263,32 +242,14 @@ function formatDate(value: string): string {
   white-space: nowrap;
 }
 .history-meta {
-  color: var(--text-secondary);
-  font:
-    11px 'IBM Plex Mono',
-    monospace;
+  color: var(--text-muted);
+  font: 11px var(--font-mono);
 }
 .status-active {
-  color: var(--text);
+  color: var(--success);
   font-weight: 500;
 }
 .history-toggle {
-  height: 26px;
   flex: none;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-}
-.history-toggle:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-.history-toggle:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
 }
 </style>

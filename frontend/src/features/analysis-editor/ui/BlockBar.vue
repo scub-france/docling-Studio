@@ -1,21 +1,20 @@
 <template>
   <div class="block-bar-layer" @keydown.esc="onEscape">
     <div
-      class="block-bar"
+      class="block-bar ui-glass"
       role="toolbar"
       :aria-label="t('analysisEditor.blockActions')"
-      :style="barStyle"
       data-e2e="analysis-editor-block-bar"
     >
       <template v-if="multiIds.length">
         <span class="bar-title" data-e2e="analysis-editor-selection-count">{{
           t('analysisEditor.selectedCount', { n: multiIds.length })
         }}</span>
-        <span class="bar-sep" aria-hidden="true" />
+        <span class="ui-glass__sep" aria-hidden="true" />
         <button
           v-if="store.mergeAllowed"
           type="button"
-          class="bar-button"
+          class="ui-glass__btn"
           data-e2e="analysis-editor-merge"
           @click="store.mergeSelected()"
         >
@@ -33,17 +32,17 @@
         >
         <button
           type="button"
-          class="bar-button bar-button--danger"
+          class="ui-glass__btn ui-glass__btn--danger"
           data-e2e="analysis-editor-delete-range"
           @click="store.queueDeleteElements([...multiIds])"
         >
           <svg v-bind="icon" aria-hidden="true"><path :d="trashPath" /></svg>
           <span>{{ t('analysisEditor.deleteSelected', { n: multiIds.length }) }}</span>
         </button>
-        <span class="bar-sep" aria-hidden="true" />
+        <span class="ui-glass__sep" aria-hidden="true" />
       </template>
       <template v-else-if="element">
-        <span v-if="canSetLevel" class="level-select">
+        <span v-if="canSetLevel" class="bar-title bar-title--select">
           <span class="type-dot" :style="{ background: typeColor }" aria-hidden="true" />
           <select
             data-e2e="analysis-editor-heading-level"
@@ -62,39 +61,54 @@
           <span class="type-dot" :style="{ background: typeColor }" aria-hidden="true" />
           {{ typeLabel(element) }}
         </span>
-        <span class="bar-sep" aria-hidden="true" />
-        <button
-          v-if="canEditText"
-          ref="editTextButton"
-          type="button"
-          class="bar-button"
-          :class="{ 'bar-button--on': open === 'text' }"
-          data-e2e="analysis-editor-edit-text"
-          :aria-expanded="open === 'text'"
-          @click="toggle('text')"
-        >
-          <svg v-bind="icon" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" /></svg>
-          <span>{{ t('analysisEditor.editText') }}</span>
-        </button>
-        <button
-          v-if="canMove"
-          type="button"
-          class="bar-button"
-          data-e2e="analysis-editor-choose-move"
-          @click="emit('move')"
-        >
-          <svg v-bind="icon" aria-hidden="true">
-            <path d="M7 4v16" />
-            <path d="M4 7l3-3 3 3" />
-            <path d="M17 20V4" />
-            <path d="M14 17l3 3 3-3" />
-          </svg>
-          <span>{{ t('analysisEditor.move') }}</span>
-        </button>
+        <template v-if="canEditText && view !== 'twin'">
+          <span class="ui-glass__sep" aria-hidden="true" />
+          <button
+            type="button"
+            class="ui-glass__btn"
+            data-e2e="analysis-editor-edit-text"
+            @click="emit('edit-text')"
+          >
+            <svg v-bind="icon" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" /></svg>
+            <span>{{ t('analysisEditor.editText') }}</span>
+          </button>
+        </template>
+        <template v-if="readingLine">
+          <span class="ui-glass__sep" aria-hidden="true" />
+          <button
+            type="button"
+            class="ui-glass__btn ui-glass__btn--icon bar-move"
+            data-e2e="analysis-editor-move-earlier"
+            :disabled="!moves.earlier"
+            :aria-label="t('analysisEditor.readEarlier')"
+            :title="t('analysisEditor.readEarlier')"
+            @click="move(moves.earlier)"
+          >
+            <svg v-bind="icon" aria-hidden="true">
+              <path d="M12 19V5" />
+              <path d="M6 11l6-6 6 6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="ui-glass__btn ui-glass__btn--icon bar-move"
+            data-e2e="analysis-editor-move-later"
+            :disabled="!moves.later"
+            :aria-label="t('analysisEditor.readLater')"
+            :title="t('analysisEditor.readLater')"
+            @click="move(moves.later)"
+          >
+            <svg v-bind="icon" aria-hidden="true">
+              <path d="M12 5v14" />
+              <path d="M6 13l6 6 6-6" />
+            </svg>
+          </button>
+        </template>
+        <span class="ui-glass__sep" aria-hidden="true" />
         <button
           v-if="canDelete"
           type="button"
-          class="bar-icon bar-button--danger"
+          class="ui-glass__btn ui-glass__btn--icon ui-glass__btn--danger"
           data-e2e="analysis-editor-delete"
           :aria-label="deleteLabel"
           :title="deleteLabel"
@@ -102,16 +116,15 @@
         >
           <svg v-bind="icon" aria-hidden="true"><path :d="trashPath" /></svg>
         </button>
-        <span class="bar-sep" aria-hidden="true" />
         <button
           type="button"
-          class="bar-icon"
-          :class="{ 'bar-button--on': open === 'details' }"
+          class="ui-glass__btn ui-glass__btn--icon"
+          :class="{ 'bar-on': open }"
           data-e2e="analysis-editor-details"
           :aria-label="t('analysisEditor.details')"
           :title="t('analysisEditor.details')"
-          :aria-expanded="open === 'details'"
-          @click="toggle('details')"
+          :aria-expanded="open"
+          @click="open = !open"
         >
           <svg v-bind="icon" aria-hidden="true">
             <circle cx="12" cy="12" r="9" />
@@ -122,7 +135,7 @@
       </template>
       <button
         type="button"
-        class="bar-icon"
+        class="ui-glass__btn ui-glass__btn--icon"
         data-e2e="analysis-editor-clear-selection"
         :aria-label="t('analysisEditor.clearSelection')"
         :title="t('analysisEditor.clearSelection')"
@@ -136,36 +149,12 @@
     </div>
 
     <div
-      v-if="open === 'text' && element"
-      class="popover popover--text"
-      role="group"
-      :aria-label="t('analysisEditor.editText')"
-      :style="popoverStyle"
-    >
-      <label :for="textId" class="popover-label">{{ t('analysisEditor.text') }}</label>
-      <textarea
-        :id="textId"
-        ref="textArea"
-        v-model="draft"
-        data-e2e="analysis-editor-text"
-        rows="4"
-        @input="commitText"
-        @focus="editing = true"
-        @blur="editing = false"
-      />
-      <div class="popover-foot">
-        <button type="button" class="popover-button" @click="close">
-          {{ t('analysisEditor.done') }}
-        </button>
-      </div>
-    </div>
-
-    <div
-      v-if="open === 'details' && element"
-      class="popover popover--details"
+      v-if="open && element"
+      class="details ui-pop"
+      :class="`details--${popover.align}`"
       role="group"
       :aria-label="t('analysisEditor.details')"
-      :style="popoverStyle"
+      :style="{ top: `${popover.offset}px` }"
       data-e2e="analysis-editor-details-panel"
     >
       <dl>
@@ -184,9 +173,9 @@
             {{ source.bbox.map((value) => Math.round(value)).join(', ') }}</span
           >
         </dd>
-        <template v-if="orderNumber !== undefined">
+        <template v-if="rank !== undefined">
           <dt>{{ t('analysisEditor.detailsOrder') }}</dt>
-          <dd>#{{ orderNumber }}</dd>
+          <dd>#{{ rank }}</dd>
         </template>
       </dl>
       <p v-if="element.nonEditableReason" class="details-note">{{ element.nonEditableReason }}</p>
@@ -196,35 +185,37 @@
 
 <script setup lang="ts">
 /**
- * The bar of the selected block: its actions, and the popover that edits its
- * text or shows its details. On the page it sits just above the block (see
- * `placeBlockBar`); with no block to attach to, the parent docks it.
+ * The edit bar of the selected block, dark glass over the page. One element:
+ * its type or heading level, Edit text (opens Side by side), Read earlier and
+ * Read later while the reading line shows, Delete, Details. Several: their
+ * count, Merge (or why not), Delete. The scene places the bar; the details
+ * open under the block, at `popover`.
  */
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from '../../../shared/i18n'
-import { getElementColor } from '../../../shared/elementColors'
-import type { BarPlacement } from '../editorView'
+import type { MoveTarget } from '../readingMoves'
+import { collectDescendants } from '../readingMoves'
+import { useElementLabels } from '../scene/elementLabels'
+import { overviewTint } from '../scene/sceneModel'
+import type { SceneBarProps } from '../scene/types'
 import { useAnalysisEditorStore } from '../store'
-import { useElementLabels } from './elementLabels'
 
-const props = defineProps<{
-  /** Where the bar goes on the page; null when the parent docks it. */
-  placement: BarPlacement | null
-  /** Reading-order number of the selected element, when shown on a page. */
-  orderNumber?: number
+defineProps<{
+  view: SceneBarProps['view']
+  readingLine: boolean
+  popover: SceneBarProps['popover']
+  /** Reading-order rank of the selected element, when it has a box. */
+  rank: number | undefined
+  /** Where Read earlier and Read later put the element; null where it cannot go. */
+  moves: { earlier: MoveTarget | null; later: MoveTarget | null }
 }>()
 
-const emit = defineEmits<{ move: []; clear: [] }>()
+const emit = defineEmits<{ 'edit-text': []; clear: [] }>()
 
 const store = useAnalysisEditorStore()
 const { t } = useI18n()
 const { typeLabel } = useElementLabels()
-const textId = useId()
-const open = ref<'text' | 'details' | null>(null)
-const draft = ref('')
-const editing = ref(false)
-const textArea = ref<HTMLTextAreaElement | null>(null)
-const editTextButton = ref<HTMLButtonElement | null>(null)
+const open = ref(false)
 
 const icon = {
   width: 15,
@@ -245,94 +236,38 @@ const canSetLevel = computed(() => operations.value.includes('setHeadingLevel'))
 const canEditText = computed(
   () => Boolean(element.value?.editable) && operations.value.includes('replaceText'),
 )
-const canMove = computed(() => operations.value.includes('moveElement'))
 const canDelete = computed(() => operations.value.includes('deleteElement'))
-const typeColor = computed(() => getElementColor(element.value?.type ?? ''))
+const typeColor = computed(() => overviewTint(element.value?.type ?? ''))
 
-const descendantCount = computed(() => {
+const deleteLabel = computed(() => {
   const byId = new Map(store.elements.map((item) => [item.id, item]))
-  let count = 0
-  const visit = (id: string): void => {
-    byId.get(id)?.children.forEach((child) => {
-      count += 1
-      visit(child)
-    })
-  }
-  if (element.value) visit(element.value.id)
-  return count
-})
-const deleteLabel = computed(() =>
-  descendantCount.value
-    ? t('analysisEditor.deleteSection', { n: descendantCount.value })
-    : t('analysisEditor.deleteElement'),
-)
-
-/** Left or right edge of the bar and its popover, from the placement. */
-function horizontal(placement: BarPlacement): Record<string, string> {
-  return placement.right !== undefined
-    ? { right: `${placement.right}px` }
-    : { left: `${placement.left ?? 0}px` }
-}
-const barStyle = computed((): Record<string, string> => {
-  const placement = props.placement
-  if (!placement) return {}
-  return { position: 'absolute', top: `${placement.top}px`, ...horizontal(placement) }
-})
-const popoverStyle = computed((): Record<string, string> => {
-  const placement = props.placement
-  if (!placement) return { top: '46px', left: '0' }
-  return { top: `${placement.popoverTop}px`, ...horizontal(placement) }
+  const count = element.value ? collectDescendants(byId, element.value.id).size : 0
+  return count ? t('analysisEditor.deleteSection', { n: count }) : t('analysisEditor.deleteElement')
 })
 
 watch(
   () => (multiIds.value.length ? multiIds.value.join('|') : (element.value?.id ?? '')),
   () => {
-    open.value = null
+    open.value = false
   },
 )
-watch(
-  () => element.value?.id,
-  () => {
-    draft.value = element.value?.text ?? ''
-  },
-  { immediate: true },
-)
-// A preview, undo or redo changes the text; the field follows unless it is being typed in.
-watch(
-  () => element.value?.text,
-  (text) => {
-    if (!editing.value) draft.value = text ?? ''
-  },
-)
-
-function toggle(name: 'text' | 'details'): void {
-  open.value = open.value === name ? null : name
-  if (open.value === 'text') void nextTick(() => textArea.value?.focus())
-}
-
-function close(): void {
-  const wasText = open.value === 'text'
-  open.value = null
-  if (wasText) void nextTick(() => editTextButton.value?.focus())
-}
 
 function onEscape(event: KeyboardEvent): void {
   if (!open.value) return
   event.stopPropagation()
-  close()
-}
-
-function commitText(): void {
-  const current = element.value
-  if (current?.editable && draft.value !== (current.text ?? '')) {
-    store.queueReplaceText(current.id, draft.value)
-  }
+  open.value = false
 }
 
 function changeLevel(event: Event): void {
   const current = element.value
   if (!current) return
   store.queueHeadingLevel(current.id, Number((event.target as HTMLSelectElement).value))
+}
+
+function move(target: MoveTarget | null): void {
+  const current = element.value
+  if (!current || !target) return
+  store.moveElement(current.id, target.targetElementId, target.placement)
 }
 
 function deleteElement(): void {
@@ -344,22 +279,20 @@ function deleteElement(): void {
 </script>
 
 <style scoped>
+.block-bar-layer {
+  position: relative;
+}
 .block-bar {
-  z-index: 5;
   display: inline-flex;
+  height: 42px;
+  box-sizing: border-box;
   align-items: center;
   gap: 2px;
-  height: 40px;
-  box-sizing: border-box;
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-surface);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
-  color: var(--text);
-  font-family: Inter, sans-serif;
+  padding: 0 6px;
+  border-radius: var(--radius-lg);
+  font-family: var(--font-sans);
   white-space: nowrap;
-  animation: bar-in 140ms ease-out;
+  animation: bar-in 160ms var(--ease-out);
 }
 @keyframes bar-in {
   from {
@@ -370,24 +303,34 @@ function deleteElement(): void {
 .bar-title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   padding: 0 8px;
   font-size: 13px;
   font-weight: 600;
 }
-.bar-hint {
-  max-width: 240px;
-  overflow: hidden;
-  padding: 0 8px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  text-overflow: ellipsis;
+.bar-title--select {
+  padding-right: 0;
 }
-.bar-sep {
-  width: 1px;
-  height: 18px;
-  margin: 0 4px;
-  background: var(--border);
+.bar-title select {
+  height: 30px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--glass-text);
+  color-scheme: dark;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 120ms ease;
+}
+.bar-title select:hover {
+  background: var(--glass-hover);
+}
+.bar-title select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .type-dot {
   width: 8px;
@@ -395,151 +338,59 @@ function deleteElement(): void {
   flex: none;
   border-radius: 50%;
 }
-.level-select {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding-left: 8px;
-}
-.level-select select {
-  height: 30px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.level-select select:hover {
-  background: var(--bg-elevated);
-}
-.bar-button,
-.bar-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 30px;
+.bar-hint {
+  max-width: 240px;
+  overflow: hidden;
   padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 100ms ease;
+  color: var(--glass-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
 }
-.bar-icon {
-  width: 30px;
-  padding: 0;
-  color: var(--text-secondary);
+.bar-move:not(:disabled) {
+  color: var(--glass-text);
 }
-.bar-button:hover,
-.bar-icon:hover,
-.bar-button--on {
-  background: var(--bg-elevated);
+.bar-on {
+  background: var(--glass-hover);
+  color: var(--glass-text);
 }
-.bar-button--danger,
-.bar-icon.bar-button--danger {
-  color: var(--error);
-}
-.bar-button:focus-visible,
-.bar-icon:focus-visible,
-.level-select select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-.popover {
+.details {
   position: absolute;
   z-index: 6;
-  box-sizing: border-box;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-surface);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
-  color: var(--text);
-  font-family: Inter, sans-serif;
-  animation: bar-in 140ms ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-  .block-bar,
-  .popover {
-    animation: none;
-  }
-}
-.popover--text {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: min(440px, 90vw);
-}
-.popover--details {
   width: 300px;
-}
-.popover-label {
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-}
-.popover textarea {
-  width: 100%;
   box-sizing: border-box;
-  padding: 8px 10px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.5;
-  resize: vertical;
-}
-.popover textarea:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 0;
-}
-.popover-foot {
-  display: flex;
-  justify-content: flex-end;
-}
-.popover-button {
-  height: 26px;
-  padding: 0 10px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
   color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
 }
-.popover dl {
+.details--left {
+  left: 0;
+}
+.details--right {
+  right: 0;
+}
+.details dl {
   display: grid;
   grid-template-columns: 88px minmax(0, 1fr);
   gap: 6px 8px;
   align-items: baseline;
   margin: 0;
 }
-.popover dt {
-  color: var(--text-secondary);
+.details dt {
+  color: var(--text-muted);
   font:
-    500 10px 'IBM Plex Mono',
+    500 10px var(--font-mono),
     monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.popover dd {
+.details dd {
   margin: 0;
   overflow-wrap: anywhere;
   font:
-    12px 'IBM Plex Mono',
+    12px var(--font-mono),
     monospace;
 }
 .details-line {
@@ -549,5 +400,10 @@ function deleteElement(): void {
   margin: 10px 0 0;
   color: var(--text-secondary);
   font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .block-bar {
+    animation: none;
+  }
 }
 </style>

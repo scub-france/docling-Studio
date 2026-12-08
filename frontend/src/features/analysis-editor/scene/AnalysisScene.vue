@@ -1,0 +1,684 @@
+<template>
+  <div ref="root" class="scene ui-canvas" :class="`scene--${view}`" :data-view="view">
+    <OverviewGrid
+      v-if="view === 'overview'"
+      ref="overview"
+      :pages="pages"
+      :elements="elements"
+      :current-page="currentPage"
+      @open-page="openPage"
+      @open-element="openElement"
+    />
+
+    <div
+      v-else-if="view === 'page'"
+      ref="pageScroller"
+      class="page-scroller"
+      @scroll.passive="onPageScroll"
+    >
+      <div class="page-column" :style="{ paddingTop: `${STAGE_PAD_TOP}px`, gap: `${PAGE_GAP}px` }">
+        <ScenePage
+          v-for="(page, index) in pages"
+          :key="page.page_number"
+          :page="page"
+          :box="slots[index]"
+          :live="isLive(index)"
+          mode="page"
+          :anchor-ref="barAnchor && barAnchor.pageIndex === index ? barAnchor.ref : null"
+        >
+          <template #default="{ anchor, width }">
+            <div
+              v-if="showBar && anchor"
+              :key="barKey"
+              class="scene-bar"
+              :style="barStyle(placeBlockBar(anchor, width))"
+            >
+              <slot name="bar" v-bind="barProps(placeBlockBar(anchor, width))" />
+            </div>
+          </template>
+        </ScenePage>
+        <p v-if="!pages.length && !loading" class="scene-empty">
+          {{ t('analysisEditor.noPages') }}
+        </p>
+      </div>
+    </div>
+
+    <TwinView
+      v-else-if="twinPage"
+      ref="twin"
+      v-model:show-markdown="showMarkdown"
+      :page="twinPage"
+      :box="twinSize.page"
+      :text-width="twinSize.textWidth"
+      :row-ids="rowsByPage.get(twinPage.page_number) ?? []"
+      :markdown="markdown"
+      :anchor-ref="barAnchor && barAnchor.pageIndex === currentPage ? barAnchor.ref : null"
+    >
+      <template #bar="{ anchor, width }">
+        <div
+          v-if="showBar && anchor"
+          :key="barKey"
+          class="scene-bar"
+          :style="barStyle(placeBlockBar(anchor, width))"
+        >
+          <slot name="bar" v-bind="barProps(placeBlockBar(anchor, width))" />
+        </div>
+      </template>
+    </TwinView>
+    <p v-else-if="!loading" class="scene-empty">{{ t('analysisEditor.noPages') }}</p>
+
+    <Transition name="scene-docked">
+      <div v-if="barDocked" :key="barKey" class="scene-bar scene-bar--docked">
+        <slot name="bar" v-bind="barProps(null)" />
+      </div>
+    </Transition>
+
+    <SceneDock
+      v-model:view="view"
+      v-model:reading-line="readingLine"
+      :page-index="currentPage"
+      :page-count="pages.length"
+      :zoom="zoom"
+      @step="stepPage"
+      @zoom="setZoom"
+    />
+    <p v-if="footnote" class="scene-foot">{{ footnote }}</p>
+    <div v-if="loading" class="scene-loading" role="status">
+      {{ t('analysisEditor.loading') }}
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * The analysis scene: one document seen three ways (Overview, Page, Side by
+ * side), with the reading line, the selection and a dock to switch.
+ *
+ * The scene knows nothing of the editor: it is driven by props and tells what
+ * the user asks for through its events. It owns what is about looking: the
+ * view, the page in view, the zoom, the scroll, the reading-line switch and
+ * the hovered element. The bar of the selected block is a slot, filled by
+ * whoever mounts the scene (the edit bar in the editor, an info bar in the
+ * read view).
+ */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue'
+import type { Page } from '../../../shared/types'
+import { useI18n } from '../../../shared/i18n'
+import { STORAGE_KEYS } from '../../../shared/storage/keys'
+import { usePdfDocument } from '../../document'
+import {
+  BAR_HEIGHT,
+  DEFAULT_ZOOM,
+  PAGE_GAP,
+  STAGE_PAD_TOP,
+  computeRevealScroll,
+  findPageIndexAt,
+  findPagesBetween,
+  layoutPages,
+  placeBlockBar,
+  toPixelRect,
+  type BarPlacement,
+} from '../editorView'
+import { useElementLabels } from './elementLabels'
+import OverviewGrid from './OverviewGrid.vue'
+import SceneDock from './SceneDock.vue'
+import ScenePage from './ScenePage.vue'
+import TwinView from './TwinView.vue'
+import { provideSceneContext } from './sceneContext'
+import { groupRowsByPage, indexBoxes, orderWithBoxes, type SceneBox } from './sceneModel'
+import { sizeTwin } from './twinGeometry'
+import type { SceneBarProps, SceneElement, SceneVeil, SceneView } from './types'
+
+const props = withDefaults(
+  defineProps<{
+    documentId: string
+    pages: readonly Page[]
+    /** The elements in reading order. */
+    elements: readonly SceneElement[]
+    selectedIds?: readonly string[]
+    /** Elements an edit changed: they carry an amber dot. */
+    changedIds?: ReadonlySet<string>
+    veils?: readonly SceneVeil[]
+    /** Elements to point out without selecting them, e.g. those a reasoning step read. */
+    highlightIds?: ReadonlySet<string>
+    /** The document as Markdown, for Side by side; null while unknown. */
+    markdown?: string | null
+    /** No text fields, no additive selection. */
+    readonly?: boolean
+    loading?: boolean
+  }>(),
+  {
+    selectedIds: () => [],
+    changedIds: () => new Set<string>(),
+    veils: () => [],
+    highlightIds: () => new Set<string>(),
+    markdown: null,
+    readonly: false,
+    loading: false,
+  },
+)
+
+const emit = defineEmits<{
+  /** A block, a station or a row was clicked; `additive` with Shift, Ctrl or Cmd (edit mode). */
+  pick: [id: string, additive: boolean]
+  clear: []
+  /** New text typed for an element in Side by side. */
+  'edit-text': [id: string, text: string]
+}>()
+
+defineSlots<{ bar?: (props: SceneBarProps) => unknown }>()
+
+const { t } = useI18n()
+const { describe } = useElementLabels()
+const { document: pdfDocument, failed: pdfFailed } = usePdfDocument(toRef(props, 'documentId'))
+
+const root = ref<HTMLElement | null>(null)
+const pageScroller = ref<HTMLElement | null>(null)
+const twin = ref<InstanceType<typeof TwinView> | null>(null)
+const overview = ref<InstanceType<typeof OverviewGrid> | null>(null)
+
+const view = ref<SceneView>('page')
+const zoom = ref<number>(DEFAULT_ZOOM)
+/** Index of the page in view: followed from the scroll in Page, stepped in Side by side. */
+const currentPage = ref(0)
+const showMarkdown = ref(false)
+const hoveredId = ref<string | null>(null)
+const readingLine = ref(readReadingLine())
+/** Bumped to run the glint along the reading line once more. */
+const glintKey = ref(0)
+
+// ------------------------------------------------------------------ model
+
+const boxesByRef = computed(() => indexBoxes(props.pages))
+const elementById = computed(() => new Map(props.elements.map((element) => [element.id, element])))
+const elementByRef = computed(
+  () => new Map(props.elements.map((element) => [element.selfRef, element])),
+)
+const ordered = computed(() => orderWithBoxes(props.elements, boxesByRef.value))
+const ranks = computed(() => new Map(ordered.value.map((id, index) => [id, index + 1])))
+const rowsByPage = computed(() => groupRowsByPage(props.elements, boxesByRef.value, props.pages))
+const selected = computed(() => new Set(props.selectedIds))
+const veilsByPage = computed(() => {
+  const byPage = new Map<number, SceneVeil[]>()
+  for (const veil of props.veils) {
+    const list = byPage.get(veil.pageNumber)
+    if (list) list.push(veil)
+    else byPage.set(veil.pageNumber, [veil])
+  }
+  return byPage
+})
+
+function boxesOf(id: string): readonly SceneBox[] {
+  const ref = elementById.value.get(id)?.selfRef
+  return (ref && boxesByRef.value.get(ref)) || []
+}
+/** The page an element is read on: its first box, or the page its row is listed on. */
+function pageIndexOf(id: string): number | null {
+  const box = boxesOf(id)[0]
+  if (box) return box.pageIndex
+  const index = props.pages.findIndex((page) =>
+    rowsByPage.value.get(page.page_number)?.includes(id),
+  )
+  return index >= 0 ? index : null
+}
+
+provideSceneContext({
+  documentId: toRef(props, 'documentId'),
+  pdfDocument,
+  pdfFailed,
+  elementById,
+  elementByRef,
+  boxesByRef,
+  ranks,
+  rankCount: computed(() => ordered.value.length),
+  selected,
+  changed: computed(() => props.changedIds),
+  highlighted: computed(() => props.highlightIds),
+  veilsByPage,
+  hoveredId,
+  readingLine,
+  interactive: computed(() => !props.loading),
+  readonly: computed(() => props.readonly),
+  glintKey,
+  describe,
+  pick(id, additive, from) {
+    hoveredId.value = null
+    if (from === 'overview') {
+      emit('pick', id, false)
+      openElement(id)
+      return
+    }
+    emit('pick', id, additive && !props.readonly)
+  },
+  hover(id) {
+    hoveredId.value = id
+  },
+  editText(id, text) {
+    emit('edit-text', id, text)
+  },
+  rasterError(source) {
+    if (source === 'pdf') pdfFailed.value = true
+  },
+})
+
+// ------------------------------------------------------------ reading line
+
+function readReadingLine(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.readingLine) !== 'off'
+  } catch {
+    return true
+  }
+}
+watch(readingLine, (on) => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.readingLine, on ? 'on' : 'off')
+  } catch {
+    // Storage can be unavailable (private mode): the switch still works for this visit.
+  }
+  if (on) glintKey.value += 1
+})
+// The glint runs again when the view, the page of Side by side or the order
+// changes; not when a text changes, which rebuilds the elements but keeps the order.
+watch(
+  [view, () => (view.value === 'twin' ? currentPage.value : -1), () => ordered.value.join('|')],
+  () => {
+    glintKey.value += 1
+  },
+)
+
+// --------------------------------------------------------------- page view
+
+// The pages scroll in one column. Where each one sits is computed from its
+// size, so the page under the view and the scroll target of a block never
+// depend on what is drawn yet.
+const slots = computed(() => layoutPages(props.pages, zoom.value))
+const scrollTop = ref(0)
+const viewHeight = ref(0)
+const stageWidth = ref(0)
+/** Pages in the view, and one view height around it: only these draw their raster and boxes. */
+const liveRange = computed(() => {
+  const margin = Math.max(viewHeight.value, 600)
+  return (
+    findPagesBetween(
+      slots.value,
+      scrollTop.value - margin,
+      scrollTop.value + viewHeight.value + margin,
+    ) ?? { first: 0, last: 0 }
+  )
+})
+function isLive(index: number): boolean {
+  return index >= liveRange.value.first && index <= liveRange.value.last
+}
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+}
+
+/** Read the scroll position of the column, and the page in view from it. */
+function syncViewport(): void {
+  const el = pageScroller.value
+  if (root.value) {
+    viewHeight.value = root.value.clientHeight
+    stageWidth.value = root.value.clientWidth
+  }
+  if (!el || view.value !== 'page' || !slots.value.length) return
+  scrollTop.value = el.scrollTop
+  const atEnd = el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+  currentPage.value = atEnd
+    ? slots.value.length - 1
+    : findPageIndexAt(slots.value, el.scrollTop + viewHeight.value / 2)
+}
+let scrollFrame = 0
+function onPageScroll(): void {
+  if (scrollFrame) return
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0
+    syncViewport()
+  })
+}
+
+/** Glide to a nearby offset; jump to a far one, so the pages in between are not drawn for nothing. */
+function scrollColumnTo(top: number, smooth = true): void {
+  const el = pageScroller.value
+  if (!el) return
+  const far = Math.abs(top - el.scrollTop) > 3 * Math.max(el.clientHeight, 1)
+  if (typeof el.scrollTo === 'function') {
+    el.scrollTo({ top, behavior: !smooth || far || prefersReducedMotion() ? 'auto' : 'smooth' })
+  } else {
+    el.scrollTop = top
+  }
+}
+
+/** Bring the block of an element into the column's view, on whichever page it is. */
+function revealInColumn(id: string, smooth: boolean): void {
+  const el = pageScroller.value
+  const box = boxesOf(id)[0]
+  const slot = box ? slots.value[box.pageIndex] : undefined
+  const rect = box && slot ? toPixelRect(box.bbox, slot.scale) : null
+  if (!el || !slot || !rect) return
+  const top = slot.top + rect.y
+  const target = computeRevealScroll({ top, bottom: top + rect.h }, el.scrollTop, el.clientHeight)
+  if (target !== null) scrollColumnTo(target, smooth)
+}
+
+/** Zoom around the middle of the view: the same part of the page stays under the eye. */
+async function setZoom(next: number): Promise<void> {
+  if (next === zoom.value) return
+  const el = pageScroller.value
+  const centre = (el?.scrollTop ?? 0) + viewHeight.value / 2
+  const index = findPageIndexAt(slots.value, centre)
+  const before = slots.value[index]
+  const ratio = before ? (centre - before.top) / before.height : 0
+  zoom.value = next
+  await nextTick()
+  const after = slots.value[index]
+  if (el && after) {
+    el.scrollTop = Math.max(0, after.top + ratio * after.height - viewHeight.value / 2)
+  }
+  syncViewport()
+}
+
+/**
+ * Previous or next page. In the column, while a glide is under way the step
+ * counts from the page it is heading to, so two quick clicks turn two pages.
+ */
+let pageTarget: number | null = null
+let pageTargetTimer: ReturnType<typeof setTimeout> | undefined
+function stepPage(delta: 1 | -1): void {
+  if (view.value === 'twin') {
+    currentPage.value = Math.min(Math.max(currentPage.value + delta, 0), props.pages.length - 1)
+    return
+  }
+  syncViewport()
+  const from = pageTarget ?? currentPage.value
+  const index = Math.min(Math.max(from + delta, 0), slots.value.length - 1)
+  const slot = slots.value[index]
+  if (!slot) return
+  pageTarget = index
+  clearTimeout(pageTargetTimer)
+  pageTargetTimer = setTimeout(() => (pageTarget = null), 800)
+  scrollColumnTo(slot.top - STAGE_PAD_TOP)
+}
+
+// The column is drawn anew each time Page opens: it comes back on the block
+// asked for, else where it was left, else at the top of the current page.
+let revealOnOpen: string | null = null
+let leftAt: { page: number; scroll: number } | null = null
+watch(view, async (next, previous) => {
+  hoveredId.value = null
+  if (previous === 'page') leftAt = { page: currentPage.value, scroll: scrollTop.value }
+  if (next !== 'page') return
+  await nextTick()
+  const el = pageScroller.value
+  if (!el) return
+  if (leftAt && leftAt.page === currentPage.value && !revealOnOpen) {
+    el.scrollTop = leftAt.scroll
+  } else {
+    el.scrollTop = Math.max(0, (slots.value[currentPage.value]?.top ?? 0) - STAGE_PAD_TOP)
+  }
+  syncViewport()
+  if (revealOnOpen) revealInColumn(revealOnOpen, false)
+  revealOnOpen = null
+  syncViewport()
+})
+
+// ---------------------------------------------------------- side by side
+
+const twinPage = computed(() => props.pages[currentPage.value] ?? null)
+const twinSize = computed(() =>
+  sizeTwin(stageWidth.value, twinPage.value ?? { width: 612, height: 792 }),
+)
+
+// --------------------------------------------------------------- overview
+
+function openPage(index: number): void {
+  currentPage.value = index
+  view.value = 'page'
+}
+/** From the Overview: Page, on the element's block. */
+function openElement(id: string): void {
+  currentPage.value = pageIndexOf(id) ?? currentPage.value
+  revealOnOpen = id
+  view.value = 'page'
+}
+
+// -------------------------------------------------------------- the bar
+
+const showBar = computed(
+  () => !props.loading && props.selectedIds.length > 0 && view.value !== 'overview',
+)
+/**
+ * The selected block the bar attaches to, and its page: a block of the page
+ * in view when the selection has one, else the first block in reading order.
+ */
+const barAnchor = computed(() => {
+  if (!showBar.value) return null
+  const rankOf = (id: string): number => ranks.value.get(id) ?? Infinity
+  const ids = [...props.selectedIds].sort((a, b) => rankOf(a) - rankOf(b))
+  let first: { ref: string; pageIndex: number; box: SceneBox } | null = null
+  for (const id of ids) {
+    const element = elementById.value.get(id)
+    const boxes = element ? boxesOf(id) : []
+    const here = boxes.find((box) => box.pageIndex === currentPage.value)
+    if (element && here) return { ref: element.selfRef, pageIndex: here.pageIndex, box: here }
+    if (element && boxes[0] && !first) {
+      first = { ref: element.selfRef, pageIndex: boxes[0].pageIndex, box: boxes[0] }
+    }
+  }
+  return first
+})
+/** The bar sits on its block while that block is drawn; otherwise it docks at the top. */
+const barDocked = computed(() => {
+  if (!showBar.value) return false
+  const anchor = barAnchor.value
+  if (!anchor) return true
+  if (view.value === 'twin') return anchor.pageIndex !== currentPage.value
+  return !isLive(anchor.pageIndex)
+})
+/** A new key per selection, so the bar settles in again on the next block. */
+const barKey = computed(() => props.selectedIds.join('|'))
+
+function barStyle(placement: BarPlacement): Record<string, string> {
+  const style: Record<string, string> = { top: `${placement.top}px` }
+  if (placement.right !== undefined) style.right = `${placement.right}px`
+  else style.left = `${placement.left ?? 0}px`
+  return style
+}
+
+function barProps(placement: BarPlacement | null): SceneBarProps {
+  const single = props.selectedIds.length === 1 ? props.selectedIds[0] : null
+  const box = barAnchor.value?.box
+  return {
+    ids: props.selectedIds,
+    view: view.value,
+    readingLine: readingLine.value,
+    rank: single ? ranks.value.get(single) : undefined,
+    pageNumber: box?.pageNumber ?? null,
+    size: box
+      ? {
+          width: Math.round(box.bbox[2] - box.bbox[0]),
+          height: Math.round(box.bbox[3] - box.bbox[1]),
+        }
+      : null,
+    popover: placement
+      ? {
+          offset: placement.popoverTop - placement.top,
+          align: placement.right !== undefined ? 'right' : 'left',
+        }
+      : { offset: BAR_HEIGHT + 6, align: 'left' },
+    editText: () => {
+      if (single) void openText(single)
+    },
+    clear: () => emit('clear'),
+  }
+}
+
+/** Side by side, on the element's page, its text field focused. */
+async function openText(id: string): Promise<void> {
+  currentPage.value = pageIndexOf(id) ?? currentPage.value
+  showMarkdown.value = false
+  view.value = 'twin'
+  await nextTick()
+  twin.value?.revealRow(id, false)
+  await twin.value?.focusField()
+}
+
+/** Under the stage: where the selected block is, or how many blocks the line counts. */
+const footnote = computed(() => {
+  if (props.loading || !props.pages.length) return ''
+  const box = props.selectedIds.length === 1 ? barAnchor.value?.box : undefined
+  if (!box) return t('analysisEditor.orderCount', { n: ordered.value.length })
+  const [l, top, r, b] = box.bbox.map((value) => Math.round(value))
+  return t('analysisEditor.boxPosition', {
+    page: box.pageNumber,
+    x: l,
+    y: top,
+    w: r - l,
+    h: b - top,
+  })
+})
+
+// ------------------------------------------------------------- lifecycle
+
+let rootObserver: ResizeObserver | null = null
+onMounted(() => {
+  if (root.value && typeof ResizeObserver !== 'undefined') {
+    rootObserver = new ResizeObserver(syncViewport)
+    rootObserver.observe(root.value)
+  }
+  syncViewport()
+})
+onBeforeUnmount(() => {
+  rootObserver?.disconnect()
+  if (scrollFrame) cancelAnimationFrame(scrollFrame)
+  clearTimeout(pageTargetTimer)
+})
+// New pages (the draft's, once loaded): the page in view must still exist.
+watch(
+  () => props.pages.length,
+  (count) => {
+    if (currentPage.value >= count) currentPage.value = Math.max(0, count - 1)
+    void nextTick(syncViewport)
+  },
+)
+
+defineExpose({
+  /** Switch to a view; the selection and the page in view stay. */
+  setView(next: SceneView): void {
+    view.value = next
+  },
+  /** Bring an element into view in the current view. */
+  async reveal(id: string): Promise<void> {
+    const index = pageIndexOf(id)
+    const smooth = !prefersReducedMotion()
+    if (view.value === 'page') {
+      revealInColumn(id, smooth)
+    } else if (view.value === 'twin') {
+      if (index !== null) currentPage.value = index
+      await nextTick()
+      twin.value?.revealRow(id, smooth)
+    } else if (index !== null) {
+      overview.value?.revealPage(props.pages[index].page_number, smooth)
+    }
+  },
+})
+</script>
+
+<style scoped>
+.scene {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.page-scroller {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  animation: view-in 240ms var(--ease-out);
+}
+/* The pages, one under the other. The top padding and the gap come from
+ * `editorView`, which places the pages for the scroll. */
+.page-column {
+  display: flex;
+  min-width: fit-content;
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 24px 130px;
+}
+.scene-bar {
+  position: absolute;
+  z-index: 5;
+}
+.scene-bar--docked {
+  top: 12px;
+  left: 50%;
+  z-index: 7;
+  transform: translateX(-50%);
+}
+.scene-docked-enter-active,
+.scene-docked-leave-active {
+  transition:
+    opacity 140ms ease,
+    transform 140ms var(--ease-out);
+}
+.scene-docked-enter-from,
+.scene-docked-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -6px);
+}
+.scene-foot {
+  position: absolute;
+  bottom: 16px;
+  left: 18px;
+  z-index: 5;
+  margin: 0;
+  color: var(--text-muted);
+  font: 11px var(--font-mono);
+  pointer-events: none;
+}
+.scene-empty {
+  margin: 0;
+  padding: 48px 24px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+.scene-loading {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 6;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+/* On a narrow stage the note would run under the dock. */
+@media (max-width: 1100px) {
+  .scene-foot {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-scroller {
+    animation: none;
+  }
+  .scene-docked-enter-active,
+  .scene-docked-leave-active {
+    transition: none;
+  }
+}
+</style>

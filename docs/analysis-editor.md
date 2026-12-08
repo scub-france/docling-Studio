@@ -5,35 +5,40 @@ The analysis editor lets you correct the text and structure that Docling extract
 ## Edit an analysis
 
 1. Open **Analyses**, open a completed result, and click **Edit analysis**. If the button is unavailable, that analysis has no Docling document to edit.
-2. Click a block on the page, or a row in **Structure**. A bar of actions appears on the selected block. Its actions depend on what the element supports.
-3. Check the page and the Markdown. The editor asks the server to validate the draft as you work, and the page and the tree follow the draft. A preview is still a draft.
+2. Click a block on the page, a station of the reading line, or a row in **Side by side**. A bar of actions appears on the selected block. Its actions depend on what the element supports.
+3. Check the page, the reading line and the Markdown. The editor asks the server to validate the draft as you work, and every view follows the draft. A preview is still a draft.
 4. Click **Save** in the header to make the edits durable, or **Discard changes** to throw away the current draft. The header shows how many edits are pending. **Undo** and **Redo** work on pending edits before you save.
 
 ### The editing screen
 
-- The PDF pages fill the screen and scroll one under the other. The bar at the bottom switches between **Page** and **Markdown**, shows the page in view, jumps to the previous or next page, zooms from 50 to 200% around the middle of the view, and turns on **Boxes** (every element's box, colored by type) and **Order** (reading-order numbers).
-- The page and the tree follow each other. Hovering a block shows its type and lights its row in the tree; hovering a row lights its block. Selecting a block opens the sections above its row and scrolls the tree to it; selecting a row scrolls the page to its block, on whichever page it is.
-- **Structure** opens the element tree in a drawer on the left. **Select** adds a checkbox to each row, **Collapse all** and **Expand all** fold the tree, and **Layers** counts the elements of each type.
+The dock at the bottom of the screen switches between three views. The selection, the reading line and your pending edits stay the same when you switch.
+
+- **Overview** shows every page small, in a grid. Each block is tinted by type: headings in orange, tables in violet, running text in gray. The headings of each page are listed under it. Click a block to open it in **Page**, selected; click a page caption or a heading to open **Page** there.
+- **Page** shows the pages one under the other. The dock shows the page in view, jumps to the previous or next page, and zooms from 50 to 200% around the middle of the view.
+- **Side by side** shows one page on the left and, on the right, what Docling understood: one row per element of the page, in reading order, indented by its depth in the document. Lines join each block to its row; a red dashed line marks a block read out of place. An element that has no box on any page is listed after the element read before it. The **Blocks / Markdown** switch above the rows shows the raw Markdown of the document instead. The dock turns the page.
+
+The **Reading line** switch in the dock draws the order in which the document is read, in the left margin of the page. Each block has a numbered station: a dark disc for a heading, a rounded square for a table, a ring for the rest. Numbers count across the whole document and only include elements that have a box on a page. A step back up the page is drawn as a red dotted loop with an arrow, and the station it reaches is ringed in red: that is usually a block in the wrong place. Dotted ends show that the line comes from the previous page or goes on to the next. Hovering a block enlarges its station, and hovering a station lights its block. The switch is remembered in this browser.
+
 - **History**, in the header, opens the saved edits in a drawer on the right.
 - An amber dot marks an element that a pending or saved edit changed. A block that a pending deletion or merge removes stays on the page under a **Deleted** or **Merged** veil until you save.
-- **Esc** cancels a move, then clears the selection, then closes the drawer. **Ctrl+Z** (**Cmd+Z** on macOS) undoes and **Ctrl+Shift+Z** redoes, except while you type in a field.
+- **Esc** clears the selection, then closes the history. **Ctrl+Z** (**Cmd+Z** on macOS) undoes and **Ctrl+Shift+Z** redoes, except while you type in a field.
 
-These view controls only change what you see.
+The views, the zoom and the reading line only change what you see.
 
 ### Available actions
 
 | Action | How to use it | What changes |
 | --- | --- | --- |
-| Replace text | Select an editable element, click **Edit text** in its bar, and type. | The extracted text changes. The source PDF and its box stay in their original position. |
+| Replace text | Select an editable element and click **Edit text** in its bar: **Side by side** opens with the text field in place of its row. In **Side by side**, selecting the row is enough. | The extracted text changes. The source PDF and its box stay in their original position. |
 | Change heading level | Select a section heading and choose **Body text**, **Title**, or a level from 1 to 6 in the list at the start of its bar. | The heading changes role or level. A second document title is rejected. |
-| Merge paragraphs | Select at least two text or paragraph elements: Shift-click or Ctrl/Cmd-click their blocks, or check their rows in the structure's **Select** mode. Then click **Merge N selected** in the bar. | Their text joins in reading order under the element that comes first in the document, whatever order you selected them in. The other selected elements are removed. A hyphen at the end of an element, followed by a lowercase word, is dropped so the cut word joins back. Text and paragraph elements cannot be mixed in one merge. |
+| Merge paragraphs | Select at least two text or paragraph elements: Shift-click or Ctrl/Cmd-click their blocks, stations or rows. Then click **Merge N selected** in the bar. | Their text joins in reading order under the element that comes first in the document, whatever order you selected them in. The other selected elements are removed. A hyphen at the end of an element, followed by a lowercase word, is dropped so the cut word joins back. Text and paragraph elements cannot be mixed in one merge. When a merge is not possible, the bar says why. |
 | Delete one element | Select it and click the bin in its bar, if available. | The element is removed from the edited document. Deleting a section also removes its children. |
 | Delete several elements | Select them as for a merge, then click **Delete N selected** in the bar. | The selected elements are removed together. |
-| Change reading order | Select a movable element and click **Move** in its bar. The structure drawer opens: choose **Before**, **After**, or **Inside section** on a row. You can also drag a movable row onto another row to place it before that row. | The element moves in the document structure. Moving a heading moves its section with it; **Inside section** works only on a section heading. The PDF page image and original box positions do not move. |
+| Change reading order | With the reading line shown, select a movable element and click **Read earlier** or **Read later** in its bar. | The element moves just before the block read before it, or just after the block read after it, counting only blocks on the reading line. A heading moves with its section and never lands inside it. The arrows are unavailable at either end of the line. The PDF page image and original box positions do not move. |
 
-An action appears in the bar only if the selected element supports it. For example, tables and pictures have no text editor. **Details** in the bar shows the element's reference, type, page boxes and, when it cannot be edited, the reason. Invalid changes show a validation error in the preview or when saving; they are not saved until corrected.
+An action appears in the bar only if the selected element supports it. For example, tables and pictures have no text editor. **Details** in the bar shows the element's reference, type, page boxes, its number on the reading line and, when it cannot be edited, the reason. Invalid changes show a validation error in the preview or when saving; they are not saved until corrected.
 
-With **Order** on, numbers appear on the page boxes and on the tree rows. The selected element is amber and the next one is marked in green, so you can follow the flow before and after a move. The numbers update with the current preview, including unsaved moves. Elements without a page box have no number.
+The reading line follows the current preview, including unsaved moves, and runs a short glint along its path when it changes.
 
 The editor keeps an unsaved draft in the current browser session so it can offer to restore it after a reload. If another tab or user saves first, the editor reports a conflict. Reload the saved result before trying again; copy your pending edits from the conflict notice if you need to keep them.
 

@@ -10,7 +10,6 @@ import {
   type CommandStacks,
 } from './commandStacks'
 import { canMerge, sortInReadingOrder, validateMerge } from './commands'
-import { toggleSelectedId, toggleSelectedIds } from './mergeSelection'
 import { buildPendingDraftKey, readPendingDraft, writePendingDraft } from './pendingDraft'
 import { PreviewScheduler } from './previewScheduler'
 import type {
@@ -18,7 +17,6 @@ import type {
   AnalysisEditHistoryEntry,
   AnalysisEditorResponse,
   EditorElement,
-  EditorTreeNode,
 } from './types'
 import { parseAnalysisPages } from './types'
 
@@ -48,7 +46,6 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
 
   const effective = computed(() => preview.value ?? saved.value)
   const elements = computed(() => effective.value?.model.elements ?? [])
-  const tree = computed<EditorTreeNode[]>(() => effective.value?.tree ?? [])
   const pages = computed(() => parseAnalysisPages(effective.value?.result ?? null))
   const selectedElement = computed<EditorElement | null>(
     () => elements.value.find((element) => element.id === selectedElementId.value) ?? null,
@@ -173,18 +170,6 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     if (selectedElementId.value && elementIds.includes(selectedElementId.value))
       selectedElementId.value = null
     mergeSelection.value = []
-  }
-
-  function toggleMergeSelection(elementId: string): void {
-    mergeSelection.value = toggleSelectedId(mergeSelection.value, elementId)
-  }
-
-  function selectMergeSelection(elementId: string): void {
-    mergeSelection.value = [elementId]
-  }
-
-  function toggleMergeSelectionMany(elementIds: string[]): void {
-    mergeSelection.value = toggleSelectedIds(mergeSelection.value, elementIds)
   }
 
   function mergeSelected(separator = ' '): void {
@@ -375,7 +360,6 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     pendingCommands,
     effective,
     elements,
-    tree,
     pages,
     selectedElement,
     selectedElementId,
@@ -403,9 +387,6 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     queueDeleteElements,
     undo,
     redo,
-    toggleMergeSelection,
-    selectMergeSelection,
-    toggleMergeSelectionMany,
     mergeSelected,
     moveElement,
     previewNow,

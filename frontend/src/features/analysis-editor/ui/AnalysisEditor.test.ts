@@ -1,0 +1,540 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, ref } from 'vue'
+import { createPinia, type Pinia } from 'pinia'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import axe from 'axe-core'
+import AnalysisEditor from './AnalysisEditor.vue'
+import AnalysisEditorToolbar from './AnalysisEditorToolbar.vue'
+import {
+  fetchAnalysisEditHistory,
+  fetchAnalysisEditor,
+  saveAnalysisEdits,
+  setAnalysisEditActive,
+} from '../api'
+import { useAnalysisEditorStore } from '../store'
+
+vi.mock('../api', () => ({
+  fetchAnalysisEditor: vi.fn(),
+  fetchAnalysisEditHistory: vi.fn(),
+  previewAnalysisEdits: vi.fn(),
+  saveAnalysisEdits: vi.fn(),
+  setAnalysisEditActive: vi.fn(),
+}))
+vi.mock('vue-router', () => ({ onBeforeRouteLeave: vi.fn() }))
+// The PDF is never fetched: the page is drawn from its boxes alone.
+vi.mock('../../document', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../document')>()
+  const vue = await import('vue')
+  return {
+    ...actual,
+    usePdfDocument: () => ({ document: vue.shallowRef(null), failed: vue.ref(false) }),
+  }
+})
+
+const HEADING = {
+  id: 'analysis-1:#/texts/0',
+  selfRef: '#/texts/0',
+  parentId: null,
+  type: 'section_header',
+  text: 'Introduction',
+  headingLevel: 1,
+  children: [],
+  provenance: [{ page: 1, bbox: [10, 10, 90, 20] }],
+  editable: true,
+  supportedOperations: ['replaceText', 'setHeadingLevel', 'deleteElement'],
+  nonEditableReason: null,
+}
+const FIRST = {
+  ...HEADING,
+  id: 'analysis-1:#/texts/1',
+  selfRef: '#/texts/1',
+  type: 'text',
+  text: 'Accessible paragraph',
+  headingLevel: null,
+  provenance: [{ page: 1, bbox: [10, 30, 90, 50] }],
+  supportedOperations: [
+    'replaceText',
+    'mergeText',
+    'moveElement',
+    'deleteElement',
+    'deleteElements',
+  ],
+}
+const SECOND = {
+  ...FIRST,
+  id: 'analysis-1:#/texts/2',
+  selfRef: '#/texts/2',
+  text: 'Second paragraph',
+  provenance: [{ page: 1, bbox: [10, 60, 90, 80] }],
+}
+const ELEMENTS = [HEADING, FIRST, SECOND]
+
+const PAGES = [
+  {
+    page_number: 1,
+    width: 100,
+    height: 100,
+    elements: ELEMENTS.map((element) => ({
+      type: element.type,
+      bbox: element.provenance[0].bbox,
+      content: element.text,
+      level: element.headingLevel ?? 0,
+      self_ref: element.selfRef,
+    })),
+  },
+]
+
+const editorResponse = {
+  model: { baseAnalysisId: 'analysis-1', elements: ELEMENTS },
+  tree: [],
+  readingOrder: ELEMENTS.map((element) => element.id),
+  result: { contentMarkdown: '## Introduction', pagesJson: JSON.stringify(PAGES) },
+  appliedThroughSequence: 0,
+  chunksStale: false,
+}
+
+/** The toolbar and the editor, wired as the analysis page wires them. */
+const Harness = defineComponent({
+  setup() {
+    const historyOpen = ref(false)
+    return () =>
+      h('div', [
+        h(AnalysisEditorToolbar, {
+          historyOpen: historyOpen.value,
+          onToggleHistory: () => (historyOpen.value = !historyOpen.value),
+        }),
+        h(AnalysisEditor, {
+          documentId: 'doc-1',
+          analysisId: 'analysis-1',
+          historyOpen: historyOpen.value,
+          'onUpdate:historyOpen': (value: boolean) => (historyOpen.value = value),
+        }),
+      ])
+  },
+})
+
+async function mountEditor(response: object = editorResponse, history: unknown[] = []) {
+  vi.mocked(fetchAnalysisEditor).mockResolvedValue(response as never)
+  vi.mocked(fetchAnalysisEditHistory).mockResolvedValue(history as never)
+  const pinia: Pinia = createPinia()
+  const wrapper = mount(Harness, {
+    global: { plugins: [pinia], stubs: { PageRaster: true } },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return { wrapper, store: useAnalysisEditorStore(pinia) }
+}
+
+const slug = (ref: string) => ref.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')
+const block = (ref: string) => `[data-e2e="analysis-editor-block-${slug(ref)}"]`
+const station = (ref: string) => `[data-e2e="analysis-editor-station-${slug(ref)}"]`
+const hook = (name: string) => `[data-e2e="${name}"]`
+
+async function showView(wrapper: VueWrapper, view: 'overview' | 'page' | 'twin') {
+  await wrapper.get(hook(`analysis-view-${view}`)).trigger('click')
+  await flushPromises()
+}
+const currentView = (wrapper: VueWrapper) => wrapper.get('[data-view]').attributes('data-view')
+
+async function axeViolations(element: Element) {
+  // jsdom has no canvas; axe then skips its icon-ligature check quietly.
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  const results = await axe.run(element, { rules: { 'color-contrast': { enabled: false } } })
+  return results.violations
+}
+
+describe('AnalysisEditor', () => {
+  // A storage of its own per test: the reading-line switch is remembered there.
+  const stored = new Map<string, string>()
+  beforeEach(() => {
+    stored.clear()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    })
+  })
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+    document.body.innerHTML = ''
+  })
+
+  it('has no detectable Axe violations with a block selected in each view and the history open', async () => {
+    const { wrapper } = await mountEditor()
+
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    await wrapper.get(hook('analysis-editor-details')).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-details-panel')).exists()).toBe(true)
+    expect(await axeViolations(wrapper.element)).toEqual([])
+
+    await showView(wrapper, 'twin')
+    expect(wrapper.find(hook('analysis-editor-text')).exists()).toBe(true)
+    expect(await axeViolations(wrapper.element)).toEqual([])
+
+    await showView(wrapper, 'overview')
+    expect(await axeViolations(wrapper.element)).toEqual([])
+
+    await showView(wrapper, 'page')
+    await wrapper.get(hook('analysis-editor-history')).trigger('click')
+    expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(true)
+    expect(await axeViolations(wrapper.element)).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('keeps the selection when the view changes', async () => {
+    const { wrapper, store } = await mountEditor()
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    expect(currentView(wrapper)).toBe('page')
+
+    await showView(wrapper, 'twin')
+    expect(currentView(wrapper)).toBe('twin')
+    expect(wrapper.get(hook('analysis-view-twin')).attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get(block(FIRST.selfRef)).attributes('aria-pressed')).toBe('true')
+    // The selected row of an editable element is its text field.
+    expect(
+      wrapper.find(`${hook('analysis-editor-twin-row-accessible-paragraph')} textarea`).exists(),
+    ).toBe(true)
+
+    await showView(wrapper, 'overview')
+    expect(wrapper.get(block(FIRST.selfRef)).classes()).toContain('block--selected')
+    // No bar in the Overview, and no page counter.
+    expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(false)
+    expect(wrapper.find(hook('analysis-editor-page-number')).exists()).toBe(false)
+
+    await showView(wrapper, 'page')
+    expect(store.selectedElementId).toBe(FIRST.id)
+    expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('opens Page on a block clicked in the Overview', async () => {
+    const { wrapper, store } = await mountEditor()
+    await showView(wrapper, 'overview')
+    expect(wrapper.get('[role="group"][aria-label="Page 1"]').text()).toContain('3 blocs')
+
+    await wrapper.get(block(SECOND.selfRef)).trigger('click', { shiftKey: true })
+    await flushPromises()
+    expect(currentView(wrapper)).toBe('page')
+    // A click in the Overview always selects one block.
+    expect(store.selectedElementId).toBe(SECOND.id)
+    expect(store.mergeSelection).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('edits the text of a block through Side by side', async () => {
+    const { wrapper, store } = await mountEditor()
+
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    await wrapper.get(hook('analysis-editor-edit-text')).trigger('click')
+    await flushPromises()
+
+    expect(currentView(wrapper)).toBe('twin')
+    const field = wrapper.get(hook('analysis-editor-text'))
+    expect((field.element as HTMLTextAreaElement).value).toBe('Accessible paragraph')
+    expect(document.activeElement).toBe(field.element)
+    // Side by side has the field already: the bar no longer offers Edit text.
+    expect(wrapper.find(hook('analysis-editor-edit-text')).exists()).toBe(false)
+
+    await field.setValue('Edited')
+    expect(store.pendingCommands).toEqual([
+      { type: 'replaceText', elementId: FIRST.id, text: 'Edited' },
+    ])
+    wrapper.unmount()
+  })
+
+  it('moves a block one step earlier or later in the reading order', async () => {
+    const { wrapper, store } = await mountEditor()
+    const earlier = () => wrapper.get(hook('analysis-editor-move-earlier'))
+    const later = () => wrapper.get(hook('analysis-editor-move-later'))
+
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    await earlier().trigger('click')
+    await later().trigger('click')
+    expect(store.pendingCommands).toEqual([
+      {
+        type: 'moveElement',
+        elementId: FIRST.id,
+        targetElementId: HEADING.id,
+        placement: 'before',
+      },
+      { type: 'moveElement', elementId: FIRST.id, targetElementId: SECOND.id, placement: 'after' },
+    ])
+
+    // The last block has nowhere later to go.
+    await wrapper.get(block(SECOND.selfRef)).trigger('click')
+    expect(earlier().attributes('disabled')).toBeUndefined()
+    expect(later().attributes('disabled')).toBeDefined()
+
+    // A heading here does not support moves.
+    await wrapper.get(block(HEADING.selfRef)).trigger('click')
+    expect(earlier().attributes('disabled')).toBeDefined()
+    expect(later().attributes('disabled')).toBeDefined()
+
+    // Without the reading line, the bar does not offer to move.
+    await wrapper.get(hook('analysis-editor-reading-order-toggle')).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-move-earlier')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('adds a block to the selection with Shift-click, merges it and veils the merged box', async () => {
+    const { wrapper, store } = await mountEditor()
+
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    expect(store.selectedElementId).toBe(FIRST.id)
+    await wrapper.get(block(SECOND.selfRef)).trigger('click', { shiftKey: true })
+    expect(store.mergeSelection).toEqual([FIRST.id, SECOND.id])
+    expect(wrapper.get(hook('analysis-editor-selection-count')).text()).toBe(
+      '2 élément(s) sélectionné(s)',
+    )
+
+    // A second additive click takes the block out again.
+    await wrapper.get(block(SECOND.selfRef)).trigger('click', { metaKey: true })
+    expect(store.mergeSelection).toEqual([])
+    expect(store.selectedElementId).toBe(FIRST.id)
+
+    await wrapper.get(block(SECOND.selfRef)).trigger('click', { ctrlKey: true })
+    await wrapper.get(hook('analysis-editor-merge')).trigger('click')
+    expect(store.pendingCommands).toEqual([
+      { type: 'mergeText', elementIds: [FIRST.id, SECOND.id], separator: ' ' },
+    ])
+    expect(wrapper.get('.scene-veil').text()).toBe('Fusionné')
+    expect(wrapper.find(`${block(FIRST.selfRef)} .edit-dot`).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('changes a heading level from the block bar', async () => {
+    const { wrapper, store } = await mountEditor()
+
+    await wrapper.get(block(HEADING.selfRef)).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-edit-text')).exists()).toBe(true)
+    await wrapper.get(hook('analysis-editor-heading-level')).setValue('2')
+
+    expect(store.pendingCommands).toEqual([
+      { type: 'setHeadingLevel', elementId: HEADING.id, level: 2 },
+    ])
+    wrapper.unmount()
+  })
+
+  it('ranks the stations of the reading line and flags a step back up the page', async () => {
+    const { wrapper, store } = await mountEditor()
+    const rankOf = (ref: string) => wrapper.get(station(ref)).text()
+
+    expect([HEADING, FIRST, SECOND].map((element) => rankOf(element.selfRef))).toEqual([
+      '1',
+      '2',
+      '3',
+    ])
+    expect(wrapper.find('.thread-back').exists()).toBe(false)
+
+    store.preview = { ...editorResponse, readingOrder: [HEADING.id, SECOND.id, FIRST.id] } as never
+    await flushPromises()
+    expect([HEADING, FIRST, SECOND].map((element) => rankOf(element.selfRef))).toEqual([
+      '1',
+      '3',
+      '2',
+    ])
+    expect(wrapper.find('.thread-back').exists()).toBe(true)
+    expect(wrapper.get(station(FIRST.selfRef)).classes()).toContain('station--back')
+
+    // A station selects its block; hovering one lights the other.
+    await wrapper.get(station(SECOND.selfRef)).trigger('click')
+    expect(store.selectedElementId).toBe(SECOND.id)
+    await wrapper.get(station(FIRST.selfRef)).trigger('mouseenter')
+    expect(wrapper.get(block(FIRST.selfRef)).classes()).toContain('block--hot')
+    await wrapper.get(block(HEADING.selfRef)).trigger('mouseenter')
+    expect(wrapper.get(station(HEADING.selfRef)).classes()).toContain('station--hot')
+
+    const toggle = wrapper.get(hook('analysis-editor-reading-order-toggle'))
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(wrapper.find('.station').exists()).toBe(false)
+    expect(stored.get('docling-reading-line')).toBe('off')
+    wrapper.unmount()
+  })
+
+  it('lists an element with no box after the element read before it', async () => {
+    const note = {
+      ...SECOND,
+      id: 'analysis-1:#/texts/3',
+      selfRef: '#/texts/3',
+      text: 'Floating note',
+      provenance: [],
+    }
+    const { wrapper } = await mountEditor({
+      ...editorResponse,
+      model: { baseAnalysisId: 'analysis-1', elements: [HEADING, FIRST, note, SECOND] },
+      readingOrder: [HEADING.id, FIRST.id, note.id, SECOND.id],
+    })
+    await showView(wrapper, 'twin')
+
+    const rows = wrapper.findAll('[data-row-id]').map((row) => row.attributes('data-e2e'))
+    expect(rows).toEqual([
+      'analysis-editor-twin-row-introduction',
+      'analysis-editor-twin-row-accessible-paragraph',
+      'analysis-editor-twin-row-floating-note',
+      'analysis-editor-twin-row-second-paragraph',
+    ])
+    expect(wrapper.find(station('#/texts/3')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('swaps the rows of Side by side for the Markdown with the switch', async () => {
+    const { wrapper } = await mountEditor()
+    await showView(wrapper, 'twin')
+    const toggle = wrapper.get(hook('analysis-editor-markdown-switch'))
+    expect(toggle.attributes('aria-checked')).toBe('false')
+
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(wrapper.get(hook('analysis-editor-markdown')).text()).toBe('## Introduction')
+    expect(wrapper.find('[data-row-id]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows the Markdown only once the editor has loaded', async () => {
+    let resolve: (value: unknown) => void = () => {}
+    vi.mocked(fetchAnalysisEditor).mockReturnValue(new Promise((done) => (resolve = done)) as never)
+    vi.mocked(fetchAnalysisEditHistory).mockResolvedValue([])
+    const wrapper = mount(Harness, {
+      global: { plugins: [createPinia()], stubs: { PageRaster: true } },
+    })
+    await flushPromises()
+    expect(wrapper.find('[role="status"]').text()).toBe("Chargement de l'analyse…")
+
+    // Nothing to show yet: no pages, so Side by side has no page either.
+    await showView(wrapper, 'twin')
+    expect(wrapper.find(hook('analysis-editor-markdown')).exists()).toBe(false)
+
+    resolve(editorResponse)
+    await flushPromises()
+    await wrapper.get(hook('analysis-editor-markdown-switch')).trigger('click')
+    expect(wrapper.get(hook('analysis-editor-markdown')).text()).toBe('## Introduction')
+    wrapper.unmount()
+  })
+
+  it('draws every page in one column and counts them', async () => {
+    const second = {
+      ...PAGES[0],
+      page_number: 2,
+      elements: [{ ...PAGES[0].elements[2], self_ref: '#/texts/9' }],
+    }
+    const { wrapper } = await mountEditor({
+      ...editorResponse,
+      result: { ...editorResponse.result, pagesJson: JSON.stringify([PAGES[0], second]) },
+    })
+
+    const frames = wrapper.findAll(hook('analysis-editor-page'))
+    expect(frames.map((frame) => frame.attributes('data-page'))).toEqual(['1', '2'])
+    expect(wrapper.get(hook('analysis-editor-page-number')).text()).toBe('1 / 2')
+    expect(wrapper.get(hook('page-prev')).attributes('disabled')).toBeDefined()
+    expect(wrapper.get(hook('page-next')).attributes('disabled')).toBeUndefined()
+
+    // Side by side turns one page at a time.
+    await showView(wrapper, 'twin')
+    await wrapper.get(hook('page-next')).trigger('click')
+    expect(wrapper.get(hook('analysis-editor-page')).attributes('data-page')).toBe('2')
+    expect(wrapper.get(hook('analysis-editor-page-number')).text()).toBe('2 / 2')
+    wrapper.unmount()
+  })
+
+  it('offers revert and reapply for a saved history entry in the history drawer', async () => {
+    const entry = {
+      id: 'command-1',
+      sequence: 1,
+      commandVersion: 1,
+      commandType: 'replaceText',
+      payload: { elementId: FIRST.id, text: 'Accessible paragraph' },
+      commandHash: 'hash',
+      createdAt: '2026-01-01T00:00:00Z',
+      active: true,
+    }
+    vi.mocked(fetchAnalysisEditHistory).mockResolvedValueOnce([entry] as never)
+    const { wrapper } = await mountEditor({ ...editorResponse, appliedThroughSequence: 1 }, [entry])
+    vi.mocked(fetchAnalysisEditHistory).mockResolvedValue([{ ...entry, active: false }] as never)
+    vi.mocked(setAnalysisEditActive).mockResolvedValue({
+      ...editorResponse,
+      appliedThroughSequence: 2,
+    } as never)
+
+    const historyButton = wrapper.get(hook('analysis-editor-history'))
+    expect(historyButton.attributes('aria-expanded')).toBe('false')
+    await historyButton.trigger('click')
+    expect(historyButton.attributes('aria-expanded')).toBe('true')
+    await wrapper.get(hook('analysis-editor-history-toggle-1')).trigger('click')
+    await flushPromises()
+
+    expect(setAnalysisEditActive).toHaveBeenCalledWith(
+      'doc-1',
+      { sequence: 1, active: false, expectedAppliedThroughSequence: 1 },
+      'analysis-1',
+    )
+    expect(wrapper.get(hook('analysis-editor-history-toggle-1')).text()).toBe('Réappliquer')
+
+    await wrapper.get(hook('analysis-editor-history-close')).trigger('click')
+    expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the editor and the pending edits on screen when a save is rejected', async () => {
+    vi.mocked(saveAnalysisEdits).mockRejectedValue(new Error('422: text is too long'))
+    const { wrapper } = await mountEditor()
+
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    await wrapper.get(hook('analysis-editor-edit-text')).trigger('click')
+    await flushPromises()
+    await wrapper.get(hook('analysis-editor-text')).setValue('Edited')
+    expect(wrapper.get(hook('analysis-editor-unsaved')).text()).toBe(
+      '1 modification non enregistrée',
+    )
+
+    await wrapper.get(hook('analysis-editor-save')).trigger('click')
+    await flushPromises()
+
+    const banner = wrapper.get(hook('analysis-editor-save-error'))
+    expect(banner.text()).toContain("Le serveur a refusé l'enregistrement.")
+    expect(banner.text()).toContain('422: text is too long')
+    expect(wrapper.find(block(FIRST.selfRef)).exists()).toBe(true)
+    expect(wrapper.find(hook('analysis-editor-unsaved')).exists()).toBe(true)
+    expect(wrapper.find(hook('analysis-editor-saved')).exists()).toBe(false)
+
+    await wrapper.get(hook('analysis-editor-discard')).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-save-error')).exists()).toBe(false)
+    expect(wrapper.find(hook('analysis-editor-unsaved')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('clears the selection with Escape, then closes the history', async () => {
+    const { wrapper, store } = await mountEditor()
+    await wrapper.get(hook('analysis-editor-history')).trigger('click')
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(store.selectedElementId).toBeNull()
+    expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(true)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('undoes and redoes a pending edit with Ctrl+Z and Ctrl+Shift+Z', async () => {
+    const { wrapper, store } = await mountEditor()
+    store.queueDelete(SECOND.id)
+    await flushPromises()
+    expect(wrapper.get('.scene-veil').text()).toBe('Supprimé')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }))
+    await flushPromises()
+    expect(store.pendingCommands).toEqual([])
+    expect(wrapper.find('.scene-veil').exists()).toBe(false)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Z', ctrlKey: true, shiftKey: true }))
+    await flushPromises()
+    expect(store.pendingCommands).toHaveLength(1)
+    wrapper.unmount()
+  })
+})

@@ -6,7 +6,6 @@ import {
   collectPendingRemovals,
   computePageBox,
   computeRevealScroll,
-  countByType,
   findPageIndexAt,
   findPagesBetween,
   layoutPages,
@@ -133,15 +132,6 @@ describe('collectPendingRemovals', () => {
   })
 })
 
-describe('countByType', () => {
-  it('counts elements per type, most frequent first', () => {
-    expect(countByType([element('a'), element('b', 'table'), element('c')])).toEqual([
-      { type: 'text', count: 2 },
-      { type: 'table', count: 1 },
-    ])
-  })
-})
-
 describe('page column', () => {
   // At 75 % a page point is one pixel: the pages are 200, 100 and 200 px tall.
   const slots = layoutPages(
@@ -154,7 +144,7 @@ describe('page column', () => {
   )
 
   it('stacks the pages under the top padding, a gap apart', () => {
-    expect(slots.map((slot) => slot.top)).toEqual([56, 280, 404])
+    expect(slots.map((slot) => slot.top)).toEqual([64, 288, 412])
     expect(slots.map((slot) => slot.height)).toEqual([200, 100, 200])
     expect(slots[1].width).toBe(100)
     expect(slots[1].scale).toBeCloseTo(1)
@@ -162,9 +152,9 @@ describe('page column', () => {
 
   it('finds the page under an offset, each half of a gap going to the nearest page', () => {
     expect(findPageIndexAt(slots, 0)).toBe(0)
-    expect(findPageIndexAt(slots, 255)).toBe(0)
-    expect(findPageIndexAt(slots, 267)).toBe(0)
-    expect(findPageIndexAt(slots, 269)).toBe(1)
+    expect(findPageIndexAt(slots, 263)).toBe(0)
+    expect(findPageIndexAt(slots, 275)).toBe(0)
+    expect(findPageIndexAt(slots, 277)).toBe(1)
     expect(findPageIndexAt(slots, 10_000)).toBe(2)
     expect(findPageIndexAt([], 100)).toBe(0)
   })
@@ -173,7 +163,7 @@ describe('page column', () => {
     expect(findPagesBetween(slots, 0, 100)).toEqual({ first: 0, last: 0 })
     expect(findPagesBetween(slots, 250, 300)).toEqual({ first: 0, last: 1 })
     expect(findPagesBetween(slots, 0, 1000)).toEqual({ first: 0, last: 2 })
-    expect(findPagesBetween(slots, 258, 278)).toBeNull()
+    expect(findPagesBetween(slots, 266, 286)).toBeNull()
   })
 })
 
@@ -186,7 +176,7 @@ describe('reveal scroll', () => {
     expect(computeRevealScroll({ top: 1000, bottom: 1040 }, 0, 600)).toBe(720)
   })
 
-  it('treats a block under the bar or the view controls as hidden', () => {
+  it('treats a block under the bar or the dock as hidden', () => {
     expect(computeRevealScroll({ top: 210, bottom: 250 }, 200, 600)).toBe(0)
     expect(computeRevealScroll({ top: 740, bottom: 780 }, 200, 600)).toBe(460)
   })
