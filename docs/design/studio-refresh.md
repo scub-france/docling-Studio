@@ -1,6 +1,6 @@
 # Studio refresh: one look for the whole app
 
-Status: in progress on `feat/analysis-editor-studio-layout`.
+Status: implemented on `feat/analysis-editor-studio-layout`.
 Source of the look: the canvas "Analysis editor — redesign", artboards **B3 · Docling** (editor) and **B3 · Docling — vue simple** (read view), validated on 2026-12-08.
 
 This page is the reference for anyone restyling a screen. Part 1 is the look (tokens, building blocks, rules). Part 2 is the analysis scene, the one screen whose behavior changes.
@@ -36,17 +36,25 @@ Global classes in `frontend/src/app/ui.css`. Use them instead of redrawing a but
 
 | Class | What it is |
 | --- | --- |
-| `.ui-btn` | Default button, 34px. Modifiers: `--primary` (the one orange call to action), `--ghost` (no frame until hovered), `--danger`, `--sm` (28px), `--icon` (square) |
+| `.ui-btn` | Default button, 34px. Modifiers: `--primary` (the one orange call to action), `--ghost` (no frame until hovered), `--danger`, `--delete` (on a ghost button: calm at rest, red when hovered), `--sm` (28px), `--icon` (square) |
 | `.ui-chip` | Pill. `--label` for a state word in mono capitals; `--accent`, `--success`, `--error`, `--warning`, `--info`; `.ui-chip__dot` for a leading dot |
 | `.ui-card` | Bordered surface, radius 13. `--link` lifts on hover |
 | `.ui-row` | A row of a list inside a card, 48px, hairline under it. `--link` for a clickable row |
 | `.ui-input`, `.ui-select`, `.ui-textarea`, `.ui-label` | Fields, 34px, orange focus ring |
+| `.ui-search` | A field with a leading icon: the icon and a bare input inside |
+| `.ui-segmented` | A choice between a few options: buttons with `aria-pressed` inside |
+| `.ui-switch` | On/off: a button with `role="switch"` and `aria-checked` |
+| `.ui-menu`, `.ui-menu__item` (`--danger`) | A menu that drops from a button |
+| `.ui-well` (`--over`) | A dashed well that takes a dropped file |
+| `.ui-progress` | A slim progress bar: set `--value` (0 to 100) on it |
 | `.ui-page-header`, `.ui-page-header__main`, `.ui-eyebrow`, `.ui-title` | The header of a screen |
 | `.ui-section-title` | A section heading inside a page: mono capitals, muted |
 | `.ui-mono` | Machine-written values |
 | `.ui-canvas` | Dotted stage behind a document |
 | `.ui-glass`, `.ui-glass__btn` (`--icon`, `--danger`), `.ui-glass__sep` | Floating dark bar and its controls |
-| `.ui-empty`, `.ui-empty__title` | Empty state |
+| `.ui-empty`, `.ui-empty__icon`, `.ui-empty__title` | Empty state |
+| `.ui-spinner` | A small spinner, the size of the text around it |
+| `.ui-sr-only` | Read by a screen reader, not shown |
 | `.ui-pulse`, `.ui-pop` | A breathing dot; a panel that settles in |
 
 ### Rules
@@ -94,10 +102,11 @@ Left to right: the three views (an icon and a label each, one white indicator th
 
 A switch in the dock, on by default, remembered in `localStorage`.
 
-- It runs in the left margin of the page, beside the blocks, never through the text.
+- It runs in the left margin of the page, never through the text. A block with nothing on its left (running text, a centered title, an indented list item) puts its station on the margin of the page, so a one-column page gets a straight spine. A block with another one on its left (a second column, the next author in a row) keeps its station beside itself.
 - One **station** per block, on the line, carrying the block's rank in the reading order (ranks count across the whole document, only elements with a box). A station is a button: it selects its block.
 - A station's shape says what the block is: dark filled disc for a heading, rounded square for a table, ring for everything else. The selected station is filled amber and tied to its block by a short leader.
-- Consecutive blocks are joined by a smooth curve. A step that jumps over other stations bows out slightly. A step **back up the page** bows out wide, dotted red, with an arrowhead; its target station is ringed red.
+- Consecutive blocks are joined by a smooth curve. A step that jumps over other stations bows out slightly. A step to another spine (the next column) is a light dotted jump: it crosses the page, and it is the normal order, not a mistake. A step **back up the page on the same spine or to the left** bows out wide, dotted red, with an arrowhead; its target station is ringed red.
+- Stations too close to carry a number (short lines one under the other, the words of a figure) shrink to dots, and open to a full station when hovered or selected.
 - At the top and bottom of a page, a dotted stub shows the line comes from the previous page and goes on to the next.
 - When the line appears, when the page changes or the order changes, a thin white glint runs once along it, in reading order. Never in a loop.
 - Hovering a block enlarges its station; hovering a station tints its block.
@@ -146,6 +155,7 @@ The scene is store-agnostic and driven by props, so both modes mount the same co
 
 - **Deep links.** `/analyses/:id?ref=<self_ref>&page=<n>` (used by the MCP anchors) selects that element and scrolls to it, in Page view.
 - **States.** Analysis still running, failed, or with no pages: the same messages as today.
-- **Ask and the reasoning trace** (flag `reasoning`, same condition as today's Ask tab). An **Ask** button in the header opens a right drawer with the unchanged `ConversationPanel`; the `TraceTimeline` sits under the scene while the drawer is open. Selecting a trace step highlights the elements it read (secondary highlight) and reveals the first one; selecting an element still finds the step that used it. Test hooks kept: `ask-tab` (now the header button), `ask-panel`, `trace-panel`, `trace-row`, and the rest of the Ask and trace hooks.
+- **Ask and the reasoning trace** (flag `reasoning`, same condition as today's Ask tab). An **Ask** button in the header opens a right drawer with the unchanged `ConversationPanel`; the `TraceTimeline` sits under the scene once a question has been asked (before that the drawer's own empty state says what to do, and the stage keeps its height). Selecting a trace step highlights the elements it read (secondary highlight) and reveals the first one; selecting an element still finds the step that used it. Test hooks kept: `ask-tab` (now the header button), `ask-panel`, `trace-panel`, `trace-row`, and the rest of the Ask and trace hooks.
+- **Heading levels.** The page projection of an analysis carries the depth of an item in Docling's tree, not the level of a heading. The read view therefore names a section header without a number (`H` in Side by side); the editor, which loads the full model, shows the level.
 - **Extracted text and tables.** The text of an element reads in Side by side. A table row there offers "View table", which opens the existing `TableModal`.
 - **Gone on purpose:** the layers bar and its per-type filter, "Show all", the structure rail and its filter, the Properties panel. Their Karate features are replaced by features for the new view.
