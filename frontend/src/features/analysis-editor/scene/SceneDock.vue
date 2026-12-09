@@ -1,5 +1,22 @@
 <template>
   <div class="dock ui-glass" role="toolbar" :aria-label="t('analysisEditor.viewControls')">
+    <template v-if="hasStructure">
+      <button
+        type="button"
+        class="ui-glass__btn ui-glass__btn--icon dock-icon"
+        :class="{ 'dock-icon--on': structureOpen }"
+        data-e2e="analysis-structure-toggle"
+        :aria-pressed="structureOpen"
+        :aria-label="t('analysisEditor.structure.show')"
+        :title="t('analysisEditor.structure.show')"
+        @click="structureOpen = !structureOpen"
+      >
+        <svg v-bind="icon" stroke-width="1.8" aria-hidden="true">
+          <path d="M4 6h10M8 12h12M8 18h8M4 12h.01M4 18h.01" />
+        </svg>
+      </button>
+      <span class="ui-glass__sep" aria-hidden="true" />
+    </template>
     <div ref="viewGroup" class="dock-views" role="group" :aria-label="t('analysisEditor.viewMode')">
       <span
         class="dock-indicator"
@@ -15,11 +32,13 @@
         :class="{ 'dock-view--solid': view === option.id && !indicator.width }"
         :data-view="option.id"
         :aria-pressed="view === option.id"
+        :aria-label="t(option.label)"
+        :title="t(option.label)"
         :data-e2e="`analysis-view-${option.id}`"
         @click="view = option.id"
       >
         <svg v-bind="icon" stroke-width="1.8" aria-hidden="true"><path :d="option.icon" /></svg>
-        {{ t(option.label) }}
+        <span class="dock-label">{{ t(option.label) }}</span>
       </button>
     </div>
     <template v-if="view !== 'overview' && pageCount > 0">
@@ -76,11 +95,27 @@
       role="switch"
       class="ui-glass__btn dock-switch"
       :aria-checked="readingLine"
+      :aria-label="t('analysisEditor.readingLine')"
+      :title="t('analysisEditor.readingLine')"
       data-e2e="analysis-editor-reading-order-toggle"
       @click="readingLine = !readingLine"
     >
       <span class="switch-track" aria-hidden="true"><span class="switch-knob" /></span>
-      {{ t('analysisEditor.readingLine') }}
+      <span class="dock-switch-label">{{ t('analysisEditor.readingLine') }}</span>
+    </button>
+    <button
+      v-if="view !== 'overview'"
+      type="button"
+      role="switch"
+      class="ui-glass__btn dock-switch"
+      :aria-checked="showBlocks"
+      :aria-label="t('analysisEditor.showBlocksHint')"
+      :title="t('analysisEditor.showBlocksHint')"
+      data-e2e="analysis-show-blocks-toggle"
+      @click="showBlocks = !showBlocks"
+    >
+      <span class="switch-track" aria-hidden="true"><span class="switch-knob" /></span>
+      <span class="dock-switch-label">{{ t('analysisEditor.showBlocks') }}</span>
     </button>
   </div>
 </template>
@@ -88,8 +123,10 @@
 <script setup lang="ts">
 /**
  * The dock of the scene, bottom centre: the three views (a white indicator
- * slides under the active one), the page counter, the zoom (Page only) and
- * the reading-line switch. Nothing else.
+ * slides under the active one), the page counter, the zoom (Page only), the
+ * reading-line switch and the switch that outlines every block (the Overview
+ * always tints them). When the document has a structure to show, a button at
+ * the left end opens it. Nothing else.
  */
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from '../../../shared/i18n'
@@ -97,10 +134,18 @@ import { appLocale } from '../../../shared/appConfig'
 import { stepZoom } from '../editorView'
 import type { SceneView } from './types'
 
-defineProps<{ pageIndex: number; pageCount: number; zoom: number }>()
+defineProps<{
+  pageIndex: number
+  pageCount: number
+  zoom: number
+  /** A structure drawer can open beside the scene. */
+  hasStructure: boolean
+}>()
 const emit = defineEmits<{ step: [delta: 1 | -1]; zoom: [zoom: number] }>()
 const view = defineModel<SceneView>('view', { required: true })
 const readingLine = defineModel<boolean>('readingLine', { required: true })
+const showBlocks = defineModel<boolean>('showBlocks', { required: true })
+const structureOpen = defineModel<boolean>('structureOpen', { required: true })
 
 const { t } = useI18n()
 const VIEWS: readonly { id: SceneView; label: string; icon: string }[] = [
@@ -228,6 +273,9 @@ onBeforeUnmount(() => observer?.disconnect())
   border-radius: 11px;
   color: var(--glass-text);
 }
+.dock-icon--on {
+  background: var(--glass-hover);
+}
 .dock-value {
   min-width: 44px;
   color: var(--glass-text);
@@ -271,6 +319,26 @@ onBeforeUnmount(() => observer?.disconnect())
 }
 .dock-switch[aria-checked='true'] .switch-knob {
   left: 14px;
+}
+/* The dock follows the width of the stage, not of the window: a drawer open
+ * beside the scene narrows it. First the views keep their icons only, then
+ * the switches lose their words (their names stay as tooltips). */
+@container scene (max-width: 1000px) {
+  .dock-label {
+    display: none;
+  }
+  .dock-view {
+    width: 40px;
+    padding: 0;
+  }
+}
+@container scene (max-width: 720px) {
+  .dock-switch-label {
+    display: none;
+  }
+  .dock-switch {
+    padding: 0 8px;
+  }
 }
 @keyframes dock-in {
   from {

@@ -38,6 +38,7 @@
           'block--selected': selected.has(block.id),
           'block--hot': hoveredId === block.id && !selected.has(block.id),
           'block--highlight': highlighted.has(block.id),
+          'block--shown': showBlocks && mode === 'page',
         }"
         :style="{ ...rectStyle(block.rect), '--tint': block.tint }"
         :aria-label="block.label"
@@ -109,6 +110,7 @@ const {
   veilsByPage,
   hoveredId,
   readingLine,
+  showBlocks,
   interactive,
   describe,
   pick,
@@ -159,6 +161,7 @@ const thread = computed(() => {
       left: block.rect.x,
       top: block.rect.y,
       height: block.rect.h,
+      width: block.rect.w,
     })),
     {
       map: props.mode === 'map',
@@ -262,6 +265,13 @@ watch(
 .block:focus-visible {
   outline: 2px solid var(--chunk-highlight);
   outline-offset: 2px;
+}
+/* Every block outlined, on demand: a fine frame and a wash in the color of
+ * its type, light enough to read the page through. */
+.block--shown {
+  border-color: color-mix(in srgb, var(--tint) 55%, transparent);
+  border-width: 1px;
+  background: color-mix(in srgb, var(--tint) 6%, transparent);
 }
 /* Hovered, or its station or row is: an amber tint. */
 .block--hot:not(:disabled) {

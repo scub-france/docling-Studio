@@ -13,6 +13,10 @@ export const STORAGE_KEYS = {
   settingsCollapsed: 'docling-settings-collapsed',
   // The reading line of the analysis scene is shown ('on') or hidden ('off').
   readingLine: 'docling-reading-line',
+  // Every block of the analysis scene is outlined ('on') or only the picked ones ('off').
+  showBlocks: 'docling-show-blocks',
+  // The structure drawer of the analysis scene is open ('on') or closed ('off').
+  structureOpen: 'docling-structure-open',
 } as const
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS]

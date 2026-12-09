@@ -4,18 +4,21 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import axe from 'axe-core'
 import type { Analysis } from '../../../shared/types'
+import { fetchDocumentTree } from '../../document'
 import { useFeatureFlagStore } from '../../feature-flags/store'
 import { runReasoning } from '../../reasoning/api'
 import { useReasoningStore } from '../../reasoning/store'
 import AnalysisViewer from './AnalysisViewer.vue'
 
 vi.mock('../../reasoning/api', () => ({ runReasoning: vi.fn() }))
-// The PDF is never fetched: the page is drawn from its boxes alone.
+// The PDF is never fetched: the page is drawn from its boxes alone. The
+// outline comes from the mock below.
 vi.mock('../../document', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../document')>()
   const vue = await import('vue')
   return {
     ...actual,
+    fetchDocumentTree: vi.fn(),
     usePdfDocument: () => ({ document: vue.shallowRef(null), failed: vue.ref(false) }),
   }
 })
@@ -200,6 +203,68 @@ describe('AnalysisViewer', () => {
     await wrapper.setProps({ canEdit: false })
     expect(wrapper.find(hook('analysis-info-bar')).exists()).toBe(true)
     expect(wrapper.find(hook('analysis-info-edit')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('offers to view a table, not to edit it: the editor only changes text', async () => {
+    const wrapper = mountViewer()
+    await flushPromises()
+    await wrapper.get(block('#/tables/0')).trigger('click')
+
+    const bar = wrapper.get(hook('analysis-info-bar'))
+    expect(bar.find(hook('analysis-info-edit')).exists()).toBe(false)
+    await bar.get(hook('analysis-info-view-table')).trigger('click')
+    expect(wrapper.findComponent({ name: 'TableModal' }).props('content')).toBe(TABLE)
+
+    // A paragraph has nothing to view at full size.
+    await wrapper.findComponent({ name: 'TableModal' }).vm.$emit('close')
+    await wrapper.get(block('#/texts/1')).trigger('click')
+    expect(wrapper.find(hook('analysis-info-view-table')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('opens the structure from the dock, loaded once; a row selects its element', async () => {
+    vi.mocked(fetchDocumentTree).mockResolvedValue([
+      {
+        ref: '#/texts/0',
+        type: 'title',
+        label: 'Guide',
+        children: [{ ref: '#/texts/1', type: 'text', label: 'First paragraph', children: [] }],
+      },
+      { ref: '#/texts/2', type: 'section_header', label: 'Second section', children: [] },
+    ])
+    const wrapper = mountViewer()
+    await flushPromises()
+    expect(fetchDocumentTree).not.toHaveBeenCalled()
+
+    await wrapper.get(hook('analysis-structure-toggle')).trigger('click')
+    await flushPromises()
+    expect(fetchDocumentTree).toHaveBeenCalledWith('doc-1', 'analysis-1')
+    const drawer = wrapper.get(hook('analysis-structure'))
+    expect(drawer.findAll(hook('analysis-structure-row')).map((row) => row.text())).toEqual([
+      'HGuide',
+      'HSecond section',
+    ])
+
+    await drawer.findAll(hook('analysis-structure-row'))[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.get(hook('analysis-info-bar')).text()).toContain('Titre de section')
+
+    // Closed and opened again: the outline is not fetched twice.
+    await drawer.get(hook('analysis-structure-close')).trigger('click')
+    await wrapper.get(hook('analysis-structure-toggle')).trigger('click')
+    await flushPromises()
+    expect(fetchDocumentTree).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('says when the structure could not be loaded', async () => {
+    vi.mocked(fetchDocumentTree).mockRejectedValue(new Error('500'))
+    const wrapper = mountViewer({ structureOpen: true })
+    await flushPromises()
+    expect(wrapper.get(hook('analysis-structure')).text()).toContain(
+      'La structure n’a pas pu être chargée.',
+    )
     wrapper.unmount()
   })
 

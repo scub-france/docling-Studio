@@ -76,6 +76,9 @@
     <SceneDock
       v-model:view="view"
       v-model:reading-line="readingLine"
+      v-model:show-blocks="showBlocks"
+      v-model:structure-open="structureOpen"
+      :has-structure="hasStructure"
       :page-index="currentPage"
       :page-count="pages.length"
       :zoom="zoom"
@@ -96,8 +99,11 @@
  *
  * The scene knows nothing of the editor: it is driven by props and tells what
  * the user asks for through its events. It owns what is about looking: the
- * view, the page in view, the zoom, the scroll, the reading-line switch and
- * the hovered element. The bar of the selected block is a slot, filled by
+ * page in view, the zoom, the scroll, the reading-line and show-blocks
+ * switches and the hovered element. The view is its own too, unless whoever
+ * mounts it binds `v-model:view` to carry it from one scene to the next (read
+ * view to editor). The structure drawer is not the scene's: it only shows
+ * the button that opens it (`hasStructure`, `v-model:structure-open`). The bar of the selected block is a slot, filled by
  * whoever mounts the scene (the edit bar in the editor, an info bar in the
  * read view).
  */
@@ -146,6 +152,8 @@ const props = withDefaults(
     /** No text fields, no additive selection. */
     readonly?: boolean
     loading?: boolean
+    /** A structure drawer can open beside the scene: the dock shows its button. */
+    hasStructure?: boolean
   }>(),
   {
     selectedIds: () => [],
@@ -155,8 +163,12 @@ const props = withDefaults(
     markdown: null,
     readonly: false,
     loading: false,
+    hasStructure: false,
   },
 )
+/** The view; local to the scene unless bound. */
+const view = defineModel<SceneView>('view', { default: 'page' })
+const structureOpen = defineModel<boolean>('structureOpen', { default: false })
 
 const emit = defineEmits<{
   /** A block, a station or a row was clicked; `additive` with Shift, Ctrl or Cmd (edit mode). */
@@ -179,13 +191,13 @@ const pageScroller = ref<HTMLElement | null>(null)
 const twin = ref<InstanceType<typeof TwinView> | null>(null)
 const overview = ref<InstanceType<typeof OverviewGrid> | null>(null)
 
-const view = ref<SceneView>('page')
 const zoom = ref<number>(DEFAULT_ZOOM)
 /** Index of the page in view: followed from the scroll in Page, stepped in Side by side. */
 const currentPage = ref(0)
 const showMarkdown = ref(false)
 const hoveredId = ref<string | null>(null)
-const readingLine = ref(readReadingLine())
+const readingLine = ref(readSwitch(STORAGE_KEYS.readingLine, true))
+const showBlocks = ref(readSwitch(STORAGE_KEYS.showBlocks, false))
 /** Bumped to run the glint along the reading line once more. */
 const glintKey = ref(0)
 
@@ -239,6 +251,7 @@ provideSceneContext({
   veilsByPage,
   hoveredId,
   readingLine,
+  showBlocks,
   interactive: computed(() => !props.loading),
   readonly: computed(() => props.readonly),
   glintKey,
@@ -268,21 +281,27 @@ provideSceneContext({
 
 // ------------------------------------------------------------ reading line
 
-function readReadingLine(): boolean {
+/** A switch of the dock, as it was left: 'on' or 'off' in the storage, else its default. */
+function readSwitch(key: string, fallback: boolean): boolean {
   try {
-    return localStorage.getItem(STORAGE_KEYS.readingLine) !== 'off'
+    const stored = localStorage.getItem(key)
+    return stored === null ? fallback : stored === 'on'
   } catch {
-    return true
+    return fallback
   }
 }
-watch(readingLine, (on) => {
+function keepSwitch(key: string, on: boolean): void {
   try {
-    localStorage.setItem(STORAGE_KEYS.readingLine, on ? 'on' : 'off')
+    localStorage.setItem(key, on ? 'on' : 'off')
   } catch {
     // Storage can be unavailable (private mode): the switch still works for this visit.
   }
+}
+watch(readingLine, (on) => {
+  keepSwitch(STORAGE_KEYS.readingLine, on)
   if (on) glintKey.value += 1
 })
+watch(showBlocks, (on) => keepSwitch(STORAGE_KEYS.showBlocks, on))
 // The glint runs again when the view, the page of Side by side or the order
 // changes; not when a text changes, which rebuilds the elements but keeps the order.
 watch(
@@ -512,21 +531,8 @@ function barProps(placement: BarPlacement | null): SceneBarProps {
           align: placement.right !== undefined ? 'right' : 'left',
         }
       : { offset: BAR_HEIGHT + 6, align: 'left' },
-    editText: () => {
-      if (single) void openText(single)
-    },
     clear: () => emit('clear'),
   }
-}
-
-/** Side by side, on the element's page, its text field focused. */
-async function openText(id: string): Promise<void> {
-  currentPage.value = pageIndexOf(id) ?? currentPage.value
-  showMarkdown.value = false
-  view.value = 'twin'
-  await nextTick()
-  twin.value?.revealRow(id, false)
-  await twin.value?.focusField()
 }
 
 /** Under the stage: where the selected block is, or how many blocks the line counts. */

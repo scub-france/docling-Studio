@@ -171,6 +171,14 @@ export type Theme = 'dark' | 'light'
 // E4/E5 — Doc workspace tree + chunks (#216–#222)
 // ---------------------------------------------------------------------------
 
+/** One node of a document's outline: an element and what is nested under it. */
+export interface DocTreeNode {
+  ref: string
+  type: string
+  label: string
+  children: DocTreeNode[]
+}
+
 /** Source element referenced by a chunk (Docling self_ref + label). */
 export interface ChunkDocItem {
   selfRef: string

@@ -1,9 +1,15 @@
 <template>
-  <svg class="thread" :class="{ 'thread--map': map }" aria-hidden="true">
+  <svg
+    class="thread"
+    :class="{ 'thread--map': map, 'thread--focus': focusPath !== '' }"
+    aria-hidden="true"
+  >
     <path v-if="thread.halo" class="thread-halo" :d="thread.halo" />
     <path v-if="thread.stubs" class="thread-stub" :d="thread.stubs" />
     <path v-if="thread.jumps" class="thread-jump" :d="thread.jumps" />
     <path v-if="thread.forward" class="thread-forward" :d="thread.forward" />
+    <path v-if="focusPath" class="thread-focus-halo" :d="focusPath" />
+    <path v-if="focusPath" class="thread-focus" :d="focusPath" />
     <path v-for="leader in leaders" :key="leader" class="thread-leader" :d="leader" />
     <path v-if="thread.backward" class="thread-back" :d="thread.backward" />
     <path v-if="thread.arrows" class="thread-arrow" :d="thread.arrows" />
@@ -48,6 +54,13 @@
  * blocks. A station is a button that selects its block; on an Overview
  * thumbnail it is a plain dot. The glint path is keyed on `glintKey`, so it
  * is drawn anew, and runs once, each time the scene asks for it.
+ *
+ * The station under the pointer (or the one selected, when nothing is
+ * hovered) is the focus: the step that reaches it and the step that leaves it
+ * are drawn solid over the rest, and the stations before and after it open
+ * with their numbers. On a crowded page, where most stations are dots, that
+ * is how the order is read: point at a block, see where reading comes from
+ * and where it goes.
  */
 import { computed } from 'vue'
 import { useI18n } from '../../../shared/i18n'
@@ -73,6 +86,41 @@ const leaders = computed(() =>
     : props.thread.stations.filter((station) => selected.value.has(station.id)).map(leaderPath),
 )
 
+/** Index of the station in focus on this page: the hovered one, else the single selected one. */
+const focusIndex = computed(() => {
+  if (props.map) return -1
+  const stations = props.thread.stations
+  const hovered = hoveredId.value
+  if (hovered) return stations.findIndex((station) => station.id === hovered)
+  if (selected.value.size !== 1) return -1
+  const [only] = selected.value
+  return stations.findIndex((station) => station.id === only)
+})
+/** The step into the focus and the step out of it. */
+const focusPath = computed(() => {
+  const index = focusIndex.value
+  if (index < 0) return ''
+  return (props.thread.steps[index - 1] ?? '') + (props.thread.steps[index] ?? '')
+})
+/** The stations read just before and just after the focus: they show their numbers. */
+const nearIds = computed(() => {
+  const index = focusIndex.value
+  const stations = props.thread.stations
+  const near = new Set<string>()
+  if (index < 0) return near
+  if (stations[index - 1]) near.add(stations[index - 1].id)
+  if (stations[index + 1]) near.add(stations[index + 1].id)
+  return near
+})
+
+function isOpen(station: Station): boolean {
+  return (
+    selected.value.has(station.id) ||
+    hoveredId.value === station.id ||
+    nearIds.value.has(station.id)
+  )
+}
+
 function stationClasses(station: Station): Record<string, boolean> {
   const on = selected.value.has(station.id)
   return {
@@ -80,14 +128,15 @@ function stationClasses(station: Station): Record<string, boolean> {
     'station--on': on,
     'station--back': station.back && !on,
     'station--hot': hoveredId.value === station.id && !on,
-    // A crowded station is a dot until it is hovered or selected.
-    'station--compact': station.compact && !on && hoveredId.value !== station.id,
+    'station--near': nearIds.value.has(station.id) && !on,
+    // A crowded station is a dot until it is in focus, or next to it.
+    'station--compact': station.compact && !isOpen(station),
   }
 }
 
 function stationStyle(station: Station): Record<string, string> {
-  // A crowded station opens to the full size when hovered or selected.
-  const open = station.compact && !props.map && !stationClasses(station)['station--compact']
+  // A crowded station opens to the full size when in focus, or next to it.
+  const open = station.compact && !props.map && isOpen(station)
   const diameter = open ? OPEN_DIAMETER : station.r * 2
   return {
     left: `${station.x}px`,
@@ -145,7 +194,28 @@ function slug(station: Station): string {
   stroke: var(--chunk-highlight);
   stroke-width: 1.5;
   stroke-dasharray: 0.1 5;
-  opacity: 0.75;
+  opacity: 0.55;
+  transition: opacity 160ms ease;
+}
+/* A block is in focus: the rest of the line steps back, and the step that
+ * reaches it and the one that leaves it are drawn solid over the page. */
+.thread-forward {
+  transition: opacity 160ms ease;
+}
+.thread--focus .thread-forward {
+  opacity: 0.4;
+}
+.thread--focus .thread-jump {
+  opacity: 0.3;
+}
+.thread-focus-halo {
+  stroke: #ffffff;
+  stroke-width: 7;
+  opacity: 0.9;
+}
+.thread-focus {
+  stroke: var(--chunk-highlight);
+  stroke-width: 2.5;
 }
 .thread-leader {
   stroke: var(--chunk-highlight);
@@ -219,9 +289,14 @@ function slug(station: Station): string {
   outline-offset: 2px;
 }
 /* A heading is a dark disc, a table a rounded square, running text a ring. */
+/* The white ring is lost on the page and shows on a dark canvas, where the
+ * spine of a page with a thin margin runs: the dark disc would vanish there. */
 .station--head {
   border-color: #18181b;
   background: #18181b;
+  box-shadow:
+    0 0 0 1.5px #ffffff,
+    0 1px 2px rgba(24, 24, 27, 0.18);
   color: #ffffff;
 }
 .station--table {
@@ -244,11 +319,21 @@ function slug(station: Station): string {
     0 1px 2px rgba(24, 24, 27, 0.18);
   color: var(--on-bright);
 }
+/* Read just before or just after the block in focus: open, with its number. */
+.station--near {
+  z-index: 3;
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 1px 3px rgba(24, 24, 27, 0.28);
+}
 /* Crowded: a dot with no number, lifted above its neighbours once it opens. */
 .station--compact {
   padding: 0;
   box-shadow: none;
   font-size: 0;
+}
+.station--compact.station--head {
+  box-shadow: 0 0 0 1.5px #ffffff;
 }
 .station--hot,
 .station--on {
@@ -269,7 +354,9 @@ function slug(station: Station): string {
   .thread-glint {
     animation: none;
   }
-  .station {
+  .station,
+  .thread-forward,
+  .thread-jump {
     transition: none;
   }
 }

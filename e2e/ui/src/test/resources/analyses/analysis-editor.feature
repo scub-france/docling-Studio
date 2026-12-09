@@ -41,7 +41,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * def replacement = 'Editor alpha critical marker.'
 
     # Select the paragraph in Side by side, then go back to the page: Edit text
-    # in its block bar opens Side by side on it, with its text field.
+    # in its block bar opens its text in a panel under the block.
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
@@ -53,7 +53,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * waitFor('[data-e2e=analysis-editor-block-bar]')
     * waitFor('[data-e2e=analysis-editor-edit-text]')
     * click('[data-e2e=analysis-editor-edit-text]')
-    * waitFor('[data-e2e=analysis-editor-text]')
+    * waitFor('[data-e2e=analysis-editor-text-panel]')
     * match value('[data-e2e=analysis-editor-text]') == 'Editor alpha paragraph marker.'
 
     # Edit and save.

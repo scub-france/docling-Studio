@@ -105,6 +105,8 @@
       <AnalysisEditor
         v-if="editing"
         v-model:history-open="historyOpen"
+        v-model:view="sceneView"
+        v-model:structure-open="structureOpen"
         :document-id="analysis.documentId"
         :analysis-id="analysis.id"
         :preview-pages="previewPages"
@@ -113,6 +115,8 @@
       <AnalysisViewer
         v-else
         v-model:ask-open="askOpen"
+        v-model:view="sceneView"
+        v-model:structure-open="structureOpen"
         :analysis="analysis"
         :focus-ref="focusRef"
         :page="page"
@@ -131,6 +135,7 @@ import { fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis'
 import { fetchDocumentPages } from '../features/document'
 import type { Analysis, AnalysisStatus, AnalysisSummary, Page } from '../shared/types'
 import { useI18n } from '../shared/i18n'
+import { STORAGE_KEYS } from '../shared/storage/keys'
 import { ROUTES } from '../shared/routing/names'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
 import {
@@ -139,6 +144,7 @@ import {
   AnalysisViewer,
   parseAnalysisPages,
   useAnalysisEditorStore,
+  type SceneView,
 } from '../features/analysis-editor'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useReasoningStore } from '../features/reasoning'
@@ -172,6 +178,24 @@ const askAvailable = computed(() => featureFlags.isEnabled('reasoning'))
 const historyOpen = ref(false)
 /** The read view's Ask drawer; the header's Ask button toggles it. */
 const askOpen = ref(false)
+/** The view of the scene: Edit and Inspect swap the scene, not the way it is looked at. */
+const sceneView = ref<SceneView>('page')
+/** The structure drawer, as it was left: open or closed, in both modes. */
+const structureOpen = ref(readStructureOpen())
+function readStructureOpen(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.structureOpen) === 'on'
+  } catch {
+    return false
+  }
+}
+watch(structureOpen, (open) => {
+  try {
+    localStorage.setItem(STORAGE_KEYS.structureOpen, open ? 'on' : 'off')
+  } catch {
+    // Storage can be unavailable (private mode): the drawer still works for this visit.
+  }
+})
 const previewPages = computed<Page[]>(() => parseAnalysisPages(analysis.value))
 const pageCount = computed(() => {
   const n = previewPages.value.length

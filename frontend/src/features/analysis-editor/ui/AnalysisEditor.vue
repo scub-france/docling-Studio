@@ -19,8 +19,21 @@
         @discard-draft="store.discardRecoveredPending()"
       />
       <div class="editor-canvas">
+        <Transition name="structure">
+          <StructureDrawer
+            v-if="structureOpen"
+            :nodes="structureNodes"
+            :selected-ids="selectedIds"
+            :loading="store.loading"
+            @pick="pickFromStructure"
+            @close="structureOpen = false"
+          />
+        </Transition>
         <AnalysisScene
           ref="scene"
+          v-model:view="view"
+          v-model:structure-open="structureOpen"
+          has-structure
           :document-id="documentId"
           :pages="pages"
           :elements="sceneElements"
@@ -40,7 +53,9 @@
               :popover="bar.popover"
               :rank="bar.rank"
               :moves="moves"
-              @edit-text="bar.editText()"
+              :auto-text-id="autoTextId"
+              @replace-text="replaceSelectedText"
+              @text-opened="autoTextId = null"
               @clear="clearSelection"
             />
           </template>
@@ -64,8 +79,8 @@
 /**
  * The analysis editor: the analysis scene wired to the editor store. The
  * scene shows the draft (its pages, its elements in reading order, the edit
- * marks); the edit bar rides on the selected block; the history opens as a
- * drawer beside the scene. The header actions (status, undo, save) live in
+ * marks); the edit bar rides on the selected block; the structure of the
+ * draft opens as a drawer on the left, the history as one on the right. The header actions (status, undo, save) live in
  * `AnalysisEditorToolbar`.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -78,11 +93,13 @@ import { collectChangedIds, collectPendingRemovals } from '../editorView'
 import { collectDescendants, findMoveTarget } from '../readingMoves'
 import AnalysisScene from '../scene/AnalysisScene.vue'
 import { indexBoxes, orderWithBoxes } from '../scene/sceneModel'
-import type { SceneElement, SceneVeil } from '../scene/types'
+import type { SceneElement, SceneVeil, SceneView } from '../scene/types'
 import { useAnalysisEditorStore } from '../store'
 import BlockBar from './BlockBar.vue'
 import EditorBanners from './EditorBanners.vue'
 import HistoryDrawer from './HistoryDrawer.vue'
+import StructureDrawer, { type StructureNode } from './StructureDrawer.vue'
+import type { EditorTreeNode } from '../types'
 
 const props = defineProps<{
   documentId: string
@@ -93,10 +110,15 @@ const props = defineProps<{
 }>()
 /** The history drawer, shared with the header toolbar's History button. */
 const historyOpen = defineModel<boolean>('historyOpen', { default: false })
+/** The scene's view and the structure drawer, kept by the page across read and edit. */
+const view = defineModel<SceneView>('view', { default: 'page' })
+const structureOpen = defineModel<boolean>('structureOpen', { default: false })
 
 const store = useAnalysisEditorStore()
 const { t } = useI18n()
 const scene = ref<InstanceType<typeof AnalysisScene> | null>(null)
+/** The element whose text panel opens once it is selected: Edit asked from the read view. */
+const autoTextId = ref<string | null>(null)
 
 const elementsById = computed(() => new Map(store.elements.map((element) => [element.id, element])))
 
@@ -183,6 +205,23 @@ const veils = computed<SceneVeil[]>(() => {
   )
 })
 
+/** The draft's outline, as the structure drawer shows it. */
+function toStructureNode(node: EditorTreeNode): StructureNode {
+  return {
+    id: node.elementId,
+    type: node.type,
+    label: node.label,
+    children: node.children.map(toStructureNode),
+  }
+}
+const structureNodes = computed(() => (store.effective?.tree ?? []).map(toStructureNode))
+/** A row of the outline: its element is selected and brought into view. */
+function pickFromStructure(id: string): void {
+  if (!elementsById.value.has(id)) return
+  pick(id, false)
+  void nextTick(() => scene.value?.reveal(id))
+}
+
 function labelOf(id: string): string | null {
   return elementsById.value.get(id)?.text ?? null
 }
@@ -212,6 +251,10 @@ function editText(id: string, text: string): void {
   const element = elementsById.value.get(id)
   if (element?.editable && text !== (element.text ?? '')) store.queueReplaceText(id, text)
 }
+/** Text typed in the bar's text panel, for the one selected element. */
+function replaceSelectedText(text: string): void {
+  if (store.selectedElementId && !multiIds.value.length) editText(store.selectedElementId, text)
+}
 async function copyConflictDetails(): Promise<void> {
   try {
     await navigator.clipboard.writeText(store.conflictDetails)
@@ -224,6 +267,7 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
     if (selectedIds.value.length) clearSelection()
     else if (historyOpen.value) historyOpen.value = false
+    else if (structureOpen.value) structureOpen.value = false
     else return
     event.preventDefault()
     return
@@ -273,6 +317,7 @@ watch(
       : undefined
     if (!id) return
     store.selectedElementId = id
+    autoTextId.value = id
     await nextTick()
     await scene.value?.reveal(id)
   },
@@ -309,9 +354,20 @@ watch(
 .drawer-leave-to {
   margin-right: -340px;
 }
+/* The structure does the same from the left. */
+.structure-enter-active,
+.structure-leave-active {
+  transition: margin 240ms var(--ease-out);
+}
+.structure-enter-from,
+.structure-leave-to {
+  margin-left: -300px;
+}
 @media (prefers-reduced-motion: reduce) {
   .drawer-enter-active,
-  .drawer-leave-active {
+  .drawer-leave-active,
+  .structure-enter-active,
+  .structure-leave-active {
     transition: none;
   }
 }

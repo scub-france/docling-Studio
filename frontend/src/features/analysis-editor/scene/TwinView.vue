@@ -1,5 +1,5 @@
 <template>
-  <div ref="scroller" class="twin">
+  <div class="twin">
     <div class="twin-inner" :style="{ width: `${box.width + TWIN_GUTTER + textWidth}px` }">
       <div class="twin-head">
         <h2 class="ui-section-title" :style="{ width: `${box.width + TWIN_GUTTER}px` }">
@@ -25,16 +25,19 @@
           </button>
         </div>
       </div>
-      <div class="twin-body">
-        <ScenePage :page="page" :box="box" :live="true" mode="page" :anchor-ref="anchorRef">
-          <template #default="slot"><slot name="bar" v-bind="slot" /></template>
-        </ScenePage>
-        <svg
-          class="twin-gutter"
-          aria-hidden="true"
-          :width="TWIN_GUTTER"
-          :height="Math.max(box.height, columnHeight)"
+      <div ref="body" class="twin-body">
+        <div
+          ref="pageScroller"
+          class="twin-page"
+          :style="{ width: `${box.width}px` }"
+          data-e2e="analysis-twin-page-scroller"
+          @scroll.passive="onScroll"
         >
+          <ScenePage :page="page" :box="box" :live="true" mode="page" :anchor-ref="anchorRef">
+            <template #default="slot"><slot name="bar" v-bind="slot" /></template>
+          </ScenePage>
+        </div>
+        <svg class="twin-gutter" aria-hidden="true" :width="TWIN_GUTTER" :height="bodyHeight">
           <template v-if="!showMarkdown">
             <path v-if="ribbons.plain" class="ribbon" :d="ribbons.plain" />
             <path v-if="ribbons.crossed" class="ribbon ribbon--crossed" :d="ribbons.crossed" />
@@ -42,7 +45,13 @@
             <path v-if="ribbons.edges" class="ribbon ribbon--selected" :d="ribbons.edges" />
           </template>
         </svg>
-        <div class="twin-text" :style="{ width: `${textWidth}px` }">
+        <div
+          ref="textScroller"
+          class="twin-text"
+          :style="{ width: `${textWidth}px` }"
+          data-e2e="analysis-twin-text-scroller"
+          @scroll.passive="onScroll"
+        >
           <template v-if="showMarkdown">
             <pre
               v-if="markdown !== null"
@@ -86,9 +95,7 @@
                 class="twin-row-inner twin-row-button"
                 :aria-pressed="selected.has(row.id)"
                 :disabled="!interactive"
-                @click="
-                  (event) => pick(row.id, event.shiftKey || event.metaKey || event.ctrlKey, 'page')
-                "
+                @click="(event) => pickRow(row.id, event)"
                 @mouseenter="hover(row.id)"
                 @mouseleave="hover(null)"
                 @focus="hover(row.id)"
@@ -138,16 +145,19 @@
 <script setup lang="ts">
 /**
  * Side by side: one page on the left, and on the right what Docling read on
- * it, one row per element in reading order. Ribbons join each block to its
- * row; they need the rows' real heights, so the rows are measured once laid
- * out, and again whenever the column changes size. In edit mode the selected
+ * it, one row per element in reading order. The page and the rows scroll each
+ * on their own, so a long list of rows never carries the page out of sight;
+ * picking a block or a row brings its other half into view. Ribbons join each
+ * block to its row across the gutter, for the rows in view and for the
+ * selection; they need the rows' real heights, so the rows are measured once
+ * laid out, and again whenever the column changes size. In edit mode the selected
  * row of an editable element becomes its text field. In read mode a table row
  * shows the start of its Markdown and offers to open the whole table.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Page } from '../../../shared/types'
 import { useI18n } from '../../../shared/i18n'
-import { isHeadingType, toPixelRect } from '../editorView'
+import { computeRevealScroll, isHeadingType, toPixelRect } from '../editorView'
 import { useElementLabels } from './elementLabels'
 import ScenePage from './ScenePage.vue'
 import TwinField from './TwinField.vue'
@@ -155,6 +165,9 @@ import { revealIn } from './revealIn'
 import { useSceneContext } from './sceneContext'
 import { rowTag, textSlug } from './sceneModel'
 import { buildRibbons, TWIN_GUTTER, type RibbonLink } from './twinGeometry'
+
+/** Room above the page and above the rows in their scrollers, so shadows are not cut. */
+const PAD_TOP = 8
 
 const props = defineProps<{
   page: Page
@@ -185,9 +198,10 @@ const {
   viewTable,
 } = useSceneContext()
 
-const scroller = ref<HTMLElement | null>(null)
+const body = ref<HTMLElement | null>(null)
+const pageScroller = ref<HTMLElement | null>(null)
+const textScroller = ref<HTMLElement | null>(null)
 const column = ref<HTMLElement | null>(null)
-const field = ref<InstanceType<typeof TwinField>[] | InstanceType<typeof TwinField> | null>(null)
 
 const rows = computed(() =>
   props.rowIds.flatMap((id) => {
@@ -218,8 +232,17 @@ const fieldId = computed(() => {
 
 // Where each row sits in the column, from the DOM.
 const rowSpans = ref(new Map<string, { top: number; bottom: number }>())
-const columnHeight = ref(0)
+/** Height of the view, and how far each side is scrolled: the ribbons join what shows. */
+const bodyHeight = ref(0)
+const pageScroll = ref(0)
+const textScroll = ref(0)
+function onScroll(): void {
+  pageScroll.value = pageScroller.value?.scrollTop ?? 0
+  textScroll.value = textScroller.value?.scrollTop ?? 0
+}
 function measure(): void {
+  bodyHeight.value = body.value?.clientHeight ?? 0
+  onScroll()
   const el = column.value
   if (!el) return
   const spans = new Map<string, { top: number; bottom: number }>()
@@ -230,35 +253,43 @@ function measure(): void {
     })
   })
   rowSpans.value = spans
-  columnHeight.value = el.offsetHeight
+}
+
+function blockRect(id: string): { y: number; h: number; x: number } | null {
+  const ref = elementById.value.get(id)?.selfRef
+  const box = ref
+    ? boxesByRef.value
+        .get(ref)
+        ?.find((candidate) => candidate.pageNumber === props.page.page_number)
+    : undefined
+  return box ? toPixelRect(box.bbox, props.box.scale) : null
 }
 
 const ribbons = computed(() => {
   const links: RibbonLink[] = []
   for (const row of rows.value) {
     const span = rowSpans.value.get(row.id)
-    const box = boxesByRef.value
-      .get(row.element.selfRef)
-      ?.find((candidate) => candidate.pageNumber === props.page.page_number)
-    const rect = box ? toPixelRect(box.bbox, props.box.scale) : null
+    const rect = blockRect(row.id)
     if (!span || !rect) continue
     links.push({
       id: row.id,
-      blockTop: rect.y,
-      blockBottom: rect.y + rect.h,
-      rowTop: span.top,
-      rowBottom: span.bottom,
+      blockLeft: rect.x,
+      blockTop: rect.y + PAD_TOP - pageScroll.value,
+      blockBottom: rect.y + rect.h + PAD_TOP - pageScroll.value,
+      rowTop: span.top + PAD_TOP - textScroll.value,
+      rowBottom: span.bottom + PAD_TOP - textScroll.value,
     })
   }
-  return buildRibbons(links, selected.value)
+  return buildRibbons(links, selected.value, bodyHeight.value)
 })
 
 let observer: ResizeObserver | null = null
 function observe(): void {
   observer?.disconnect()
-  if (column.value && typeof ResizeObserver !== 'undefined') {
+  if (typeof ResizeObserver !== 'undefined') {
     observer = new ResizeObserver(measure)
-    observer.observe(column.value)
+    if (column.value) observer.observe(column.value)
+    if (body.value) observer.observe(body.value)
   }
   measure()
 }
@@ -272,23 +303,76 @@ watch(
   () => void nextTick(measure),
 )
 
-function fieldInstance(): InstanceType<typeof TwinField> | null {
-  return Array.isArray(field.value) ? (field.value[0] ?? null) : field.value
+const field = ref<InstanceType<typeof TwinField>[] | InstanceType<typeof TwinField> | null>(null)
+/**
+ * A row was clicked. When that turns it into its text field (edit mode, an
+ * editable element), the cursor goes in: the click meant "this text".
+ */
+async function pickRow(id: string, event: MouseEvent): Promise<void> {
+  const additive = event.shiftKey || event.metaKey || event.ctrlKey
+  pick(id, additive, 'page')
+  if (additive) return
+  await nextTick()
+  if (fieldId.value !== id) return
+  const instance = Array.isArray(field.value) ? field.value[0] : field.value
+  instance?.focus()
 }
 
-defineExpose({
-  /** Put the cursor in the text field of the selected row, once it is drawn. */
-  async focusField(): Promise<void> {
-    showMarkdown.value = false
+/** Bring the row of an element into view in the text column. */
+function revealRow(id: string, smooth: boolean): void {
+  const scroller = textScroller.value
+  const row = [...(scroller?.querySelectorAll<HTMLElement>('[data-row-id]') ?? [])].find(
+    (candidate) => candidate.dataset.rowId === id,
+  )
+  if (scroller && row) revealIn(scroller, row, smooth)
+}
+/** Bring the block of an element into view on the page. */
+function revealBlock(id: string, smooth: boolean): void {
+  const scroller = pageScroller.value
+  const rect = blockRect(id)
+  if (!scroller || !rect) return
+  const top = rect.y + PAD_TOP
+  const target = computeRevealScroll(
+    { top, bottom: top + rect.h },
+    scroller.scrollTop,
+    scroller.clientHeight,
+  )
+  if (target === null) return
+  if (typeof scroller.scrollTo === 'function') {
+    scroller.scrollTo({ top: target, behavior: smooth ? 'smooth' : 'auto' })
+  } else {
+    scroller.scrollTop = target
+  }
+}
+
+// One element picked, on either side: its other half comes into view.
+watch(
+  () => [...selected.value].join('|'),
+  async () => {
+    if (selected.value.size !== 1) return
+    const [id] = selected.value
+    if (!props.rowIds.includes(id)) return
     await nextTick()
-    fieldInstance()?.focus()
+    const smooth = !(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false)
+    revealRow(id, smooth)
+    revealBlock(id, smooth)
   },
-  /** Bring a row into view. */
+)
+// A new page starts at its top, on both sides.
+watch(
+  () => props.page.page_number,
+  () => {
+    if (pageScroller.value) pageScroller.value.scrollTop = 0
+    if (textScroller.value) textScroller.value.scrollTop = 0
+    onScroll()
+  },
+)
+
+defineExpose({
+  /** Bring an element into view: its row and its block. */
   revealRow(id: string, smooth: boolean): void {
-    const row = [...(scroller.value?.querySelectorAll<HTMLElement>('[data-row-id]') ?? [])].find(
-      (candidate) => candidate.dataset.rowId === id,
-    )
-    if (scroller.value && row) revealIn(scroller.value, row, smooth)
+    revealRow(id, smooth)
+    revealBlock(id, smooth)
   },
 })
 </script>
@@ -297,9 +381,12 @@ defineExpose({
 .twin {
   position: absolute;
   inset: 0;
+  display: flex;
   box-sizing: border-box;
-  padding: 40px 24px 130px;
-  overflow: auto;
+  flex-direction: column;
+  padding: 32px 24px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
   animation: view-in 240ms var(--ease-out);
 }
 @keyframes view-in {
@@ -309,11 +396,16 @@ defineExpose({
   }
 }
 .twin-inner {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
   margin: 0 auto;
 }
 .twin-head {
   display: flex;
   height: 44px;
+  flex: none;
   align-items: center;
 }
 .twin-head h2 {
@@ -358,13 +450,34 @@ defineExpose({
   box-shadow: var(--shadow-sm);
   color: var(--text);
 }
+/* The page and the rows each scroll on their own; the gutter stays put and
+ * its ribbons follow both. */
 .twin-body {
   display: flex;
-  align-items: flex-start;
+  min-height: 0;
+  flex: 1;
+}
+/* The scroller is wider than the page on the left and reaches under the
+ * gutter on the right, so the page's shadow, the reading line beside it and
+ * the selection ring are not cut. Its scrollbar is hidden: it would stand
+ * between the page and the ribbons. */
+.twin-page {
+  z-index: 1;
+  flex: none;
+  box-sizing: content-box;
+  margin: 0 -14px 0 -24px;
+  padding: 8px 14px 130px 24px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.twin-page::-webkit-scrollbar {
+  display: none;
 }
 .twin-gutter {
   flex: none;
-  overflow: visible;
+  overflow: hidden;
   fill: none;
 }
 .ribbon {
@@ -386,7 +499,13 @@ defineExpose({
 }
 .twin-text {
   flex: none;
+  box-sizing: border-box;
   min-width: 0;
+  padding: 8px 6px 130px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 .twin-rows {
   position: relative;

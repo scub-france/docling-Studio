@@ -17,6 +17,20 @@
       <span class="ui-glass__sep" aria-hidden="true" />
       <span class="bar-facts" data-e2e="analysis-info-facts">{{ facts }}</span>
     </template>
+    <template v-if="canViewTable">
+      <span class="ui-glass__sep" aria-hidden="true" />
+      <button
+        type="button"
+        class="ui-glass__btn"
+        data-e2e="analysis-info-view-table"
+        @click="emit('view-table')"
+      >
+        <svg v-bind="icon" aria-hidden="true">
+          <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+        </svg>
+        <span>{{ t('analysisEditor.viewTable') }}</span>
+      </button>
+    </template>
     <template v-if="canEdit">
       <span class="ui-glass__sep" aria-hidden="true" />
       <button
@@ -49,8 +63,9 @@
 /**
  * The info bar of the selected block in the read view, dark glass over the
  * page: what the block is, where it sits in the reading order, its page and
- * its size in points, then Edit (opens the editor on this block) and Close.
- * Facts only: the read view changes nothing.
+ * its size in points, then what can be done with it: View table for a table,
+ * Edit (opens the editor on this block, its text ready to type) for a block
+ * the editor can change, and Close. The read view itself changes nothing.
  */
 import { computed } from 'vue'
 import { useI18n } from '../../../shared/i18n'
@@ -63,11 +78,13 @@ const props = defineProps<{
   rank: SceneBarProps['rank']
   pageNumber: SceneBarProps['pageNumber']
   size: SceneBarProps['size']
-  /** The editor is available for this analysis. */
+  /** The editor is available and can change this block. */
   canEdit: boolean
+  /** The block is a table with content: it can open at full size. */
+  canViewTable: boolean
 }>()
 
-const emit = defineEmits<{ edit: []; clear: [] }>()
+const emit = defineEmits<{ edit: []; 'view-table': []; clear: [] }>()
 
 const { t } = useI18n()
 const { typeLabel } = useElementLabels()

@@ -1,6 +1,17 @@
 <template>
   <section class="analysis-viewer" data-e2e="parse-tab">
     <div class="viewer-body">
+      <Transition name="structure">
+        <StructureDrawer
+          v-if="structureOpen && !state"
+          :nodes="structure.nodes"
+          :selected-ids="selectedIds"
+          :loading="structure.loading"
+          :failed="structure.failed"
+          @pick="pickFromStructure"
+          @close="structureOpen = false"
+        />
+      </Transition>
       <div class="viewer-main">
         <div
           v-if="state"
@@ -14,6 +25,9 @@
         <AnalysisScene
           v-else
           ref="scene"
+          v-model:view="view"
+          v-model:structure-open="structureOpen"
+          has-structure
           :document-id="analysis.documentId"
           :pages="pages"
           :elements="elements"
@@ -33,8 +47,10 @@
               :rank="bar.rank"
               :page-number="bar.pageNumber"
               :size="bar.size"
-              :can-edit="canEdit"
+              :can-edit="canEdit && isEditableRef(selectedElement.selfRef)"
+              :can-view-table="selectedElement.type === 'table' && Boolean(selectedElement.text)"
               @edit="editSelected"
+              @view-table="tableId = selectedElement.id"
               @clear="selectedId = null"
             />
           </template>
@@ -75,21 +91,25 @@
  * wired to the analysis itself (its pages and their items), with no editor
  * loaded. A selected block carries the info bar; Edit hands its ref to the
  * page, which opens the editor on it. Deep links (`?ref=&page=`) select and
- * reveal an element in Page view. With the reasoning flag on, the Ask drawer
+ * reveal an element in Page view. The structure drawer opens on the left, from
+ * the dock: the document's outline, loaded the first time it opens; a row
+ * selects its element and brings it into view. With the reasoning flag on, the Ask drawer
  * opens beside the scene and the trace of the selected turn shows under it:
  * a selected step points out the elements it read.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { Analysis } from '../../../shared/types'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import type { Analysis, DocTreeNode } from '../../../shared/types'
 import { useI18n } from '../../../shared/i18n'
 import { parseAnalysisPages } from '../../../shared/analysisPages'
-import { TableModal, useDocumentStore } from '../../document'
+import { TableModal, fetchDocumentTree, useDocumentStore } from '../../document'
 import { useFeatureFlagStore } from '../../feature-flags'
 import { TraceTimeline, useReasoningStore } from '../../reasoning'
 import { buildReadElements } from '../readElements'
 import AnalysisScene from '../scene/AnalysisScene.vue'
+import type { SceneView } from '../scene/types'
 import AskDrawer from './AskDrawer.vue'
 import InfoBar from './InfoBar.vue'
+import StructureDrawer, { type StructureNode } from './StructureDrawer.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -106,6 +126,9 @@ const props = withDefaults(
 )
 /** The Ask drawer, shared with the header's Ask button. */
 const askOpen = defineModel<boolean>('askOpen', { default: false })
+/** The scene's view and the structure drawer, kept by the page across read and edit. */
+const view = defineModel<SceneView>('view', { default: 'page' })
+const structureOpen = defineModel<boolean>('structureOpen', { default: false })
 const emit = defineEmits<{ edit: [ref: string] }>()
 
 const { t } = useI18n()
@@ -183,12 +206,68 @@ watch(
   { immediate: true },
 )
 
+// ------------------------------------------------------------ structure
+
+/** The outline of the document, fetched the first time the drawer opens on this analysis. */
+const structure = reactive<{
+  nodes: StructureNode[]
+  loading: boolean
+  failed: boolean
+  loadedFor: string | null
+}>({ nodes: [], loading: false, failed: false, loadedFor: null })
+
+function toStructureNode(node: DocTreeNode): StructureNode {
+  return {
+    id: node.ref,
+    type: node.type,
+    label: node.label,
+    children: node.children.map(toStructureNode),
+  }
+}
+async function loadStructure(): Promise<void> {
+  const { id, documentId } = props.analysis
+  if (structure.loadedFor === id || structure.loading) return
+  structure.loading = true
+  structure.failed = false
+  try {
+    const tree = await fetchDocumentTree(documentId, id)
+    if (props.analysis.id !== id) return
+    structure.nodes = tree.map(toStructureNode)
+    structure.loadedFor = id
+  } catch {
+    structure.failed = true
+  } finally {
+    structure.loading = false
+  }
+}
+watch(
+  () => [structureOpen.value, props.analysis.id, props.loading, Boolean(state.value)] as const,
+  ([open, , loading, blocked]) => {
+    if (open && !loading && !blocked) void loadStructure()
+  },
+  { immediate: true },
+)
+/** A row of the outline: its element is selected and brought into view. */
+function pickFromStructure(id: string): void {
+  if (!elementById.value.has(id)) return
+  pick(id)
+  void scene.value?.reveal(id)
+}
+
 // ------------------------------------------------------------ selection
 
 /** A block, a station or a row: select it, and find the trace step that read it. */
 function pick(id: string): void {
   selectedId.value = id
   reasoning.selectStepByCitation(id)
+}
+/**
+ * The editor changes text items only (headings, paragraphs, list items):
+ * Docling keeps them under `#/texts/`. Tables, pictures and groups are not
+ * editable yet, so Edit is not offered on them.
+ */
+function isEditableRef(selfRef: string): boolean {
+  return selfRef.startsWith('#/texts/')
 }
 function editSelected(): void {
   if (selectedElement.value) emit('edit', selectedElement.value.selfRef)
@@ -290,6 +369,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 .drawer-leave-to {
   margin-right: -400px;
 }
+/* The structure does the same from the left. */
+.structure-enter-active,
+.structure-leave-active {
+  transition: margin 240ms var(--ease-out);
+}
+.structure-enter-from,
+.structure-leave-to {
+  margin-left: -300px;
+}
 /* The trace rises from under the stage. */
 .trace-enter-active,
 .trace-leave-active {
@@ -305,6 +393,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 @media (prefers-reduced-motion: reduce) {
   .drawer-enter-active,
   .drawer-leave-active,
+  .structure-enter-active,
+  .structure-leave-active,
   .trace-enter-active,
   .trace-leave-active {
     transition: none;

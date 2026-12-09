@@ -27,6 +27,8 @@ export interface SceneContext {
   /** The element under the pointer: its block, its station and its row light together. */
   hoveredId: Ref<string | null>
   readingLine: Ref<boolean>
+  /** Every block is outlined, tinted by its type, not only the picked ones. */
+  showBlocks: Ref<boolean>
   /** Off while the scene loads: the pages show, their blocks do not react. */
   interactive: ComputedRef<boolean>
   readonly: ComputedRef<boolean>

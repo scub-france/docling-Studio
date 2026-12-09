@@ -47,7 +47,5 @@ export interface SceneBarProps {
   size: { width: number; height: number } | null
   /** Where the bar's popover opens, from the top of the bar. */
   popover: { offset: number; align: 'left' | 'right' }
-  /** Open Side by side on the single selected element, its text field focused. */
-  editText: () => void
   clear: () => void
 }

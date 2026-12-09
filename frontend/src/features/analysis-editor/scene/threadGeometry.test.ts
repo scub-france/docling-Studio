@@ -14,8 +14,57 @@ describe('buildThread', () => {
     ])
   })
 
-  it('keeps a station on the page when its block touches the left edge', () => {
-    expect(buildThread([{ ...block('a', 0), left: 2 }]).stations[0].x).toBe(14)
+  it('moves the spine just outside the page when the margin cannot hold a station', () => {
+    // 20 px of margin: a station there would sit on the text or on the edge.
+    const thread = buildThread([
+      { ...block('a', 0), left: 20 },
+      { ...block('b', 100), left: 20 },
+    ])
+    expect(thread.stations.map((station) => station.x)).toEqual([-14, -14])
+    // Off the page there is no text to stand out from: no white halo.
+    expect(thread.forward).not.toBe('')
+    expect(thread.halo).toBe('')
+  })
+
+  it('gives each step its own path, in reading order', () => {
+    const thread = buildThread([block('a', 100), block('b', 200), block('c', 300)])
+    expect(thread.steps).toHaveLength(2)
+    expect(thread.steps.join('')).toBe(thread.forward)
+  })
+
+  it('puts a dot in the gap when the room beside a block is too thin for a station', () => {
+    // A label 60..110 and its value starting at 118: 8 px between them.
+    const { stations } = buildThread([
+      { ...block('label', 100), width: 50 },
+      { ...block('value', 100), left: 118, width: 200 },
+    ])
+    expect(stations[1]).toMatchObject({ compact: true, r: 4.5, x: 113 })
+  })
+
+  it('turns a page dense once many stations had to shrink: dots, but the headings and the ends', () => {
+    // Ten one-line blocks 12 px apart (all crowded), a heading and a last paragraph well apart.
+    const lines = Array.from({ length: 10 }, (_, index) => block(`l${index}`, 100 + index * 12, 10))
+    const thread = buildThread([
+      block('first', 20),
+      ...lines,
+      block('head', 300, 30, 'head'),
+      block('plain', 400),
+      block('last', 500),
+    ])
+    expect(thread.dense).toBe(true)
+    const full = thread.stations.filter((station) => !station.compact).map((station) => station.id)
+    expect(full).toEqual(['first', 'head', 'last'])
+  })
+
+  it('leaves a page alone when only a few stations are crowded', () => {
+    const thread = buildThread([
+      block('a', 20),
+      block('b', 100, 10),
+      block('c', 112, 10),
+      ...Array.from({ length: 8 }, (_, index) => block(`p${index}`, 200 + index * 60)),
+    ])
+    expect(thread.dense).toBe(false)
+    expect(thread.stations.filter((station) => station.compact)).toHaveLength(2)
   })
 
   it('puts a block with nothing on its left on the margin spine, wherever it starts', () => {

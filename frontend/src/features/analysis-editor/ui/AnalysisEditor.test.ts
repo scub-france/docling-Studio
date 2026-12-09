@@ -246,24 +246,134 @@ describe('AnalysisEditor', () => {
     wrapper.unmount()
   })
 
-  it('edits the text of a block through Side by side', async () => {
+  it('edits the text of a block in a panel under it, without leaving the view', async () => {
     const { wrapper, store } = await mountEditor()
 
     await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
     await wrapper.get(hook('analysis-editor-edit-text')).trigger('click')
     await flushPromises()
 
-    expect(currentView(wrapper)).toBe('twin')
-    const field = wrapper.get(hook('analysis-editor-text'))
+    expect(currentView(wrapper)).toBe('page')
+    const field = wrapper.get(
+      `${hook('analysis-editor-text-panel')} ${hook('analysis-editor-text')}`,
+    )
     expect((field.element as HTMLTextAreaElement).value).toBe('Accessible paragraph')
     expect(document.activeElement).toBe(field.element)
-    // Side by side has the field already: the bar no longer offers Edit text.
-    expect(wrapper.find(hook('analysis-editor-edit-text')).exists()).toBe(false)
 
     await field.setValue('Edited')
     expect(store.pendingCommands).toEqual([
       { type: 'replaceText', elementId: FIRST.id, text: 'Edited' },
     ])
+
+    await wrapper.get(hook('analysis-editor-text-done')).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
+    // The block stays selected: only the panel closed.
+    expect(store.selectedElementId).toBe(FIRST.id)
+    wrapper.unmount()
+  })
+
+  it('types in the row itself in Side by side, where the bar offers no Edit text', async () => {
+    const { wrapper, store } = await mountEditor()
+    await showView(wrapper, 'twin')
+
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(hook('analysis-editor-edit-text')).exists()).toBe(false)
+    const field = wrapper.get(hook('analysis-editor-text'))
+    await field.setValue('Edited')
+    expect(store.pendingCommands).toEqual([
+      { type: 'replaceText', elementId: FIRST.id, text: 'Edited' },
+    ])
+    wrapper.unmount()
+  })
+
+  it('says so when a block cannot be edited, instead of an empty bar', async () => {
+    const TABLE = {
+      ...FIRST,
+      id: 'analysis-1:#/tables/0',
+      selfRef: '#/tables/0',
+      type: 'document_index',
+      text: '| a | b |',
+      provenance: [{ page: 1, bbox: [10, 84, 90, 96] }],
+      editable: false,
+      supportedOperations: [],
+      nonEditableReason: 'Document index elements are not editable yet.',
+    }
+    const elements = [...ELEMENTS, TABLE]
+    const pages = [
+      {
+        ...PAGES[0],
+        elements: [
+          ...PAGES[0].elements,
+          {
+            type: 'table',
+            bbox: [10, 84, 90, 96],
+            content: TABLE.text,
+            level: 0,
+            self_ref: TABLE.selfRef,
+          },
+        ],
+      },
+    ]
+    const { wrapper } = await mountEditor({
+      ...editorResponse,
+      model: { baseAnalysisId: 'analysis-1', elements },
+      readingOrder: elements.map((element) => element.id),
+      result: { contentMarkdown: '', pagesJson: JSON.stringify(pages) },
+    })
+
+    await wrapper.get(block(TABLE.selfRef)).trigger('click')
+    const bar = wrapper.get(hook('analysis-editor-block-bar'))
+    // Its type has a name, not the raw Docling label.
+    expect(bar.text()).toContain('Sommaire')
+    expect(bar.get(hook('analysis-editor-not-editable')).text()).toBe('Non modifiable')
+    expect(bar.find(hook('analysis-editor-edit-text')).exists()).toBe(false)
+    expect(bar.find(hook('analysis-editor-delete')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('outlines every block when asked, and remembers it', async () => {
+    const { wrapper } = await mountEditor()
+    expect(wrapper.findAll('.block--shown')).toHaveLength(0)
+
+    await wrapper.get(hook('analysis-show-blocks-toggle')).trigger('click')
+    expect(wrapper.findAll('.block--shown')).toHaveLength(ELEMENTS.length)
+    expect(localStorage.getItem('docling-show-blocks')).toBe('on')
+
+    await wrapper.get(hook('analysis-show-blocks-toggle')).trigger('click')
+    expect(wrapper.findAll('.block--shown')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('opens the structure of the draft from the dock; a row selects its element', async () => {
+    const tree = [
+      {
+        elementId: HEADING.id,
+        type: 'section_header',
+        label: 'Introduction',
+        children: [
+          { elementId: FIRST.id, type: 'text', label: 'Accessible paragraph', children: [] },
+        ],
+      },
+    ]
+    const { wrapper, store } = await mountEditor({ ...editorResponse, tree })
+    expect(wrapper.find(hook('analysis-structure')).exists()).toBe(false)
+
+    await wrapper.get(hook('analysis-structure-toggle')).trigger('click')
+    const drawer = wrapper.get(hook('analysis-structure'))
+    expect(drawer.findAll(hook('analysis-structure-row')).map((row) => row.text())).toEqual([
+      'HIntroduction',
+    ])
+
+    await drawer.get(hook('analysis-structure-filter-all')).trigger('click')
+    await drawer.findAll(hook('analysis-structure-row'))[1].trigger('click')
+    await flushPromises()
+    expect(store.selectedElementId).toBe(FIRST.id)
+    expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(true)
+
+    await drawer.get(hook('analysis-structure-close')).trigger('click')
+    expect(wrapper.find(hook('analysis-structure')).exists()).toBe(false)
     wrapper.unmount()
   })
 

@@ -1,5 +1,6 @@
-import type { Document, Page } from '../../shared/types'
+import type { DocTreeNode, Document, Page } from '../../shared/types'
 import { apiFetch } from '@/shared/api/http'
+import { analysisIdQuery } from '@/shared/api/query'
 
 export function fetchDocuments(): Promise<Document[]> {
   return apiFetch<Document[]>('/api/documents')
@@ -82,4 +83,10 @@ export async function downloadExport(
     blob: await response.blob(),
     contentDisposition: response.headers.get('content-disposition'),
   }
+}
+
+/** The document's outline: its elements nested under their headings, in reading order. */
+export function fetchDocumentTree(id: string, analysisId?: string): Promise<DocTreeNode[]> {
+  const query = analysisIdQuery(analysisId)
+  return apiFetch<DocTreeNode[]>(`/api/documents/${id}/tree${query}`)
 }
