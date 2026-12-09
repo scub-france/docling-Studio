@@ -58,13 +58,20 @@
         <li
           v-for="analysis in filteredAnalyses"
           :key="analysis.id"
-          class="ui-row analysis-row"
+          class="ui-row ui-row--link analysis-row"
           data-e2e="analysis-row"
           :data-document-id="analysis.documentId"
         >
-          <span class="cell-name" :title="analysis.documentFilename || analysis.documentId">
+          <!-- The name is the link, stretched over the whole row: a click
+               anywhere on it opens the analysis, as in the documents list. -->
+          <RouterLink
+            :to="{ name: ROUTES.ANALYSIS_DETAIL, params: { id: analysis.id } }"
+            class="cell-name row-link"
+            data-e2e="analysis-open"
+            :title="analysis.documentFilename || analysis.documentId"
+          >
             {{ analysis.documentFilename || analysis.documentId }}
-          </span>
+          </RouterLink>
           <span class="cell-status">
             <span
               class="ui-chip ui-chip--label"
@@ -95,17 +102,6 @@
           </time>
           <span class="ui-mono cell-id" :title="analysis.id">{{ analysis.id }}</span>
           <span class="cell-actions">
-            <RouterLink
-              :to="{ name: ROUTES.ANALYSIS_DETAIL, params: { id: analysis.id } }"
-              class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
-              :title="t('analyses.open')"
-              :aria-label="t('analyses.open')"
-            >
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
-                <circle cx="12" cy="12" r="2.5" />
-              </svg>
-            </RouterLink>
             <button
               class="ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
               type="button"
@@ -258,11 +254,31 @@ onBeforeUnmount(() => store.stopFollowing())
   overflow: hidden;
 }
 .analysis-row {
+  position: relative;
   min-height: 54px;
   gap: 16px;
 }
-.analysis-row:hover {
-  background: var(--bg-elevated);
+/* The link covers the row; what can be clicked on its own sits above it. */
+.row-link {
+  text-decoration: none;
+}
+.row-link::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+.row-link:focus-visible {
+  outline: none;
+}
+.row-link:focus-visible::after {
+  border-radius: var(--radius-sm);
+  box-shadow: inset var(--focus-ring);
+}
+/* A failed analysis keeps its error message on hover of its status. */
+.cell-actions,
+.cell-status .ui-chip[title] {
+  position: relative;
+  z-index: 1;
 }
 .cell-name {
   flex: 1 1 auto;
