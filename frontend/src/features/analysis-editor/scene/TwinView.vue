@@ -73,11 +73,35 @@
                 'twin-row--selected': selected.has(row.id),
                 'twin-row--hot': hoveredId === row.id && !selected.has(row.id),
                 'twin-row--highlight': highlighted.has(row.id),
+                'twin-row--dragging': draggingId === row.id,
+                'twin-row--drop-before': dropAt?.id === row.id && dropAt.placement === 'before',
+                'twin-row--drop-after': dropAt?.id === row.id && dropAt.placement === 'after',
               }"
               :style="{ marginLeft: `${Math.min(row.element.depth, 6) * 14}px` }"
               :data-row-id="row.id"
               :data-e2e="`analysis-editor-twin-row-${row.slug}`"
+              @dragover="(event) => onDragOver(row.id, event)"
+              @drop="onDrop"
             >
+              <span
+                v-if="row.movable"
+                class="twin-grip"
+                draggable="true"
+                aria-hidden="true"
+                :title="t('analysisEditor.dragToMove')"
+                data-e2e="analysis-editor-twin-grip"
+                @dragstart="(event) => onDragStart(row.id, event)"
+                @dragend="onDragEnd"
+              >
+                <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor">
+                  <circle cx="3" cy="3" r="1.4" />
+                  <circle cx="9" cy="3" r="1.4" />
+                  <circle cx="3" cy="8" r="1.4" />
+                  <circle cx="9" cy="8" r="1.4" />
+                  <circle cx="3" cy="13" r="1.4" />
+                  <circle cx="9" cy="13" r="1.4" />
+                </svg>
+              </span>
               <div v-if="row.id === fieldId" class="twin-row-inner">
                 <span class="twin-tag" aria-hidden="true">{{ row.tag }}</span>
                 <TwinField
@@ -149,8 +173,11 @@
  * block to its row across the gutter, for the rows in view and for the
  * selection; they need the rows' real heights, so the rows are measured once
  * laid out, and again whenever the column changes size. In edit mode the selected
- * row of an editable element becomes its text field. In read mode a table row
- * shows the start of its Markdown and offers to open the whole table.
+ * row of an editable element becomes its text field. A table row shows the
+ * start of its Markdown and offers to open the whole table. A row that can
+ * be moved has a grip: dragged onto another row, it asks to be read just
+ * before or just after it (the Read earlier and Read later arrows of the bar
+ * do the same from the keyboard).
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Page } from '../../../shared/types'
@@ -164,6 +191,8 @@ import { useSceneContext } from './sceneContext'
 import { rowTag, textSlug } from './sceneModel'
 import { buildRibbons, TWIN_GUTTER, type RibbonLink } from './twinGeometry'
 
+/** Docling labels drawn as tables. */
+const TABLE_TYPES = ['table', 'document_index']
 /** Room above the page and above the rows in their scrollers, so shadows are not cut. */
 const PAD_TOP = 8
 
@@ -193,6 +222,7 @@ const {
   hover,
   editText,
   viewTable,
+  move,
 } = useSceneContext()
 
 const body = ref<HTMLElement | null>(null)
@@ -213,8 +243,10 @@ const rows = computed(() =>
         tag: rowTag(element),
         heading: isHeadingType(element.type),
         slug: textSlug(element.text) || textSlug(element.selfRef),
-        /** A table with content, in read mode: it can open at full size. */
-        table: readonly.value && element.type === 'table' && Boolean(text),
+        /** In edit mode, a row of an element that can move in the reading order has a grip. */
+        movable: !readonly.value && Boolean(element.movable),
+        /** A table with content: its row shows its first lines and opens it at full size. */
+        table: TABLE_TYPES.includes(element.type) && Boolean(text),
       },
     ]
   }),
@@ -313,6 +345,47 @@ async function pickRow(id: string, event: MouseEvent): Promise<void> {
   if (fieldId.value !== id) return
   const instance = Array.isArray(field.value) ? field.value[0] : field.value
   instance?.focus()
+}
+
+// ------------------------------------------------------------ dragging a row
+
+const draggingId = ref<string | null>(null)
+/** The row under the pointer while dragging, and the side the dragged row would land on. */
+const dropAt = ref<{ id: string; placement: 'before' | 'after' } | null>(null)
+
+function onDragStart(id: string, event: DragEvent): void {
+  draggingId.value = id
+  const row = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-row-id]')
+  if (!event.dataTransfer) return
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('text/plain', id)
+  // The whole row follows the pointer, not the grip alone.
+  if (row) event.dataTransfer.setDragImage(row, 16, 16)
+}
+function onDragOver(id: string, event: DragEvent): void {
+  if (!draggingId.value) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  if (id === draggingId.value) {
+    dropAt.value = null
+    return
+  }
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const placement = event.clientY < box.top + box.height / 2 ? 'before' : 'after'
+  if (dropAt.value?.id !== id || dropAt.value.placement !== placement) {
+    dropAt.value = { id, placement }
+  }
+}
+function onDrop(event: DragEvent): void {
+  event.preventDefault()
+  const id = draggingId.value
+  const target = dropAt.value
+  onDragEnd()
+  if (id && target) move(id, target.id, target.placement)
+}
+function onDragEnd(): void {
+  draggingId.value = null
+  dropAt.value = null
 }
 
 /** Bring the row of an element into view in the text column. */
@@ -498,7 +571,8 @@ defineExpose({
   flex: none;
   box-sizing: border-box;
   min-width: 0;
-  padding: 8px 6px 180px 0;
+  /* Room on the left for the grip of a row. */
+  padding: 8px 6px 180px 18px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -565,6 +639,55 @@ defineExpose({
   box-shadow:
     var(--focus-ring),
     0 10px 26px -12px rgba(245, 158, 11, 0.6);
+}
+/* The grip of a row that can move: it shows when the row is pointed at. */
+.twin-grip {
+  position: absolute;
+  top: 9px;
+  left: -16px;
+  display: flex;
+  width: 14px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--text-faint);
+  cursor: grab;
+  opacity: 0;
+  transition:
+    opacity 120ms ease,
+    color 120ms ease;
+}
+.twin-row:hover .twin-grip,
+.twin-row--selected .twin-grip {
+  opacity: 1;
+}
+.twin-grip:hover {
+  color: var(--text-secondary);
+}
+.twin-grip:active {
+  cursor: grabbing;
+}
+.twin-row--dragging {
+  opacity: 0.45;
+}
+/* Where the dragged row would land: a line on that side of the row under it. */
+.twin-row--drop-before::before,
+.twin-row--drop-after::after {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--chunk-highlight);
+  content: '';
+  pointer-events: none;
+}
+.twin-row--drop-before::before {
+  top: -5px;
+}
+.twin-row--drop-after::after {
+  bottom: -5px;
 }
 .twin-tag {
   min-width: 28px;

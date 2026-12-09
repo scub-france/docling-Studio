@@ -10,6 +10,7 @@ import {
   type CommandStacks,
 } from './commandStacks'
 import { canMerge, sortInReadingOrder, validateMerge } from './commands'
+import { applyMove, collectDescendants } from './readingMoves'
 import { buildPendingDraftKey, readPendingDraft, writePendingDraft } from './pendingDraft'
 import { PreviewScheduler } from './previewScheduler'
 import type {
@@ -28,6 +29,11 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
   const saved = ref<AnalysisEditorResponse | null>(null)
   const history = ref<AnalysisEditHistoryEntry[]>([])
   const preview = ref<AnalysisEditorResponse | null>(null)
+  /**
+   * The reading order a move just asked for, shown until the server has
+   * replayed it: a move is seen at once, not after a round trip.
+   */
+  const optimisticOrder = ref<string[] | null>(null)
   const pendingCommands = ref<AnalysisEditCommand[]>([])
   const redoCommands = ref<AnalysisEditCommand[]>([])
   const recoveredPendingCommands = ref<AnalysisEditCommand[] | null>(null)
@@ -46,6 +52,14 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
 
   const effective = computed(() => preview.value ?? saved.value)
   const elements = computed(() => effective.value?.model.elements ?? [])
+  const elementsById = computed(() => new Map(elements.value.map((item) => [item.id, item])))
+  /** The order the draft is read in: the one a move just asked for, else the server's. */
+  const readingOrder = computed(
+    () =>
+      optimisticOrder.value ??
+      effective.value?.readingOrder ??
+      elements.value.map((element) => element.id),
+  )
   const pages = computed(() => parseAnalysisPages(effective.value?.result ?? null))
   const selectedElement = computed<EditorElement | null>(
     () => elements.value.find((element) => element.id === selectedElementId.value) ?? null,
@@ -121,6 +135,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
   }
 
   function setCommandStacks(stacks: CommandStacks): void {
+    // Any other change to the draft makes the guessed order stale.
+    optimisticOrder.value = null
     pendingCommands.value = stacks.pending
     redoCommands.value = stacks.redo
     saveError.value = null
@@ -174,10 +190,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
 
   function mergeSelected(separator = ' '): void {
     if (!mergeAllowed.value) return
-    const elementIds = sortInReadingOrder(
-      mergeSelection.value,
-      effective.value?.readingOrder ?? elements.value.map((element) => element.id),
-    )
+    const elementIds = sortInReadingOrder(mergeSelection.value, readingOrder.value)
     const targetId = elementIds[0]
     queue({ type: 'mergeText', elementIds, separator })
     selectedElementId.value = targetId
@@ -189,8 +202,19 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     targetElementId: string,
     placement: 'before' | 'after' | 'inside',
   ): void {
+    const moving = [elementId, ...collectDescendants(elementsById.value, elementId)]
+    const order = applyMove(
+      readingOrder.value,
+      moving,
+      targetElementId,
+      placement === 'before' ? 'before' : 'after',
+    )
     queue({ type: 'moveElement', elementId, targetElementId, placement })
     selectedElementId.value = elementId
+    optimisticOrder.value = order
+    // A move is one deliberate gesture, not typing: no need to wait for more.
+    previewScheduler.clearDebounce()
+    void previewNow()
   }
 
   async function previewNow(): Promise<void> {
@@ -208,11 +232,15 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
         controller.signal,
         baseAnalysisId.value ?? undefined,
       )
-      if (previewScheduler.isCurrent(controller) && !controller.signal.aborted)
+      if (previewScheduler.isCurrent(controller) && !controller.signal.aborted) {
         preview.value = result
+        optimisticOrder.value = null
+      }
     } catch (e) {
-      if (previewScheduler.isCurrent(controller) && (e as Error).name !== 'AbortError')
+      if (previewScheduler.isCurrent(controller) && (e as Error).name !== 'AbortError') {
         previewError.value = (e as Error).message
+        optimisticOrder.value = null
+      }
     } finally {
       if (previewScheduler.isCurrent(controller)) previewing.value = false
     }
@@ -359,6 +387,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     preview,
     pendingCommands,
     effective,
+    readingOrder,
     elements,
     pages,
     selectedElement,

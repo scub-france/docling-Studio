@@ -58,9 +58,9 @@ Their status updates by itself until they end, with the percentage of long PDFs.
 
 ## Open the result
 
-The result opens by itself at the end of **New analysis**. To open it later, go to **Analyses** and click **Open visualization** on the row. The status must be `COMPLETED`.
+The result opens by itself at the end of **New analysis**. To open it later, go to **Analyses** and click its row. The status must be `COMPLETED`.
 
-The header shows the state of the analysis, how many blocks and pages it found, and the file name. Its buttons open the document, download the result, and start **Edit analysis**.
+The header shows the state of the analysis, how many blocks and pages it found, and the file name. Its buttons open the document and download the result. On a completed analysis they also carry the editing actions: the page is editable as it is, with no mode to enter.
 
 The dock at the bottom of the page switches between three views:
 
@@ -80,13 +80,13 @@ If the analysis is still running, has failed, or has no pages, the page says so 
 
 ## Edit an analysis
 
-On a completed result, click **Edit analysis** to correct extracted text and structure. Click a block on the page and use the bar of actions that appears on it: change its heading level, edit its text in the panel that opens beside the page, move it earlier or later in the reading order, or delete it. **Edit analysis** and **Inspect analysis** keep you on the same page, in the same view. Shift-click several blocks to merge or delete them together. The dock at the bottom switches between **Overview** (every page small), **Page** and **Side by side** (a page beside what Docling read on it), and shows the **Reading line**, the numbered order in which the document is read. The preview updates as you work; click **Save** to keep the changes or **Discard changes** to abandon the draft. See [Analysis editor](analysis-editor.md#available-actions) for the controls and limits of each action.
+A completed result is editable as soon as it is open: there is no **Edit analysis** button. Click a block on the page and use the bar of actions that appears on it: change its heading level, edit its text in the panel that opens beside the page, move it earlier or later in the reading order (in **Side by side** you can also drag its row), or delete it. Shift-click several blocks to merge or delete them together. The dock at the bottom switches between **Overview** (every page small), **Page** and **Side by side** (a page beside what Docling read on it), and shows the **Reading line**, the numbered order in which the document is read. The preview updates as you work; click **Save** to keep the changes or **Discard changes** to abandon the draft. See [Analysis editor](analysis-editor.md#available-actions) for the controls and limits of each action.
 
 The **Reading line** follows unsaved moves, so you can check the new order before saving.
 
 Use **Undo** and **Redo** for pending changes. To change a saved edit, open **History** and choose **Revert** or **Reapply**. Save or discard pending changes first. A revert that would make later edits invalid is rejected without changing the saved result.
 
-In edit mode, **Download** uses the saved edited Markdown or Docling JSON. Save your draft first if you want it in the download. **Inspect analysis** returns to the original result and downloads that original analysis. The PDF download always returns the source PDF.
+**Download** uses the saved edited Markdown or Docling JSON. Save your draft first if you want it in the download. To get back to the original result, revert the edits in **History**. The PDF download always returns the source PDF.
 
 See [Analysis editor](analysis-editor.md) for the full workflow, recovery and conflict behavior, and how saved edit history works.
 
@@ -104,7 +104,7 @@ How it behaves:
 
 - One question at a time. The answer arrives in one piece.
 - Questions and answers live in your browser tab. They are not saved.
-- Ask reads the document's active analysis, which is not always the one on screen: the analysis that completed last. Opening an older analysis from **Analyses** does not change it, and Ask still answers from the active one. Ask reads that analysis as Docling produced it, without the changes saved in **Edit analysis**.
+- Ask reads the document's active analysis, which is not always the one on screen: the analysis that completed last. Opening an older analysis from **Analyses** does not change it, and Ask still answers from the active one. Ask reads that analysis as Docling produced it, without the edits saved on its page.
 - To use another model, type its name in **model override**. It applies to your next questions until you clear the field.
 
 ## Download
@@ -114,7 +114,7 @@ How it behaves:
 | A result page (**Analyses**, then a row) | **Download**: PDF Document, Markdown, Docling JSON |
 | The **Docs** list | PDF only |
 
-On a result page, the Markdown and JSON download follows the current mode: the saved edited result in **Edit analysis**, or the original result in **Inspect analysis**.
+On a result page, the Markdown and JSON download is the result with its saved edits.
 
 ## Delete
 

@@ -4,7 +4,7 @@ The analysis editor lets you correct the text and structure that Docling extract
 
 ## Edit an analysis
 
-1. Open **Analyses**, open a completed result, and click **Edit analysis**. If the button is unavailable, that analysis has no Docling document to edit.
+1. Open **Analyses** and open a completed result. There is no edit mode to enter: the page shows the analysis at once and, a moment later, its saved edits, ready to change. The header then carries the editing actions (status, Undo, Redo, History, Discard changes, Save). An analysis that is still running, failed, or has no Docling document is shown read only, without them.
 2. Click a block on the page, a station of the reading line, or a row in **Side by side**. A bar of actions appears at the bottom of the view, just above the dock; nothing is laid over the page. Its actions depend on what the element supports.
 3. Check the page, the reading line and the Markdown. The editor asks the server to validate the draft as you work, and every view follows the draft. A preview is still a draft.
 4. Click **Save** in the header to make the edits durable, or **Discard changes** to throw away the current draft. The header shows how many edits are pending. **Undo** and **Redo** work on pending edits before you save.
@@ -38,7 +38,7 @@ The views, the zoom and the reading line only change what you see.
 | Merge paragraphs | Select at least two text or paragraph elements: Shift-click or Ctrl/Cmd-click their blocks, stations or rows. Then click **Merge N selected** in the bar. | Their text joins in reading order under the element that comes first in the document, whatever order you selected them in. The other selected elements are removed. A hyphen at the end of an element, followed by a lowercase word, is dropped so the cut word joins back. Text and paragraph elements cannot be mixed in one merge. When a merge is not possible, the bar says why. |
 | Delete one element | Select it and click the bin in its bar, if available. | The element is removed from the edited document. Deleting a section also removes its children. |
 | Delete several elements | Select them as for a merge, then click **Delete N selected** in the bar. | The selected elements are removed together. |
-| Change reading order | With the reading line shown, select a movable element and click **Read earlier** or **Read later** in its bar. | The element moves just before the block read before it, or just after the block read after it, counting only blocks on the reading line. A heading moves with its section and never lands inside it. The arrows are unavailable at either end of the line. The PDF page image and original box positions do not move. |
+| Change reading order | In **Side by side**, drag a row by its grip (it shows on the left when you point at the row) and drop it on another row: above its middle to be read before it, below to be read after it. Or, with the reading line shown, select a movable element and click **Read earlier** or **Read later** in its bar. The new order shows at once; the server confirms it a moment later. | The element moves just before the block read before it, or just after the block read after it, counting only blocks on the reading line. A heading moves with its section and never lands inside it. The arrows are unavailable at either end of the line. The PDF page image and original box positions do not move. |
 
 An action appears in the bar only if the selected element supports it. Only text can be edited for now: headings, paragraphs and list items. A table, a picture or a list as a whole shows **Not editable** in its bar. **Details** in the bar opens the same panel, which also lists the element's reference, type, page boxes and its number on the reading line. Invalid changes show a validation error in the preview or when saving; they are not saved until corrected.
 
@@ -54,7 +54,7 @@ Save or discard your current draft before changing saved history. If a later edi
 
 ## Download and downstream use
 
-While **Edit analysis** is open, **Download** exports the *saved* edited Markdown or Docling JSON. Save a draft before downloading if you want it included. **Inspect analysis** shows the original conversion result, and its Download action exports that original analysis. PDF download always returns the source PDF.
+**Download** exports the *saved* edited Markdown or Docling JSON. Save a draft before downloading if you want it included. The page shows the saved edits, not the original conversion: to see or download the analysis as Docling produced it, revert the edits in **History** (they can be reapplied), or ask the API for `GET /api/documents/{id}/export` without `edited=true`. An analysis that cannot be edited downloads as it is. PDF download always returns the source PDF.
 
 Each analysis has its own edit history. Starting a new conversion creates a new analysis and a new edit stream; it does not rewrite an older analysis. Document-scoped reads such as the active tree and rechunking use the active saved result. Existing chunks become stale after an edit and need explicit rechunking. **Ask** and the [MCP server](mcp-server.md) read the same analysis, the active one (or the analysis an MCP anchor pins), but they do not see editor changes: they read its original result.
 

@@ -31,18 +31,6 @@
         <span>{{ t('analysisEditor.viewTable') }}</span>
       </button>
     </template>
-    <template v-if="canEdit">
-      <span class="ui-glass__sep" aria-hidden="true" />
-      <button
-        type="button"
-        class="ui-glass__btn"
-        data-e2e="analysis-info-edit"
-        @click="emit('edit')"
-      >
-        <svg v-bind="icon" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" /></svg>
-        <span>{{ t('analysisViewer.edit') }}</span>
-      </button>
-    </template>
     <button
       type="button"
       class="ui-glass__btn ui-glass__btn--icon"
@@ -79,9 +67,9 @@
 /**
  * The info bar of the selected block in the read view, dark glass over the
  * page: what the block is, where it sits in the reading order, its page and
- * its size in points, then what can be done with it: View table for a table,
- * Edit (opens the editor on this block, its text ready to type) for a block
- * the editor can change, and Close. The read view itself changes nothing.
+ * its size in points, then View table for a table, Details (the block
+ * panel) and Close. It shows when the analysis cannot be edited, and while
+ * the draft of one that can is still on its way: nothing here changes it.
  */
 import { computed } from 'vue'
 import { useI18n } from '../../../shared/i18n'
@@ -94,15 +82,13 @@ const props = defineProps<{
   rank: SceneBarProps['rank']
   pageNumber: SceneBarProps['pageNumber']
   size: SceneBarProps['size']
-  /** The editor is available and can change this block. */
-  canEdit: boolean
   /** The block is a table with content: it can open at full size. */
   canViewTable: boolean
   /** The block panel is open beside the scene. */
   panelOpen: boolean
 }>()
 
-const emit = defineEmits<{ edit: []; 'view-table': []; details: []; clear: [] }>()
+const emit = defineEmits<{ 'view-table': []; details: []; clear: [] }>()
 
 const { t } = useI18n()
 const { typeLabel } = useElementLabels()

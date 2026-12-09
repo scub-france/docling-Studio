@@ -88,7 +88,7 @@ describe('analysis editor selection state', () => {
     const store = useAnalysisEditorStore()
     store.documentId = 'doc-1'
     store.baseAnalysisId = 'analysis-1'
-    store.saved = { appliedThroughSequence: 3 } as never
+    store.saved = { appliedThroughSequence: 3, model: { elements: [] }, readingOrder: [] } as never
 
     store.moveElement('moved', 'target', 'after')
 
@@ -100,6 +100,37 @@ describe('analysis editor selection state', () => {
     })
     store.discard()
     expect(values.has('analysis-editor-pending:doc-1:analysis-1')).toBe(false)
+  })
+
+  it('shows a move at once, then takes the order the server replays', async () => {
+    const element = (id: string) => ({ id, children: [], supportedOperations: ['moveElement'] })
+    const saved = {
+      appliedThroughSequence: 0,
+      model: { elements: ['a', 'b', 'c'].map(element) },
+      readingOrder: ['a', 'b', 'c'],
+    }
+    let answer: (value: unknown) => void = () => {}
+    vi.mocked(previewAnalysisEdits).mockClear()
+    vi.mocked(previewAnalysisEdits).mockReturnValue(
+      new Promise((resolve) => (answer = resolve)) as never,
+    )
+    const store = useAnalysisEditorStore()
+    store.documentId = 'doc-1'
+    store.saved = saved as never
+
+    store.moveElement('c', 'a', 'before')
+    // No round trip, no debounce: the order is the one asked for, and the preview is on its way.
+    expect(store.readingOrder).toEqual(['c', 'a', 'b'])
+    expect(previewAnalysisEdits).toHaveBeenCalledTimes(1)
+
+    // A second move builds on the first.
+    store.moveElement('b', 'c', 'before')
+    expect(store.readingOrder).toEqual(['b', 'c', 'a'])
+
+    answer({ ...saved, readingOrder: ['b', 'c', 'a'] })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(store.readingOrder).toEqual(['b', 'c', 'a'])
   })
 
   it('offers recovery only when the saved sequence still matches', async () => {
@@ -172,7 +203,7 @@ describe('analysis editor selection state', () => {
     const store = useAnalysisEditorStore()
     store.documentId = 'doc-1'
     store.baseAnalysisId = 'analysis-1'
-    store.saved = { appliedThroughSequence: 3 } as never
+    store.saved = { appliedThroughSequence: 3, model: { elements: [] }, readingOrder: [] } as never
     store.moveElement('moved', 'target', 'after')
     vi.mocked(saveAnalysisEdits).mockRejectedValue(new Error('409: The editor stream changed'))
 
@@ -189,7 +220,7 @@ describe('analysis editor selection state', () => {
     const store = useAnalysisEditorStore()
     store.documentId = 'doc-1'
     store.baseAnalysisId = 'analysis-1'
-    store.saved = { appliedThroughSequence: 3 } as never
+    store.saved = { appliedThroughSequence: 3, model: { elements: [] }, readingOrder: [] } as never
     store.moveElement('moved', 'target', 'after')
     vi.mocked(saveAnalysisEdits).mockRejectedValue(new Error('422: Too many commands'))
 

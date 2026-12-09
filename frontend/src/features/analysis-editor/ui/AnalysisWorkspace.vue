@@ -3,6 +3,7 @@
     class="analysis-workspace"
     data-e2e="parse-tab"
     :data-editor="editing ? 'analysis-editor' : undefined"
+    :data-draft="draftReady ? 'ready' : undefined"
   >
     <div v-if="loadError" class="workspace-error" role="alert">{{ loadError }}</div>
     <EditorBanners
@@ -60,6 +61,7 @@
           @pick="pick"
           @clear="active.clear"
           @edit-text="editText"
+          @move="(id, targetId, placement) => store.moveElement(id, targetId, placement)"
           @view-table="(id) => (tableId = id)"
         >
           <template #bar="bar">
@@ -70,8 +72,10 @@
               :rank="bar.rank"
               :moves="moves"
               :panel-open="panel.open.value"
+              :can-view-table="canViewTable"
               @edit-text="panel.openText"
               @details="panel.toggle"
+              @view-table="viewSelectedTable"
               @clear="bar.clear"
             />
             <InfoBar
@@ -80,12 +84,10 @@
               :rank="bar.rank"
               :page-number="bar.pageNumber"
               :size="bar.size"
-              :can-edit="canEditSelected"
-              :can-view-table="selectedElement.type === 'table' && Boolean(selectedElement.text)"
+              :can-view-table="canViewTable"
               :panel-open="panel.open.value"
-              @edit="askToEdit"
               @details="panel.toggle"
-              @view-table="tableId = selectedElement.id"
+              @view-table="viewSelectedTable"
               @clear="bar.clear"
             />
           </template>
@@ -119,9 +121,7 @@
           :rank="panelRank"
           :editable="draftReady && panelEditable"
           :editing="draftReady"
-          :can-edit="!editing && canEditSelected"
           @replace-text="replaceSelectedText"
-          @edit="askToEdit"
           @close="panel.dismiss"
         />
       </Transition>
@@ -147,20 +147,21 @@
 
 <script setup lang="ts">
 /**
- * The analysis, read or edited: the edit view is the read view with more to
- * do. One analysis scene is mounted for the life of the page and fed by the
- * read mode (the analysis as parsed) or by the edit mode (the draft), so
- * turning editing on or off never moves the page in view, the scroll, the
- * zoom or the view. Around the scene: the structure on the left in both
+ * The analysis, read and edited in one place: there is no edit mode to
+ * enter. One analysis scene is mounted for the life of the page and fed by
+ * the read mode (the analysis as parsed) until the draft is there, then by
+ * the edit mode (the draft), so the page in view, the scroll, the zoom and
+ * the view never move when the draft arrives. An analysis that cannot be
+ * edited (`editing` false) stays on the read feed. Around the scene: the structure on the left in both
  * modes; on the right, one drawer at a time: the block panel in both modes
- * (it opens when a block is picked in Page view), the Ask drawer when
- * reading, the history when editing; the reasoning trace under the scene
- * when reading.
+ * (it opens when a block is picked in Page view), the Ask drawer, the
+ * history when editing; the reasoning trace under the scene once a question
+ * was asked.
  *
- * While the draft loads (and if it fails to), the scene keeps the read feed;
- * the selection crosses from one mode to the other by its ref. Edit asked
- * from the info bar opens the block panel on that block once the draft is
- * there; Edit from the page header does not.
+ * While the draft loads (and if it fails to), the scene keeps the read feed,
+ * and stays usable: what is selected then is selected in the draft when it
+ * arrives. Ask, its trace and the deep links speak in refs: the workspace
+ * maps them to whatever feeds the scene.
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import type { Analysis } from '../../../shared/types'
@@ -182,7 +183,7 @@ import StructureDrawer from './StructureDrawer.vue'
 import { useBlockPanel } from './blockPanel'
 import { useEditMode } from './editMode'
 import { useReadMode } from './readMode'
-import type { SceneHandle } from './sceneFeed'
+import type { SceneFeed, SceneHandle } from './sceneFeed'
 
 const props = withDefaults(
   defineProps<{
@@ -193,18 +194,13 @@ const props = withDefaults(
     page?: number
     /** The analysis is a frame (page sizes only) until its content arrives. */
     loading?: boolean
-    /** The editor is available for this analysis: the info bar offers Edit. */
-    canEdit?: boolean
   }>(),
-  { focusRef: undefined, page: undefined, loading: false, canEdit: false },
+  { focusRef: undefined, page: undefined, loading: false },
 )
 /** The Ask drawer, shared with the header's Ask button. */
 const askOpen = defineModel<boolean>('askOpen', { default: false })
 /** The history drawer, shared with the header toolbar's History button. */
 const historyOpen = defineModel<boolean>('historyOpen', { default: false })
-/** Edit was asked from the info bar: the page turns editing on. */
-const emit = defineEmits<{ edit: [] }>()
-
 const { t } = useI18n()
 const store = useAnalysisEditorStore()
 const reasoning = useReasoningStore()
@@ -214,9 +210,18 @@ const structureOpen = ref(readStructureOpen())
 
 const panel = useBlockPanel({ askOpen, historyOpen })
 
-const read = useReadMode(props, { askOpen, structureOpen, panelOpen: panel.open, scene })
-const { state, docLoaded, selectedElement, canEditSelected, tableId, table } = read
-const { askShown, traceShown } = read
+/** The table open at full size, whichever feed it comes from. */
+const tableId = ref<string | null>(null)
+
+const read = useReadMode(props, {
+  askOpen,
+  structureOpen,
+  panelOpen: panel.open,
+  tableId,
+  scene,
+  reveal: revealRef,
+})
+const { state, docLoaded, selectedElement, askShown, traceShown } = read
 const {
   feed: draftFeed,
   loaded,
@@ -230,11 +235,37 @@ const {
   replaceSelectedText,
   labelOf,
   copyConflictDetails,
-} = useEditMode(props, { historyOpen, structureOpen, panelOpen: panel.open })
+} = useEditMode(props, { historyOpen, structureOpen, panelOpen: panel.open, askOpen, tableId })
 
+// One drawer on the right at a time: Ask and the history take turns too.
+watch(askOpen, (open) => {
+  if (open) historyOpen.value = false
+})
+watch(historyOpen, (open) => {
+  if (open) askOpen.value = false
+})
+
+/** The draft's element of each ref: Ask, the trace and the deep links speak in refs. */
+const draftIdByRef = computed(
+  () => new Map(draftFeed.value.elements.map((element) => [element.selfRef, element.id])),
+)
+function toDraftIds(refs: ReadonlySet<string>): ReadonlySet<string> {
+  const ids = [...refs].flatMap((ref) => draftIdByRef.value.get(ref) ?? [])
+  return new Set(ids)
+}
 /** What the scene shows: the draft once it is there, the analysis as parsed until then. */
-const active = computed(() => (draftReady.value ? draftFeed.value : read.feed.value))
-const sceneLoading = computed(() => props.loading || (props.editing && store.loading))
+const active = computed<SceneFeed>(() =>
+  draftReady.value
+    ? { ...draftFeed.value, highlightIds: toDraftIds(read.feed.value.highlightIds) }
+    : read.feed.value,
+)
+/** Bring into view the element of a ref, in whatever feeds the scene. */
+async function revealRef(selfRef: string): Promise<void> {
+  const id = draftReady.value ? draftIdByRef.value.get(selfRef) : selfRef
+  if (id) await scene.value?.reveal(id)
+}
+/** Only the frame of the analysis is inert: the read feed is usable while the draft loads. */
+const sceneLoading = computed(() => props.loading)
 const loadError = computed(() => (props.editing && !store.loading ? store.error : null))
 /** Running, failed or empty: said in place of the scene, in read mode only. */
 const readState = computed(() => (props.editing ? null : state.value))
@@ -244,7 +275,27 @@ const readState = computed(() => (props.editing ? null : state.value))
 /** A block, a station or a row was clicked. In Page view nothing shows its text: the panel does. */
 function pick(id: string, additive: boolean): void {
   active.value.pick(id, additive)
+  // The read mode finds the trace step that read the element; so does the draft, by its ref.
+  if (draftReady.value) reasoning.selectStepByCitation(refOf(id) ?? id)
   if (view.value === 'page') panel.followPick()
+}
+function refOf(id: string): string | undefined {
+  return active.value.elements.find((element) => element.id === id)?.selfRef
+}
+
+/** The table open at full size, and whether the single selected element is one to open. */
+const TABLE_TYPES = ['table', 'document_index']
+const table = computed(() =>
+  tableId.value
+    ? (active.value.elements.find((element) => element.id === tableId.value) ?? null)
+    : null,
+)
+const canViewTable = computed(() => {
+  const element = panelElement.value
+  return Boolean(element?.text) && TABLE_TYPES.includes(element?.type ?? '')
+})
+function viewSelectedTable(): void {
+  tableId.value = panelElement.value?.id ?? null
 }
 
 /** The single selected element, as the panel shows it: the draft's, or the analysis's as parsed. */
@@ -295,40 +346,31 @@ function pickFromStructure(id: string): void {
 
 // ------------------------------------------------------------ from one mode to the other
 
-/** What the draft opens on: the block selected when editing started, its text if asked. */
-let handOff: { ref: string | null; openText: boolean } | null = null
-let textAsked = false
-
-function askToEdit(): void {
-  textAsked = true
-  emit('edit')
-}
+// Editing stops (the editor was switched off): what was selected stays selected as parsed.
 watch(
   () => props.editing,
   (editing) => {
-    if (editing) handOff = { ref: read.selectedRef.value, openText: textAsked }
-    else if (loaded.value) read.select(selectedRef.value)
-    textAsked = false
+    if (!editing && loaded.value) read.select(selectedRef.value)
   },
-  { immediate: true },
 )
 watch(draftReady, (ready) => {
-  if (ready) void enterDraft()
+  if (ready) void adoptReadSelection(read.selectedRef.value)
+})
+// A deep link followed while the draft is on screen selects as parsed: the draft takes it over.
+watch(read.selectedRef, (selfRef) => {
+  if (draftReady.value && selfRef) void adoptReadSelection(selfRef)
 })
 /**
- * The draft is there: the block selected in read mode is selected in it.
- * A reload of the draft (after a conflict) starts with nothing selected.
+ * The draft takes over what was selected as parsed (a block picked while it
+ * was loading, a deep link), once: a later reload of the draft, after a
+ * conflict, starts with nothing selected.
  */
-async function enterDraft(): Promise<void> {
-  const { ref: selfRef, openText } = handOff ?? { ref: null, openText: false }
-  handOff = null
+async function adoptReadSelection(selfRef: string | null): Promise<void> {
+  read.select(null)
   const id = selectByRef(selfRef)
   if (!id) return
   await nextTick()
   await scene.value?.reveal(id)
-  // Edit asked on a block of the read view: its text is ready to type. In
-  // Side by side the row itself is the field.
-  if (openText && view.value !== 'twin' && store.selectedElement?.editable) await panel.openText()
 }
 </script>
 

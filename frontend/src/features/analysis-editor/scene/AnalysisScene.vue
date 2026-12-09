@@ -160,6 +160,8 @@ const emit = defineEmits<{
   clear: []
   /** New text typed for an element in Side by side. */
   'edit-text': [id: string, text: string]
+  /** A row was dragged in Side by side: read `id` just before or after `targetId`. */
+  move: [id: string, targetId: string, placement: 'before' | 'after']
   /** "View table" on a table row of Side by side (read mode). */
   'view-table': [id: string]
 }>()
@@ -256,6 +258,9 @@ provideSceneContext({
   },
   editText(id, text) {
     emit('edit-text', id, text)
+  },
+  move(id, targetId, placement) {
+    emit('move', id, targetId, placement)
   },
   viewTable(id) {
     emit('view-table', id)
@@ -521,7 +526,7 @@ const footnote = computed(() => {
 let rootObserver: ResizeObserver | null = null
 onMounted(() => {
   if (root.value && typeof ResizeObserver !== 'undefined') {
-    rootObserver = new ResizeObserver(syncViewport)
+    rootObserver = new ResizeObserver(onResize)
     rootObserver.observe(root.value)
   }
   syncViewport()
@@ -531,6 +536,20 @@ onBeforeUnmount(() => {
   if (scrollFrame) cancelAnimationFrame(scrollFrame)
   clearTimeout(pageTargetTimer)
 })
+/**
+ * A reveal often comes with a drawer opening beside the scene (the block
+ * panel follows a pick): the stage resizes while it glides, which stops the
+ * glide short. The block asked for is brought back into view, at once, each
+ * time the stage changes size shortly after.
+ */
+const REVEAL_SETTLE_MS = 600
+let settling: { id: string; until: number } | null = null
+function onResize(): void {
+  syncViewport()
+  if (!settling || Date.now() > settling.until) return
+  if (view.value === 'page') revealInColumn(settling.id, false)
+  else if (view.value === 'twin') twin.value?.revealRow(settling.id, false)
+}
 // New pages (the draft's, once loaded): the page in view must still exist.
 watch(
   () => props.pages.length,
@@ -549,6 +568,7 @@ defineExpose({
   async reveal(id: string): Promise<void> {
     const index = pageIndexOf(id)
     const smooth = !prefersReducedMotion()
+    settling = { id, until: Date.now() + REVEAL_SETTLE_MS }
     if (view.value === 'page') {
       revealInColumn(id, smooth)
     } else if (view.value === 'twin') {

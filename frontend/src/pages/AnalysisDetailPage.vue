@@ -12,24 +12,55 @@
               {{ t('analyses.title') }}
             </RouterLink>
             <span class="eyebrow-sep" aria-hidden="true">/</span>
-            <span v-if="editing" class="ui-chip ui-chip--label ui-chip--accent">{{
-              t('analysisEditor.editing')
+            <span class="ui-chip ui-chip--label" :class="STATUS_CHIP[analysis.status]">{{
+              analysis.status
             }}</span>
-            <template v-else>
-              <span class="ui-chip ui-chip--label" :class="STATUS_CHIP[analysis.status]">{{
-                analysis.status
-              }}</span>
-              <template v-if="previewPages.length">
-                <span class="eyebrow-sep" aria-hidden="true">·</span>
-                <span>{{ blockCount }}</span>
-                <span class="eyebrow-sep" aria-hidden="true">·</span>
-                <span>{{ pageCount }}</span>
-              </template>
+            <template v-if="previewPages.length">
+              <span class="eyebrow-sep" aria-hidden="true">·</span>
+              <span>{{ blockCount }}</span>
+              <span class="eyebrow-sep" aria-hidden="true">·</span>
+              <span>{{ pageCount }}</span>
             </template>
           </div>
           <h1 class="ui-title">{{ analysis.documentFilename || analysis.documentId }}</h1>
         </div>
         <div class="detail-actions">
+          <button
+            v-if="askAvailable"
+            class="ui-btn"
+            :class="{ 'detail-ask--open': askOpen }"
+            type="button"
+            data-e2e="ask-tab"
+            :aria-expanded="askOpen"
+            @click="askOpen = !askOpen"
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
+            </svg>
+            {{ t('ask.tab') }}
+            <span v-if="reasoning.turns.length" class="detail-ask-count">{{
+              reasoning.turns.length
+            }}</span>
+          </button>
+          <RouterLink
+            :to="{ name: ROUTES.DOC_WORKSPACE, params: { id: analysis.documentId } }"
+            class="ui-btn"
+            data-e2e="analysis-open-document"
+          >
+            {{ t('analyses.openDocument') }}
+          </RouterLink>
+          <!-- An analysis that can be edited is editable from the start: the
+               status, undo, history and save sit here, with no mode to enter. -->
           <AnalysisEditorToolbar
             v-if="editing"
             :history-open="historyOpen"
@@ -40,66 +71,13 @@
               :analysis-id="analysis.id"
               :edited="true"
             />
-            <button
-              class="ui-btn ui-btn--ghost"
-              type="button"
-              data-e2e="analysis-inspect-toggle"
-              @click="closeEditor"
-            >
-              {{ t('workspace.inspectAnalysis') }}
-            </button>
           </AnalysisEditorToolbar>
-          <template v-else>
-            <button
-              v-if="askAvailable"
-              class="ui-btn"
-              :class="{ 'detail-ask--open': askOpen }"
-              type="button"
-              data-e2e="ask-tab"
-              :aria-expanded="askOpen"
-              @click="askOpen = !askOpen"
-            >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
-              </svg>
-              {{ t('ask.tab') }}
-              <span v-if="reasoning.turns.length" class="detail-ask-count">{{
-                reasoning.turns.length
-              }}</span>
-            </button>
-            <RouterLink
-              :to="{ name: ROUTES.DOC_WORKSPACE, params: { id: analysis.documentId } }"
-              class="ui-btn"
-              data-e2e="analysis-open-document"
-            >
-              {{ t('analyses.openDocument') }}
-            </RouterLink>
-            <DownloadDropdown
-              :doc-id="analysis.documentId"
-              :analysis-id="analysis.id"
-              :edited="false"
-            />
-            <button
-              v-if="editorEnabled"
-              class="ui-btn ui-btn--primary"
-              type="button"
-              data-e2e="analysis-edit-toggle"
-              :disabled="!analysis.hasDocumentJson"
-              @click="openEditor()"
-            >
-              {{ t('workspace.editAnalysis') }}
-            </button>
-          </template>
+          <DownloadDropdown
+            v-else
+            :doc-id="analysis.documentId"
+            :analysis-id="analysis.id"
+            :edited="false"
+          />
         </div>
       </header>
       <AnalysisWorkspace
@@ -110,15 +88,13 @@
         :focus-ref="focusRef"
         :page="page"
         :loading="contentLoading"
-        :can-edit="editorEnabled && analysis.hasDocumentJson"
-        @edit="openEditor"
       />
     </template>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis'
 import { fetchDocumentPages } from '../features/document'
@@ -130,7 +106,6 @@ import {
   AnalysisEditorToolbar,
   AnalysisWorkspace,
   parseAnalysisPages,
-  useAnalysisEditorStore,
 } from '../features/analysis-editor'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useReasoningStore } from '../features/reasoning'
@@ -150,17 +125,23 @@ const loading = ref(true)
 /** Only the frame (page sizes) is on screen: the content is still downloading. */
 const contentLoading = ref(true)
 const error = ref(false)
-const editMode = ref(false)
-const editorStore = useAnalysisEditorStore()
 const reasoning = useReasoningStore()
 const featureFlags = useFeatureFlagStore()
-const editorEnabled = computed(() => featureFlags.isEnabled('analysisEditor'))
-const editing = computed(() => editMode.value && editorEnabled.value)
-/** Ask is offered on the read view only, as the old Ask tab was. */
+/**
+ * There is no edit mode to enter: an analysis that can be edited (the editor
+ * is on, the analysis is complete and kept its Docling document) is editable
+ * as soon as it is on screen. Any other is shown read only.
+ */
+const editing = computed(
+  () =>
+    featureFlags.isEnabled('analysisEditor') &&
+    analysis.value?.status === 'COMPLETED' &&
+    Boolean(analysis.value.hasDocumentJson),
+)
 const askAvailable = computed(() => featureFlags.isEnabled('reasoning'))
-/** The editor's history drawer; the toolbar's History button toggles it. */
+/** The history drawer; the toolbar's History button toggles it. */
 const historyOpen = ref(false)
-/** The read view's Ask drawer; the header's Ask button toggles it. */
+/** The Ask drawer; the header's Ask button toggles it. */
 const askOpen = ref(false)
 const previewPages = computed<Page[]>(() => parseAnalysisPages(analysis.value))
 const pageCount = computed(() => {
@@ -171,18 +152,6 @@ const blockCount = computed(() => {
   const n = previewPages.value.reduce((sum, page) => sum + page.elements.length, 0)
   return n === 1 ? t('analysisEditor.blocksOne') : t('analysisEditor.blocksMany', { n })
 })
-
-/** Edit, from the header or from the info bar: the workspace stays, editing turns on. */
-function openEditor(): void {
-  askOpen.value = false
-  editMode.value = true
-}
-
-function closeEditor(): void {
-  if (editorStore.hasUnsavedChanges && !window.confirm(t('analysisEditor.leaveConfirm'))) return
-  editMode.value = false
-  historyOpen.value = false
-}
 
 /** Frame-only analysis built from the light summary and page sizes, shown
  * while the full payload is still downloading. */
@@ -232,10 +201,6 @@ onMounted(async () => {
   error.value = analysis.value === null
   loading.value = false
   contentLoading.value = false
-})
-
-watch(editorEnabled, (enabled) => {
-  if (!enabled) editMode.value = false
 })
 </script>
 

@@ -24,6 +24,8 @@ export interface SceneElement {
   depth: number
   /** Its text can be typed in Side by side (edit mode only). */
   editable: boolean
+  /** It can be moved in the reading order: its row can be dragged (edit mode only). */
+  movable?: boolean
 }
 
 /** A box that a pending edit removes: it stays on its page under a veil with this label. */

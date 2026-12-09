@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collectDescendants, findMoveTarget } from './readingMoves'
+import { applyMove, collectDescendants, findMoveTarget } from './readingMoves'
 
 describe('findMoveTarget', () => {
   const ordered = ['h', 'a', 'b', 'c']
@@ -42,5 +42,26 @@ describe('collectDescendants', () => {
     ])
     expect([...collectDescendants(byId, 's')].sort()).toEqual(['p', 'q', 't'])
     expect(collectDescendants(byId, 'p').size).toBe(0)
+  })
+})
+
+describe('applyMove', () => {
+  it('places an element just before or just after its target', () => {
+    expect(applyMove(['a', 'b', 'c', 'd'], ['d'], 'b', 'before')).toEqual(['a', 'd', 'b', 'c'])
+    expect(applyMove(['a', 'b', 'c', 'd'], ['a'], 'c', 'after')).toEqual(['b', 'c', 'a', 'd'])
+  })
+
+  it('moves an element with what moves with it, in their order', () => {
+    expect(applyMove(['h', 'p1', 'p2', 'x'], ['h', 'p1', 'p2'], 'x', 'after')).toEqual([
+      'x',
+      'h',
+      'p1',
+      'p2',
+    ])
+  })
+
+  it('leaves the order alone when the target is missing or is being moved', () => {
+    expect(applyMove(['a', 'b'], ['a'], 'zz', 'before')).toEqual(['a', 'b'])
+    expect(applyMove(['a', 'b'], ['a', 'b'], 'b', 'after')).toEqual(['a', 'b'])
   })
 })

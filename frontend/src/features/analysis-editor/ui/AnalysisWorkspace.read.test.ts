@@ -125,7 +125,7 @@ function enableAsk(): void {
 /** The workspace in read mode, as the analysis page mounts it before Edit. */
 function mountViewer(props: Record<string, unknown> = {}): VueWrapper {
   return mount(AnalysisWorkspace, {
-    props: { analysis: ANALYSIS, editing: false, canEdit: true, ...props },
+    props: { analysis: ANALYSIS, editing: false, ...props },
     global: { plugins: [pinia], stubs: { PageRaster: true } },
     attachTo: document.body,
   })
@@ -195,19 +195,6 @@ describe('AnalysisWorkspace, reading', () => {
     wrapper.unmount()
   })
 
-  it('asks to edit the selected block, only when the editor is available', async () => {
-    const wrapper = mountViewer()
-    await flushPromises()
-    await wrapper.get(block('#/texts/2')).trigger('click')
-    await wrapper.get(hook('analysis-info-edit')).trigger('click')
-    expect(wrapper.emitted('edit')).toEqual([[]])
-
-    await wrapper.setProps({ canEdit: false })
-    expect(wrapper.find(hook('analysis-info-bar')).exists()).toBe(true)
-    expect(wrapper.find(hook('analysis-info-edit')).exists()).toBe(false)
-    wrapper.unmount()
-  })
-
   it('opens the block panel on a block picked in Page view: its text and details, read only', async () => {
     const wrapper = mountViewer()
     await flushPromises()
@@ -224,13 +211,10 @@ describe('AnalysisWorkspace, reading', () => {
     // Nothing is laid over the page: the panel is beside the scene.
     expect(wrapper.find(`.scene ${hook('analysis-editor-text-panel')}`).exists()).toBe(false)
 
-    // It follows the selection, and offers to edit what the editor can take.
+    // It follows the selection.
     await wrapper.get(block('#/tables/0')).trigger('click')
     expect(panel.get(hook('analysis-panel-text')).text()).toContain('| a | b |')
-    expect(panel.find(hook('analysis-panel-edit')).exists()).toBe(false)
     await wrapper.get(block('#/texts/1')).trigger('click')
-    await panel.get(hook('analysis-panel-edit')).trigger('click')
-    expect(wrapper.emitted('edit')).toEqual([[]])
 
     // The info bar's Details closes it, and it then waits to be asked for.
     await wrapper.get(hook('analysis-info-details')).trigger('click')

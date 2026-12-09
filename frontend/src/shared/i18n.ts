@@ -402,8 +402,6 @@ const messages: Messages = {
     // in #264, Compare slot replaced by Ingest in #225)
     'workspace.backToLibrary': 'Retour \u00e0 la biblioth\u00e8que',
     'workspace.previewUnavailable': 'Aper\u00e7u indisponible : le PDF ne peut pas \u00eatre lu.',
-    'workspace.editAnalysis': "Modifier l'analyse",
-    'workspace.inspectAnalysis': "Voir l'analyse",
     'analysisEditor.discard': 'Annuler les modifications',
     'analysisEditor.save': 'Enregistrer',
     'analysisEditor.saving': 'Enregistrement…',
@@ -460,7 +458,6 @@ const messages: Messages = {
       'Seuls les éléments texte et paragraphe peuvent être fusionnés.',
     'analysisEditor.merge.sameType':
       "Fusionnez des éléments d'un même type : texte avec texte, paragraphe avec paragraphe.",
-    'analysisEditor.editing': 'Édition',
     'analysisEditor.pendingOne': '1 modification non enregistrée',
     'analysisEditor.pendingMany': '{n} modifications non enregistrées',
     'analysisEditor.noPending': 'Aucune modification en attente',
@@ -528,6 +525,7 @@ const messages: Messages = {
     'analysisEditor.showBlocks': 'Blocs',
     'analysisEditor.showBlocksHint': 'Afficher le contour de tous les blocs',
     'analysisEditor.textPanel': 'Texte du bloc',
+    'analysisEditor.dragToMove': 'Glisser pour déplacer dans l’ordre de lecture',
     'analysisEditor.blockPanel': 'Bloc',
     'analysisEditor.blockPanelClose': 'Fermer le panneau du bloc',
     'analysisEditor.blockPanelEmpty':
@@ -576,7 +574,6 @@ const messages: Messages = {
     'analysisViewer.rank': 'n° {n}',
     'analysisViewer.page': 'p. {n}',
     'analysisViewer.size': '{w} × {h} pt',
-    'analysisViewer.edit': 'Modifier',
     'analysisViewer.close': 'Fermer',
     'analysisViewer.closeAsk': 'Fermer Ask',
 
@@ -972,8 +969,6 @@ const messages: Messages = {
     // in #264, Compare slot replaced by Ingest in #225)
     'workspace.backToLibrary': 'Back to library',
     'workspace.previewUnavailable': 'Preview unavailable: the PDF cannot be read.',
-    'workspace.editAnalysis': 'Edit analysis',
-    'workspace.inspectAnalysis': 'Inspect analysis',
     'analysisEditor.discard': 'Discard changes',
     'analysisEditor.save': 'Save',
     'analysisEditor.saving': 'Saving…',
@@ -1026,7 +1021,6 @@ const messages: Messages = {
     'analysisEditor.merge.textOnly': 'Only text and paragraph elements can be merged.',
     'analysisEditor.merge.sameType':
       'Merge elements of one type: text with text, paragraph with paragraph.',
-    'analysisEditor.editing': 'Editing',
     'analysisEditor.pendingOne': '1 unsaved edit',
     'analysisEditor.pendingMany': '{n} unsaved edits',
     'analysisEditor.noPending': 'No unsaved edits',
@@ -1093,6 +1087,7 @@ const messages: Messages = {
     'analysisEditor.showBlocks': 'Blocks',
     'analysisEditor.showBlocksHint': 'Show the outline of every block',
     'analysisEditor.textPanel': 'Block text',
+    'analysisEditor.dragToMove': 'Drag to move in the reading order',
     'analysisEditor.blockPanel': 'Block',
     'analysisEditor.blockPanelClose': 'Close the block panel',
     'analysisEditor.blockPanelEmpty':
@@ -1139,7 +1134,6 @@ const messages: Messages = {
     'analysisViewer.rank': 'No. {n}',
     'analysisViewer.page': 'p. {n}',
     'analysisViewer.size': '{w} × {h} pt',
-    'analysisViewer.edit': 'Edit',
     'analysisViewer.close': 'Close',
     'analysisViewer.closeAsk': 'Close Ask',
 

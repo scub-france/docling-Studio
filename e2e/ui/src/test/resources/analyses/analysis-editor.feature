@@ -11,9 +11,10 @@ Feature: UI - Edit and persist Docling analysis changes
   # text field (analysis-editor-text). page-next turns to the second page.
   # Shift-click adds to the selection: Karate has no modifier click, so that
   # click is dispatched with shiftKey from a script.
-  # Read and edit share one scene: while the draft loads, the rows of the
-  # analysis as parsed stay on screen, disabled. A row is therefore waited for
-  # with waitForEnabled before it is clicked.
+  # There is no edit mode to enter: the page shows the analysis as parsed at
+  # once, then its draft (the saved edits) when it has loaded. The root says so
+  # with data-draft=ready: every scenario waits for it after opening or
+  # reloading the page, so that what it reads and clicks is the draft.
   # The Markdown shows in Side by side behind analysis-editor-markdown-switch;
   # the switch's aria-checked says which side is shown.
   # Assertions avoid translated labels: the UI may be in French or English.
@@ -46,8 +47,7 @@ Feature: UI - Edit and persist Docling analysis changes
     # Select the paragraph in Side by side, then go back to the page: Edit text
     # in its block bar opens its text in the block panel, beside the page.
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
-    * waitForEnabled('[data-e2e=analysis-edit-toggle]')
-    * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=parse-tab][data-draft=ready]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
     * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
@@ -69,8 +69,7 @@ Feature: UI - Edit and persist Docling analysis changes
 
     # Reload the page: the edit must come back from the server.
     * refresh()
-    * waitForEnabled('[data-e2e=analysis-edit-toggle]')
-    * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=parse-tab][data-draft=ready]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
     * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-critical-marker] button')
@@ -99,8 +98,7 @@ Feature: UI - Edit and persist Docling analysis changes
 
     # Replace text and verify it survives save, browser reload, and stream history.
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
-    * waitForEnabled('[data-e2e=analysis-edit-toggle]')
-    * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=parse-tab][data-draft=ready]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
     * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
@@ -121,8 +119,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * click('[data-e2e=analysis-editor-save]')
     * waitFor('[data-e2e=analysis-editor-saved]')
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
-    * waitForEnabled('[data-e2e=analysis-edit-toggle]')
-    * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=parse-tab][data-draft=ready]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
     * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-revised-marker] button')
@@ -151,8 +148,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * click('[data-e2e=analysis-editor-save]')
     * waitFor('[data-e2e=analysis-editor-saved]')
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
-    * waitForEnabled('[data-e2e=analysis-edit-toggle]')
-    * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=parse-tab][data-draft=ready]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
     * waitFor('[data-e2e=analysis-editor-markdown-switch][aria-checked=false]')
@@ -194,8 +190,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * click('[data-e2e=analysis-editor-save]')
     * waitFor('[data-e2e=analysis-editor-saved]')
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
-    * waitForEnabled('[data-e2e=analysis-edit-toggle]')
-    * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=parse-tab][data-draft=ready]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
     * waitFor('[data-e2e=analysis-editor-markdown-switch][aria-checked=false]')
@@ -214,8 +209,7 @@ Feature: UI - Edit and persist Docling analysis changes
     # Read later puts the paragraph just after the one read after it. The
     # arrows show while the reading line is on (the default).
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
-    * waitForEnabled('[data-e2e=analysis-edit-toggle]')
-    * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=parse-tab][data-draft=ready]')
     * waitFor('[data-e2e=analysis-editor-reading-order-toggle][aria-checked=true]')
     * click('[data-e2e=analysis-view-twin]')
     * waitForEnabled('[data-e2e=analysis-editor-twin-row-structure-one-alpha-paragraph-marker] button')
@@ -235,8 +229,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * waitFor('[data-e2e=analysis-editor-saved]')
 
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
-    * waitForEnabled('[data-e2e=analysis-edit-toggle]')
-    * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=parse-tab][data-draft=ready]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
     * waitFor('[data-e2e=analysis-editor-markdown-switch][aria-checked=false]')
@@ -255,8 +248,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * def replacement = 'Editor alpha recovered marker.'
 
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
-    * waitForEnabled('[data-e2e=analysis-edit-toggle]')
-    * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=parse-tab][data-draft=ready]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
     * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
@@ -270,8 +262,7 @@ Feature: UI - Edit and persist Docling analysis changes
     # beforeunload prompt is accepted as part of this recovery scenario.
     * driver.reload()
     * assert acceptLeavePrompt()
-    * waitForEnabled('[data-e2e=analysis-edit-toggle]')
-    * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=parse-tab][data-draft=ready]')
     * waitFor('[data-e2e=analysis-editor-recovered]')
     * click('[data-e2e=analysis-editor-restore-draft]')
     * waitFor('[data-e2e=analysis-editor-unsaved]')
@@ -280,8 +271,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * waitFor('[data-e2e=analysis-editor-saved]')
 
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
-    * waitForEnabled('[data-e2e=analysis-edit-toggle]')
-    * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=parse-tab][data-draft=ready]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
     * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-recovered-marker] button')
@@ -317,8 +307,7 @@ Feature: UI - Edit and persist Docling analysis changes
 
     * driver.reload()
     * assert acceptLeavePrompt()
-    * waitForEnabled('[data-e2e=analysis-edit-toggle]')
-    * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=parse-tab][data-draft=ready]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
     # The saved text shows once the draft has loaded: the banner would be up by then.

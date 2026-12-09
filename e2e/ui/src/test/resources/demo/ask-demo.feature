@@ -121,7 +121,7 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
     * def rows = locateAll('[data-e2e^=analysis-editor-twin-row-] button')
     * assert karate.sizeOf(rows) > 0
     * rows[0].click()
-    * waitFor('[data-e2e=analysis-info-bar]')
+    * waitFor('[data-e2e=analysis-editor-block-bar]')
     * delay(pace['2a'])
 
     * click('[data-e2e=analysis-view-page]')
@@ -129,14 +129,14 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
     * def blocks = locateAll('[data-e2e=analysis-editor-page] [data-e2e^=analysis-editor-block-]')
     * def other = karate.sizeOf(blocks) > 1 ? 1 : 0
     * blocks[other].click()
-    * waitFor('[data-e2e=analysis-info-bar]')
+    * waitFor('[data-e2e=analysis-editor-block-bar]')
     * delay(pace['2b'])
 
     # ── SHOT 3 — reveal the Ask panel ───────────────────────────────────────
     # Ask is closed by default. The header button opens the drawer beside the
     # page and the trace strip under it — that layout shift is the shot.
     * mark(3)
-    * click('[data-e2e=analysis-info-close]')
+    * click('[data-e2e=analysis-editor-clear-selection]')
     * click('[data-e2e=ask-tab]')
     * waitFor('[data-e2e=ask-tab][aria-expanded=true]')
     * waitFor('[data-e2e=ask-panel]')

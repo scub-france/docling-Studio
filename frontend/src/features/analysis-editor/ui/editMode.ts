@@ -29,6 +29,9 @@ interface EditBindings {
   structureOpen: Ref<boolean>
   /** The block panel, which the workspace owns: Escape closes it in its turn. */
   panelOpen: Ref<boolean>
+  askOpen: Ref<boolean>
+  /** The table open at full size: its viewer keeps its own Escape. */
+  tableId: Ref<string | null>
 }
 
 type EditorStore = ReturnType<typeof useAnalysisEditorStore>
@@ -138,7 +141,7 @@ function useDraftModel(store: EditorStore) {
   const { t } = useI18n()
   const elementsById = computed(() => new Map(store.elements.map((item) => [item.id, item])))
   const sceneElements = computed(() =>
-    toSceneElements(elementsById.value, store.elements, store.effective?.readingOrder ?? []),
+    toSceneElements(elementsById.value, store.elements, store.readingOrder),
   )
   // Edit marks: a dot on changed elements, a veil over the boxes the draft removes.
   const changedIds = computed(() => collectChangedIds(store.pendingCommands, store.history))
@@ -194,6 +197,7 @@ function toSceneElements(
         headingLevel: element.headingLevel,
         depth: depthOf(id),
         editable: element.editable && element.supportedOperations.includes('replaceText'),
+        movable: element.supportedOperations.includes('moveElement'),
       },
     ]
   })
@@ -302,7 +306,7 @@ interface EditKeys extends EditBindings {
 
 /**
  * Escape closes one thing at a time: the selection, the block panel, the
- * history, the structure. Ctrl or Cmd+Z undoes, with Shift redoes, unless a
+ * history, Ask, the structure. Ctrl or Cmd+Z undoes, with Shift redoes, unless a
  * field has the keys.
  */
 function useEditKeys(props: EditProps, store: EditorStore, keys: EditKeys): void {
@@ -310,12 +314,13 @@ function useEditKeys(props: EditProps, store: EditorStore, keys: EditKeys): void
     if (keys.selectedIds.value.length) keys.clear()
     else if (keys.panelOpen.value) keys.panelOpen.value = false
     else if (keys.historyOpen.value) keys.historyOpen.value = false
+    else if (keys.askOpen.value) keys.askOpen.value = false
     else if (keys.structureOpen.value) keys.structureOpen.value = false
     else return false
     return true
   }
   function onKeydown(event: KeyboardEvent): void {
-    if (!props.editing) return
+    if (!props.editing || keys.tableId.value) return
     if (event.key === 'Escape') {
       if (closeOne()) event.preventDefault()
       return

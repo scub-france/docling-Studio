@@ -1,12 +1,15 @@
 /**
  * The read mode of the analysis workspace: the scene fed by the finished
- * analysis itself (its pages and their items), with no editor loaded. One
- * element at a time is selected; the info bar speaks of it. Deep links
- * (`?ref=&page=`) select and reveal an element in Page view. The structure is
- * the document's outline, fetched the first time the drawer opens. With the
- * reasoning flag on, the Ask drawer opens beside the scene and the trace of
- * the selected turn shows under it: a selected step points out the elements
- * it read.
+ * analysis itself (its pages and their items), with no editor loaded. It is
+ * what shows until the draft is there, and all there is for an analysis that
+ * cannot be edited. One element at a time is selected; the info bar speaks of
+ * it. The structure is the document's outline, fetched the first time the
+ * drawer opens.
+ *
+ * Two things here speak in refs and serve the draft as well, through the
+ * workspace: deep links (`?ref=&page=`), which select and reveal an element
+ * in Page view, and Ask with its trace, where a selected step points out the
+ * elements it read.
  */
 import {
   computed,
@@ -36,7 +39,6 @@ type ReadProps = Readonly<{
   focusRef?: string
   page?: number
   loading: boolean
-  canEdit: boolean
 }>
 
 interface ReadBindings {
@@ -44,7 +46,11 @@ interface ReadBindings {
   structureOpen: Ref<boolean>
   /** The block panel, which the workspace owns: Escape closes it in its turn. */
   panelOpen: Ref<boolean>
+  /** The table open at full size, whichever mode it comes from. */
+  tableId: Ref<string | null>
   scene: Ref<SceneHandle | null>
+  /** Bring into view the element of a ref, whatever feeds the scene. */
+  reveal: (ref: string) => Promise<void>
 }
 
 type ById = ComputedRef<Map<string, SceneElement>>
@@ -57,10 +63,11 @@ export function useReadMode(props: ReadProps, bindings: ReadBindings) {
   const selection = useReadSelection(props, model.elementById)
   const ask = useAskAndTrace(props, model.elementById, bindings)
   const structure = useReadStructure(props, model.state, bindings.structureOpen)
-  useDeepLink(props, { ...model, selectedId: selection.selectedId, scene: bindings.scene })
+  useDeepLink(props, { ...model, selectedId: selection.selectedId, ...bindings })
   useReadSelectionUpkeep(props, { ...model, ...selection })
   useReadKeys(props, {
     ...selection,
+    tableId: bindings.tableId,
     panelOpen: bindings.panelOpen,
     askShown: ask.shown,
     askOpen: bindings.askOpen,
@@ -73,10 +80,7 @@ export function useReadMode(props: ReadProps, bindings: ReadBindings) {
     selectedElement: selection.selectedElement,
     /** Read ids are refs: the selection, as the edit mode looks it up. */
     selectedRef: computed(() => selection.selectedId.value),
-    canEditSelected: selection.canEditSelected,
     select: selection.select,
-    tableId: selection.tableId,
-    table: selection.table,
     askShown: ask.shown,
     traceShown: ask.traceShown,
   }
@@ -118,21 +122,13 @@ function useReadModel(props: ReadProps) {
   return { pages, elements, elementById, state, docLoaded }
 }
 
-/** One element selected at a time, and the table open at full size, if any. */
+/** One element selected at a time. */
 function useReadSelection(props: ReadProps, elementById: ById) {
   const reasoning = useReasoningStore()
   const selectedId = ref<string | null>(null)
-  const tableId = ref<string | null>(null)
   const selectedElement = computed(() =>
     selectedId.value ? (elementById.value.get(selectedId.value) ?? null) : null,
   )
-  const table = computed(() =>
-    tableId.value && !props.editing ? (elementById.value.get(tableId.value) ?? null) : null,
-  )
-  const canEditSelected = computed(() => {
-    const ref = selectedElement.value?.selfRef
-    return props.canEdit && !props.editing && Boolean(ref && isEditableRef(ref))
-  })
   /** A block, a station or a row: select it, and find the trace step that read it. */
   function pick(id: string): void {
     selectedId.value = id
@@ -143,7 +139,7 @@ function useReadSelection(props: ReadProps, elementById: ById) {
     selectedId.value = ref && elementById.value.has(ref) ? ref : null
   }
   const selectedIds = computed(() => (selectedId.value ? [selectedId.value] : []))
-  return { selectedId, selectedIds, selectedElement, tableId, table, canEditSelected, pick, select }
+  return { selectedId, selectedIds, selectedElement, pick, select }
 }
 
 function describeState(
@@ -159,15 +155,6 @@ function describeState(
   return pageCount ? null : { title: t('parse.noAnalysis') }
 }
 
-/**
- * The editor changes text items only (headings, paragraphs, list items):
- * Docling keeps them under `#/texts/`. Tables, pictures and groups are not
- * editable yet, so Edit is not offered on them.
- */
-function isEditableRef(selfRef: string): boolean {
-  return selfRef.startsWith('#/texts/')
-}
-
 // ------------------------------------------------------------ Ask and trace
 
 function useAskAndTrace(props: ReadProps, elementById: ById, bindings: ReadBindings) {
@@ -176,7 +163,7 @@ function useAskAndTrace(props: ReadProps, elementById: ById, bindings: ReadBindi
   const featureFlags = useFeatureFlagStore()
   // Same gate as the old Ask tab: the backend runs reasoning and ASK_MODE shows it.
   const available = computed(() => featureFlags.isEnabled('reasoning'))
-  const shown = computed(() => bindings.askOpen.value && available.value && !props.editing)
+  const shown = computed(() => bindings.askOpen.value && available.value)
   /**
    * The trace strip takes a third of the stage: it only shows once a question
    * has been asked. Before that, the drawer's own empty state says what to do.
@@ -184,7 +171,7 @@ function useAskAndTrace(props: ReadProps, elementById: ById, bindings: ReadBindi
   const traceShown = computed(
     () => shown.value && (reasoning.running || reasoning.activeTrace !== null),
   )
-  /** The elements the selected step read: pointed out while the trace shows. */
+  /** The refs of the elements the selected step read: pointed out while the trace shows. */
   const highlightIds = computed<ReadonlySet<string>>(() => {
     if (!shown.value || !reasoning.selectedStepId) return NONE
     const step = reasoning.activeTrace?.steps.find((item) => item.id === reasoning.selectedStepId)
@@ -197,7 +184,7 @@ function useAskAndTrace(props: ReadProps, elementById: ById, bindings: ReadBindi
     () => documentStore.focusTick,
     () => {
       const ref = documentStore.focusedRef
-      if (shown.value && ref && elementById.value.has(ref)) void bindings.scene.value?.reveal(ref)
+      if (shown.value && ref && elementById.value.has(ref)) void bindings.reveal(ref)
     },
   )
   watch(available, (on) => {
@@ -259,6 +246,7 @@ interface DeepLinkState {
   elementById: ById
   selectedId: Ref<string | null>
   scene: Ref<SceneHandle | null>
+  reveal: (ref: string) => Promise<void>
 }
 
 /**
@@ -268,7 +256,7 @@ interface DeepLinkState {
  */
 function useDeepLink(props: ReadProps, link: DeepLinkState): void {
   async function open(): Promise<void> {
-    if (props.loading || props.editing || link.state.value) return
+    if (props.loading || link.state.value) return
     if (!props.focusRef && !props.page) return
     await nextTick()
     const scene = link.scene.value
@@ -278,7 +266,7 @@ function useDeepLink(props: ReadProps, link: DeepLinkState): void {
     const ref = props.focusRef && link.elementById.value.has(props.focusRef) ? props.focusRef : null
     if (ref) {
       link.selectedId.value = ref
-      await scene.reveal(ref)
+      await link.reveal(ref)
     } else if (props.page) {
       scene.showPage(props.page)
     }
@@ -294,7 +282,7 @@ function useDeepLink(props: ReadProps, link: DeepLinkState): void {
 
 function useReadSelectionUpkeep(
   props: ReadProps,
-  read: { elementById: ById; selectedId: Ref<string | null>; tableId: Ref<string | null> },
+  read: { elementById: ById; selectedId: Ref<string | null> },
 ): void {
   const reasoning = useReasoningStore()
   // The conversation belongs to the document: a new document starts a new one.
@@ -309,15 +297,7 @@ function useReadSelectionUpkeep(
   // A selection that the content no longer has (the frame was replaced) goes.
   watch(read.elementById, (byId) => {
     if (read.selectedId.value && !byId.has(read.selectedId.value)) read.selectedId.value = null
-    if (read.tableId.value && !byId.has(read.tableId.value)) read.tableId.value = null
   })
-  // The table viewer belongs to the read mode: editing closes it.
-  watch(
-    () => props.editing,
-    (editing) => {
-      if (editing) read.tableId.value = null
-    },
-  )
 }
 
 // ------------------------------------------------------------ keyboard

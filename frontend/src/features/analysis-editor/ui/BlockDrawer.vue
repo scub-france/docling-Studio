@@ -70,15 +70,6 @@
           <p v-if="editing" class="panel-note" data-e2e="analysis-editor-panel-not-editable">
             {{ t('analysisEditor.notEditableHint') }}
           </p>
-          <button
-            v-else-if="canEdit"
-            type="button"
-            class="ui-btn ui-btn--sm panel-edit"
-            data-e2e="analysis-panel-edit"
-            @click="emit('edit')"
-          >
-            {{ t('analysisEditor.editText') }}
-          </button>
         </template>
 
         <h3 class="ui-label panel-section">{{ t('analysisEditor.details') }}</h3>
@@ -127,8 +118,8 @@ export interface PanelElement {
  * The block panel: a drawer on the right of the scene, for the one selected
  * element, in read and in edit mode. Its text and its details; where the
  * text can be changed (`editable`), it is typed here and applied as it is
- * typed. In read mode the text is only shown, with Edit text when the editor
- * can take it. It sits beside the page, never over it, and stays open from
+ * typed. Where it cannot (an analysis that is not editable, a table), the
+ * text is only shown. It sits beside the page, never over it, and stays open from
  * block to block: click a block, read or type, click the next one. With
  * nothing selected, or several blocks, it says what to do. Prop-driven: it
  * knows no store.
@@ -146,8 +137,6 @@ const props = defineProps<{
   editable: boolean
   /** Edit mode: an element that cannot be changed says so. */
   editing: boolean
-  /** Read mode: the editor can take this element, so the panel offers to edit it. */
-  canEdit: boolean
   /** How many elements are selected. */
   selectedCount: number
   /** Rank of the element on the reading line, when it has a box. */
@@ -157,8 +146,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** New text typed for the element. */
   'replace-text': [text: string]
-  /** Edit text asked from the read view. */
-  edit: []
   close: []
 }>()
 
@@ -275,8 +262,7 @@ defineExpose({
   white-space: pre;
   overflow-wrap: normal;
 }
-.panel-text + .panel-note,
-.panel-edit {
+.panel-text + .panel-note {
   margin-top: 10px;
 }
 .panel-hint {

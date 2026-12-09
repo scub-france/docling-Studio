@@ -16,8 +16,8 @@ Feature: UI - Extracted text reads in Side by side
     * def analysis = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
     * match analysis.response.status == 'COMPLETED'
 
-    # The read view is on the analysis page: /docs/:id shows the document
-    # viewer only, since #352.
+    # The text reads on the analysis page: /docs/:id shows the document viewer
+    # only, since #352.
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitFor('[data-e2e=parse-tab]')
     * waitFor('[data-e2e=analysis-view-twin]')
@@ -29,11 +29,13 @@ Feature: UI - Extracted text reads in Side by side
     * waitFor(row)
     * match text(row) contains 'Editor alpha paragraph marker.'
 
-    # Selecting the row keeps its text readable: the read view has no text
-    # field, the row stays a row and the info bar comes up.
+    # Selecting the row keeps its text in place: the analysis is editable as it
+    # is, so the row becomes the text field, holding the same text, and the
+    # edit bar comes up.
+    * waitFor('[data-e2e=parse-tab][data-draft=ready]')
     * click(row + ' button')
-    * waitFor('[data-e2e=analysis-info-bar]')
-    * match optional('[data-e2e=analysis-editor-text]').present == false
-    * match text(row) contains 'Editor alpha paragraph marker.'
+    * waitFor('[data-e2e=analysis-editor-block-bar]')
+    * waitFor(row + ' [data-e2e=analysis-editor-text]')
+    * match value(row + ' [data-e2e=analysis-editor-text]') == 'Editor alpha paragraph marker.'
 
     * call read('classpath:common/helpers/cleanup.feature') { docId: '#(docId)' }

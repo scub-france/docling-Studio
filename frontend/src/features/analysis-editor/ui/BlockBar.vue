@@ -68,6 +68,20 @@
           data-e2e="analysis-editor-not-editable"
           >{{ t('analysisEditor.notEditable') }}</span
         >
+        <template v-if="canViewTable">
+          <span class="ui-glass__sep" aria-hidden="true" />
+          <button
+            type="button"
+            class="ui-glass__btn"
+            data-e2e="analysis-editor-view-table"
+            @click="emit('view-table')"
+          >
+            <svg v-bind="icon" aria-hidden="true">
+              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+            </svg>
+            <span>{{ t('analysisEditor.viewTable') }}</span>
+          </button>
+        </template>
         <template v-if="canEditText && view !== 'twin'">
           <span class="ui-glass__sep" aria-hidden="true" />
           <button
@@ -186,6 +200,8 @@ defineProps<{
   moves: { earlier: MoveTarget | null; later: MoveTarget | null }
   /** The block panel is open beside the scene. */
   panelOpen: boolean
+  /** The selected element is a table with content: it can open at full size. */
+  canViewTable: boolean
 }>()
 
 const emit = defineEmits<{
@@ -193,6 +209,7 @@ const emit = defineEmits<{
   'edit-text': []
   /** Open or close the block panel. */
   details: []
+  'view-table': []
   clear: []
 }>()
 

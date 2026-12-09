@@ -10,6 +10,7 @@ import AnalysisEditorToolbar from './AnalysisEditorToolbar.vue'
 import {
   fetchAnalysisEditHistory,
   fetchAnalysisEditor,
+  previewAnalysisEdits,
   saveAnalysisEdits,
   setAnalysisEditActive,
 } from '../api'
@@ -155,7 +156,7 @@ const hook = (name: string) => `[data-e2e="${name}"]`
 async function mountWorkspace(props: Record<string, unknown> = {}) {
   const pinia = createPinia()
   const wrapper = mount(AnalysisWorkspace, {
-    props: { analysis: ANALYSIS, editing: false, canEdit: true, ...props },
+    props: { analysis: ANALYSIS, editing: false, ...props },
     global: { plugins: [pinia], stubs: { PageRaster: true } },
     attachTo: document.body,
   })
@@ -359,6 +360,48 @@ describe('AnalysisWorkspace, editing', () => {
     wrapper.unmount()
   })
 
+  it('moves a row by dragging its grip in Side by side, and shows the new order at once', async () => {
+    // The server has not answered yet: what shows is the order asked for.
+    vi.mocked(previewAnalysisEdits).mockReturnValueOnce(new Promise(() => {}) as never)
+    const { wrapper, store } = await mountEditor()
+    await showView(wrapper, 'twin')
+    const rowIds = () =>
+      wrapper.findAll('[data-row-id]').map((row) => row.attributes('data-row-id'))
+    expect(rowIds()).toEqual([HEADING.id, FIRST.id, SECOND.id])
+    // The heading cannot move: no grip on its row.
+    const grips = wrapper.findAll(hook('analysis-editor-twin-grip'))
+    expect(grips).toHaveLength(2)
+
+    const dataTransfer = {
+      setData: vi.fn(),
+      setDragImage: vi.fn(),
+      effectAllowed: '',
+      dropEffect: '',
+    }
+    const first = wrapper.findAll('[data-row-id]')[1]
+    await grips[1].trigger('dragstart', { dataTransfer })
+    // jsdom lays nothing out: a pointer above 0 is the upper half of the row.
+    await first.trigger('dragover', { dataTransfer, clientY: -1 })
+    expect(first.classes()).toContain('twin-row--drop-before')
+    await first.trigger('drop', { dataTransfer })
+
+    expect(store.pendingCommands).toEqual([
+      { type: 'moveElement', elementId: SECOND.id, targetElementId: FIRST.id, placement: 'before' },
+    ])
+    // The order follows before the server has answered, and the moved element stays selected.
+    expect(rowIds()).toEqual([HEADING.id, SECOND.id, FIRST.id])
+    expect(store.selectedElementId).toBe(SECOND.id)
+    expect(wrapper.find('.twin-row--drop-before').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('offers no grip while the analysis is read only', async () => {
+    const { wrapper } = await mountWorkspace()
+    await showView(wrapper, 'twin')
+    expect(wrapper.find(hook('analysis-editor-twin-grip')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('types in the row itself in Side by side, where the bar offers no Edit text', async () => {
     const { wrapper, store } = await mountEditor()
     await showView(wrapper, 'twin')
@@ -464,6 +507,8 @@ describe('AnalysisWorkspace, editing', () => {
   })
 
   it('moves a block one step earlier or later in the reading order', async () => {
+    // The server has not answered yet: each step counts from the order the last one gave.
+    vi.mocked(previewAnalysisEdits).mockReturnValueOnce(new Promise(() => {}) as never)
     const { wrapper, store } = await mountEditor()
     const earlier = () => wrapper.get(hook('analysis-editor-move-earlier'))
     const later = () => wrapper.get(hook('analysis-editor-move-later'))
@@ -478,7 +523,8 @@ describe('AnalysisWorkspace, editing', () => {
         targetElementId: HEADING.id,
         placement: 'before',
       },
-      { type: 'moveElement', elementId: FIRST.id, targetElementId: SECOND.id, placement: 'after' },
+      // Now first of the page, one step later puts it back after the heading.
+      { type: 'moveElement', elementId: FIRST.id, targetElementId: HEADING.id, placement: 'after' },
     ])
 
     // The last block has nowhere later to go.
@@ -613,7 +659,7 @@ describe('AnalysisWorkspace, editing', () => {
     wrapper.unmount()
   })
 
-  it('shows the Markdown only once the editor has loaded', async () => {
+  it("shows the Markdown as parsed until the draft is there, then the draft's", async () => {
     let resolve: (value: unknown) => void = () => {}
     vi.mocked(fetchAnalysisEditor).mockReturnValue(new Promise((done) => (resolve = done)) as never)
     vi.mocked(fetchAnalysisEditHistory).mockResolvedValue([])
@@ -621,16 +667,19 @@ describe('AnalysisWorkspace, editing', () => {
       global: { plugins: [createPinia()], stubs: { PageRaster: true } },
     })
     await flushPromises()
-    expect(wrapper.find('[role="status"]').text()).toBe("Chargement de l'analyse…")
 
-    // The analysis holds the scene meanwhile, without its Markdown.
+    // The analysis as parsed holds the scene meanwhile, with its own Markdown.
     await showView(wrapper, 'twin')
-    expect(wrapper.find(hook('analysis-editor-markdown')).exists()).toBe(false)
-
-    resolve(editorResponse)
-    await flushPromises()
     await wrapper.get(hook('analysis-editor-markdown-switch')).trigger('click')
     expect(wrapper.get(hook('analysis-editor-markdown')).text()).toBe('## Introduction')
+
+    // The draft arrives: its Markdown takes over, in place.
+    resolve({
+      ...editorResponse,
+      result: { ...editorResponse.result, contentMarkdown: '## Edited introduction' },
+    })
+    await flushPromises()
+    expect(wrapper.get(hook('analysis-editor-markdown')).text()).toBe('## Edited introduction')
     wrapper.unmount()
   })
 
@@ -808,53 +857,41 @@ describe('AnalysisWorkspace, from reading to editing and back', () => {
     document.body.innerHTML = ''
   })
 
-  it('keeps the scene, its view, the page in view and the selection when editing starts', async () => {
+  it('keeps the scene, its view, the page in view and the selection when the draft arrives', async () => {
     let resolve: (value: unknown) => void = () => {}
     vi.mocked(fetchAnalysisEditor).mockReturnValue(new Promise((done) => (resolve = done)) as never)
-    const { wrapper, store } = await mountWorkspace({ analysis: twoPageAnalysis })
+    const { wrapper, store } = await mountWorkspace({ analysis: twoPageAnalysis, editing: true })
+    const scene = wrapper.get('.scene').element
+    expect(wrapper.attributes('data-editor')).toBe('analysis-editor')
+
+    // While the draft loads, the analysis as parsed is on the scene, and usable.
+    expect(wrapper.find('.scene-loading').exists()).toBe(false)
     await showView(wrapper, 'twin')
     await wrapper.get(hook('page-next')).trigger('click')
     await wrapper.get(block(CLOSING.selfRef)).trigger('click')
     expect(wrapper.find(hook('analysis-info-bar')).exists()).toBe(true)
-    const scene = wrapper.get('.scene').element
-
-    await wrapper.setProps({ editing: true })
-    // While the draft loads, the analysis stays on the scene, inert.
-    expect(wrapper.get('.scene').element).toBe(scene)
-    expect(wrapper.get('.scene-loading').text()).toBe("Chargement de l'analyse…")
-    expect(wrapper.get(hook('analysis-editor-page-number')).text()).toBe('2 / 2')
-    expect(wrapper.attributes('data-editor')).toBe('analysis-editor')
+    expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(false)
 
     resolve(twoPageResponse)
     await flushPromises()
     expect(wrapper.get('.scene').element).toBe(scene)
     expect(currentView(wrapper)).toBe('twin')
     expect(wrapper.get(hook('analysis-editor-page-number')).text()).toBe('2 / 2')
+    // What was selected as parsed is selected in the draft, with its edit bar.
     expect(store.selectedElementId).toBe(CLOSING.id)
     expect(wrapper.get(block(CLOSING.selfRef)).attributes('aria-pressed')).toBe('true')
     expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(true)
-    // Edit analysis from the header opens no panel.
-    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
+    expect(wrapper.find(hook('analysis-info-bar')).exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('opens the text of the block when Edit comes from the info bar, and keeps it selected back in reading', async () => {
+  it('goes on read only, on the same scene, when editing is switched off', async () => {
     vi.mocked(fetchAnalysisEditor).mockResolvedValue(editorResponse as never)
-    const { wrapper, store } = await mountWorkspace()
-    await wrapper.get(block(FIRST.selfRef)).trigger('click')
-    const scene = wrapper.get('.scene').element
-
-    await wrapper.get(hook('analysis-info-edit')).trigger('click')
-    expect(wrapper.emitted('edit')).toEqual([[]])
-    await wrapper.setProps({ editing: true })
+    const { wrapper, store } = await mountWorkspace({ editing: true })
     await flushPromises()
-    expect(wrapper.get('.scene').element).toBe(scene)
+    const scene = wrapper.get('.scene').element
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
     expect(store.selectedElementId).toBe(FIRST.id)
-    const field = wrapper.get(
-      `${hook('analysis-editor-text-panel')} ${hook('analysis-editor-text')}`,
-    )
-    expect((field.element as HTMLTextAreaElement).value).toBe('Accessible paragraph')
-    expect(document.activeElement).toBe(field.element)
 
     await wrapper.setProps({ editing: false })
     await flushPromises()
@@ -867,6 +904,22 @@ describe('AnalysisWorkspace, from reading to editing and back', () => {
     const panel = wrapper.get(hook('analysis-editor-text-panel'))
     expect(panel.get(hook('analysis-panel-text')).text()).toBe('Accessible paragraph')
     expect(panel.find(hook('analysis-editor-text')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('selects in the draft the element of a deep link, and the table opens from the edit bar', async () => {
+    vi.mocked(fetchAnalysisEditor).mockResolvedValue(editorResponse as never)
+    const { wrapper, store } = await mountWorkspace({ editing: true, focusRef: SECOND.selfRef })
+    await flushPromises()
+    expect(store.selectedElementId).toBe(SECOND.id)
+    expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(true)
+    // A paragraph is not a table.
+    expect(wrapper.find(hook('analysis-editor-view-table')).exists()).toBe(false)
+
+    // A link followed later, with the draft on screen, moves the selection too.
+    await wrapper.setProps({ focusRef: FIRST.selfRef })
+    await flushPromises()
+    expect(store.selectedElementId).toBe(FIRST.id)
     wrapper.unmount()
   })
 
