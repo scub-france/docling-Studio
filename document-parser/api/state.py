@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from services.mcp_config_service import McpConfigService
     from services.preview_service import PreviewService
     from services.reasoning_service import ReasoningService
+    from services.sample_document_service import SampleDocumentService
     from services.store_service import StoreService
     from services.version_service import VersionService
 
@@ -66,6 +67,9 @@ class AppState:
     # Static rollout flag for the analysis editor, copied from Settings at boot.
     analysis_editor_enabled: bool = True
     export_service: ExportService | None = None
+    # The sample document (#458): its service, and the flag that offers it.
+    sample_document_service: SampleDocumentService | None = None
+    sample_document_enabled: bool = True
     store_service: StoreService | None = None
     chunk_service: ChunkService | None = None
     chunk_push_service: ChunkPushService | None = None

@@ -31,6 +31,7 @@ from api.graph import router as graph_router
 from api.ingestion import router as ingestion_router
 from api.mcp import router as mcp_router
 from api.reasoning import router as reasoning_router
+from api.sample_document import router as sample_document_router
 from api.schemas import HealthResponse
 from api.state import AppState
 from api.stores import router as stores_router
@@ -122,6 +123,7 @@ if is_host_check_on(settings.api_allowed_hosts):
 log_host_check(settings.api_allowed_hosts)
 
 app.include_router(documents_router)
+app.include_router(sample_document_router)
 app.include_router(document_chunks_router)
 app.include_router(analyses_router)
 app.include_router(analysis_edits_router)
@@ -177,6 +179,7 @@ async def health() -> HealthResponse:
         inspect_mode_enabled=settings.inspect_mode_enabled,
         linked_mode_enabled=settings.linked_mode_enabled,
         analysis_editor_enabled=settings.analysis_editor_enabled,
+        sample_document_enabled=settings.sample_document_enabled,
     )
 
 

@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS documents (
                         CHECK (lifecycle_state IN
                             ('Uploaded','Parsed','Chunked','Ingested','Stale','Failed')),
     lifecycle_state_at  TEXT,
+    is_sample           INTEGER NOT NULL DEFAULT 0,
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -288,13 +289,14 @@ CREATE TABLE IF NOT EXISTS edited_analysis_cache (
 async def init_db() -> None:
     """Create database file and tables if they don't exist.
 
-    Runs the canonical schema, upgrades a 0.7.3 database in place and seeds
+    Runs the canonical schema, upgrades an older database in place and seeds
     the default store.
     """
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
     async with aiosqlite.connect(DB_PATH) as db:
         await db.executescript(_SCHEMA)
         await _upgrade_from_0_7_3(db)
+        await _add_missing_columns(db, _ADDED_COLUMNS_0_8_0)
         await _seed_default_store(db)
         await db.commit()
     logger.info("Database initialized at %s", DB_PATH)
@@ -307,6 +309,12 @@ async def init_db() -> None:
 _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("document_versions", "chunks_source_analysis_id", "TEXT"),
     ("document_versions", "chunks_source_result_hash", "TEXT"),
+)
+
+# Columns 0.8.0 added to tables that already existed in 0.7.4.
+_ADDED_COLUMNS_0_8_0: tuple[tuple[str, str, str], ...] = (
+    # The sample document shipped with the application (#458).
+    ("documents", "is_sample", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 # One active analysis per document that has none yet: the latest COMPLETED
@@ -332,17 +340,24 @@ async def _upgrade_from_0_7_3(db: aiosqlite.Connection) -> None:
     A document that already has a state row is left alone, even when its
     active analysis is NULL: that is a choice the user made, not a gap.
     """
-    for table, column, sql_type in _ADDED_COLUMNS:
-        cursor = await db.execute(f"PRAGMA table_info({table})")
-        existing = {row[1] for row in await cursor.fetchall()}
-        if column not in existing:
-            await db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
-            logger.info("Upgraded database: added %s.%s", table, column)
+    await _add_missing_columns(db, _ADDED_COLUMNS)
     cursor = await db.execute(_BACKFILL_ACTIVE_ANALYSIS)
     if cursor.rowcount > 0:
         logger.info(
             "Upgraded database: selected an active analysis for %d documents", cursor.rowcount
         )
+
+
+async def _add_missing_columns(
+    db: aiosqlite.Connection, columns: tuple[tuple[str, str, str], ...]
+) -> None:
+    """Add each `(table, column, sql_type)` the database does not have yet."""
+    for table, column, sql_type in columns:
+        cursor = await db.execute(f"PRAGMA table_info({table})")
+        existing = {row[1] for row in await cursor.fetchall()}
+        if column not in existing:
+            await db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
+            logger.info("Upgraded database: added %s.%s", table, column)
 
 
 async def _seed_default_store(db: aiosqlite.Connection) -> None:

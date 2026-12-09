@@ -142,6 +142,13 @@ class TestHealthEndpoint:
         data = client.get("/api/health").json()
         assert data["analysisEditorEnabled"] is False
 
+    def test_health_exposes_the_sample_document_flag(self, client, monkeypatch):
+        import main
+
+        assert client.get("/api/health").json()["sampleDocumentEnabled"] is True
+        monkeypatch.setattr(main, "settings", replace(main.settings, sample_document_enabled=False))
+        assert client.get("/api/health").json()["sampleDocumentEnabled"] is False
+
 
 class TestDocumentEndpoints:
     def test_list_documents(self, client, mock_document_service):

@@ -49,6 +49,24 @@ export interface Document {
   /** The analysis every document feature reads by default: its active selection.
    * Only on `GET /api/documents/{id}`; null when the document has none. */
   currentAnalysisId?: string | null
+  /** The sample document shipped with the application (#458). */
+  isSample?: boolean
+}
+
+/** The sample document as the empty library offers it (#458). */
+export interface SampleDocument {
+  filename: string
+  title: string
+  pageCount: number
+  tableCount: number
+  pictureCount: number
+  /** The document it became once opened, null until then. */
+  documentId: string | null
+}
+
+export interface OpenedSample {
+  documentId: string
+  analysisId: string
 }
 
 export interface PipelineOptions {

@@ -95,18 +95,44 @@ class DocumentService:
 
         await self._check_page_count(storage_path, page_count)
 
-        doc = Document(
-            filename=filename,
-            content_type=content_type,
-            file_size=file_size,
-            page_count=page_count,
-            storage_path=storage_path,
+        return await self._insert(
+            Document(
+                filename=filename,
+                content_type=content_type,
+                file_size=file_size,
+                page_count=page_count,
+                storage_path=storage_path,
+            )
         )
+
+    async def add_sample(self, filename: str, content: BinaryIO) -> Document:
+        """Store the sample document shipped with the application (#458).
+
+        Not an upload: the size and page limits bound what users send and
+        what gets converted, and the sample is neither.
+        """
+        storage_path, file_size, page_count = await asyncio.to_thread(self._save_and_count, content)
+        return await self._insert(
+            Document(
+                filename=filename,
+                content_type="application/pdf",
+                file_size=file_size,
+                page_count=page_count,
+                storage_path=storage_path,
+                is_sample=True,
+            )
+        )
+
+    async def find_sample(self) -> Document | None:
+        """The sample document, or None while it has not been opened."""
+        return await self._document_repo.find_sample()
+
+    async def _insert(self, doc: Document) -> Document:
         try:
             await self._document_repo.insert(doc)
         except Exception:
             # Without its row, nothing would ever reach or delete the file.
-            await asyncio.to_thread(self._file_store.discard, storage_path)
+            await asyncio.to_thread(self._file_store.discard, doc.storage_path)
             raise
         return doc
 
@@ -190,7 +216,14 @@ class DocumentService:
     def _check_save_and_count(self, content: BinaryIO) -> tuple[str, int, int | None]:
         """Validate the upload, write it to disk, and return where, with its
         size and page count. Blocks: run it through `asyncio.to_thread`."""
-        file_size = self._check_upload(content)
-        # Content already validated as PDF, whatever the uploaded name says.
+        self._check_upload(content)
+        return self._save_and_count(content)
+
+    def _save_and_count(self, content: BinaryIO) -> tuple[str, int, int | None]:
+        """Write a PDF to disk and return where, with its size and page count."""
+        content.seek(0, io.SEEK_END)
+        file_size = content.tell()
+        content.seek(0)
+        # Stored under a generated name, whatever the document is called.
         storage_path = self._file_store.save(f"{uuid.uuid4()}.pdf", content)
         return storage_path, file_size, self._pdf_inspector.count_uploaded_pages(storage_path)

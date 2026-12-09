@@ -6,9 +6,10 @@ import sqlite3
 
 import pytest
 
-from domain.models import DocumentVersion, DocumentVersionKind
+from domain.models import Document, DocumentVersion, DocumentVersionKind
 from persistence import database
 from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
+from persistence.document_repo import SqliteDocumentRepository
 from persistence.document_version_repo import SqliteDocumentVersionRepository
 from tests.analysis_state_helpers import set_selection
 
@@ -122,6 +123,20 @@ async def test_upgrade_adds_the_document_version_columns_and_keeps_old_rows(db_p
         )
     )
     assert (await versions.find_by_id("v-new")).chunks_source_result_hash == "a" * 64
+
+
+@pytest.mark.asyncio
+async def test_upgrade_adds_the_sample_marker_and_no_old_document_is_a_sample(db_path):
+    await database.init_db()
+
+    assert "is_sample" in _columns(db_path, "documents")
+    documents = SqliteDocumentRepository()
+    assert [doc.is_sample for doc in await documents.find_all()] == [False] * 4
+    assert await documents.find_sample() is None
+    await documents.insert(
+        Document(id="doc-sample", filename="s.pdf", storage_path="/tmp/s.pdf", is_sample=True)
+    )
+    assert (await documents.find_sample()).id == "doc-sample"
 
 
 @pytest.mark.asyncio

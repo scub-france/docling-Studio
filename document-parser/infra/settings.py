@@ -134,6 +134,9 @@ class Settings:
     # Independent rollout switch for analysis editing; existing installs
     # retain the current enabled-by-default behavior.
     analysis_editor_enabled: bool = True
+    # Offer the sample document shipped with the application while the
+    # library is empty (#458).
+    sample_document_enabled: bool = True
 
     def __post_init__(self) -> None:
         errors = [
@@ -374,6 +377,7 @@ def _read_surface_flags_env() -> dict[str, Any]:
         "inspect_mode_enabled": _flag("INSPECT_MODE_ENABLED", "inspect_mode_enabled"),
         "linked_mode_enabled": _flag("LINKED_MODE_ENABLED", "linked_mode_enabled"),
         "analysis_editor_enabled": _flag("ANALYSIS_EDITOR_ENABLED", "analysis_editor_enabled"),
+        "sample_document_enabled": _flag("SAMPLE_DOCUMENT_ENABLED", "sample_document_enabled"),
     }
 
 

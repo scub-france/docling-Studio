@@ -105,6 +105,18 @@ class ConversionOptions:
 
 
 @dataclass(frozen=True)
+class SampleDescription:
+    """The sample document shipped with the application (#458), as offered
+    before it is opened."""
+
+    filename: str
+    title: str
+    page_count: int
+    table_count: int
+    picture_count: int
+
+
+@dataclass(frozen=True)
 class ConversionResult:
     page_count: int
     content_markdown: str

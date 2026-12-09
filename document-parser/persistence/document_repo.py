@@ -36,6 +36,7 @@ def _row_to_document(row) -> Document:
         created_at=created,
         lifecycle_state=lifecycle_state,
         lifecycle_state_at=lifecycle_state_at,
+        is_sample=bool(row["is_sample"]),
     )
 
 
@@ -48,8 +49,9 @@ class SqliteDocumentRepository:
             await db.execute(
                 """INSERT INTO documents (
                        id, filename, content_type, file_size, page_count,
-                       storage_path, created_at, lifecycle_state, lifecycle_state_at
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       storage_path, created_at, lifecycle_state, lifecycle_state_at,
+                       is_sample
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     doc.id,
                     doc.filename,
@@ -60,6 +62,7 @@ class SqliteDocumentRepository:
                     str(doc.created_at),
                     doc.lifecycle_state.value,
                     str(doc.lifecycle_state_at) if doc.lifecycle_state_at else None,
+                    int(doc.is_sample),
                 ),
             )
             await db.commit()
@@ -88,6 +91,15 @@ class SqliteDocumentRepository:
         """Find a document by its ID, or return None."""
         async with get_connection() as db:
             cursor = await db.execute("SELECT * FROM documents WHERE id = ?", (doc_id,))
+            row = await cursor.fetchone()
+            return _row_to_document(row) if row else None
+
+    async def find_sample(self) -> Document | None:
+        """The sample document, or None while it has not been opened."""
+        async with get_connection() as db:
+            cursor = await db.execute(
+                "SELECT * FROM documents WHERE is_sample = 1 ORDER BY created_at LIMIT 1"
+            )
             row = await cursor.fetchone()
             return _row_to_document(row) if row else None
 

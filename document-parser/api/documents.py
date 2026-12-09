@@ -44,6 +44,7 @@ def _to_response(
         lifecycle_state_at=(str(doc.lifecycle_state_at) if doc.lifecycle_state_at else None),
         store_links=store_links,
         current_analysis_id=current_analysis_id,
+        is_sample=doc.is_sample,
     )
 
 

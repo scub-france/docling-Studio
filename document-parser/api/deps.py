@@ -26,6 +26,7 @@ from services.ingestion_service import IngestionService
 from services.mcp_config_service import McpConfigService
 from services.preview_service import PreviewService
 from services.reasoning_service import ReasoningService
+from services.sample_document_service import SampleDocumentService
 from services.store_service import StoreService
 from services.version_service import VersionService
 
@@ -76,6 +77,16 @@ def get_analysis_edit_service(state: AppStateDep) -> AnalysisEditService:
 
 
 AnalysisEditServiceDep = Annotated[AnalysisEditService, Depends(get_analysis_edit_service)]
+
+
+def get_sample_document_service(state: AppStateDep) -> SampleDocumentService:
+    """Switched off, the sample has no route at all."""
+    if not state.sample_document_enabled:
+        raise HTTPException(status_code=404, detail="Sample document is disabled")
+    return require(state.sample_document_service, detail="Sample document not available")
+
+
+SampleDocumentServiceDep = Annotated[SampleDocumentService, Depends(get_sample_document_service)]
 
 
 def get_store_service(state: AppStateDep) -> StoreService:

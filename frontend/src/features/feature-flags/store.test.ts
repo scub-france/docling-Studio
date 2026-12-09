@@ -277,6 +277,17 @@ describe('useFeatureFlagStore', () => {
     expect(store.isEnabled('linkedMode')).toBe(true)
   })
 
+  it('offers the sample document only when the backend says it ships one', async () => {
+    mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local' })
+    const store = useFeatureFlagStore()
+    await store.load()
+    expect(store.isEnabled('sampleDocument')).toBe(false)
+
+    mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local', sampleDocumentEnabled: true })
+    await store.reload()
+    expect(store.isEnabled('sampleDocument')).toBe(true)
+  })
+
   it('exposes the independent analysis editor flag from /api/health', async () => {
     mockApiFetch.mockResolvedValue({
       status: 'ok',

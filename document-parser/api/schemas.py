@@ -88,6 +88,8 @@ class HealthResponse(_CamelModel):
     linked_mode_enabled: bool = True
     # Independent rollout flag for the analysis editor UI and API.
     analysis_editor_enabled: bool = True
+    # Whether the sample document is offered while the library is empty (#458).
+    sample_document_enabled: bool = True
 
 
 class DocStoreLinkResponse(_CamelModel):
@@ -128,6 +130,27 @@ class DocumentResponse(_CamelModel):
     # chunking, exports, Ask and the MCP tools read by default (its active
     # selection). Only on `GET /api/documents/{id}`; None when it has none.
     current_analysis_id: str | None = None
+    # The sample document shipped with the application (#458).
+    is_sample: bool = False
+
+
+class SampleDocumentResponse(_CamelModel):
+    """The sample document as the library offers it (#458)."""
+
+    filename: str
+    title: str
+    page_count: int
+    table_count: int
+    picture_count: int
+    # The document it became once opened, None until then.
+    document_id: str | None = None
+
+
+class OpenedSampleResponse(_CamelModel):
+    """The sample document and the analysis to open it on (#458)."""
+
+    document_id: str
+    analysis_id: str
 
 
 class PageSizeResponse(_CamelModel):

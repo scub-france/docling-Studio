@@ -19,6 +19,8 @@ export const STORAGE_KEYS = {
   structureOpen: 'docling-structure-open',
   // The block panel follows the selection in Page view ('on') or waits to be asked for ('off').
   blockPanel: 'docling-block-panel',
+  // The viewer waved the sample document away ('on'): the empty library no longer offers it.
+  sampleDismissed: 'docling-sample-dismissed',
 } as const
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS]

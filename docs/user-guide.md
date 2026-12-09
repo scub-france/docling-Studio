@@ -30,6 +30,14 @@ flowchart LR
 | **Analyses** | Every analysis: open the result, delete. |
 | **Settings** | Foldable sections: theme and language, the setup for **Ask** when Ask is shown (`ASK_MODE=visible`), and the [MCP server](mcp-server.md#configure-from-studio). |
 
+## Try the sample document
+
+While you have no document, **Home** and **Docs** offer a sample: a 23-page research paper with headings, figures, formulas and tables, shipped with its analysis.
+
+Click **Open the sample**. The analysis opens at once, since nothing has to be converted. Use it to try the reading line, Side by side and the editor.
+
+The sample is then a document like any other, marked **Sample** in **Docs**. Delete it when you no longer need it. **Stop offering the sample** hides the offer in this browser. An admin can remove it for everyone with `SAMPLE_DOCUMENT_ENABLED=false`.
+
 ## Import a PDF
 
 1. Go to **Docs** and click **Import**.

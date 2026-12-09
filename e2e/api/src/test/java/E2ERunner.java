@@ -4,7 +4,8 @@ class E2ERunner {
 
     @Karate.Test
     Karate testAll() {
-        return Karate.run("classpath:health", "classpath:documents", "classpath:analyses", "classpath:workflows")
+        return Karate.run("classpath:health", "classpath:documents", "classpath:sample",
+                        "classpath:analyses", "classpath:workflows")
                 .relativeTo(getClass());
     }
 

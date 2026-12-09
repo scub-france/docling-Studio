@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+
+- **Sample document**: with an empty library, Docling Studio offers a paper shipped with its analysis, a 23-page preprint with section headings, figures, formulas and 14 tables. **Open the sample** creates the document and its analysis without running Docling, then opens it, so the reading line, Side by side and the editor can be tried in seconds. It is then a document like any other, marked **Sample** in the list, and can be deleted. `SAMPLE_DOCUMENT_ENABLED=false` hides the offer. `scripts/build-sample-document.py` rebuilds the shipped files (#458).
+
 ### Changed
 
 - **A new look across the app**: Docling Studio opens in a light theme; the dark theme stays one click away, from a new sun and moon button in the top bar or from **Settings**. Every screen now starts with the same header (where you are, a title, the actions on the right), lists sit in cards with a status pill and their dates and ids in a mono face, and each screen has a single orange button for its main action. The sidebar folds to a rail of icons instead of disappearing, the logo leads back to Home, and pages fade into one another. Motion is switched off when the system asks for reduced motion. See [docs/design/studio-refresh.md](docs/design/studio-refresh.md).

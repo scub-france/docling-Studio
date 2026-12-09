@@ -24,6 +24,8 @@ export interface HealthResponse {
   inspectModeEnabled?: boolean
   linkedModeEnabled?: boolean
   analysisEditorEnabled?: boolean
+  // The sample document is offered while the library is empty (#458).
+  sampleDocumentEnabled?: boolean
 }
 
 export function fetchHealth(): Promise<HealthResponse> {

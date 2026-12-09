@@ -8,6 +8,9 @@ export const useDocumentStore = defineStore('document', () => {
   const documents = ref<Document[]>([])
   const selectedId = ref<string | null>(null)
   const loading = ref(false)
+  // The list has been fetched at least once: an empty `documents` then means
+  // an empty library, not one still unknown.
+  const loaded = ref(false)
   const uploading = ref(false)
   const error = ref<string | null>(null)
 
@@ -33,6 +36,7 @@ export const useDocumentStore = defineStore('document', () => {
     try {
       error.value = null
       documents.value = await api.fetchDocuments()
+      loaded.value = true
     } catch (e) {
       error.value = (e as Error).message || 'Failed to load documents'
       console.error('Failed to load documents', e)
@@ -82,6 +86,7 @@ export const useDocumentStore = defineStore('document', () => {
     documents,
     selectedId,
     loading,
+    loaded,
     uploading,
     error,
     focusedRef,

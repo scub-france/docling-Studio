@@ -1,4 +1,4 @@
-import type { DocTreeNode, Document, Page } from '../../shared/types'
+import type { DocTreeNode, Document, OpenedSample, Page, SampleDocument } from '../../shared/types'
 import { apiFetch } from '@/shared/api/http'
 import { analysisIdQuery } from '@/shared/api/query'
 
@@ -22,6 +22,19 @@ export async function uploadDocument(file: File): Promise<Document> {
 
 export function deleteDocument(id: string): Promise<unknown> {
   return apiFetch(`/api/documents/${id}`, { method: 'DELETE' })
+}
+
+/** A small image of the sample document's first page (#458). */
+export const SAMPLE_THUMBNAIL_URL = '/api/sample-document/thumbnail'
+
+export function fetchSampleDocument(): Promise<SampleDocument> {
+  return apiFetch<SampleDocument>('/api/sample-document')
+}
+
+/** Create the sample document and its analysis, or get the ones that exist.
+ * Runs no conversion. */
+export function openSampleDocument(): Promise<OpenedSample> {
+  return apiFetch<OpenedSample>('/api/sample-document', { method: 'POST' })
 }
 
 /** Rasterisation density of `/preview`. Also the basis the stacked preview

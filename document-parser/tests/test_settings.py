@@ -24,6 +24,7 @@ class TestSettingsDefaults:
         assert s.paste_allowed_image_types == ["image/png", "image/jpeg", "image/webp"]
         assert s.batch_page_size == 0
         assert s.analysis_editor_enabled is True
+        assert s.sample_document_enabled is True
         assert s.upload_dir == "./uploads"
         assert s.db_path == "./data/docling_studio.db"
         assert "http://localhost:3000" in s.cors_origins
@@ -164,6 +165,10 @@ class TestReasoningMaxIterations:
         monkeypatch.setenv("ANALYSIS_EDITOR_ENABLED", "false")
         assert Settings.from_env().analysis_editor_enabled is False
 
+    def test_sample_document_can_be_disabled_from_env(self, monkeypatch):
+        monkeypatch.setenv("SAMPLE_DOCUMENT_ENABLED", "false")
+        assert Settings.from_env().sample_document_enabled is False
+
     def test_an_empty_mcp_allowed_hosts_keeps_the_localhost_default(self, monkeypatch):
         monkeypatch.setenv("MCP_ALLOWED_HOSTS", "")
         assert Settings.from_env().mcp_allowed_hosts == ["127.0.0.1:*", "localhost:*", "[::1]:*"]
@@ -299,6 +304,7 @@ class TestSettingsFromEnv:
             "DB_PATH",
             "CORS_ORIGINS",
             "ANALYSIS_EDITOR_ENABLED",
+            "SAMPLE_DOCUMENT_ENABLED",
         ):
             monkeypatch.delenv(key, raising=False)
 

@@ -43,6 +43,7 @@ if TYPE_CHECKING:
         GraphPayload,
         PageDetail,
         ReasoningResult,
+        SampleDescription,
     )
     from domain.vector_schema import IndexedChunk, SearchResult
 
@@ -126,6 +127,10 @@ class DocumentRepository(Protocol):
 
     async def find_by_ids(self, doc_ids: list[str]) -> dict[str, Document]: ...
 
+    async def find_sample(self) -> Document | None:
+        """The sample document, or None while it has not been opened."""
+        ...
+
     async def update_page_count(self, doc_id: str, page_count: int) -> None: ...
 
     async def update_lifecycle(
@@ -181,6 +186,30 @@ class DocumentFileStore(Protocol):
 
 # Source path, byte size, modification time, page, DPI, and image format.
 type PreviewImageKey = tuple[str, int, int, int, int, str]
+
+
+class SampleDocumentSource(Protocol):
+    """Port for the sample document shipped with the application (#458).
+
+    A PDF and the Docling analysis already made of it. Every method but
+    `describe` blocks on the filesystem.
+    """
+
+    def describe(self) -> SampleDescription:
+        """What the sample is, to show before it is opened."""
+        ...
+
+    def open_pdf(self) -> BinaryIO:
+        """The PDF, as a seekable binary file the caller closes."""
+        ...
+
+    def load_docling_document(self) -> dict:
+        """The Docling document the analysis of the PDF produced."""
+        ...
+
+    def read_thumbnail(self) -> bytes:
+        """A small WebP image of the first page."""
+        ...
 
 
 class PreviewImageCache(Protocol):

@@ -47,6 +47,7 @@ from infra.llm.ollama_probe import OllamaProbe
 from infra.page_raster import PdfPageRasterizer
 from infra.pdf_inspector import PdfiumInspector
 from infra.preview_cache import PreviewCache
+from infra.sample_document_source import BundledSampleDocument
 from infra.settings import settings
 from persistence.analysis_edit_repo import SqliteAnalysisEditRepository
 from persistence.analysis_repo import SqliteAnalysisRepository
@@ -70,6 +71,7 @@ from services.graph_service import GraphService
 from services.mcp_config_service import McpConfigService
 from services.preview_service import PreviewService
 from services.reasoning_service import ReasoningService
+from services.sample_document_service import SampleDocumentService
 from services.store_service import StoreService
 from services.version_service import VersionService
 
@@ -101,7 +103,10 @@ class AppStateBuilder:
     ) -> None:
         self._publish = publish
         self._mcp_server = mcp_server
-        self._state = AppState(analysis_editor_enabled=settings.analysis_editor_enabled)
+        self._state = AppState(
+            analysis_editor_enabled=settings.analysis_editor_enabled,
+            sample_document_enabled=settings.sample_document_enabled,
+        )
 
     @property
     def state(self) -> AppState:
@@ -133,6 +138,12 @@ class AppStateBuilder:
             analysis_service=core.analysis_service,
             analysis_edit_service=core.analysis_edit_service,
             export_service=files.export_service,
+            sample_document_service=SampleDocumentService(
+                source=BundledSampleDocument(),
+                documents=files.document_service,
+                analyses=core.analysis_service,
+                current_analysis=current_analysis,
+            ),
             store_service=stores.store_service,
             chunk_service=core.chunk_service,
             chunk_push_service=stores.chunk_push_service,

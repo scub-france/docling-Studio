@@ -104,6 +104,13 @@
                       <path d="M14 3v5h5" />
                     </svg>
                     <span class="doc-filename" :title="doc.filename">{{ doc.filename }}</span>
+                    <span
+                      v-if="doc.isSample"
+                      class="ui-chip ui-chip--label ui-chip--info"
+                      data-e2e="doc-sample-chip"
+                    >
+                      {{ t('sample.chip') }}
+                    </span>
                   </div>
                 </td>
                 <td class="col-updated">
@@ -169,23 +176,32 @@
         </div>
       </template>
 
-      <!-- Empty corpus state -->
+      <!-- Empty corpus state: the sample document (#458) beside the way in. -->
       <div
         v-if="!docStore.loading && !docStore.documents.length"
-        class="ui-empty"
+        class="empty-state"
+        :class="{ 'empty-state--offer': sampleOffer.offered.value }"
         data-e2e="docs-empty"
       >
-        <span class="ui-empty__icon empty-badge" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
-            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-            <path d="M14 3v5h5" />
-          </svg>
-        </span>
-        <p class="ui-empty__title">{{ t('docs.emptyTitle') }}</p>
-        <p>{{ t('docs.emptySubtitle') }}</p>
-        <RouterLink :to="{ name: ROUTES.DOCS_NEW }" class="ui-btn">
-          {{ t('docs.emptyAction') }}
-        </RouterLink>
+        <SampleDocumentCard
+          v-if="sampleOffer.offered.value"
+          class="empty-sample"
+          @opened="onSampleOpened"
+          @dismiss="sampleOffer.dismiss"
+        />
+        <div class="ui-empty empty-import" :class="{ 'ui-well': sampleOffer.offered.value }">
+          <span class="ui-empty__icon empty-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+              <path d="M14 3v5h5" />
+            </svg>
+          </span>
+          <p class="ui-empty__title">{{ t('docs.emptyTitle') }}</p>
+          <p>{{ t('docs.emptySubtitle') }}</p>
+          <RouterLink :to="{ name: ROUTES.DOCS_NEW }" class="ui-btn" data-e2e="docs-empty-import">
+            {{ t('docs.emptyAction') }}
+          </RouterLink>
+        </div>
       </div>
     </div>
 
@@ -229,6 +245,8 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { useDocumentStore } from '../features/document/store'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
+import SampleDocumentCard from '../features/document/ui/SampleDocumentCard.vue'
+import { useSampleOffer } from '../features/document/sampleOffer'
 import { AnalysisImportButton } from '../features/analysis'
 import { fetchDocumentAnalysisSummaries } from '../features/analysis/api'
 import { useAnalysisStore } from '../features/analysis/store'
@@ -236,11 +254,12 @@ import type { BatchLaunch } from '../features/analysis/store'
 import { keepListed, getSelectionState, toggleListed, toggleOne } from './DocsLibraryPage.logic'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
-import type { Document } from '../shared/types'
+import type { Document, OpenedSample } from '../shared/types'
 import { formatRelativeTime } from '../shared/format'
 import { appLocale } from '../shared/appConfig'
 
 const docStore = useDocumentStore()
+const sampleOffer = useSampleOffer()
 const analysisStore = useAnalysisStore()
 const route = useRoute()
 const router = useRouter()
@@ -358,6 +377,11 @@ async function startAnalysis(documentId: string): Promise<void> {
 
 function onAnalysisImported(analysisId: string): void {
   router.push({ name: ROUTES.ANALYSIS_DETAIL, params: { id: analysisId } })
+}
+
+// The sample (#458) is created with its analysis: open that, not a conversion.
+function onSampleOpened(sample: OpenedSample): void {
+  router.push({ name: ROUTES.ANALYSIS_DETAIL, params: { id: sample.analysisId } })
 }
 
 async function deleteDoc(id: string, filename: string): Promise<void> {
@@ -615,7 +639,27 @@ onMounted(() => {
   stroke-linejoin: round;
 }
 
-/* Empty corpus */
+/* Empty corpus: alone, the way in sits in the middle of the page; with the
+   sample document (#458) the two share a row, the sample first. */
+.empty-state--offer {
+  display: flex;
+  max-width: 980px;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 20px;
+  margin: 16px auto 0;
+}
+
+.empty-sample {
+  flex: 3 1 480px;
+}
+
+.empty-state--offer .empty-import {
+  flex: 2 1 280px;
+  justify-content: center;
+  padding: 24px;
+}
+
 .empty-badge svg {
   width: 19px;
   height: 19px;

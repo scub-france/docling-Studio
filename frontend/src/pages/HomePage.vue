@@ -26,6 +26,14 @@
           <DocumentUpload class="home-upload" @uploaded="onUploaded" />
         </section>
 
+        <!-- Nothing to open yet: the sample document (#458) is one click away. -->
+        <SampleDocumentCard
+          v-if="sampleOffer.offered.value"
+          class="home-sample"
+          @opened="onSampleOpened"
+          @dismiss="sampleOffer.dismiss"
+        />
+
         <section v-if="documentStore.documents.length > 0" class="home-recent">
           <h2 class="ui-section-title">{{ t('home.recentDocs') }}</h2>
           <ul class="recent-list ui-card">
@@ -61,15 +69,17 @@ import { computed, onMounted } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useDocumentStore } from '../features/document/store'
 import { useHistoryStore } from '../features/history/index'
-import { DocumentUpload } from '../features/document/index'
+import { DocumentUpload, SampleDocumentCard, useSampleOffer } from '../features/document/index'
 import { useI18n } from '../shared/i18n'
-import type { Document } from '../shared/types'
+import { ROUTES } from '../shared/routing/names'
+import type { Document, OpenedSample } from '../shared/types'
 import { formatRelativeTime } from '../shared/format'
 import { appLocale } from '../shared/appConfig'
 
 const router = useRouter()
 const documentStore = useDocumentStore()
 const historyStore = useHistoryStore()
+const sampleOffer = useSampleOffer()
 const { t } = useI18n()
 
 const docCount = computed(() => documentStore.documents.length)
@@ -82,6 +92,10 @@ function formatAdded(doc: Document): string {
 
 function onUploaded() {
   router.push('/studio')
+}
+
+function onSampleOpened(sample: OpenedSample) {
+  router.push({ name: ROUTES.ANALYSIS_DETAIL, params: { id: sample.analysisId } })
 }
 
 function openInStudio(doc: Document) {
@@ -156,6 +170,10 @@ onMounted(() => {
 
 .home-upload {
   width: 100%;
+}
+
+.home-sample {
+  animation: home-rise 280ms var(--ease-out);
 }
 
 .home-recent {
@@ -258,7 +276,8 @@ onMounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .home-hero {
+  .home-hero,
+  .home-sample {
     animation: none;
   }
   .recent-arrow {

@@ -55,6 +55,8 @@ class Document:
     created_at: datetime = field(default_factory=get_utc_now)
     lifecycle_state: DocumentLifecycleState = DocumentLifecycleState.UPLOADED
     lifecycle_state_at: datetime | None = None
+    # The sample document shipped with the application (#458), not an upload.
+    is_sample: bool = False
 
     def transition_to(
         self,

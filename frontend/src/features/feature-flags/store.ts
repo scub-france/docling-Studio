@@ -14,6 +14,7 @@ export type FeatureFlag =
   | 'inspectMode'
   | 'linkedMode'
   | 'analysisEditor'
+  | 'sampleDocument'
 
 interface FeatureFlagDef {
   description: string
@@ -31,6 +32,7 @@ interface FeatureFlagContext {
   inspectModeEnabled: boolean
   linkedModeEnabled: boolean
   analysisEditorEnabled: boolean
+  sampleDocumentEnabled: boolean
 }
 
 const featureRegistry: Record<FeatureFlag, FeatureFlagDef> = {
@@ -86,6 +88,10 @@ const featureRegistry: Record<FeatureFlag, FeatureFlagDef> = {
     description: 'Editing converted analysis results',
     isEnabled: (ctx) => ctx.analysisEditorEnabled,
   },
+  sampleDocument: {
+    description: 'The sample document offered while the library is empty',
+    isEnabled: (ctx) => ctx.sampleDocumentEnabled,
+  },
 }
 
 export const useFeatureFlagStore = defineStore('feature-flags', () => {
@@ -107,6 +113,8 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   // Fail closed when health is unavailable or comes from an older backend
   // that does not advertise the editor API.
   const analysisEditorEnabled = ref(false)
+  // Off until the backend says it ships a sample (#458): an older one has none.
+  const sampleDocumentEnabled = ref(false)
   const appVersion = ref<string>(__APP_VERSION__)
   const loaded = ref(false)
   const error = ref<string | null>(null)
@@ -122,6 +130,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     inspectModeEnabled: inspectModeEnabled.value,
     linkedModeEnabled: linkedModeEnabled.value,
     analysisEditorEnabled: analysisEditorEnabled.value,
+    sampleDocumentEnabled: sampleDocumentEnabled.value,
   }))
 
   function isEnabled(flag: FeatureFlag): boolean {
@@ -153,6 +162,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     inspectModeEnabled.value = data.inspectModeEnabled ?? true
     linkedModeEnabled.value = data.linkedModeEnabled ?? true
     analysisEditorEnabled.value = data.analysisEditorEnabled ?? false
+    sampleDocumentEnabled.value = data.sampleDocumentEnabled ?? false
     appMaxFileSizeMb.value = maxFileSizeMb.value
     appMaxPageCount.value = maxPageCount.value
     if (data.version) appVersion.value = data.version
