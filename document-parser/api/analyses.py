@@ -107,6 +107,7 @@ async def list_analyses(
 @router.get("/summaries", response_model=list[AnalysisSummaryResponse])
 async def list_analysis_summaries(
     service: deps.AnalysisServiceDep,
+    reviews: deps.PageReviewServiceDep,
     document_id: str | None = Query(default=None, alias="documentId"),
 ) -> list[AnalysisSummaryResponse]:
     """List analysis jobs without their content, to follow their statuses (#354).
@@ -121,6 +122,7 @@ async def list_analysis_summaries(
         if document_id
         else await service.find_all_summaries()
     )
+    verified = await reviews.count_verified([job.id for job in jobs])
     return [
         AnalysisSummaryResponse(
             id=job.id,
@@ -133,6 +135,7 @@ async def list_analysis_summaries(
             started_at=str(job.started_at) if job.started_at else None,
             completed_at=str(job.completed_at) if job.completed_at else None,
             created_at=str(job.created_at),
+            verified_page_count=verified.get(job.id, 0),
         )
         for job in jobs
     ]

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_ZOOM,
   collectChangedIds,
+  collectPendingPages,
   collectPendingRemovals,
   computePageBox,
   computeRevealScroll,
@@ -108,6 +109,52 @@ describe('collectPendingRemovals', () => {
       p1: 'deleted',
       p2: 'deleted',
     })
+  })
+})
+
+describe('collectPendingPages', () => {
+  const on = (id: string, ...pages: number[]): EditorElement => ({
+    ...element(id),
+    provenance: pages.map((page) => ({ page, bbox: [0, 0, 1, 1] })),
+  })
+
+  it('names no page while nothing is pending', () => {
+    expect(collectPendingPages([], [on('a', 1)], [on('a', 1)])).toEqual(new Set())
+  })
+
+  it('names the page of an element whose text or level is pending', () => {
+    const elements = [on('a', 1), on('b', 2), on('c', 3)]
+    const pages = collectPendingPages(
+      [
+        { type: 'replaceText', elementId: 'a', text: 'x' },
+        { type: 'setHeadingLevel', elementId: 'c', level: 2 },
+      ],
+      elements,
+      elements,
+    )
+    expect(pages).toEqual(new Set([1, 3]))
+  })
+
+  it('names the pages of a deleted element from the saved model, the draft no longer has it', () => {
+    const pages = collectPendingPages(
+      [{ type: 'deleteElement', elementId: 'gone' }],
+      [on('kept', 1)],
+      [on('kept', 1), on('gone', 4)],
+    )
+    expect(pages).toEqual(new Set([4]))
+  })
+
+  it('names both ends of a move and every element of a merge', () => {
+    const elements = [on('a', 1), on('b', 2), on('c', 3), on('d', 5, 6)]
+    const pages = collectPendingPages(
+      [
+        { type: 'moveElement', elementId: 'a', targetElementId: 'b', placement: 'after' },
+        { type: 'mergeText', elementIds: ['c', 'd'], separator: ' ' },
+      ],
+      elements,
+      elements,
+    )
+    expect(pages).toEqual(new Set([1, 2, 3, 5, 6]))
   })
 })
 

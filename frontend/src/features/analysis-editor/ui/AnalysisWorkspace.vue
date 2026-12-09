@@ -58,6 +58,8 @@
           :markdown="sceneLoading ? null : active.markdown"
           :loading="sceneLoading"
           :readonly="!draftReady"
+          :reviews="reviews"
+          @toggle-review="(pageNumber) => pageReviews.toggle(pageNumber)"
           @pick="pick"
           @clear="active.clear"
           @edit-text="editText"
@@ -163,15 +165,17 @@
  * arrives. Ask, its trace and the deep links speak in refs: the workspace
  * maps them to whatever feeds the scene.
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { Analysis } from '../../../shared/types'
 import { useI18n } from '../../../shared/i18n'
 import { STORAGE_KEYS } from '../../../shared/storage/keys'
 import { TableModal } from '../../document'
+import { usePageReviewStore } from '@/features/page-review'
 import { TraceTimeline, useReasoningStore } from '../../reasoning'
+import { collectPendingPages } from '../editorView'
 import AnalysisScene from '../scene/AnalysisScene.vue'
 import { indexBoxes, orderWithBoxes } from '../scene/sceneModel'
-import type { SceneView } from '../scene/types'
+import type { ScenePageReviews, SceneView } from '../scene/types'
 import { useAnalysisEditorStore } from '../store'
 import AskDrawer from './AskDrawer.vue'
 import BlockBar from './BlockBar.vue'
@@ -236,6 +240,38 @@ const {
   labelOf,
   copyConflictDetails,
 } = useEditMode(props, { historyOpen, structureOpen, panelOpen: panel.open, askOpen, tableId })
+
+// Verified pages (#459): a completed analysis has pages to mark. A saved edit
+// can change which pages still hold what was verified, so the marks are read
+// again each time the saved result moves.
+const pageReviews = usePageReviewStore()
+watch(
+  () => [props.analysis.id, props.analysis.status] as const,
+  ([id, status]) => {
+    if (status === 'COMPLETED') void pageReviews.load(id)
+    else pageReviews.reset()
+  },
+  { immediate: true },
+)
+watch(
+  () => store.saved?.appliedThroughSequence,
+  (sequence, previous) => {
+    if (previous !== undefined && sequence !== previous && pageReviews.analysisId)
+      void pageReviews.load(pageReviews.analysisId)
+  },
+)
+onBeforeUnmount(() => pageReviews.reset())
+/** Pages holding unsaved edits: what they show is not what is saved, so they wait. */
+const unsavedPages = computed(() =>
+  draftReady.value
+    ? collectPendingPages(store.pendingCommands, store.elements, store.saved?.model.elements ?? [])
+    : new Set<number>(),
+)
+const reviews = computed<ScenePageReviews | null>(() =>
+  pageReviews.available && pageReviews.analysisId === props.analysis.id
+    ? { statuses: pageReviews.statuses, unsaved: unsavedPages.value, busy: pageReviews.busy }
+    : null,
+)
 
 // One drawer on the right at a time: Ask and the history take turns too.
 watch(askOpen, (open) => {

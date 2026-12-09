@@ -59,6 +59,7 @@ from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
 from persistence.document_repo import SqliteDocumentRepository
 from persistence.document_store_link_repo import SqliteDocumentStoreLinkRepository
 from persistence.document_version_repo import SqliteDocumentVersionRepository
+from persistence.page_review_repo import SqlitePageReviewRepository
 from persistence.store_repo import SqliteStoreRepository
 from services.analysis_edit_service import AnalysisEditService
 from services.app_config_service import AppConfigService
@@ -69,6 +70,7 @@ from services.document_tree_service import DocumentTreeService
 from services.export_service import ExportService
 from services.graph_service import GraphService
 from services.mcp_config_service import McpConfigService
+from services.page_review_service import PageReviewService
 from services.preview_service import PreviewService
 from services.reasoning_service import ReasoningService
 from services.sample_document_service import SampleDocumentService
@@ -137,6 +139,7 @@ class AppStateBuilder:
             preview_service=files.preview_service,
             analysis_service=core.analysis_service,
             analysis_edit_service=core.analysis_edit_service,
+            page_review_service=core.page_review_service,
             export_service=files.export_service,
             sample_document_service=SampleDocumentService(
                 source=BundledSampleDocument(),
@@ -285,6 +288,7 @@ class _AnalysisServices:
 
     analysis_service: AnalysisService
     analysis_edit_service: AnalysisEditService
+    page_review_service: PageReviewService
     chunk_service: ChunkService
     version_service: VersionService
 
@@ -298,6 +302,13 @@ def _build_analysis_services(
         graph_writer,
     )
     analysis_edit_service = _build_analysis_edit_service(repos, current_analysis, graph_writer)
+    # Verified pages (#459) read the edited result, and hear of every saved edit.
+    page_review_service = PageReviewService(
+        analysis_repo=repos.analysis_repo,
+        review_repo=SqlitePageReviewRepository(),
+        results=analysis_edit_service,
+    )
+    analysis_edit_service.set_result_listener(page_review_service)
     # Doc-centric chunks (#256).
     chunk_service = ChunkService(
         chunk_repo=repos.chunk_repo,
@@ -314,6 +325,7 @@ def _build_analysis_services(
     return _AnalysisServices(
         analysis_service=analysis_service,
         analysis_edit_service=analysis_edit_service,
+        page_review_service=page_review_service,
         chunk_service=chunk_service,
         version_service=version_service,
     )

@@ -24,6 +24,7 @@ from services.export_service import ExportService
 from services.graph_service import GraphService
 from services.ingestion_service import IngestionService
 from services.mcp_config_service import McpConfigService
+from services.page_review_service import PageReviewService
 from services.preview_service import PreviewService
 from services.reasoning_service import ReasoningService
 from services.sample_document_service import SampleDocumentService
@@ -77,6 +78,13 @@ def get_analysis_edit_service(state: AppStateDep) -> AnalysisEditService:
 
 
 AnalysisEditServiceDep = Annotated[AnalysisEditService, Depends(get_analysis_edit_service)]
+
+
+def get_page_review_service(state: AppStateDep) -> PageReviewService:
+    return require(state.page_review_service, detail="Page review service not available")
+
+
+PageReviewServiceDep = Annotated[PageReviewService, Depends(get_page_review_service)]
 
 
 def get_sample_document_service(state: AppStateDep) -> SampleDocumentService:

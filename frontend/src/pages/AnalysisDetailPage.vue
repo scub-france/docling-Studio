@@ -25,6 +25,8 @@
           <h1 class="ui-title">{{ analysis.documentFilename || analysis.documentId }}</h1>
         </div>
         <div class="detail-actions">
+          <!-- How many pages were checked against the PDF (#459). -->
+          <PageReviewProgress />
           <button
             v-if="askAvailable"
             class="ui-btn"
@@ -100,6 +102,7 @@ import { fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis'
 import { fetchDocumentPages } from '../features/document'
 import type { Analysis, AnalysisStatus, AnalysisSummary, Page } from '../shared/types'
 import { useI18n } from '../shared/i18n'
+import { PageReviewProgress } from '@/features/page-review'
 import { ROUTES } from '../shared/routing/names'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
 import {

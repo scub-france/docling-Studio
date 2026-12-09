@@ -67,6 +67,27 @@
       >
         <svg v-bind="icon" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
       </button>
+      <!-- The verified mark of the page in view (#459). -->
+      <button
+        v-if="reviewMark"
+        type="button"
+        class="ui-glass__btn dock-review"
+        :class="`dock-review--${reviewMark}`"
+        data-e2e="analysis-page-review-toggle"
+        :data-review="reviewMark"
+        :aria-pressed="reviewMark === 'verified'"
+        :aria-label="t(`pageReview.hint.${reviewMark}`)"
+        :title="reviewUnsaved ? t('pageReview.saveFirst') : t(`pageReview.hint.${reviewMark}`)"
+        :disabled="reviewUnsaved || reviewBusy"
+        @click="emit('toggle-review')"
+      >
+        <svg v-bind="icon" stroke-width="2" aria-hidden="true">
+          <circle v-if="reviewMark === 'todo'" cx="12" cy="12" r="8.5" />
+          <path v-else-if="reviewMark === 'verified'" d="m5 12.5 4.5 4.5L19 7.5" />
+          <path v-else d="M12 7.5v5.5M12 16.5h.01" />
+        </svg>
+        <span class="dock-label">{{ t(`pageReview.mark.${reviewMark}`) }}</span>
+      </button>
     </template>
     <template v-if="view === 'page' && pageCount > 0">
       <span class="ui-glass__sep" aria-hidden="true" />
@@ -141,7 +162,8 @@
 <script setup lang="ts">
 /**
  * The dock of the scene, bottom centre: the three views (a white indicator
- * slides under the active one), the page counter, the zoom (Page only), the
+ * slides under the active one), the page counter with the verified mark of
+ * the page in view, the zoom (Page only), the
  * reading-line switch with the button that opens its key, and the switch that
  * outlines every block (the Overview always tints them). When the document has a structure to show, a button at
  * the left end opens it. Nothing else.
@@ -150,16 +172,29 @@ import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from '../../../shared/i18n'
 import { appLocale } from '../../../shared/appConfig'
 import { stepZoom } from '../editorView'
-import type { SceneView } from './types'
+import type { PageReviewMark, SceneView } from './types'
 
-defineProps<{
-  pageIndex: number
-  pageCount: number
-  zoom: number
-  /** A structure drawer can open beside the scene. */
-  hasStructure: boolean
+withDefaults(
+  defineProps<{
+    pageIndex: number
+    pageCount: number
+    zoom: number
+    /** A structure drawer can open beside the scene. */
+    hasStructure: boolean
+    /** The verified mark of the page in view; null when pages cannot be verified. */
+    reviewMark?: PageReviewMark | null
+    /** The page in view holds unsaved edits: it is verified once saved. */
+    reviewUnsaved?: boolean
+    reviewBusy?: boolean
+  }>(),
+  { reviewMark: null, reviewUnsaved: false, reviewBusy: false },
+)
+const emit = defineEmits<{
+  step: [delta: 1 | -1]
+  zoom: [zoom: number]
+  /** Verify, or unverify, the page in view. */
+  'toggle-review': []
 }>()
-const emit = defineEmits<{ step: [delta: 1 | -1]; zoom: [zoom: number] }>()
 const view = defineModel<SceneView>('view', { required: true })
 const readingLine = defineModel<boolean>('readingLine', { required: true })
 const showBlocks = defineModel<boolean>('showBlocks', { required: true })
@@ -296,6 +331,23 @@ onBeforeUnmount(() => observer?.disconnect())
 .dock-icon--on {
   background: var(--glass-hover);
 }
+/* The verified mark of the page in view: a word while the stage has room. */
+.dock-review {
+  height: 34px;
+  gap: 6px;
+  padding: 0 11px;
+  border-radius: 11px;
+}
+.dock-review--verified,
+.dock-review--verified:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--success) 26%, transparent);
+  color: #bbf7d0;
+}
+.dock-review--modified,
+.dock-review--modified:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warning) 28%, transparent);
+  color: #fde68a;
+}
 /* Structure says its name while the stage has room: an icon alone hid it. */
 .dock-structure {
   height: 34px;
@@ -367,7 +419,8 @@ onBeforeUnmount(() => observer?.disconnect())
     display: none;
   }
   .dock-view,
-  .dock-structure {
+  .dock-structure,
+  .dock-review {
     width: 40px;
     padding: 0;
   }

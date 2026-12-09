@@ -148,6 +148,8 @@ Kept as they are: `parse-tab`, `analysis-open-document`, `analysis-editor-page`,
 
 New: `analysis-view-overview`, `analysis-view-page`, `analysis-view-twin`, `analysis-editor-move-earlier`, `analysis-editor-move-later`, `analysis-editor-station-<slug>`, `analysis-editor-twin-row-<slug>`, `analysis-editor-markdown-switch`, `analysis-info-bar`, `analysis-info-details`, `analysis-info-view-table`, `analysis-editor-view-table`, `analysis-editor-twin-grip`, `analysis-reading-legend-toggle`, `analysis-reading-legend`, `analysis-panel-text`, and `data-draft="ready"` on `parse-tab`, `analysis-editor-text-panel`, `analysis-editor-text-done`, `analysis-editor-not-editable`, `analysis-show-blocks-toggle`, `analysis-structure-toggle`, `analysis-structure`, `analysis-structure-row`, `analysis-structure-filter-headings`, `analysis-structure-filter-all`, `analysis-structure-close`, `analysis-twin-page-scroller`, `analysis-twin-text-scroller`.
 
+Verified pages (#459): `analysis-page-review` on each Overview thumbnail (`data-page-number`, `data-review` = `todo`, `verified` or `modified`), `analysis-page-review-toggle` in the dock for the page in view, `analysis-verified-count` in the header (`data-verified`, `data-total`).
+
 Gone with the Edit analysis button: `analysis-edit-toggle`, `analysis-inspect-toggle`.
 
 Gone with the tree: `analysis-editor-structure*`, `analysis-editor-select-mode`, `analysis-editor-merge-select`, `analysis-editor-tree-item-*`, `analysis-editor-item-*`, `analysis-editor-choose-move`, `analysis-editor-move-before/after/inside`, `analysis-editor-page-tab`, `analysis-editor-markdown-tab`, `analysis-editor-boxes-toggle`.

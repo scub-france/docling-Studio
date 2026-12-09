@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Added
 
 - **Sample document**: with an empty library, Docling Studio offers a paper shipped with its analysis, a 23-page preprint with section headings, figures, formulas and 14 tables. **Open the sample** creates the document and its analysis without running Docling, then opens it, so the reading line, Side by side and the editor can be tried in seconds. It is then a document like any other, marked **Sample** in the list, and can be deleted. `SAMPLE_DOCUMENT_ENABLED=false` hides the offer. `scripts/build-sample-document.py` rebuilds the shipped files (#458).
+- **Verified pages**: mark each page of a completed analysis as checked. In **Overview** every thumbnail carries its mark and the button that sets it; in **Page** and **Side by side** the dock carries the mark of the page in view; the header counts the verified pages and says **Verified** once all are. A saved edit on a verified page turns it to **Modified since**, until the page is verified again or the edit is reverted in History. A page with unsaved edits waits: save, then verify. The marks belong to one analysis and are kept with it. API: `GET /api/analyses/{id}/page-reviews`, `PUT` and `DELETE` on `/page-reviews/{page}`; analysis summaries carry `verifiedPageCount` (#459).
 
 ### Changed
 

@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from services.graph_service import GraphService
     from services.ingestion_service import IngestionService
     from services.mcp_config_service import McpConfigService
+    from services.page_review_service import PageReviewService
     from services.preview_service import PreviewService
     from services.reasoning_service import ReasoningService
     from services.sample_document_service import SampleDocumentService
@@ -67,6 +68,8 @@ class AppState:
     # Static rollout flag for the analysis editor, copied from Settings at boot.
     analysis_editor_enabled: bool = True
     export_service: ExportService | None = None
+    # Verified pages of an analysis (#459).
+    page_review_service: PageReviewService | None = None
     # The sample document (#458): its service, and the flag that offers it.
     sample_document_service: SampleDocumentService | None = None
     sample_document_enabled: bool = True

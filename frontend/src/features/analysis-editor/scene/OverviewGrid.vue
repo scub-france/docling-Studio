@@ -9,17 +9,27 @@
         role="group"
         :aria-label="t('analysisEditor.pageN', { n: page.page_number })"
         :data-page-number="page.page_number"
+        :data-review="reviews ? reviewMarkOf(reviews, page.page_number) : undefined"
         :style="{ width: `${THUMB_WIDTH}px` }"
       >
-        <button
-          type="button"
-          class="thumb-caption"
-          :class="{ 'thumb-caption--current': index === currentPage }"
-          @click="emit('open-page', index)"
-        >
-          <span>{{ t('analysisEditor.pageN', { n: page.page_number }) }}</span>
-          <span class="thumb-count">{{ blockCount(page.page_number) }}</span>
-        </button>
+        <div class="thumb-top">
+          <button
+            type="button"
+            class="thumb-caption"
+            :class="{ 'thumb-caption--current': index === currentPage }"
+            @click="emit('open-page', index)"
+          >
+            <span>{{ t('analysisEditor.pageN', { n: page.page_number }) }}</span>
+            <span class="thumb-count">{{ blockCount(page.page_number) }}</span>
+          </button>
+          <PageReviewToggle
+            v-if="reviews"
+            class="thumb-review"
+            :reviews="reviews"
+            :page-number="page.page_number"
+            @toggle="emit('toggle-review', page.page_number)"
+          />
+        </div>
         <ScenePage
           class="thumb-page"
           :page="page"
@@ -58,14 +68,22 @@ import ScenePage from './ScenePage.vue'
 import { revealIn } from './revealIn'
 import { useSceneContext } from './sceneContext'
 import { headingsByPage } from './sceneModel'
-import type { SceneElement } from './types'
+import PageReviewToggle from './PageReviewToggle.vue'
+import { reviewMarkOf, type SceneElement, type ScenePageReviews } from './types'
 
 const props = defineProps<{
   pages: readonly Page[]
   elements: readonly SceneElement[]
   currentPage: number
+  /** The verified state of the pages; null when the analysis has none to show. */
+  reviews?: ScenePageReviews | null
 }>()
-const emit = defineEmits<{ 'open-page': [index: number]; 'open-element': [id: string] }>()
+const emit = defineEmits<{
+  'open-page': [index: number]
+  'open-element': [id: string]
+  /** Verify, or unverify, a page. */
+  'toggle-review': [pageNumber: number]
+}>()
 
 /** A click on the thumbnail, outside its blocks (they open their own element): its page. */
 function openFromThumb(event: MouseEvent, index: number): void {
@@ -171,12 +189,18 @@ defineExpose({
   flex-direction: column;
   gap: 10px;
 }
+/* The page and its size on the left, its verified mark on the right. */
+.thumb-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .thumb-caption {
   display: inline-flex;
   height: 26px;
   box-sizing: border-box;
   align-items: baseline;
-  align-self: flex-start;
   gap: 8px;
   padding: 0 10px;
   border: 1px solid var(--border);
@@ -210,6 +234,16 @@ defineExpose({
 }
 .thumb-page:hover {
   transform: translateY(-5px);
+}
+/* A verified page is framed in green, one that changed since in amber. */
+.thumb[data-review='verified'] .thumb-page,
+.thumb[data-review='modified'] .thumb-page {
+  border-radius: 3px;
+  outline: 2px solid var(--success);
+  outline-offset: 3px;
+}
+.thumb[data-review='modified'] .thumb-page {
+  outline-color: var(--warning);
 }
 .thumb-heads {
   display: flex;

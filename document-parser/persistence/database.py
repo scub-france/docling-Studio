@@ -246,6 +246,18 @@ CREATE INDEX IF NOT EXISTS idx_document_versions_doc_created
 CREATE INDEX IF NOT EXISTS idx_document_versions_doc_kind_created
     ON document_versions(document_id, kind, created_at DESC);
 
+-- Pages of an analysis a reader marked verified (#459). `content_hash` is the
+-- fingerprint of the page when it was verified; `modified_since` says the
+-- page no longer matches it, kept up to date by `PageReviewService`.
+CREATE TABLE IF NOT EXISTS analysis_page_reviews (
+    analysis_id     TEXT NOT NULL REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+    page_number     INTEGER NOT NULL CHECK (page_number > 0),
+    content_hash    TEXT NOT NULL,
+    modified_since  INTEGER NOT NULL DEFAULT 0,
+    verified_at     TEXT NOT NULL,
+    PRIMARY KEY (analysis_id, page_number)
+);
+
 -- One edit stream per immutable conversion analysis. Commands are durable
 -- user intent; edited_analysis_cache is a replaceable projection.
 CREATE TABLE IF NOT EXISTS analysis_edit_streams (

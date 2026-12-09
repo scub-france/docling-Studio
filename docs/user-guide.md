@@ -86,6 +86,19 @@ A link to a precise element (`/analyses/<id>?ref=<element>&page=<n>`, as the MCP
 
 If the analysis is still running, has failed, or has no pages, the page says so instead.
 
+### Mark the pages you checked
+
+Once you have compared a page with what Docling read on it, mark it **Verified**:
+
+- In **Overview**, with the button above each page.
+- In **Page** and **Side by side**, with the button next to the page number in the dock. It marks the page in view.
+
+The header counts the verified pages, and says **Verified** once every page is. Click a mark again to take it off.
+
+If you edit a page after verifying it and save, the page reads **Modified since**: look at it again and verify it, or revert the edit in **History** to get the mark back. A page with unsaved edits cannot be verified until you save.
+
+The marks belong to one analysis. Another analysis of the same document starts with none.
+
 ## Edit an analysis
 
 A completed result is editable as soon as it is open: there is no **Edit analysis** button. Click a block on the page and use the bar of actions that appears on it: change its heading level, edit its text in the panel that opens beside the page, move it earlier or later in the reading order (in **Side by side** you can also drag its row), or delete it. Shift-click several blocks to merge or delete them together. The dock at the bottom switches between **Overview** (every page small), **Page** and **Side by side** (a page beside what Docling read on it), and shows the **Reading line**, the numbered order in which the document is read. The preview updates as you work; click **Save** to keep the changes or **Discard changes** to abandon the draft. See [Analysis editor](analysis-editor.md#available-actions) for the controls and limits of each action.

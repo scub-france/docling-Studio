@@ -33,6 +33,7 @@ if TYPE_CHECKING:
         Store,
     )
     from domain.navigation import RasterCrop
+    from domain.page_review import PageReview
     from domain.quote_marks import Glyph
     from domain.value_objects import (
         ChunkingOptions,
@@ -479,6 +480,35 @@ class AnalysisEditRepository(Protocol):
         projected this working copy.
         """
         ...
+
+
+class PageReviewRepository(Protocol):
+    """Port for the verified pages of an analysis (#459)."""
+
+    async def list_for_analysis(self, analysis_id: str) -> list[PageReview]:
+        """The verified pages of an analysis, by page number."""
+        ...
+
+    async def save(self, review: PageReview) -> None:
+        """Mark a page verified, replacing an earlier mark on that page."""
+        ...
+
+    async def delete(self, analysis_id: str, page_number: int) -> None: ...
+
+    async def set_modified_since(self, analysis_id: str, modified: dict[int, bool]) -> None:
+        """Record, for each page number given, whether it changed since it
+        was verified."""
+        ...
+
+    async def count_verified(self, analysis_ids: list[str]) -> dict[str, int]:
+        """Pages verified and unchanged since, for each analysis that has any."""
+        ...
+
+
+class AnalysisResultListener(Protocol):
+    """Told when a saved edit changes the result of an analysis (#459)."""
+
+    async def on_result_saved(self, analysis_id: str, pages_json: str) -> None: ...
 
 
 class ActiveAnalysisResultReader(Protocol):

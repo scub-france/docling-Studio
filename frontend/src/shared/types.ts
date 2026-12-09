@@ -115,7 +115,23 @@ export type AnalysisSummary = Pick<
   | 'startedAt'
   | 'completedAt'
   | 'createdAt'
->
+> & {
+  /** Pages verified and unchanged since (#459). Missing on an older backend. */
+  verifiedPageCount?: number
+}
+
+/** A page marked verified (#459): still as verified, or changed by a saved edit since. */
+export type PageReviewStatus = 'verified' | 'modified'
+
+/** Where the verification of an analysis stands, as the API answers it (#459). */
+export interface PageReviewState {
+  analysisId: string
+  pageCount: number
+  /** Pages verified and unchanged since. */
+  verifiedCount: number
+  /** The verified pages only. */
+  pages: { pageNumber: number; verifiedAt: string; modifiedSince: boolean }[]
+}
 
 export interface ChunkingOptions {
   chunker_type?: 'hybrid' | 'hierarchical'

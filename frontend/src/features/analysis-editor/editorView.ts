@@ -161,6 +161,42 @@ export function collectChangedIds(
   return ids
 }
 
+/** Every element a command names: changed, removed, or moved next to. */
+function listTouchedIds(command: AnalysisEditCommand): string[] {
+  const payload = command as unknown as Record<string, unknown>
+  const ids = [payload.elementId, payload.targetElementId, ...asList(payload.elementIds)]
+  return ids.filter((id): id is string => typeof id === 'string')
+}
+
+function asList(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
+
+/**
+ * Page numbers holding an element the pending commands touch (#459): their
+ * content differs from what is saved, so they cannot be verified yet. An
+ * element is looked up in the draft, then in the saved model for those the
+ * draft removed.
+ */
+export function collectPendingPages(
+  pending: readonly AnalysisEditCommand[],
+  draftElements: readonly EditorElement[],
+  savedElements: readonly EditorElement[],
+): Set<number> {
+  const pages = new Set<number>()
+  if (!pending.length) return pages
+  const draft = new Map(draftElements.map((element) => [element.id, element]))
+  const saved = new Map(savedElements.map((element) => [element.id, element]))
+  for (const command of pending) {
+    for (const id of listTouchedIds(command)) {
+      for (const element of [draft.get(id), saved.get(id)]) {
+        element?.provenance.forEach((item) => pages.add(item.page))
+      }
+    }
+  }
+  return pages
+}
+
 /** Why an element is no longer in the draft. */
 export type RemovalKind = 'deleted' | 'merged'
 

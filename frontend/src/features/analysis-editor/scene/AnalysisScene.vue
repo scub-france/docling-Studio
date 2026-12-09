@@ -6,8 +6,10 @@
       :pages="pages"
       :elements="elements"
       :current-page="currentPage"
+      :reviews="reviews"
       @open-page="openPage"
       @open-element="pickFromOverview"
+      @toggle-review="(pageNumber: number) => emit('toggle-review', pageNumber)"
     />
 
     <div
@@ -65,8 +67,12 @@
       :page-index="currentPage"
       :page-count="pages.length"
       :zoom="zoom"
+      :review-mark="currentReview?.mark ?? null"
+      :review-unsaved="currentReview?.unsaved ?? false"
+      :review-busy="currentReview?.busy ?? false"
       @step="stepPage"
       @zoom="setZoom"
+      @toggle-review="currentReview && emit('toggle-review', currentReview.pageNumber)"
     />
     <div v-if="loading" class="scene-loading" role="status">
       {{ t('analysisEditor.loading') }}
@@ -116,7 +122,14 @@ import TwinView from './TwinView.vue'
 import { provideSceneContext } from './sceneContext'
 import { groupRowsByPage, indexBoxes, orderWithBoxes, type SceneBox } from './sceneModel'
 import { sizeTwin } from './twinGeometry'
-import type { SceneBarProps, SceneElement, SceneVeil, SceneView } from './types'
+import {
+  reviewMarkOf,
+  type SceneBarProps,
+  type SceneElement,
+  type ScenePageReviews,
+  type SceneVeil,
+  type SceneView,
+} from './types'
 
 const props = withDefaults(
   defineProps<{
@@ -132,6 +145,8 @@ const props = withDefaults(
     highlightIds?: ReadonlySet<string>
     /** The document as Markdown, for Side by side; null while unknown. */
     markdown?: string | null
+    /** The verified state of the pages (#459); null when there is none to show. */
+    reviews?: ScenePageReviews | null
     /** No text fields, no additive selection. */
     readonly?: boolean
     loading?: boolean
@@ -144,6 +159,7 @@ const props = withDefaults(
     veils: () => [],
     highlightIds: () => new Set<string>(),
     markdown: null,
+    reviews: null,
     readonly: false,
     loading: false,
     hasStructure: false,
@@ -163,6 +179,8 @@ const emit = defineEmits<{
   move: [id: string, targetId: string, placement: 'before' | 'after']
   /** "View table" on a table row of Side by side (read mode). */
   'view-table': [id: string]
+  /** Verify, or unverify, a page: from its thumbnail, or from the dock for the page in view. */
+  'toggle-review': [pageNumber: number]
 }>()
 
 defineSlots<{ bar?: (props: SceneBarProps) => unknown }>()
@@ -179,6 +197,18 @@ const overview = ref<InstanceType<typeof OverviewGrid> | null>(null)
 const zoom = ref<number>(DEFAULT_ZOOM)
 /** Index of the page in view: followed from the scroll in Page, stepped in Side by side. */
 const currentPage = ref(0)
+/** The verified mark of the page in view, for the dock. */
+const currentReview = computed(() => {
+  const page = props.pages[currentPage.value]
+  if (!props.reviews || !page) return null
+  const pageNumber = page.page_number
+  return {
+    pageNumber,
+    mark: reviewMarkOf(props.reviews, pageNumber),
+    unsaved: props.reviews.unsaved.has(pageNumber),
+    busy: props.reviews.busy.has(pageNumber),
+  }
+})
 const showMarkdown = ref(false)
 const hoveredId = ref<string | null>(null)
 const readingLine = ref(readSwitch(STORAGE_KEYS.readingLine, true))

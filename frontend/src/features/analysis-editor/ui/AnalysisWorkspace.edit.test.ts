@@ -15,6 +15,7 @@ import {
   setAnalysisEditActive,
 } from '../api'
 import { fetchDocumentTree } from '../../document'
+import { fetchPageReviews } from '../../page-review/api'
 import { useAnalysisEditorStore } from '../store'
 
 vi.mock('../api', () => ({
@@ -25,6 +26,11 @@ vi.mock('../api', () => ({
   setAnalysisEditActive: vi.fn(),
 }))
 vi.mock('vue-router', () => ({ onBeforeRouteLeave: vi.fn() }))
+vi.mock('../../page-review/api', () => ({
+  fetchPageReviews: vi.fn(),
+  verifyPage: vi.fn(),
+  unverifyPage: vi.fn(),
+}))
 // The PDF is never fetched: the page is drawn from its boxes alone. The
 // outline as parsed comes from the mock below.
 vi.mock('../../document', async (importOriginal) => {
@@ -138,6 +144,16 @@ const Harness = defineComponent({
   },
 })
 
+/** The verification of ANALYSIS with its one page verified, changed since or not. */
+function reviewState(modifiedSince: boolean) {
+  return {
+    analysisId: ANALYSIS.id,
+    pageCount: 1,
+    verifiedCount: modifiedSince ? 0 : 1,
+    pages: [{ pageNumber: 1, verifiedAt: '2026-01-02T00:00:00Z', modifiedSince }],
+  }
+}
+
 async function mountEditor(response: object = editorResponse, history: unknown[] = []) {
   vi.mocked(fetchAnalysisEditor).mockResolvedValue(response as never)
   vi.mocked(fetchAnalysisEditHistory).mockResolvedValue(history as never)
@@ -189,6 +205,7 @@ describe('AnalysisWorkspace, editing', () => {
       getItem: (key: string) => stored.get(key) ?? null,
       setItem: (key: string, value: string) => stored.set(key, value),
     })
+    vi.mocked(fetchPageReviews).mockResolvedValue(reviewState(false))
   })
   afterEach(() => {
     vi.clearAllMocks()
@@ -816,6 +833,37 @@ describe('AnalysisWorkspace, editing', () => {
 
     await wrapper.get(hook('analysis-editor-history-close')).trigger('click')
     expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('holds the verified mark of a page while it has unsaved edits, and reads it again once saved', async () => {
+    vi.mocked(saveAnalysisEdits).mockResolvedValue({} as never)
+    const { wrapper } = await mountEditor()
+    const mark = () => wrapper.get(hook('analysis-page-review-toggle'))
+    expect(mark().attributes('data-review')).toBe('verified')
+    expect(mark().attributes('disabled')).toBeUndefined()
+
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    await wrapper.get(hook('analysis-editor-edit-text')).trigger('click')
+    await flushPromises()
+    await wrapper.get(hook('analysis-editor-text')).setValue('Edited')
+
+    // What the page shows is no longer what was verified, nor what is saved.
+    expect(mark().attributes('data-review')).toBe('modified')
+    expect(mark().attributes('disabled')).toBeDefined()
+
+    vi.mocked(fetchAnalysisEditor).mockResolvedValue({
+      ...editorResponse,
+      appliedThroughSequence: 1,
+    } as never)
+    vi.mocked(fetchPageReviews).mockResolvedValue(reviewState(true))
+    await wrapper.get(hook('analysis-editor-save')).trigger('click')
+    await flushPromises()
+
+    expect(fetchPageReviews).toHaveBeenCalledTimes(2)
+    expect(mark().attributes('data-review')).toBe('modified')
+    // Saved: the page can be verified again.
+    expect(mark().attributes('disabled')).toBeUndefined()
     wrapper.unmount()
   })
 

@@ -30,6 +30,7 @@ from api.documents import router as documents_router
 from api.graph import router as graph_router
 from api.ingestion import router as ingestion_router
 from api.mcp import router as mcp_router
+from api.page_reviews import router as page_reviews_router
 from api.reasoning import router as reasoning_router
 from api.sample_document import router as sample_document_router
 from api.schemas import HealthResponse
@@ -127,6 +128,7 @@ app.include_router(sample_document_router)
 app.include_router(document_chunks_router)
 app.include_router(analyses_router)
 app.include_router(analysis_edits_router)
+app.include_router(page_reviews_router)
 app.include_router(stores_router)
 # Document versions (#267) — workspace History timeline.
 app.include_router(document_versions_router)

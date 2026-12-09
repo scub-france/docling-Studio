@@ -37,7 +37,8 @@ def client():
 def mock_analysis_service(client):
     """Inject a mock AnalysisService into app.state for the duration of the test."""
     mock_svc = MagicMock()
-    with state_override(app, analysis_service=mock_svc):
+    reviews = MagicMock(count_verified=AsyncMock(return_value={"j1": 3}))
+    with state_override(app, analysis_service=mock_svc, page_review_service=reviews):
         yield mock_svc
 
 
@@ -701,6 +702,8 @@ class TestAnalysisEndpoints:
         assert summary["status"] == "PENDING"
         assert summary["progressCurrent"] == 5
         assert summary["progressTotal"] == 10
+        # #459 — pages verified and unchanged since, counted without the result.
+        assert summary["verifiedPageCount"] == 3
         assert "contentMarkdown" not in summary
         assert "pagesJson" not in summary
         mock_analysis_service.find_all_summaries.assert_awaited_once()

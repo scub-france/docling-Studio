@@ -414,6 +414,28 @@ class AnalysisSummaryResponse(_CamelModel):
     started_at: str | datetime | None = None
     completed_at: str | datetime | None = None
     created_at: str | datetime
+    # Pages verified and unchanged since (#459).
+    verified_page_count: int = 0
+
+
+class PageReviewResponse(_CamelModel):
+    """One verified page of an analysis (#459)."""
+
+    page_number: int
+    verified_at: str | datetime
+    # The page changed after it was verified, and asks for another look.
+    modified_since: bool = False
+
+
+class PageReviewStateResponse(_CamelModel):
+    """Where the verification of an analysis stands (#459)."""
+
+    analysis_id: str
+    page_count: int
+    # Pages verified and unchanged since.
+    verified_count: int
+    # The verified pages only, by page number.
+    pages: list[PageReviewResponse]
 
 
 class PipelineOptionsRequest(BaseModel):

@@ -1,4 +1,5 @@
 /** What the analysis scene draws, independent of the editor store. */
+import type { PageReviewStatus } from '../../../shared/types'
 
 /** `[left, top, right, bottom]` in page points, origin at the top left. */
 export type Bbox = [number, number, number, number]
@@ -48,4 +49,26 @@ export interface SceneBarProps {
   pageNumber: number | null
   size: { width: number; height: number } | null
   clear: () => void
+}
+
+/**
+ * The verified state of the pages (#459), as the scene shows it. The scene
+ * only draws it and says which page the viewer wants to mark.
+ */
+export interface ScenePageReviews {
+  /** Marked pages by page number; a page without a mark is absent. */
+  statuses: ReadonlyMap<number, PageReviewStatus>
+  /** Pages holding unsaved edits: they are verified once saved. */
+  unsaved: ReadonlySet<number>
+  /** Pages whose mark is being written. */
+  busy: ReadonlySet<number>
+}
+
+/** What a page shows: its mark, or `todo` when it has none. */
+export type PageReviewMark = PageReviewStatus | 'todo'
+
+export function reviewMarkOf(reviews: ScenePageReviews, pageNumber: number): PageReviewMark {
+  // Unsaved edits on a verified page already read as a change to look at.
+  if (reviews.unsaved.has(pageNumber) && reviews.statuses.has(pageNumber)) return 'modified'
+  return reviews.statuses.get(pageNumber) ?? 'todo'
 }

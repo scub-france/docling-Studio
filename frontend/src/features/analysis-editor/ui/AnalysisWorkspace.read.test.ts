@@ -6,11 +6,17 @@ import axe from 'axe-core'
 import type { Analysis } from '../../../shared/types'
 import { fetchDocumentTree } from '../../document'
 import { useFeatureFlagStore } from '../../feature-flags/store'
+import { fetchPageReviews, unverifyPage, verifyPage } from '../../page-review/api'
 import { runReasoning } from '../../reasoning/api'
 import { useReasoningStore } from '../../reasoning/store'
 import AnalysisWorkspace from './AnalysisWorkspace.vue'
 
 vi.mock('../../reasoning/api', () => ({ runReasoning: vi.fn() }))
+vi.mock('../../page-review/api', () => ({
+  fetchPageReviews: vi.fn(),
+  verifyPage: vi.fn(),
+  unverifyPage: vi.fn(),
+}))
 vi.mock('vue-router', () => ({ onBeforeRouteLeave: vi.fn() }))
 // The PDF is never fetched: the page is drawn from its boxes alone. The
 // outline comes from the mock below.
@@ -109,6 +115,21 @@ const TRACE = {
   ],
 }
 
+/** The verification of ANALYSIS, with `marks` as `page number -> modified since`. */
+function reviewState(marks: Record<number, boolean> = {}) {
+  const pages = Object.entries(marks).map(([page, modifiedSince]) => ({
+    pageNumber: Number(page),
+    verifiedAt: '2026-01-02T00:00:00Z',
+    modifiedSince,
+  }))
+  return {
+    analysisId: ANALYSIS.id,
+    pageCount: 2,
+    verifiedCount: pages.filter((page) => !page.modifiedSince).length,
+    pages,
+  }
+}
+
 const slug = (ref: string) => ref.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')
 const block = (ref: string) => `[data-e2e="analysis-editor-block-${slug(ref)}"]`
 const hook = (name: string) => `[data-e2e="${name}"]`
@@ -153,6 +174,7 @@ describe('AnalysisWorkspace, reading', () => {
       getItem: (key: string) => stored.get(key) ?? null,
       setItem: (key: string, value: string) => stored.set(key, value),
     })
+    vi.mocked(fetchPageReviews).mockResolvedValue(reviewState())
   })
   afterEach(() => {
     vi.clearAllMocks()
@@ -343,6 +365,67 @@ describe('AnalysisWorkspace, reading', () => {
       'La structure n’a pas pu être chargée.',
     )
     wrapper.unmount()
+  })
+
+  it('shows the verified mark of each page in the Overview, and of the page in view in the dock', async () => {
+    vi.mocked(fetchPageReviews).mockResolvedValue(reviewState({ 1: false, 2: true }))
+    const wrapper = mountViewer()
+    await flushPromises()
+
+    expect(fetchPageReviews).toHaveBeenCalledWith(ANALYSIS.id)
+    // Page view: the dock carries the mark of the page in view, the first.
+    const dock = wrapper.get(hook('analysis-page-review-toggle'))
+    expect(dock.attributes('data-review')).toBe('verified')
+    expect(dock.attributes('aria-pressed')).toBe('true')
+
+    await showView(wrapper, 'overview')
+    const marks = wrapper.findAll(hook('analysis-page-review'))
+    expect(marks.map((mark) => mark.attributes('data-review'))).toEqual(['verified', 'modified'])
+    expect(marks.map((mark) => mark.attributes('aria-pressed'))).toEqual(['true', 'false'])
+    // The Overview has no page in view, so the dock has no mark to show.
+    expect(wrapper.find(hook('analysis-page-review-toggle')).exists()).toBe(false)
+  })
+
+  it('verifies a page from its thumbnail, and unverifies it from the dock', async () => {
+    vi.mocked(verifyPage).mockResolvedValue(reviewState({ 1: false }))
+    vi.mocked(unverifyPage).mockResolvedValue(reviewState())
+    const wrapper = mountViewer()
+    await flushPromises()
+    await showView(wrapper, 'overview')
+    const marks = () => wrapper.findAll(hook('analysis-page-review'))
+    expect(marks().map((mark) => mark.attributes('data-review'))).toEqual(['todo', 'todo'])
+
+    await marks()[0].trigger('click')
+    await flushPromises()
+
+    expect(verifyPage).toHaveBeenCalledWith(ANALYSIS.id, 1)
+    expect(marks().map((mark) => mark.attributes('data-review'))).toEqual(['verified', 'todo'])
+
+    await showView(wrapper, 'page')
+    await wrapper.get(hook('analysis-page-review-toggle')).trigger('click')
+    await flushPromises()
+
+    expect(unverifyPage).toHaveBeenCalledWith(ANALYSIS.id, 1)
+    expect(wrapper.get(hook('analysis-page-review-toggle')).attributes('data-review')).toBe('todo')
+  })
+
+  it('has no verified marks on an analysis that is not completed', async () => {
+    const wrapper = mountViewer({ analysis: { ...ANALYSIS, status: 'FAILED', pagesJson: null } })
+    await flushPromises()
+
+    expect(fetchPageReviews).not.toHaveBeenCalled()
+    expect(wrapper.find(hook('analysis-page-review-toggle')).exists()).toBe(false)
+  })
+
+  it('has no verified marks when they could not be read', async () => {
+    vi.mocked(fetchPageReviews).mockRejectedValue(new Error('offline'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const wrapper = mountViewer()
+    await flushPromises()
+
+    expect(wrapper.find(hook('analysis-page-review-toggle')).exists()).toBe(false)
+    await showView(wrapper, 'overview')
+    expect(wrapper.findAll(hook('analysis-page-review'))).toHaveLength(0)
   })
 
   it('clears the selection with Escape', async () => {

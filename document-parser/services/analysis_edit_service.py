@@ -33,6 +33,7 @@ if TYPE_CHECKING:
         AnalysisDocumentEngine,
         AnalysisEditRepository,
         AnalysisRepository,
+        AnalysisResultListener,
         ChunkRepository,
         CurrentAnalysisReader,
         DocumentAnalysisStateRepository,
@@ -69,6 +70,11 @@ class AnalysisEditService:
         self._graph_writer = graph_writer
         self._chunks = chunk_repo
         self._unedited_projection: tuple[str, str, ProjectedAnalysis] | None = None
+        self._result_listener: AnalysisResultListener | None = None
+
+    def set_result_listener(self, listener: AnalysisResultListener) -> None:
+        """Who to tell when a saved edit changes an analysis result."""
+        self._result_listener = listener
 
     async def load_editor(self, document_id: str, analysis_id: str | None = None) -> EditorSnapshot:
         document = await self._require_document(document_id)
@@ -176,6 +182,7 @@ class AnalysisEditService:
         )
         if activate:
             await self._refresh_graph(document_id, document.filename, projection.document_json)
+        await self._notify_result_saved(base.id, projection.pages_json)
         return await self._build_snapshot(document, base, projection, sequence)
 
     async def set_command_active(
@@ -242,6 +249,15 @@ class AnalysisEditService:
             # SQLite is authoritative; graph storage is a rebuildable
             # projection and must not make a saved user edit disappear.
             logger.exception("Graph refresh failed after analysis edit for %s", document_id)
+
+    async def _notify_result_saved(self, analysis_id: str, pages_json: str) -> None:
+        if self._result_listener is None:
+            return
+        try:
+            await self._result_listener.on_result_saved(analysis_id, pages_json)
+        except Exception:
+            # The saved edit stands; the listener catches up on its next read.
+            logger.exception("Result listener failed after analysis edit for %s", analysis_id)
 
     async def _require_document(self, document_id: str):
         document = await self._documents.find_by_id(document_id)
