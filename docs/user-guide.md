@@ -26,7 +26,7 @@ flowchart LR
 | Item | What it is for |
 |------|----------------|
 | **Documents** | Your PDFs, each with its analyses: import, open, analyze, download, delete. The app opens here. |
-| **Settings** | Foldable sections: theme and language, the setup for **Ask** when Ask is shown (`ASK_MODE=visible`), and the [MCP server](mcp-server.md#configure-from-studio). |
+| **Settings** | Foldable sections: theme and language, the model **Ask** writes its answers with, when Ask is shown (`ASK_MODE=visible`), and the [MCP server](mcp-server.md#configure-from-studio). |
 
 ## Try the sample document
 
@@ -56,7 +56,7 @@ Click a row to open the document on its analysis. A document that was never anal
 
 ### The analyses of a document
 
-A document can be analysed more than once. The arrow at the start of its row unfolds its analyses, newest first. The one marked **Active** is the one the document opens on, and the one downloads, the editor and **Ask** read.
+A document can be analysed more than once. The arrow at the start of its row unfolds its analyses, newest first. The one marked **Active** is the one the document opens on, and the one downloads and the MCP tools read. **Ask** reads the analysis you have on screen.
 
 - Click an analysis to open it.
 - **Make active** on a completed analysis puts it in place of the active one.
@@ -124,20 +124,32 @@ See [Analysis editor](analysis-editor.md) for the full workflow, recovery and co
 
 ## Ask a question
 
-**Ask** sends a question about the document to a local model (through [Ollama](https://ollama.com)) and shows how the answer was built, step by step. It is hidden and off by default: see [Enable Ask](getting-started.md#enable-ask).
+**Ask** answers a question about the analysis on screen, and shows on the page the words it relies on. It runs on your machine. It is hidden by default: see [Enable Ask](getting-started.md#enable-ask).
 
-1. Open a result from **Analyses**.
-2. Click **Ask** in the header. A panel opens on the right.
-3. Type your question and press Enter, or click **Run**.
+1. Open a document from **Documents**.
+2. Click **Ask** in the header. A panel opens on the right, with a few questions to start from.
+3. Type your question and press Enter.
 
-The answer shows up in the panel. Under the page, the **Reasoning** timeline lists the steps the model took. Click a step: the blocks it read are outlined, and the page scrolls to the first one. Click a block to find the step that used it. Click **Ask** again to close the panel.
+What a turn shows, in order:
+
+- **The sections considered.** A strip has one bar per section of the document; the ones being read light up. Under it: how many sections were read, and what share of the document that is. **Sections** unfolds the list, with a score for each. **Also read** on a section asks again with that section read too.
+- **The answer**, as it is written. Each fact carries a numbered mark, and the words quoted from the document are highlighted in the answer.
+- **The sources.** One card per mark: the passage, its page, its section, and **Verified** when the server found the quoted words in the document. A quote it did not find says so: do not trust it.
+
+On the page, the quoted words are highlighted where they are, in the colour of their mark, with the number in the margin. Click a mark or a source: the page comes into view. When the PDF has no text layer under the words, the whole block is tinted instead.
+
+When the sections read do not answer, Ask says so instead of guessing, and offers the next sections to look into.
+
+**Without a model**, Ask still finds where the document speaks of your question: it ranks the sections, opens the best ones and lights their blocks on the page. It writes no answer. The panel says so, with a link to the settings where a model is set.
 
 How it behaves:
 
-- One question at a time. The answer arrives in one piece.
-- Questions and answers live in your browser tab. They are not saved.
-- Ask reads the document's active analysis, which is not always the one on screen: the analysis that completed last. Opening an older analysis from **Analyses** does not change it, and Ask still answers from the active one. Ask reads that analysis as Docling produced it, without the edits saved on its page.
-- To use another model, type its name in **model override**. It applies to your next questions until you clear the field.
+- **What it reads.** The analysis on screen, with its saved edits: correct a table, save, and Ask reads the corrected table. An answer given before an edit is marked as older than the document.
+- **Inside a section.** Select a block before asking: the chip under the field names its section, and the question is asked inside it. Remove the chip to ask the whole document.
+- **The conversation is kept** with the analysis, on the server: it is there when you come back. The bin in the panel's header deletes it.
+- **Follow-up questions** work ("and for the other one?"): the earlier questions and answers go with the new one.
+- **It reads a part of the document, not all of it**: three sections at a time, five at most for one question. The line under the strip says how much.
+- **Language.** The model that ranks the sections is an English one. On a document in another language it ranks less well: use **Sections** and **Also read** when the right section was not opened.
 
 ## Download
 

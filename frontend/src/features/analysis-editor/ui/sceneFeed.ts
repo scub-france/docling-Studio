@@ -15,7 +15,6 @@ export interface SceneFeed {
   selectedIds: readonly string[]
   changedIds: ReadonlySet<string>
   veils: readonly SceneVeil[]
-  highlightIds: ReadonlySet<string>
   markdown: string | null
   /** The outline the structure drawer shows for this mode. */
   structure: { nodes: readonly StructureNode[]; loading: boolean; failed: boolean }
@@ -27,6 +26,12 @@ export interface SceneFeed {
 /** What the modes ask of the mounted scene. */
 export interface SceneHandle {
   reveal(id: string): Promise<void>
+  /** Bring a spot of a page into view; `rect` in fractions of the page, `id` the element it is in. */
+  revealSpot(
+    pageNumber: number,
+    rect: readonly [number, number, number, number],
+    id?: string,
+  ): Promise<void>
   setView(view: SceneView): void
   showPage(pageNumber: number): void
 }

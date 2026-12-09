@@ -127,6 +127,7 @@ import {
   type SceneBarProps,
   type SceneElement,
   type ScenePageReviews,
+  type SceneQuote,
   type SceneVeil,
   type SceneView,
 } from './types'
@@ -141,8 +142,12 @@ const props = withDefaults(
     /** Elements an edit changed: they carry an amber dot. */
     changedIds?: ReadonlySet<string>
     veils?: readonly SceneVeil[]
-    /** Elements to point out without selecting them, e.g. those a reasoning step read. */
+    /** Elements to point out without selecting them, e.g. those read to answer a question. */
     highlightIds?: ReadonlySet<string>
+    /** Words quoted from the document, passed over with a highlighter on the pages. */
+    quotes?: readonly SceneQuote[]
+    /** The quote last pointed at; the tick moves each time, even for the same one. */
+    quoteFocus?: { n: number; tick: number } | null
     /** The document as Markdown, for Side by side; null while unknown. */
     markdown?: string | null
     /** The verified state of the pages (#459); null when there is none to show. */
@@ -158,6 +163,8 @@ const props = withDefaults(
     changedIds: () => new Set<string>(),
     veils: () => [],
     highlightIds: () => new Set<string>(),
+    quotes: () => [],
+    quoteFocus: null,
     markdown: null,
     reviews: null,
     readonly: false,
@@ -266,6 +273,15 @@ const readingFocus = computed(() => {
   }
 })
 
+/** The last tick of each quote pointed at: only its strokes are drawn again. */
+const quoteTicks = ref(new Map<number, number>())
+watch(
+  () => props.quoteFocus,
+  (focus) => {
+    if (focus) quoteTicks.value = new Map(quoteTicks.value).set(focus.n, focus.tick)
+  },
+)
+
 provideSceneContext({
   documentId: toRef(props, 'documentId'),
   pdfDocument,
@@ -279,6 +295,8 @@ provideSceneContext({
   changed: computed(() => props.changedIds),
   highlighted: computed(() => props.highlightIds),
   veilsByPage,
+  quotes: computed(() => props.quotes),
+  quoteTick: (n) => quoteTicks.value.get(n) ?? 0,
   hoveredId,
   readingLine,
   readingFocus,
@@ -612,6 +630,36 @@ defineExpose({
     } else if (index !== null) {
       overview.value?.revealPage(props.pages[index].page_number, smooth)
     }
+  },
+  /**
+   * Bring a spot of a page into view: `rect` is in fractions of the page (0
+   * to 1). In Side by side the page is shown, and `id`, the element the spot
+   * is in, is brought into view with its row.
+   */
+  async revealSpot(
+    pageNumber: number,
+    rect: readonly [number, number, number, number],
+    id?: string,
+  ): Promise<void> {
+    const index = props.pages.findIndex((page) => page.page_number === pageNumber)
+    if (index < 0) return
+    const smooth = !prefersReducedMotion()
+    if (view.value === 'overview') {
+      overview.value?.revealPage(pageNumber, smooth)
+      return
+    }
+    if (view.value === 'twin') {
+      currentPage.value = index
+      await nextTick()
+      if (id) twin.value?.revealRow(id, smooth)
+      return
+    }
+    const el = pageScroller.value
+    const slot = slots.value[index]
+    if (!el || !slot) return
+    const span = { top: slot.top + rect[1] * slot.height, bottom: slot.top + rect[3] * slot.height }
+    const target = computeRevealScroll(span, el.scrollTop, el.clientHeight)
+    if (target !== null) scrollColumnTo(target, smooth)
   },
   /** Bring a page into view, by its number: the top of it in Page, the page itself in Side by side. */
   showPage(pageNumber: number): void {

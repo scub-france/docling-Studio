@@ -14,7 +14,9 @@ import {
   saveAnalysisEdits,
   setAnalysisEditActive,
 } from '../api'
+import { fetchAskThread } from '../../ask/api'
 import { fetchDocumentTree } from '../../document'
+import { useFeatureFlagStore } from '../../feature-flags/store'
 import { fetchPageReviews } from '../../page-review/api'
 import { useAnalysisEditorStore } from '../store'
 
@@ -25,7 +27,15 @@ vi.mock('../api', () => ({
   saveAnalysisEdits: vi.fn(),
   setAnalysisEditActive: vi.fn(),
 }))
-vi.mock('vue-router', () => ({ onBeforeRouteLeave: vi.fn() }))
+vi.mock('vue-router', async () => {
+  const { RouterLinkStub: RouterLink } = await import('@vue/test-utils')
+  return { onBeforeRouteLeave: vi.fn(), RouterLink }
+})
+vi.mock('../../ask/api', () => ({
+  fetchAskThread: vi.fn(),
+  deleteAskThread: vi.fn(),
+  streamAsk: vi.fn(),
+}))
 vi.mock('../../page-review/api', () => ({
   fetchPageReviews: vi.fn(),
   verifyPage: vi.fn(),
@@ -932,6 +942,84 @@ describe('AnalysisWorkspace, editing', () => {
 
     await wrapper.get(hook('analysis-editor-history-close')).trigger('click')
     expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('draws what Ask quotes on the draft, by its refs, and reads the thread again after a save', async () => {
+    vi.mocked(fetchAnalysisEditor).mockResolvedValue(editorResponse as never)
+    vi.mocked(fetchAnalysisEditHistory).mockResolvedValue([])
+    const cite = (n: number, ref: string, marks: object[]) => ({
+      n,
+      ref,
+      label: 'text',
+      sectionRef: HEADING.selfRef,
+      sectionTitle: 'Introduction',
+      page: 1,
+      bbox: null,
+      quote: `quote ${n}`,
+      verified: true,
+      marks,
+    })
+    const answer = {
+      id: 'm1',
+      role: 'assistant' as const,
+      content: 'It is accessible [1], twice [2].',
+      createdAt: '2026-12-09T10:00:04Z',
+      level: 'answer' as const,
+      found: true,
+      citations: [
+        cite(1, FIRST.selfRef, [{ page: 1, rect: [0.1, 0.3, 0.9, 0.35] }]),
+        cite(2, SECOND.selfRef, []),
+      ],
+      stale: false,
+    }
+    const question = { id: 'u1', role: 'user' as const, content: 'Is it?', createdAt: '' }
+    vi.mocked(fetchAskThread).mockResolvedValue({
+      analysisId: ANALYSIS.id,
+      messages: [question, answer],
+    })
+    const pinia = createPinia()
+    const flags = useFeatureFlagStore(pinia)
+    flags.loaded = true
+    flags.askVisible = true
+    flags.askLevel = 'answer'
+    const wrapper = mount(AnalysisWorkspace, {
+      props: { analysis: ANALYSIS, editing: true, askOpen: true },
+      global: { plugins: [pinia], stubs: { PageRaster: true } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const store = useAnalysisEditorStore(pinia)
+    expect(wrapper.attributes('data-draft')).toBe('ready')
+
+    // The words placed on the page, and the block of the citation that has none.
+    expect(wrapper.find(`${hook('ask-mark')}[data-n="1"]`).exists()).toBe(true)
+    expect(wrapper.get(block(SECOND.selfRef)).classes()).toContain('block--cited')
+    expect(wrapper.get(block(FIRST.selfRef)).classes()).not.toContain('block--cited')
+    expect(wrapper.findAll(hook('ask-flag')).map((flag) => flag.text())).toEqual(['1', '2'])
+
+    // A block picked in the draft: its section is the scope, and Ask keeps the right side.
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    expect(store.selectedElementId).toBe(FIRST.id)
+    expect(wrapper.get(hook('ask-scope')).attributes('data-scope')).toBe(HEADING.selfRef)
+    expect(wrapper.get(hook('ask-scope')).text()).toBe('Introduction')
+    expect(wrapper.find(hook('analysis-editor-details-panel')).exists()).toBe(false)
+
+    // A citation pointed at goes to its block without selecting it.
+    await wrapper.get(`${hook('ask-source')}[data-n="2"]`).trigger('click')
+    await flushPromises()
+    expect(store.selectedElementId).toBe(FIRST.id)
+
+    // A saved edit can leave an answer behind: the thread says so.
+    expect(fetchAskThread).toHaveBeenCalledTimes(1)
+    vi.mocked(fetchAskThread).mockResolvedValue({
+      analysisId: ANALYSIS.id,
+      messages: [question, { ...answer, stale: true }],
+    })
+    store.saved = { ...store.saved!, appliedThroughSequence: 1 }
+    await flushPromises()
+    expect(fetchAskThread).toHaveBeenCalledTimes(2)
+    expect(wrapper.get(hook('ask-turn')).text()).toContain('L’analyse a été modifiée')
     wrapper.unmount()
   })
 

@@ -34,18 +34,33 @@ Two more timeouts exist, in seconds: `DOCUMENT_TIMEOUT` (120) and `LOCK_TIMEOUT`
 
 ## Ask
 
-Ask is hidden by default. `ASK_MODE=visible` shows it: the **Ask** button on an analysis page and **Settings** › **Reasoning**. Hidden, neither shows, even when reasoning was turned on in **Settings**. `ASK_MODE` only hides Ask: the reasoning API still answers as the values below say.
+Ask answers a question about one analysis. It ranks the sections of the document against the question, reads the best ones, and, when a model is set, writes an answer whose quotes it checks in the document. Without a model it stops at the sections it found.
 
-The other values are starting values. **Settings** › **Reasoning** in the app can change them while the server runs. After a **Save** there, the four values come from the database until you click **Reset to environment**.
+Ask is hidden by default. `ASK_MODE=visible` shows it: the **Ask** button on an analysis page and the section of **Settings** for its model. Hidden, neither shows, even when a model was turned on in **Settings**. `ASK_MODE` only hides Ask: its API still answers as the values below say.
+
+`GET /api/health` says how far Ask goes, in `askLevel`: `find` (the sections that speak of the question, no model), `answer` (a model writes the answer), or `off` (no section ranker could be built).
 
 | Variable | Default | What it does |
 |----------|---------|--------------|
 | `ASK_MODE` | `hidden` | `visible` shows Ask in the app, `hidden` hides it. |
-| `REASONING_ENABLED` | `false` | Turns Ask on. The reasoning packages must be in the image. |
+| `ASK_RANKER` | `auto` | What ranks the sections. `cross-encoder`: the model named by `ASK_RANKER_MODEL`; it needs `torch`, which only the `local` image has. `lexical`: BM25 over the words of the question, no model. `auto`: the cross-encoder when `torch` is installed and the model loads, lexical otherwise, with a warning in the log. |
+| `ASK_RANKER_MODEL` | `ibm-granite/granite-embedding-reranker-english-r2` | The cross-encoder: a Hugging Face model id, or a folder holding the model. An id is downloaded from Hugging Face on the first question (about 600 MB), then kept in the Hugging Face cache of the container. Without network access, give a folder, or use `ASK_RANKER=lexical`. The default model is trained on English. |
+| `ASK_SECTIONS_PER_ROUND` | `3` | Sections read per round, from 1 to 10. When the model says they do not answer, the next ones are read, until `MCP_MAX_ROUNDS` sections were read in all (5 by default). |
+| `ASK_CHAT_MODEL` | `ollama` | `stub` replaces the model with a fixed one that quotes the first sentence it is given. For the test suites only. |
+
+The model that writes the answers runs in [Ollama](https://ollama.com). The three values below are starting values: **Settings** in the app can change them while the server runs. After a **Save** there, they come from the database until you click **Reset to environment**.
+
+| Variable | Default | What it does |
+|----------|---------|--------------|
+| `REASONING_ENABLED` | `false` | `true`: a model writes the answers (`askLevel` is `answer`). `false`: Ask stops at the sections it found. |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama address, as seen from the backend. In a container, use `http://host.docker.internal:11434`. |
-| `REASONING_MODEL_ID` | `gpt-oss:20b` | Default model. It must be pulled in Ollama. |
-| `REASONING_MAX_ITERATIONS` | `5` | Most reasoning steps per question, from 1 to 20. |
-| `LLM_PROVIDER_TYPE` | `ollama` | **Deprecated**, to be removed: Ask runs on Ollama only. Leave it unset. Any other value keeps Ask off and logs a warning at start-up, as before. **Settings** › **Reasoning** shows it read-only. |
+| `REASONING_MODEL_ID` | `gpt-oss:20b` | The model. It must be pulled in Ollama. A model of 4 to 8 billion parameters is enough: it words an answer from three sections, it does not search. |
+| `REASONING_MAX_ITERATIONS` | `5` | No longer used: the rounds of Ask follow `MCP_MAX_ROUNDS`. Still accepted, from 1 to 20, and still shown in **Settings**. |
+| `LLM_PROVIDER_TYPE` | `ollama` | **Deprecated**, to be removed: answers are written through Ollama only. Leave it unset. Any other value leaves Ask without a model and logs a warning at start-up. **Settings** shows it read-only. |
+
+A section is read up to 1,200 tokens, and never more than `MCP_MAX_READ_TOKENS`. Ask and the [MCP server](mcp-server.md) share these two reading budgets on purpose.
+
+The compose files pass the `ASK_` variables to the backend. Set the model in **Settings**, or add `REASONING_ENABLED`, `OLLAMA_HOST` and `REASONING_MODEL_ID` to the `environment` of the backend service.
 
 ## Feature switches
 
@@ -121,7 +136,7 @@ These compose settings are for a laptop: OpenSearch runs without security and Ne
 
 | Variable | Default | What it does |
 |----------|---------|--------------|
-| `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes **Settings** › **Reasoning** read-only. |
+| `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes the settings of Ask's model read-only in **Settings**. |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Browser origins allowed to call the API, comma-separated. Only needed when the UI is served from another address. |
 | `API_ALLOWED_HOSTS` | loopback only (`*` when `DEPLOYMENT_MODE=huggingface`) | `Host` names `/api` answers, comma-separated. `*`: no check. See [Host check on the API](#host-check-on-the-api). |
 | `UPLOAD_DIR` | `/app/uploads` in the images, `./uploads` from source | Folder for uploaded PDFs. |
@@ -164,14 +179,13 @@ Used when you build the image yourself, with `docker build --build-arg` or as va
 | Name | Default | What it does |
 |------|---------|--------------|
 | `CONVERSION_MODE` | `local` | Compose only. Which image to build: `local` or `remote`. |
-| `WITH_REASONING` | `false` | Installs the packages Ask needs. `local` image only. |
 | `BAKE_MODELS` | `false` | Downloads Docling's models into the image at build time. `local` image only. The backend does not point Docling at this copy yet, so the first analysis still downloads them. |
 | `APP_VERSION` | `dev` | Version baked into the single image (root `Dockerfile`). |
 
-Example, the single image with Ask:
+Example, the single image with the models inside:
 
 ```bash
-docker build --target local --build-arg WITH_REASONING=true -t docling-studio .
+docker build --target local --build-arg BAKE_MODELS=true -t docling-studio .
 ```
 
 ## Where data lives

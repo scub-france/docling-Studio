@@ -1,7 +1,7 @@
 import { inject, provide, type ComputedRef, type InjectionKey, type Ref } from 'vue'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { SceneBox } from './sceneModel'
-import type { SceneElement, SceneVeil } from './types'
+import type { SceneElement, SceneQuote, SceneVeil } from './types'
 
 /**
  * What every part of the scene reads and does: the pages draw their blocks
@@ -24,6 +24,10 @@ export interface SceneContext {
   changed: ComputedRef<ReadonlySet<string>>
   highlighted: ComputedRef<ReadonlySet<string>>
   veilsByPage: ComputedRef<ReadonlyMap<number, readonly SceneVeil[]>>
+  /** The quotes passed over with a highlighter on the pages. */
+  quotes: ComputedRef<readonly SceneQuote[]>
+  /** Changes each time a quote is pointed at: its strokes are drawn again. */
+  quoteTick: (n: number) => number
   /** The element under the pointer: its block, its station and its row light together. */
   hoveredId: Ref<string | null>
   readingLine: Ref<boolean>

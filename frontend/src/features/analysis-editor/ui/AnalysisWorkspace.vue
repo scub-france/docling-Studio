@@ -55,7 +55,9 @@
           :selected-ids="active.selectedIds"
           :changed-ids="active.changedIds"
           :veils="active.veils"
-          :highlight-ids="active.highlightIds"
+          :highlight-ids="ask.highlightIds.value"
+          :quotes="ask.quotes.value"
+          :quote-focus="ask.quoteFocus.value"
           :markdown="sceneLoading ? null : active.markdown"
           :loading="sceneLoading"
           :readonly="!draftReady"
@@ -108,23 +110,17 @@
           @edit="(operation) => store.queueTableEdit(tableEdit!.element.id, operation)"
           @close="tableEditId = null"
         />
-        <Transition name="trace">
-          <TraceTimeline
-            v-if="traceShown"
-            class="workspace-trace"
-            :trace="reasoning.activeTrace"
-            :running="reasoning.running"
-            :selected-step-id="reasoning.selectedStepId"
-            :doc-loaded="docLoaded"
-            @select-step="reasoning.selectStep"
-          />
-        </Transition>
       </div>
       <Transition name="ask">
-        <AskDrawer
+        <AskPanel
           v-if="askShown"
-          :document-id="analysis.documentId"
-          :doc-loaded="docLoaded"
+          :level="ask.level.value"
+          :scope="ask.scope.value"
+          :outline="ask.outline.value"
+          :page-count="active.pages.length"
+          :ready="docLoaded && !readState"
+          @cite="ask.revealCitation"
+          @section="ask.revealSection"
           @close="askOpen = false"
         />
       </Transition>
@@ -170,28 +166,27 @@
  * the view never move when the draft arrives. An analysis that cannot be
  * edited (`editing` false) stays on the read feed. Around the scene: the structure on the left in both
  * modes; on the right, one drawer at a time: the block panel in both modes
- * (it opens when a block is picked in Page view), the Ask drawer, the
- * history when editing; the reasoning trace under the scene once a question
- * was asked.
+ * (it opens when a block is picked in Page view), the Ask panel, the
+ * history when editing.
  *
  * While the draft loads (and if it fails to), the scene keeps the read feed,
  * and stays usable: what is selected then is selected in the draft when it
- * arrives. Ask, its trace and the deep links speak in refs: the workspace
- * maps them to whatever feeds the scene.
+ * arrives. Ask and the deep links speak in refs: the workspace maps them to
+ * whatever feeds the scene. What Ask quotes is drawn in the pages themselves;
+ * nothing of it floats over the document.
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { Analysis } from '../../../shared/types'
 import { useI18n } from '../../../shared/i18n'
 import { STORAGE_KEYS } from '../../../shared/storage/keys'
 import { TableModal } from '../../document'
+import { AskPanel, useAskStore } from '@/features/ask'
 import { usePageReviewStore } from '@/features/page-review'
-import { TraceTimeline, useReasoningStore } from '../../reasoning'
 import { collectPendingPages } from '../editorView'
 import AnalysisScene from '../scene/AnalysisScene.vue'
 import { indexBoxes, orderWithBoxes } from '../scene/sceneModel'
 import type { ScenePageReviews, SceneView } from '../scene/types'
 import { useAnalysisEditorStore } from '../store'
-import AskDrawer from './AskDrawer.vue'
 import BlockBar from './BlockBar.vue'
 import BlockDrawer, { type PanelElement } from './BlockDrawer.vue'
 import EditorBanners from './EditorBanners.vue'
@@ -199,6 +194,7 @@ import HistoryDrawer from './HistoryDrawer.vue'
 import InfoBar from './InfoBar.vue'
 import StructureDrawer from './StructureDrawer.vue'
 import TableWorkbench from './TableWorkbench.vue'
+import { useAskMode } from './askMode'
 import { useBlockPanel } from './blockPanel'
 import { useEditMode } from './editMode'
 import { useReadMode } from './readMode'
@@ -216,13 +212,12 @@ const props = withDefaults(
   }>(),
   { focusRef: undefined, page: undefined, loading: false },
 )
-/** The Ask drawer, shared with the header's Ask button. */
+/** The Ask panel, shared with the header's Ask button. */
 const askOpen = defineModel<boolean>('askOpen', { default: false })
 /** The history drawer, shared with the header toolbar's History button. */
 const historyOpen = defineModel<boolean>('historyOpen', { default: false })
 const { t } = useI18n()
 const store = useAnalysisEditorStore()
-const reasoning = useReasoningStore()
 const scene = ref<SceneHandle | null>(null)
 const view = ref<SceneView>('page')
 const structureOpen = ref(readStructureOpen())
@@ -234,15 +229,20 @@ const tableId = ref<string | null>(null)
 /** The table of the draft being corrected in its workbench (#461). */
 const tableEditId = ref<string | null>(null)
 
+// Ask reads what the scene shows, which is built further down: it asks for it late.
+const ask = useAskMode(props, { askOpen, scene, view, feed: () => active.value })
+const askShown = ask.shown
+
 const read = useReadMode(props, {
   askOpen,
+  askShown,
   structureOpen,
   panelOpen: panel.open,
   tableId,
   scene,
   reveal: revealRef,
 })
-const { state, docLoaded, selectedElement, askShown, traceShown } = read
+const { state, docLoaded, selectedElement } = read
 const {
   feed: draftFeed,
   loaded,
@@ -269,6 +269,7 @@ const {
 // can change which pages still hold what was verified, so the marks are read
 // again each time the saved result moves.
 const pageReviews = usePageReviewStore()
+const askThread = useAskStore()
 watch(
   () => [props.analysis.id, props.analysis.status] as const,
   ([id, status]) => {
@@ -280,8 +281,10 @@ watch(
 watch(
   () => store.saved?.appliedThroughSequence,
   (sequence, previous) => {
-    if (previous !== undefined && sequence !== previous && pageReviews.analysisId)
-      void pageReviews.load(pageReviews.analysisId)
+    if (previous === undefined || sequence === previous) return
+    if (pageReviews.analysisId) void pageReviews.load(pageReviews.analysisId)
+    // An answer quotes the document as it was: the thread says which ones a saved edit left behind.
+    void askThread.refresh()
   },
 )
 onBeforeUnmount(() => pageReviews.reset())
@@ -305,20 +308,12 @@ watch(historyOpen, (open) => {
   if (open) askOpen.value = false
 })
 
-/** The draft's element of each ref: Ask, the trace and the deep links speak in refs. */
+/** The draft's element of each ref: the deep links speak in refs. */
 const draftIdByRef = computed(
   () => new Map(draftFeed.value.elements.map((element) => [element.selfRef, element.id])),
 )
-function toDraftIds(refs: ReadonlySet<string>): ReadonlySet<string> {
-  const ids = [...refs].flatMap((ref) => draftIdByRef.value.get(ref) ?? [])
-  return new Set(ids)
-}
 /** What the scene shows: the draft once it is there, the analysis as parsed until then. */
-const active = computed<SceneFeed>(() =>
-  draftReady.value
-    ? { ...draftFeed.value, highlightIds: toDraftIds(read.feed.value.highlightIds) }
-    : read.feed.value,
-)
+const active = computed<SceneFeed>(() => (draftReady.value ? draftFeed.value : read.feed.value))
 /** Bring into view the element of a ref, in whatever feeds the scene. */
 async function revealRef(selfRef: string): Promise<void> {
   const id = draftReady.value ? draftIdByRef.value.get(selfRef) : selfRef
@@ -335,8 +330,6 @@ const readState = computed(() => (props.editing ? null : state.value))
 /** A block, a station or a row was clicked. In Page view nothing shows its text: the panel does. */
 function pick(id: string, additive: boolean): void {
   active.value.pick(id, additive)
-  // The read mode finds the trace step that read the element; so does the draft, by its ref.
-  if (draftReady.value) reasoning.selectStepByCitation(refOf(id) ?? id)
   if (view.value === 'page') panel.followPick()
 }
 // Side by side shows the text in its rows and the Overview has no selection:
@@ -345,9 +338,6 @@ watch(view, (next) => {
   if (next !== 'page') panel.hide()
   else if (active.value.selectedIds.length) panel.followPick()
 })
-function refOf(id: string): string | undefined {
-  return active.value.elements.find((element) => element.id === id)?.selfRef
-}
 
 /** The table open at full size, and whether the single selected element is one to open. */
 const TABLE_TYPES = ['table', 'document_index']
@@ -502,10 +492,6 @@ async function adoptReadSelection(selfRef: string | null): Promise<void> {
   font-size: 13px;
   text-align: center;
 }
-/* The trace keeps a fixed strip under the stage; the stage takes the rest. */
-.workspace-trace {
-  flex: 0 0 280px;
-}
 /* A drawer slides in from the right and the scene glides aside with it. */
 .ask-enter-active,
 .ask-leave-active,
@@ -517,7 +503,7 @@ async function adoptReadSelection(selfRef: string | null): Promise<void> {
 }
 .ask-enter-from,
 .ask-leave-to {
-  margin-right: -400px;
+  margin-right: -460px;
 }
 .panel-enter-from,
 .panel-leave-to {
@@ -528,27 +514,13 @@ async function adoptReadSelection(selfRef: string | null): Promise<void> {
 .structure-leave-to {
   margin-left: -300px;
 }
-/* The trace rises from under the stage. */
-.trace-enter-active,
-.trace-leave-active {
-  transition:
-    flex-basis 240ms var(--ease-out),
-    opacity 200ms ease;
-}
-.trace-enter-from,
-.trace-leave-to {
-  flex-basis: 0;
-  opacity: 0;
-}
 @media (prefers-reduced-motion: reduce) {
   .ask-enter-active,
   .ask-leave-active,
   .panel-enter-active,
   .panel-leave-active,
   .structure-enter-active,
-  .structure-leave-active,
-  .trace-enter-active,
-  .trace-leave-active {
+  .structure-leave-active {
     transition: none;
   }
 }

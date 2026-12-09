@@ -11,6 +11,10 @@ from domain.app_config import MAX_ITERATIONS_MIN as _MAX_ITERATIONS_MIN
 from domain.mcp_config import MAX_ROUNDS_MAX as _MCP_ROUNDS_MAX
 from domain.mcp_config import MAX_ROUNDS_MIN as _MCP_ROUNDS_MIN
 
+ASK_RANKERS = ("auto", "cross-encoder", "lexical")
+ASK_CHAT_MODELS = ("ollama", "stub")
+ASK_SECTIONS_PER_ROUND_MAX = 10
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -47,27 +51,35 @@ class Settings:
     store_secret_key: str = ""
     # Embedder recorded on the seeded `default` store (deprecated, #421).
     default_embedder: str = "bge-m3"
-    # Live reasoning via docling-agent — off by default (heavy deps, needs an
-    # Ollama host reachable from the backend). Toggle REASONING_ENABLED=true +
-    # point OLLAMA_HOST at a running instance (default http://localhost:11434).
+    # Whether a model writes Ask's answers — off by default: it needs an
+    # Ollama host reachable from the backend. Off, Ask still finds the
+    # sections that speak of the question (level "find"). Toggle
+    # REASONING_ENABLED=true + point OLLAMA_HOST at a running instance.
     reasoning_enabled: bool = False
-    # DEPRECATED (04-4.2): the reasoning runner only talks to Ollama. Still
+    # DEPRECATED (04-4.2): answers are written through Ollama only. Still
     # read so existing configurations behave as before: any other value
-    # leaves Ask off, with a warning at start-up (`build_reasoning_runner`),
-    # and the admin panel shows it read-only.
+    # leaves Ask without a model, with a warning at start-up
+    # (`build_chat_model`), and the admin panel shows it read-only.
     llm_provider_type: str = "ollama"
     ollama_host: str = "http://localhost:11434"
-    reasoning_model_id: str = "gpt-oss:20b"  # matches docling-agent's example_05
-    # RAG loop iteration cap threaded into DoclingRAGAgent (#317). Like the
-    # other reasoning vars this is a bootstrap default — the admin panel can
-    # override it at runtime via the `app_settings` store.
+    reasoning_model_id: str = "gpt-oss:20b"
+    # Kept for the settings saved under it and the admin panel field (#317).
+    # Ask does not read it: its rounds are bounded by `mcp_max_rounds`.
     reasoning_max_iterations: int = 5
-    # Whether the UI shows Ask: "hidden" (default) or "visible". Hidden, the
-    # Parse view has no Ask tab and Settings has no Reasoning section, even
-    # when a value saved there turned reasoning on. It hides, it does not
-    # turn off: the reasoning routes still follow REASONING_ENABLED and the
-    # saved settings.
+    # Whether the UI shows Ask: "hidden" (default) or "visible". It hides, it
+    # does not turn off: the Ask routes answer either way.
     ask_mode: str = "hidden"
+    # What ranks the sections for a question (#462): "auto" (the cross-encoder
+    # when torch is installed and the model loads, lexical otherwise),
+    # "cross-encoder" or "lexical" (BM25, no dependency).
+    ask_ranker: str = "auto"
+    # The cross-encoder: a Hugging Face id, fetched on the first question, or
+    # a local folder.
+    ask_ranker_model: str = "ibm-granite/granite-embedding-reranker-english-r2"
+    # Sections read per round of a turn.
+    ask_sections_per_round: int = 3
+    # "ollama", or "stub": a deterministic model for the test suites.
+    ask_chat_model: str = "ollama"
     embedding_dimension: int = 384  # Granite Embedding 30M / all-MiniLM-L6-v2
     upload_dir: str = "./uploads"
     db_path: str = "./data/docling_studio.db"
@@ -213,6 +225,24 @@ class Settings:
             )
         if self.ask_mode not in ("hidden", "visible"):
             errors.append(f"ask_mode must be 'hidden' or 'visible' (got '{self.ask_mode}')")
+        errors.extend(self._check_ask())
+        return errors
+
+    def _check_ask(self) -> list[str]:
+        errors: list[str] = []
+        if self.ask_ranker not in ASK_RANKERS:
+            errors.append(f"ask_ranker must be one of {ASK_RANKERS} (got '{self.ask_ranker}')")
+        if not self.ask_ranker_model.strip():
+            errors.append("ask_ranker_model must not be empty")
+        if not (1 <= self.ask_sections_per_round <= ASK_SECTIONS_PER_ROUND_MAX):
+            errors.append(
+                f"ask_sections_per_round must be between 1 and {ASK_SECTIONS_PER_ROUND_MAX} "
+                f"(got {self.ask_sections_per_round})"
+            )
+        if self.ask_chat_model not in ASK_CHAT_MODELS:
+            errors.append(
+                f"ask_chat_model must be one of {ASK_CHAT_MODELS} (got '{self.ask_chat_model}')"
+            )
         return errors
 
     def _check_timeout_cascade(self) -> list[str]:
@@ -364,8 +394,21 @@ def _read_reasoning_env() -> dict[str, Any]:
         "reasoning_model_id": _str("REASONING_MODEL_ID", "reasoning_model_id"),
         "reasoning_max_iterations": _int("REASONING_MAX_ITERATIONS", "reasoning_max_iterations"),
         # Empty counts as unset: compose passes `${ASK_MODE:-hidden}` through.
-        "ask_mode": (os.environ.get("ASK_MODE") or _default("ask_mode")).strip().lower(),
+        "ask_mode": _word("ASK_MODE", "ask_mode"),
+        "ask_ranker": _word("ASK_RANKER", "ask_ranker"),
+        "ask_ranker_model": (os.environ.get("ASK_RANKER_MODEL") or "").strip()
+        or _default("ask_ranker_model"),
+        "ask_sections_per_round": int(
+            os.environ.get("ASK_SECTIONS_PER_ROUND") or _default("ask_sections_per_round")
+        ),
+        "ask_chat_model": _word("ASK_CHAT_MODEL", "ask_chat_model"),
     }
+
+
+def _word(env: str, name: str) -> str:
+    """A keyword setting: case and spaces ignored, empty counts as unset
+    (compose passes `${NAME:-}` through)."""
+    return (os.environ.get(env) or _default(name)).strip().lower()
 
 
 def _read_surface_flags_env() -> dict[str, Any]:

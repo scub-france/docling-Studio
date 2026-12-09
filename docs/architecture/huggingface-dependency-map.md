@@ -41,7 +41,7 @@ The chunker always runs in the backend, whatever the engine (`build_chunker()` i
 
 Downloads are cached under `~/.cache` inside the container. Mount a volume there to keep them when the container is recreated.
 
-Ask (`POST /api/documents/{id}/reasoning`) uses no HuggingFace model. The LLM runs in Ollama, `gpt-oss:20b` by default. Ask needs the reasoning packages, which the published `-local` image has included since 0.7.1 (`WITH_REASONING=true` in `release.yml`). It is off and hidden by default. Show it with `ASK_MODE=visible`, then turn it on with `REASONING_ENABLED=true` or in **Settings**. A value saved in **Settings** wins.
+Ask (`POST /api/analyses/{id}/ask`) ranks the sections of a document with one Hugging Face model, `ibm-granite/granite-embedding-reranker-english-r2` (about 600 MB), fetched on the first question and kept in the Hugging Face cache. It is only fetched when Ask is used, where `torch` is installed (the `local` image) and `ASK_RANKER` is `auto` or `cross-encoder`. `ASK_RANKER=lexical` ranks without any model, and `ASK_RANKER_MODEL` can point at a local folder. The model that writes answers runs in Ollama. Ask needs the reasoning packages, which the published `-local` image has included since 0.7.1 (`WITH_REASONING=true` in `release.yml`). It is off and hidden by default. Show it with `ASK_MODE=visible`, then turn it on with `REASONING_ENABLED=true` or in **Settings**. A value saved in **Settings** wins.
 
 ### In tests
 

@@ -14,12 +14,11 @@ from typing import TYPE_CHECKING
 
 from domain.app_config import ReasoningConfig
 from domain.mcp_config import McpRuntimeConfig
-from infra.docling_agent_reasoning import (
-    DoclingAgentReasoningRunner,
-    describe_deps_provenance,
-    has_usable_deps,
-)
-from infra.llm.ollama_provider import OllamaProvider
+from infra.llm.ollama_chat import OllamaChatModel
+from infra.llm.stub_chat import StubChatModel
+from infra.rankers.cross_encoder import CrossEncoderRanker, has_cross_encoder_deps
+from infra.rankers.fallback import FallbackRanker
+from infra.rankers.lexical import LexicalRanker
 from infra.settings import settings
 from persistence.store_repo import SqliteStoreRepository
 from services.analysis_service import AnalysisConfig, AnalysisService
@@ -35,6 +34,7 @@ from services.source_service import SourceService
 from services.store_backend_resolver import StoreBackendResolver
 
 if TYPE_CHECKING:
+    from domain.ports import ChatModel, SectionRanker
     from persistence.analysis_repo import SqliteAnalysisRepository
     from persistence.chunk_repo import SqliteChunkRepository
     from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
@@ -79,7 +79,8 @@ def build_chunker():
 
 
 def build_env_reasoning_config() -> ReasoningConfig:
-    """Bootstrap defaults for the runtime-configurable reasoning knobs (#317).
+    """Bootstrap defaults for the runtime-configurable knobs of the model that
+    writes Ask's answers (#317).
 
     Env vars seed the config; `app_settings` rows override them at runtime via
     `AppConfigService`.
@@ -92,34 +93,65 @@ def build_env_reasoning_config() -> ReasoningConfig:
     )
 
 
-def build_reasoning_runner(config: ReasoningConfig) -> DoclingAgentReasoningRunner | None:
-    """Wire the reasoning runner for `config` if enabled and deps are
-    importable. The runner talks to Ollama only; the deprecated
-    `LLM_PROVIDER_TYPE` set to anything else keeps Ask off, as before, with a
-    logged warning + None so the rest of the app boots cleanly (04-4.2).
+def build_section_ranker() -> SectionRanker | None:
+    """The ranker Ask chooses sections with (`ASK_RANKER`, #462).
+
+    `auto` prefers the cross-encoder and never leaves Ask without a ranker:
+    lexical where `torch` is not installed (the `remote` image), and lexical
+    from the first question on where the model cannot be loaded. Asked for by
+    name, the cross-encoder is not replaced: None without its dependencies,
+    and Ask is off.
     """
+    kind = settings.ask_ranker
+    if kind == "lexical":
+        return LexicalRanker()
+    if not has_cross_encoder_deps():
+        if kind == "cross-encoder":
+            logger.warning(
+                "ASK_RANKER=cross-encoder but torch and transformers are not installed: "
+                "Ask is off. Use ASK_RANKER=auto or lexical on this image."
+            )
+            return None
+        logger.info("Ask ranks sections lexically (torch is not installed)")
+        return LexicalRanker()
+    encoder = CrossEncoderRanker(settings.ask_ranker_model)
+    logger.info("Ask ranks sections with %s (loaded on the first question)", encoder.model_id)
+    return encoder if kind == "cross-encoder" else FallbackRanker(encoder, LexicalRanker())
+
+
+def describe_section_ranker(ranker: SectionRanker | None) -> str:
+    """One line for the admin panel: what ranks the sections right now."""
+    if ranker is None:
+        return "no section ranker"
+    if isinstance(ranker, LexicalRanker):
+        return "sections ranked lexically (BM25)"
+    if isinstance(ranker, FallbackRanker) and ranker.is_degraded:
+        return f"sections ranked lexically (BM25): {settings.ask_ranker_model} could not be loaded"
+    return f"sections ranked by {settings.ask_ranker_model}"
+
+
+def build_chat_model(config: ReasoningConfig) -> ChatModel | None:
+    """The model that words Ask's answers, or None: Ask then stops at the
+    sections it found (level "find").
+
+    `ASK_CHAT_MODEL=stub` is the deterministic model of the test suites. The
+    real one talks to Ollama only; the deprecated `LLM_PROVIDER_TYPE` set to
+    anything else leaves Ask without a model, as it left it off before, with
+    a logged warning.
+    """
+    if settings.ask_chat_model == "stub":
+        logger.warning("ASK_CHAT_MODEL=stub: Ask answers with the test model, not a real one")
+        return StubChatModel()
     if not config.enabled:
-        return None
-    if not has_usable_deps():
-        logger.warning(
-            "Reasoning is enabled but the stack is unusable (%s) — runner "
-            "disabled, /api/reasoning will 503. Expected docling-agent >= 0.6.0 + mellea; "
-            "a bare `uvicorn` resolves against the ambient interpreter, not the project venv.",
-            describe_deps_provenance(),
-        )
         return None
     if settings.llm_provider_type != "ollama":
         logger.warning(
-            "Unsupported LLM_PROVIDER_TYPE=%s — reasoning runner disabled. The variable "
-            "is deprecated: reasoning runs on Ollama only; unset it to turn Ask back on "
-            "(see https://github.com/docling-project/docling-agent/issues/26)",
+            "Unsupported LLM_PROVIDER_TYPE=%s: Ask has no model to write answers. The "
+            "variable is deprecated: answers are written through Ollama only; unset it.",
             settings.llm_provider_type,
         )
         return None
-
-    provider = OllamaProvider(host=config.ollama_host, default_model_id=config.model_id)
-    logger.info("Reasoning runner enabled (%s)", describe_deps_provenance())
-    return DoclingAgentReasoningRunner(provider=provider, max_iterations=config.max_iterations)
+    return OllamaChatModel(config.ollama_host, config.model_id)
 
 
 async def check_store_secret_key() -> None:

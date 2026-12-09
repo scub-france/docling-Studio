@@ -2,6 +2,11 @@ import { apiFetch } from '@/shared/api/http'
 
 export type ConversionEngine = 'local' | 'remote'
 export type DeploymentMode = 'self-hosted' | 'huggingface'
+/**
+ * What Ask can do on this backend (#462): nothing, point at the sections
+ * that speak of a question (`find`), or also write an answer (`answer`).
+ */
+export type AskLevel = 'off' | 'find' | 'answer'
 
 export interface HealthResponse {
   status: string
@@ -15,6 +20,9 @@ export interface HealthResponse {
   // ASK_MODE. Missing on an older backend, which always showed Ask: read as
   // 'visible'.
   askMode?: 'hidden' | 'visible'
+  // Missing on a backend older than #462, which answered only when
+  // `reasoningAvailable`: read from it.
+  askLevel?: AskLevel
   // 0.6.1 — Surface master flags (#257). Optional for backward compat:
   // studio defaults to false (production target), rag pipeline to true.
   studioModeEnabled?: boolean

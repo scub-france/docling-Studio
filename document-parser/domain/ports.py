@@ -6,7 +6,7 @@ Infrastructure adapters (local Docling, Docling Serve, etc.) implement these.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
         StoredEditCommand,
     )
     from domain.app_config import LLMHostProbeResult
+    from domain.ask import AskMessage, ChatMessage, Ranking
     from domain.models import (
         AnalysisJob,
         Chunk,
@@ -43,25 +44,9 @@ if TYPE_CHECKING:
         DocumentLifecycleState,
         GraphPayload,
         PageDetail,
-        ReasoningResult,
         SampleDescription,
     )
     from domain.vector_schema import IndexedChunk, SearchResult
-
-
-class ReasoningParseError(Exception):
-    """Raised by a `ReasoningRunner` when the upstream LLM couldn't produce a
-    parseable answer after retries — e.g. docling-agent's known IndexError on
-    `find_json_dicts(...)[0]` when the model fails rejection-sampling.
-
-    Carries the model identifier so the API layer can surface it to the user
-    without leaking adapter internals.
-    """
-
-    def __init__(self, model_id: str, reason: str = "no parseable answer") -> None:
-        super().__init__(f"{model_id}: {reason}")
-        self.model_id = model_id
-        self.reason = reason
 
 
 class DocumentConverter(Protocol):
@@ -708,26 +693,6 @@ class LLMHostProbe(Protocol):
 
 
 @runtime_checkable
-class LLMProvider(Protocol):
-    """Connection to the LLM host the reasoning runner talks to.
-
-    A provider carries the host/base-URL and the default model identifier.
-    The reasoning runner consumes a provider — it doesn't construct one.
-
-    Only Ollama exists (`OllamaProvider` in `infra/llm/`): docling-agent is
-    hardwired to it through mellea, so there is no backend type to dispatch
-    on (04-4.2). A second backend needs docling-agent upstream support first
-    (https://github.com/docling-project/docling-agent/issues/26).
-    """
-
-    @property
-    def host(self) -> str: ...
-
-    @property
-    def default_model_id(self) -> str: ...
-
-
-@runtime_checkable
 class DocumentTreeReader(Protocol):
     """Port for walking a `DoclingDocument` JSON tree (#audit-01).
 
@@ -887,32 +852,54 @@ class GraphWriter(Protocol):
 
 
 @runtime_checkable
-class ReasoningRunner(Protocol):
-    """Port for live reasoning over a previously-converted document.
+class SectionRanker(Protocol):
+    """Port for ranking the sections of a document against a question (#462).
 
-    Takes the serialized DoclingDocument JSON + a user query + optional
-    per-call model override, returns a `ReasoningResult` (answer + iteration
-    trace + convergence flag).
+    One call scores every passage. Blocking: the caller runs it off the event
+    loop. A ranker that cannot answer (its model does not load) raises; the
+    caller turns that into an error the reader sees.
+    """
 
-    Adapters MUST translate upstream parsing failures into
-    `ReasoningParseError`. Other exceptions propagate as-is — the API layer
-    maps them to 5xx.
+    def rank(self, question: str, passages: list[str]) -> Ranking:
+        """One score per passage, in the order given, higher is better."""
+        ...
+
+
+@runtime_checkable
+class ChatModel(Protocol):
+    """Port for the model that words an answer (#462).
+
+    It produces text, never actions: Ask's control flow is fixed code.
     """
 
     @property
-    def is_available(self) -> bool:
-        """True if the runner can serve requests (deps importable + provider
-        wired). Used by the API layer to short-circuit with a 503 instead of
-        attempting a doomed call."""
+    def model_id(self) -> str:
+        """The model's name, as recorded with each answer."""
         ...
 
-    async def run(
-        self,
-        *,
-        document_json: str,
-        query: str,
-        model_id: str | None = None,
-    ) -> ReasoningResult:
-        """Execute the reasoning loop. `model_id` overrides the provider's
-        default for this call only."""
+    def stream(
+        self, messages: list[ChatMessage], *, json_schema: dict[str, Any] | None = None
+    ) -> AsyncIterator[str]:
+        """The reply, piece by piece as the model writes it.
+
+        `json_schema` constrains the reply to that shape, for an adapter that
+        can. Raises `domain.ask.ChatModelError` when the model cannot answer.
+        """
+        ...
+
+
+class AskThreadRepository(Protocol):
+    """Port for the conversation kept with an analysis (#462): one thread
+    each, deleted with the analysis."""
+
+    async def list_messages(self, analysis_id: str) -> list[AskMessage]:
+        """The messages of the thread, oldest first; empty without a thread."""
+        ...
+
+    async def append(self, analysis_id: str, messages: list[AskMessage]) -> None:
+        """Add messages at the end of the thread, creating it when needed."""
+        ...
+
+    async def clear(self, analysis_id: str) -> None:
+        """Forget the thread. Does nothing when there is none."""
         ...

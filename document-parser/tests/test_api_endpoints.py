@@ -122,6 +122,21 @@ class TestHealthEndpoint:
         data = client.get("/api/health").json()
         assert data["askMode"] == "visible"
 
+    def test_health_says_ask_is_off_until_it_is_wired(self, client):
+        with state_override(app, ask_service=None):
+            data = client.get("/api/health").json()
+        assert (data["askLevel"], data["reasoningAvailable"]) == ("off", False)
+
+    @pytest.mark.parametrize(
+        ("level", "reasoning_available"),
+        [("off", False), ("find", False), ("answer", True)],
+    )
+    def test_health_says_how_far_ask_goes(self, client, level, reasoning_available):
+        """#462: `askLevel`, and `reasoningAvailable` kept for older frontends."""
+        with state_override(app, ask_service=MagicMock(level=level)):
+            data = client.get("/api/health").json()
+        assert (data["askLevel"], data["reasoningAvailable"]) == (level, reasoning_available)
+
     def test_health_exposes_doc_mode_flags(self, client):
         """0.6.0 (#210, renamed in #257): /api/health surfaces inspect/linked sub-flags."""
         resp = client.get("/api/health")

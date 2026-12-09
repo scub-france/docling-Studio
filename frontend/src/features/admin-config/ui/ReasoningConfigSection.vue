@@ -9,6 +9,8 @@
         {{ t('settings.reasoning.readOnly') }}
       </div>
 
+      <p class="intro" data-e2e="reasoning-config-intro">{{ t('settings.reasoning.intro') }}</p>
+
       <div class="setting-group">
         <span id="reasoning-enabled-label" class="ui-label setting-label">
           {{ t('settings.reasoning.enabled') }}
@@ -287,6 +289,14 @@ onMounted(() => {
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 11.5px;
+}
+
+/* What this section drives, said once above its fields. */
+.intro {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .notice {

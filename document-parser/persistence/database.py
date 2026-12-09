@@ -293,6 +293,38 @@ CREATE TABLE IF NOT EXISTS analysis_page_reviews (
     PRIMARY KEY (analysis_id, page_number)
 );
 
+-- The conversation kept with an analysis (#462): one thread each, gone with
+-- the analysis. A turn stores two messages, the question and the answer; the
+-- answer keeps what the turn showed (candidates, reads, citations, sources)
+-- as JSON, and `applied_sequence`, the saved-edit sequence of the document it
+-- read, against which staleness is told.
+CREATE TABLE IF NOT EXISTS ask_threads (
+    id          TEXT PRIMARY KEY,
+    analysis_id TEXT NOT NULL UNIQUE REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ask_messages (
+    id               TEXT PRIMARY KEY,
+    thread_id        TEXT NOT NULL REFERENCES ask_threads(id) ON DELETE CASCADE,
+    position         INTEGER NOT NULL,
+    role             TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content          TEXT NOT NULL,
+    scope_json       TEXT,
+    level            TEXT,
+    found            INTEGER,
+    confidence       TEXT,
+    section_count    INTEGER,
+    candidates_json  TEXT,
+    reads_json       TEXT,
+    citations_json   TEXT,
+    sources_json     TEXT,
+    applied_sequence INTEGER,
+    model_id         TEXT,
+    created_at       TEXT NOT NULL,
+    UNIQUE (thread_id, position)
+);
+
 -- One edit stream per immutable conversion analysis. Commands are durable
 -- user intent; edited_analysis_cache is a replaceable projection.
 CREATE TABLE IF NOT EXISTS analysis_edit_streams (

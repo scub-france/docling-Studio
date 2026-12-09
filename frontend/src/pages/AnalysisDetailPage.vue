@@ -49,9 +49,9 @@
             >
               <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
             </svg>
-            {{ t('ask.tab') }}
-            <span v-if="reasoning.turns.length" class="detail-ask-count">{{
-              reasoning.turns.length
+            {{ t('ask.title') }}
+            <span v-if="askThread.turns.length" class="detail-ask-count">{{
+              askThread.turns.length
             }}</span>
           </button>
           <RouterLink
@@ -111,7 +111,7 @@ import {
   parseAnalysisPages,
 } from '../features/analysis-editor'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
-import { useReasoningStore } from '../features/reasoning'
+import { useAskStore } from '../features/ask'
 
 // One chip tone per lifecycle state, as in the analysis library.
 const STATUS_CHIP: Readonly<Record<AnalysisStatus, string>> = {
@@ -128,7 +128,7 @@ const loading = ref(true)
 /** Only the frame (page sizes) is on screen: the content is still downloading. */
 const contentLoading = ref(true)
 const error = ref(false)
-const reasoning = useReasoningStore()
+const askThread = useAskStore()
 const featureFlags = useFeatureFlagStore()
 /**
  * There is no edit mode to enter: an analysis that can be edited (the editor
@@ -141,10 +141,11 @@ const editing = computed(
     analysis.value?.status === 'COMPLETED' &&
     Boolean(analysis.value.hasDocumentJson),
 )
-const askAvailable = computed(() => featureFlags.isEnabled('reasoning'))
+/** Ask is shown, and the backend can at least say where the document speaks of a question. */
+const askAvailable = computed(() => featureFlags.isEnabled('askPanel'))
 /** The history drawer; the toolbar's History button toggles it. */
 const historyOpen = ref(false)
-/** The Ask drawer; the header's Ask button toggles it. */
+/** The Ask panel; the header's Ask button toggles it. */
 const askOpen = ref(false)
 const previewPages = computed<Page[]>(() => parseAnalysisPages(analysis.value))
 const pageCount = computed(() => {

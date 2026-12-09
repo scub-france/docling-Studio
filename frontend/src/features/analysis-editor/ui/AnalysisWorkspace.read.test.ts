@@ -1,23 +1,31 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import axe from 'axe-core'
 import type { Analysis } from '../../../shared/types'
 import { fetchDocumentTree } from '../../document'
 import { useFeatureFlagStore } from '../../feature-flags/store'
+import { fetchAskThread, streamAsk } from '../../ask/api'
+import { useAskStore } from '../../ask/store'
+import type { AskMessage } from '../../ask/types'
 import { fetchPageReviews, unverifyPage, verifyPage } from '../../page-review/api'
-import { runReasoning } from '../../reasoning/api'
-import { useReasoningStore } from '../../reasoning/store'
 import AnalysisWorkspace from './AnalysisWorkspace.vue'
 
-vi.mock('../../reasoning/api', () => ({ runReasoning: vi.fn() }))
+vi.mock('../../ask/api', () => ({
+  fetchAskThread: vi.fn(),
+  deleteAskThread: vi.fn(),
+  streamAsk: vi.fn(),
+}))
 vi.mock('../../page-review/api', () => ({
   fetchPageReviews: vi.fn(),
   verifyPage: vi.fn(),
   unverifyPage: vi.fn(),
 }))
-vi.mock('vue-router', () => ({ onBeforeRouteLeave: vi.fn() }))
+vi.mock('vue-router', async () => {
+  const { RouterLinkStub: RouterLink } = await import('@vue/test-utils')
+  return { onBeforeRouteLeave: vi.fn(), RouterLink }
+})
 // The PDF is never fetched: the page is drawn from its boxes alone. The
 // outline comes from the mock below.
 vi.mock('../../document', async (importOriginal) => {
@@ -84,36 +92,73 @@ const ANALYSIS: Analysis = {
   createdAt: '2026-01-01T00:00:00Z',
 }
 
-const TRACE = {
-  answer: 'It is about guides.',
-  converged: true,
-  totalDurationMs: 100,
-  tokensIn: 0,
-  tokensOut: 0,
-  modelId: 'model-x',
-  steps: [
-    {
-      id: 's1',
-      kind: 'read' as const,
-      title: 'Read the first paragraph',
-      summary: 'x',
-      durationMs: 50,
-      tokenCount: 0,
-      citations: ['#/texts/1'],
-      payload: { canAnswer: false, iteration: 1, sectionRef: '#/texts/1' },
-    },
-    {
-      id: 's2',
-      kind: 'read' as const,
-      title: 'Read the second section',
-      summary: 'y',
-      durationMs: 50,
-      tokenCount: 0,
-      citations: ['#/texts/2', '2:1'],
-      payload: { canAnswer: true, iteration: 2, sectionRef: '#/texts/2' },
-    },
-  ],
+/** A section of the second page, as Ask read it. */
+const SECTION = {
+  rank: 1,
+  ref: '#/texts/2',
+  title: 'Second section',
+  breadcrumb: 'Second section',
+  pageStart: 2,
+  pageEnd: 2,
+  estTokens: 40,
+  score: 1,
+  read: true,
+  snippet: 'Last words of the guide.',
 }
+const SECTION_READ = {
+  ref: '#/texts/2',
+  title: 'Second section',
+  pageStart: 2,
+  pageEnd: 2,
+  tokens: 40,
+  elementRefs: ['#/texts/2', '2:1'],
+}
+const citation = (n: number, ref: string, page: number, marks: object[] = []) => ({
+  n,
+  ref,
+  label: ref.includes('tables') ? 'table' : 'text',
+  sectionRef: '#/texts/0',
+  sectionTitle: 'Guide',
+  page,
+  bbox: null,
+  quote: `quote ${n}`,
+  verified: true,
+  marks,
+})
+const QUESTION: AskMessage = {
+  id: 'u1',
+  role: 'user',
+  content: 'What are the last words?',
+  createdAt: '2026-12-09T10:00:00Z',
+  scope: null,
+}
+/** An answer with three citations: words placed on page 1, a table without marks, words on page 2. */
+const ANSWER: AskMessage = {
+  id: 'm1',
+  role: 'assistant',
+  content: 'It starts with a paragraph [1], holds a table [2] and ends there [3].',
+  createdAt: '2026-12-09T10:00:04Z',
+  level: 'answer',
+  found: true,
+  confidence: 'ok',
+  sectionCount: 2,
+  candidates: [SECTION],
+  reads: [SECTION_READ],
+  citations: [
+    citation(1, '#/texts/1', 1, [
+      { page: 1, rect: [0.1, 0.3, 0.9, 0.35] },
+      { page: 1, rect: [0.1, 0.36, 0.5, 0.41] },
+    ]),
+    citation(2, '#/tables/0', 1),
+    citation(3, '#/texts/2', 2, [{ page: 2, rect: [0.1, 0.5, 0.6, 0.55] }]),
+  ],
+  sources: { sectionsRead: 1, sectionsTotal: 2, tokensRead: 40, tokensTotal: 90, percent: 44 },
+  modelId: 'model-x',
+  appliedSequence: 0,
+  stale: false,
+}
+/** Where no model writes: the section read is the result. */
+const FOUND: AskMessage = { ...ANSWER, content: '', level: 'find', citations: [], modelId: null }
 
 /** The verification of ANALYSIS, with `marks` as `page number -> modified since`. */
 function reviewState(marks: Record<number, boolean> = {}) {
@@ -136,18 +181,20 @@ const hook = (name: string) => `[data-e2e="${name}"]`
 
 let pinia: Pinia
 
-function enableAsk(): void {
+/** Ask shown, at a level, on an analysis whose thread holds `messages`. */
+function enableAsk(level: 'find' | 'answer' = 'answer', messages: AskMessage[] = []): void {
   const flags = useFeatureFlagStore(pinia)
   flags.loaded = true
-  flags.reasoningAvailable = true
   flags.askVisible = true
+  flags.askLevel = level
+  vi.mocked(fetchAskThread).mockResolvedValue({ analysisId: ANALYSIS.id, messages })
 }
 
 /** The workspace in read mode, as the analysis page mounts it before Edit. */
 function mountViewer(props: Record<string, unknown> = {}): VueWrapper {
   return mount(AnalysisWorkspace, {
     props: { analysis: ANALYSIS, editing: false, ...props },
-    global: { plugins: [pinia], stubs: { PageRaster: true } },
+    global: { plugins: [pinia], stubs: { PageRaster: true, RouterLink: RouterLinkStub } },
     attachTo: document.body,
   })
 }
@@ -518,56 +565,242 @@ describe('AnalysisWorkspace, reading', () => {
     wrapper.unmount()
   })
 
-  it('has no Ask drawer when the reasoning flag is off', async () => {
+  it('has no Ask panel, and reads no thread, when Ask is off', async () => {
     const wrapper = mountViewer({ askOpen: true })
     await flushPromises()
     expect(wrapper.find(hook('ask-panel')).exists()).toBe(false)
-    expect(wrapper.find(hook('trace-panel')).exists()).toBe(false)
+    expect(fetchAskThread).not.toHaveBeenCalled()
+
+    // Shown, but the backend can do nothing: still no panel.
+    const flags = useFeatureFlagStore(pinia)
+    flags.loaded = true
+    flags.askVisible = true
+    flags.askLevel = 'off'
+    await flushPromises()
+    expect(wrapper.find(hook('ask-panel')).exists()).toBe(false)
+    expect(fetchAskThread).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
-  it('opens the Ask drawer and the trace, and links a step with the elements it read', async () => {
-    enableAsk()
-    vi.mocked(runReasoning).mockResolvedValue(TRACE)
+  it('opens Ask on the thread of the analysis, with no trace under the scene', async () => {
+    enableAsk('answer', [QUESTION, ANSWER])
     const wrapper = mountViewer({ askOpen: true })
     await flushPromises()
-    expect(wrapper.find(hook('ask-panel')).exists()).toBe(true)
-    // No question asked yet: the trace strip leaves the stage its full height.
+
+    expect(fetchAskThread).toHaveBeenCalledWith('analysis-1')
+    const panel = wrapper.get(hook('ask-panel'))
+    expect(panel.attributes('data-level')).toBe('answer')
+    expect(wrapper.get(hook('ask-question')).text()).toBe('What are the last words?')
+    expect(wrapper.findAll(hook('ask-source'))).toHaveLength(3)
+    // The old trace is gone: nothing sits under the scene any more.
     expect(wrapper.find(hook('trace-panel')).exists()).toBe(false)
+    expect(wrapper.find('.workspace-trace').exists()).toBe(false)
+    wrapper.unmount()
+  })
 
+  it('reads the thread only once the analysis is complete', async () => {
+    enableAsk()
+    const wrapper = mountViewer({ analysis: { ...ANALYSIS, status: 'RUNNING' }, askOpen: true })
+    await flushPromises()
+    expect(fetchAskThread).not.toHaveBeenCalled()
+
+    await wrapper.setProps({ analysis: ANALYSIS })
+    await flushPromises()
+    expect(fetchAskThread).toHaveBeenCalledWith('analysis-1')
+    wrapper.unmount()
+  })
+
+  it('asks about the analysis on screen, by its id', async () => {
+    enableAsk()
+    vi.mocked(streamAsk).mockResolvedValue()
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
     await wrapper.get(hook('ask-composer-input')).setValue('What is it about?')
-    await wrapper.get(hook('ask-run-btn')).trigger('click')
+    await wrapper.get(hook('ask-run-btn')).trigger('submit')
     await flushPromises()
-    expect(runReasoning).toHaveBeenCalledWith('doc-1', 'What is it about?', undefined)
+    expect(vi.mocked(streamAsk).mock.calls[0].slice(0, 2)).toEqual([
+      'analysis-1',
+      { question: 'What is it about?' },
+    ])
+    wrapper.unmount()
+  })
 
-    // The first step is selected with the run: what it read is pointed out.
-    expect(wrapper.get(block('#/texts/1')).classes()).toContain('block--highlight')
-    expect(wrapper.get(block('#/texts/2')).classes()).not.toContain('block--highlight')
-
-    // In Side by side, a step on the second page turns to it.
-    await showView(wrapper, 'twin')
-    expect(wrapper.get(hook('analysis-editor-page')).attributes('data-page')).toBe('1')
-    await wrapper.findAll(hook('trace-row'))[1].trigger('click')
+  it('offers first questions written from the document', async () => {
+    enableAsk()
+    const wrapper = mountViewer({ askOpen: true })
     await flushPromises()
-    expect(wrapper.get(hook('analysis-editor-page')).attributes('data-page')).toBe('2')
-    expect(wrapper.get(block('#/texts/2')).classes()).toContain('block--highlight')
-    expect(wrapper.get(block('2:1')).classes()).toContain('block--highlight')
+    expect(wrapper.findAll(hook('ask-starter')).map((starter) => starter.text())).toEqual([
+      'Que montre le tableau de la page 1 ?',
+      'Résumer « Second section »',
+      'De quoi parle ce document ?',
+    ])
+    wrapper.unmount()
+  })
 
-    // And back: picking an element finds the step that read it.
-    const reasoning = useReasoningStore(pinia)
-    await wrapper.get(hook('page-prev')).trigger('click')
-    await wrapper.get(block('#/texts/1')).trigger('click')
-    expect(reasoning.selectedStepId).toBe('s1')
+  it('passes the quoted words over with a highlighter on their page, a numbered tab beside them', async () => {
+    enableAsk('answer', [QUESTION, ANSWER])
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
 
-    // Closing the drawer hides the trace and its marks.
+    const [first, second] = wrapper.findAll(hook('analysis-editor-page'))
+    const width = parseFloat((first.element as HTMLElement).style.width)
+    const height = parseFloat((first.element as HTMLElement).style.height)
+
+    // Citation 1: one stroke per line, placed from fractions of the page.
+    const strokes = first.findAll(`${hook('ask-mark')}[data-n="1"]`)
+    expect(strokes).toHaveLength(2)
+    const style = (strokes[0].element as HTMLElement).style
+    const centre = {
+      x: parseFloat(style.left) + parseFloat(style.width) / 2,
+      y: parseFloat(style.top) + parseFloat(style.height) / 2,
+    }
+    expect(centre.x).toBeCloseTo(0.5 * width)
+    expect(centre.y).toBeCloseTo(0.325 * height)
+    expect(style.getPropertyValue('--pen')).toBe('#ffe14d')
+
+    // Its tab is level with its first line.
+    const flag = first.get(`${hook('ask-flag')}[data-n="1"]`)
+    expect(flag.text()).toBe('1')
+    expect(parseFloat((flag.element as HTMLElement).style.top) + 10).toBeCloseTo(0.325 * height)
+
+    // Citation 3 is on the second page, in its own colour.
+    expect(first.find(`${hook('ask-mark')}[data-n="3"]`).exists()).toBe(false)
+    const third = second.get(`${hook('ask-mark')}[data-n="3"]`)
+    expect((third.element as HTMLElement).style.getPropertyValue('--pen')).toBe('#a8ec8f')
+    expect(second.find(`${hook('ask-flag')}[data-n="3"]`).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('lights the block of a citation the page cannot place, in the colour of the citation', async () => {
+    enableAsk('answer', [QUESTION, ANSWER])
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+
+    expect(wrapper.find(`${hook('ask-mark')}[data-n="2"]`).exists()).toBe(false)
+    const table = wrapper.get(block('#/tables/0'))
+    expect(table.classes()).toContain('block--cited')
+    expect((table.element as HTMLElement).style.getPropertyValue('--pen')).toBe('#ff9ec4')
+    // Its tab is level with the block.
+    const flag = wrapper.get(`${hook('ask-flag')}[data-n="2"]`)
+    expect((flag.element as HTMLElement).style.top).toBe((table.element as HTMLElement).style.top)
+    // The blocks quoted with their words are not lit whole.
+    expect(wrapper.get(block('#/texts/1')).classes()).not.toContain('block--cited')
+    wrapper.unmount()
+  })
+
+  it('draws nothing of Ask on the page once the panel is closed', async () => {
+    enableAsk('answer', [QUESTION, ANSWER])
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+    expect(wrapper.find(hook('ask-mark')).exists()).toBe(true)
+
     await wrapper.setProps({ askOpen: false })
     await flushPromises()
-    expect(wrapper.find(hook('trace-panel')).exists()).toBe(false)
+    expect(wrapper.find(hook('ask-mark')).exists()).toBe(false)
+    expect(wrapper.find(hook('ask-flag')).exists()).toBe(false)
+    expect(wrapper.find('.block--cited').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('goes to the passage of a citation, from its source or its mark in the answer', async () => {
+    enableAsk('answer', [QUESTION, ANSWER])
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+    const scroller = wrapper.get('.page-scroller').element as HTMLElement
+    const firstPage = wrapper.get(hook('analysis-editor-page')).element as HTMLElement
+    expect(scroller.scrollTop).toBe(0)
+
+    // The words are on the second page: the column goes down to them.
+    await wrapper.get(`${hook('ask-source')}[data-n="3"]`).trigger('click')
+    await flushPromises()
+    expect(scroller.scrollTop).toBeGreaterThan(parseFloat(firstPage.style.height))
+    expect(useAskStore(pinia).focus).toMatchObject({ n: 3 })
+
+    // And back up to the first page, from the mark in the answer.
+    await wrapper.get(`${hook('ask-cite')}[data-n="1"]`).trigger('click')
+    await flushPromises()
+    expect(scroller.scrollTop).toBeLessThan(parseFloat(firstPage.style.height))
+    // Nothing is selected for it: Ask keeps the right side.
+    expect(wrapper.find('[aria-pressed="true"].block').exists()).toBe(false)
+    expect(wrapper.find(hook('ask-panel')).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('turns to the page of a citation in Side by side, and leaves the Overview for it', async () => {
+    enableAsk('answer', [QUESTION, ANSWER])
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+
+    await showView(wrapper, 'twin')
+    expect(wrapper.get(hook('analysis-editor-page')).attributes('data-page')).toBe('1')
+    await wrapper.get(`${hook('ask-source')}[data-n="3"]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.get(hook('analysis-editor-page')).attributes('data-page')).toBe('2')
+    // The citation without marks goes to its block, back on the first page.
+    await wrapper.get(`${hook('ask-source')}[data-n="2"]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.get(hook('analysis-editor-page')).attributes('data-page')).toBe('1')
+
+    await showView(wrapper, 'overview')
+    await wrapper.get(`${hook('ask-source')}[data-n="1"]`).trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-view]').attributes('data-view')).toBe('page')
+    wrapper.unmount()
+  })
+
+  it('where no model writes, lights the blocks of the sections read and goes to them', async () => {
+    enableAsk('find', [QUESTION, FOUND])
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+
+    expect(wrapper.get(hook('ask-panel')).attributes('data-level')).toBe('find')
+    expect(wrapper.get(hook('ask-turn')).attributes('data-level')).toBe('find')
+    expect(wrapper.find(hook('ask-find-note')).exists()).toBe(true)
+    // The elements of the section read, and only them.
+    expect(wrapper.get(block('#/texts/2')).classes()).toContain('block--highlight')
+    expect(wrapper.get(block('2:1')).classes()).toContain('block--highlight')
+    expect(wrapper.get(block('#/texts/1')).classes()).not.toContain('block--highlight')
+    expect(wrapper.find(hook('ask-mark')).exists()).toBe(false)
+
+    // The result goes to its section: in Side by side, to its page.
+    await showView(wrapper, 'twin')
+    expect(wrapper.get(hook('analysis-editor-page')).attributes('data-page')).toBe('1')
+    await wrapper.get(`${hook('ask-candidate')} .candidate-main`).trigger('click')
+    await flushPromises()
+    expect(wrapper.get(hook('analysis-editor-page')).attributes('data-page')).toBe('2')
+
+    await wrapper.setProps({ askOpen: false })
+    await flushPromises()
     expect(wrapper.find('.block--highlight').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('closes the Ask drawer from its own button', async () => {
+  it('asks inside the section of the selected block, until the selection goes', async () => {
+    enableAsk()
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+    expect(wrapper.get(hook('ask-scope')).attributes('data-scope')).toBe('document')
+
+    // A paragraph under a heading: the heading is its section.
+    await wrapper.get(block('2:1')).trigger('click')
+    expect(wrapper.get(hook('ask-scope')).attributes('data-scope')).toBe('#/texts/2')
+    expect(wrapper.get(hook('ask-scope')).text()).toBe('Second section')
+    // A heading is its own section.
+    await wrapper.get(block('#/texts/0')).trigger('click')
+    expect(wrapper.get(hook('ask-scope')).attributes('data-scope')).toBe('#/texts/0')
+
+    // Escape drops the selection first, and the scope with it; then it closes Ask.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(wrapper.get(hook('ask-scope')).attributes('data-scope')).toBe('document')
+    expect(wrapper.emitted('update:askOpen')).toBeUndefined()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    expect(wrapper.emitted('update:askOpen')).toEqual([[false]])
+    wrapper.unmount()
+  })
+
+  it('closes Ask from its own button', async () => {
     enableAsk()
     const wrapper = mountViewer({ askOpen: true })
     await flushPromises()
@@ -576,8 +809,19 @@ describe('AnalysisWorkspace, reading', () => {
     wrapper.unmount()
   })
 
+  it('forgets the conversation when the page is left', async () => {
+    enableAsk('answer', [QUESTION, ANSWER])
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+    const ask = useAskStore(pinia)
+    expect(ask.turns).toHaveLength(1)
+    wrapper.unmount()
+    expect(ask.turns).toEqual([])
+    expect(ask.analysisId).toBeNull()
+  })
+
   it('has no detectable Axe violations with a block selected, in each view and with Ask open', async () => {
-    enableAsk()
+    enableAsk('answer', [QUESTION, ANSWER])
     const wrapper = mountViewer({ askOpen: true })
     await flushPromises()
 

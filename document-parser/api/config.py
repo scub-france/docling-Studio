@@ -48,7 +48,7 @@ async def put_reasoning_config(
         view = await service.update_reasoning(config)
     except AppConfigError as exc:
         # 400 (invalid values) / 403 (read-only deployment) — the service
-        # carries the status hint, like `ReasoningServiceError`.
+        # carries the status hint.
         raise to_http_error(exc) from exc
     return ReasoningConfigResponse.from_view(view)
 

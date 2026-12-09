@@ -3,6 +3,10 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
 
   # ⚠️ THIS IS NOT A TEST. It asserts almost nothing.
   #
+  # OUT OF DATE since #462: it walks through the Ask of 0.7 (the reasoning
+  # timeline, `trace-*` hooks), which the new Ask replaced. Rewrite it against
+  # the hooks of analyses/ask.feature before recording again.
+  #
   # It drives the browser through the 8 shots of docs/demo/303-ask-demo-script.md
   # so a screen recording can be captured deterministically, and writes a timing
   # log the audio pipeline uses to place the voiceover.

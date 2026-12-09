@@ -21,6 +21,28 @@
           @error="rasterError"
         />
       </div>
+      <!-- The quotes of an answer: highlighter over the words, and for each
+           quote its numbered tab in the margin, beside the page. -->
+      <span
+        v-for="stroke in strokes"
+        :key="`${stroke.key}-${quoteTick(stroke.n)}`"
+        class="quote-stroke"
+        :class="{ 'quote-stroke--map': mode === 'map' }"
+        :style="{ ...rectStyle(stroke.rect), '--pen': stroke.color, '--i': stroke.order }"
+        :data-n="stroke.n"
+        data-e2e="ask-mark"
+        aria-hidden="true"
+      />
+      <span
+        v-for="flag in flags"
+        :key="`flag-${flag.n}`"
+        class="quote-flag"
+        :style="{ top: `${flag.top}px`, '--pen': flag.color, '--pen-ink': flag.ink }"
+        :data-n="flag.n"
+        data-e2e="ask-flag"
+        aria-hidden="true"
+        >{{ flag.n }}</span
+      >
       <span
         v-for="(veil, index) in veils"
         :key="`veil-${index}`"
@@ -38,10 +60,15 @@
           'block--selected': selected.has(block.id),
           'block--hot': hoveredId === block.id && !selected.has(block.id),
           'block--highlight': highlighted.has(block.id),
+          'block--cited': cited.has(block.id),
           'block--shown': showBlocks && mode === 'page',
           'block--near': isNear(block.id) && !selected.has(block.id),
         }"
-        :style="{ ...rectStyle(block.rect), '--tint': block.tint }"
+        :style="{
+          ...rectStyle(block.rect),
+          '--tint': block.tint,
+          '--pen': cited.get(block.id)?.color,
+        }"
         :aria-label="block.label"
         :aria-pressed="selected.has(block.id)"
         :disabled="!interactive"
@@ -85,12 +112,15 @@
  *
  * The frame always keeps the page's size; the raster, the blocks and the line
  * are only there while the page is `live` (in or near the view). Nothing
- * else is laid over the page: the bar of the selection lives off it.
+ * else is laid over the page: the bar of the selection lives off it. The
+ * quotes of an answer are drawn in the page itself, as a highlighter would,
+ * and their numbers sit on tabs in the margin.
  */
 import { computed, ref, watch } from 'vue'
 import type { Page, Rect } from '../../../shared/types'
 import { PageRaster } from '../../document'
 import { BLOCK_PAD, inflateRect, toPixelRect } from '../editorView'
+import { citedElements, flagsOnPage, strokesOnPage } from './quoteMarks'
 import ReadingLine from './ReadingLine.vue'
 import { useSceneContext } from './sceneContext'
 import { boxRef, overviewTint, refSlug, stationKind } from './sceneModel'
@@ -116,6 +146,8 @@ const {
   changed,
   highlighted,
   veilsByPage,
+  quotes,
+  quoteTick,
   hoveredId,
   readingLine,
   readingFocus,
@@ -202,6 +234,22 @@ function rankShown(id: string): boolean {
   if (props.mode !== 'page' || numbered.value.has(id)) return false
   return readingFocus.value?.id === id || isNear(id)
 }
+
+// ------------------------------------------------------------ quotes
+
+const strokes = computed(() =>
+  strokesOnPage(quotes.value, props.page.page_number, props.box, props.mode === 'page'),
+)
+/** Quotes whose words the page cannot place: their block is lit instead. */
+const cited = computed(() => citedElements(quotes.value))
+/** A thumbnail has no margin to speak of: the tabs are for the full-size page. */
+const flags = computed(() => {
+  if (props.mode === 'map' || !quotes.value.length) return []
+  return flagsOnPage(quotes.value, props.page.page_number, props.box, (id) => {
+    const block = blocks.value.find((candidate) => candidate.id === id && candidate.first)
+    return block ? block.rect.y : null
+  })
+})
 
 const veils = computed(() =>
   (veilsByPage.value.get(props.page.page_number) ?? []).flatMap((veil) => {
@@ -334,11 +382,62 @@ watch(
   background: var(--chunk-highlight);
   color: var(--on-bright);
 }
-/* Read by a step of the reasoning trace: a dashed amber frame. */
+/* Read to answer a question: a fine amber frame and a light wash. */
 .block--highlight {
-  border-style: dashed;
-  border-color: var(--chunk-highlight);
-  background: color-mix(in srgb, var(--chunk-highlight) 6%, transparent);
+  border-color: color-mix(in srgb, var(--chunk-highlight) 60%, transparent);
+  background: color-mix(in srgb, var(--chunk-highlight) 9%, transparent);
+}
+/* Quoted, where the page cannot place the words: the whole block takes the
+ * colour of the quote. */
+.block--cited {
+  border-color: var(--pen);
+  background: color-mix(in srgb, var(--pen) 42%, transparent);
+  mix-blend-mode: multiply;
+}
+/* A line of a quote, passed over with a highlighter: the ink is uneven at
+ * both ends, lets the words show through, and is laid from left to right. */
+.quote-stroke {
+  position: absolute;
+  border-radius: 6px 3px 5px 4px;
+  background-image: linear-gradient(
+    100deg,
+    transparent 0.8%,
+    var(--pen) 2.6%,
+    color-mix(in srgb, var(--pen) 72%, transparent) 6%,
+    color-mix(in srgb, var(--pen) 63%, transparent) 92%,
+    var(--pen) 96.5%,
+    transparent 99%
+  );
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  animation: quote-sweep 520ms calc(var(--i) * 140ms) var(--ease-out) backwards;
+}
+.quote-stroke--map {
+  border-radius: 1px;
+  background: var(--pen);
+  animation: none;
+}
+/* The number of a quote, on a tab that sticks out of the page beside its
+ * first line: in the margin, never over the text. */
+.quote-flag {
+  position: absolute;
+  right: 100%;
+  display: flex;
+  width: 22px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px 0 0 5px;
+  background: var(--pen);
+  box-shadow: -1px 1px 2px rgba(24, 24, 27, 0.18);
+  color: var(--pen-ink);
+  font:
+    700 11px/1 var(--font-mono),
+    monospace;
+  pointer-events: none;
+  animation: flag-in 320ms 120ms var(--ease-out) backwards;
 }
 /* Selected: a fine amber ring and a soft halo, no handles. */
 .block--selected {
@@ -354,6 +453,15 @@ watch(
   border-color: var(--tint);
   border-radius: 2px;
   background: color-mix(in srgb, var(--tint) 30%, transparent);
+}
+/* What Ask read or quoted still shows on a thumbnail. */
+.scene-page--map .block--highlight {
+  border-color: var(--chunk-highlight);
+  background: color-mix(in srgb, var(--chunk-highlight) 30%, transparent);
+}
+.scene-page--map .block--cited {
+  border-color: var(--pen);
+  background: color-mix(in srgb, var(--pen) 60%, transparent);
 }
 .scene-page--map .block--selected,
 .scene-page--map .block--hot {
@@ -380,6 +488,24 @@ watch(
   height: 8px;
   border-width: 1.5px;
 }
+@keyframes quote-sweep {
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+@keyframes flag-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
 @keyframes veil-in {
   from {
     opacity: 0;
@@ -399,7 +525,9 @@ watch(
   }
   .scene-veil,
   .edit-dot,
-  .block-rank {
+  .block-rank,
+  .quote-stroke,
+  .quote-flag {
     animation: none;
   }
 }

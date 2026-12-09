@@ -152,7 +152,7 @@ class TestSettingsValidation:
 
 
 class TestReasoningMaxIterations:
-    """#317 — the RAG loop cap is a bounded bootstrap default."""
+    """#317 — a bounded bootstrap default, kept for the settings saved under it."""
 
     def test_default_is_five(self):
         assert Settings().reasoning_max_iterations == 5
@@ -233,6 +233,64 @@ class TestAskMode:
 
         with pytest.raises(ValueError, match="ask_mode must be 'hidden' or 'visible'"):
             Settings(ask_mode="shown")
+
+
+class TestAsk:
+    """#462 — what ranks the sections, how many are read a round, and the
+    model that writes the answer."""
+
+    _ENV = ("ASK_RANKER", "ASK_RANKER_MODEL", "ASK_SECTIONS_PER_ROUND", "ASK_CHAT_MODEL")
+
+    def test_defaults(self, monkeypatch):
+        for name in self._ENV:
+            monkeypatch.delenv(name, raising=False)
+
+        for s in (Settings(), Settings.from_env()):
+            assert s.ask_ranker == "auto"
+            assert s.ask_ranker_model == "ibm-granite/granite-embedding-reranker-english-r2"
+            assert s.ask_sections_per_round == 3
+            assert s.ask_chat_model == "ollama"
+
+    def test_from_env(self, monkeypatch):
+        monkeypatch.setenv("ASK_RANKER", " Lexical ")
+        monkeypatch.setenv("ASK_RANKER_MODEL", " /models/granite-fine-tuned ")
+        monkeypatch.setenv("ASK_SECTIONS_PER_ROUND", "5")
+        monkeypatch.setenv("ASK_CHAT_MODEL", "STUB")
+
+        s = Settings.from_env()
+
+        assert s.ask_ranker == "lexical"
+        assert s.ask_ranker_model == "/models/granite-fine-tuned"
+        assert s.ask_sections_per_round == 5
+        assert s.ask_chat_model == "stub"
+
+    def test_empty_values_count_as_unset(self, monkeypatch):
+        """Compose passes `${ASK_RANKER:-}` through."""
+        for name in self._ENV:
+            monkeypatch.setenv(name, "")
+
+        s = Settings.from_env()
+
+        assert (s.ask_ranker, s.ask_sections_per_round, s.ask_chat_model) == ("auto", 3, "ollama")
+        assert s.ask_ranker_model == Settings().ask_ranker_model
+
+    def test_unknown_values_are_rejected(self):
+        import pytest
+
+        with pytest.raises(ValueError, match="ask_ranker must be one of"):
+            Settings(ask_ranker="bm25")
+        with pytest.raises(ValueError, match="ask_chat_model must be one of"):
+            Settings(ask_chat_model="openai")
+        with pytest.raises(ValueError, match="ask_ranker_model must not be empty"):
+            Settings(ask_ranker_model="  ")
+
+    def test_sections_per_round_is_bounded(self):
+        import pytest
+
+        for value in (0, 11):
+            with pytest.raises(ValueError, match="ask_sections_per_round must be between 1 and 10"):
+                Settings(ask_sections_per_round=value)
+        assert Settings(ask_sections_per_round=10).ask_sections_per_round == 10
 
 
 class TestMcpMaxRounds:

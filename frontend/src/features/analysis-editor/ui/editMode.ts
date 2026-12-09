@@ -38,8 +38,6 @@ interface EditBindings {
 
 type EditorStore = ReturnType<typeof useAnalysisEditorStore>
 
-const NONE: ReadonlySet<string> = new Set()
-
 export function useEditMode(props: EditProps, bindings: EditBindings) {
   const store = useAnalysisEditorStore()
   const { loaded, ready } = useDraftLoad(props, store)
@@ -94,7 +92,6 @@ function useDraftFeed(
     selectedIds: selection.selectedIds.value,
     changedIds: draft.changedIds.value,
     veils: draft.veils.value,
-    highlightIds: NONE,
     markdown: store.effective?.result.contentMarkdown ?? null,
     structure: draft.structure.value,
     pick: selection.pick,

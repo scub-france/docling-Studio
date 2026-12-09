@@ -36,6 +36,22 @@ export interface SceneVeil {
   label: string
 }
 
+/**
+ * Words quoted from the document, drawn on the pages as a highlighter would:
+ * one stroke per line, one colour per quote, and its number on a tab in the
+ * margin. The scene only draws them; it does not know who quotes.
+ */
+export interface SceneQuote {
+  n: number
+  /** The colour of the strokes, and of the number written on its tab. */
+  color: string
+  ink: string
+  /** One stroke per line, in fractions of its page (0 to 1), origin at the top left. */
+  strokes: readonly { pageNumber: number; rect: Bbox }[]
+  /** Without strokes (the page has no text there): the elements lit instead, in the same colour. */
+  elementIds: readonly string[]
+}
+
 /** What the slot of the block bar receives. */
 export interface SceneBarProps {
   /** The selected element ids, as given to the scene. */

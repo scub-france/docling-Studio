@@ -41,7 +41,6 @@ def test_every_service_family_shares_the_base():
     from services.chunk_errors import ChunkServiceError
     from services.graph_service import GraphServiceError
     from services.navigation_errors import NavigationServiceError
-    from services.reasoning_service import ReasoningServiceError
     from services.store_service import StoreServiceError
     from services.version_service import VersionServiceError
 
@@ -50,7 +49,6 @@ def test_every_service_family_shares_the_base():
         VersionServiceError,
         GraphServiceError,
         NavigationServiceError,
-        ReasoningServiceError,
         StoreServiceError,
         AppConfigReadOnlyError,
         ExportNotFoundError,

@@ -14,19 +14,6 @@ export const useDocumentStore = defineStore('document', () => {
   const uploading = ref(false)
   const error = ref<string | null>(null)
 
-  // #303 — Citation focus. The reasoning feature writes it (clicking a trace
-  // step); the analysis read view brings the focused element into view.
-  // `focusTick` bumps on every `focusElement` call — including re-clicking the same ref — so
-  // same-value watchers re-fire and "re-click to re-scroll" works (the v1
-  // trap was watching `focusedRef` alone, which no-ops on an unchanged value).
-  const focusedRef = ref<string | null>(null)
-  const focusTick = ref(0)
-
-  function focusElement(ref_: string | null): void {
-    focusedRef.value = ref_
-    focusTick.value += 1
-  }
-
   function clearError(): void {
     error.value = null
   }
@@ -89,9 +76,6 @@ export const useDocumentStore = defineStore('document', () => {
     loaded,
     uploading,
     error,
-    focusedRef,
-    focusTick,
-    focusElement,
     clearError,
     load,
     upload,

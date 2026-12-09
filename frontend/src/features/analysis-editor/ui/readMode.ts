@@ -6,10 +6,8 @@
  * it. The structure is the document's outline, fetched the first time the
  * drawer opens.
  *
- * Two things here speak in refs and serve the draft as well, through the
- * workspace: deep links (`?ref=&page=`), which select and reveal an element
- * in Page view, and Ask with its trace, where a selected step points out the
- * elements it read.
+ * Deep links (`?ref=&page=`) speak in refs and serve the draft as well,
+ * through the workspace: they select and reveal an element in Page view.
  */
 import {
   computed,
@@ -25,9 +23,7 @@ import {
 import type { Analysis, DocTreeNode } from '../../../shared/types'
 import { useI18n } from '../../../shared/i18n'
 import { parseAnalysisPages } from '../../../shared/analysisPages'
-import { fetchDocumentTree, useDocumentStore } from '../../document'
-import { useFeatureFlagStore } from '../../feature-flags'
-import { useReasoningStore } from '../../reasoning'
+import { fetchDocumentTree } from '../../document'
 import { buildReadElements } from '../readElements'
 import type { SceneElement } from '../scene/types'
 import type { StructureNode } from './StructureDrawer.vue'
@@ -43,6 +39,8 @@ type ReadProps = Readonly<{
 
 interface ReadBindings {
   askOpen: Ref<boolean>
+  /** The Ask panel is on screen: Escape closes it in its turn. */
+  askShown: Ref<boolean>
   structureOpen: Ref<boolean>
   /** The block panel, which the workspace owns: Escape closes it in its turn. */
   panelOpen: Ref<boolean>
@@ -60,8 +58,7 @@ const NONE: ReadonlySet<string> = new Set()
 
 export function useReadMode(props: ReadProps, bindings: ReadBindings) {
   const model = useReadModel(props)
-  const selection = useReadSelection(props, model.elementById)
-  const ask = useAskAndTrace(props, model.elementById, bindings)
+  const selection = useReadSelection(model.elementById)
   const structure = useReadStructure(props, model.state, bindings.structureOpen)
   useDeepLink(props, { ...model, selectedId: selection.selectedId, ...bindings })
   useReadSelectionUpkeep(props, { ...model, ...selection })
@@ -69,40 +66,36 @@ export function useReadMode(props: ReadProps, bindings: ReadBindings) {
     ...selection,
     tableId: bindings.tableId,
     panelOpen: bindings.panelOpen,
-    askShown: ask.shown,
+    askShown: bindings.askShown,
     askOpen: bindings.askOpen,
   })
 
   return {
-    feed: useReadFeed(props, { model, selection, ask, structure }),
+    feed: useReadFeed(props, { model, selection, structure }),
     state: model.state,
     docLoaded: model.docLoaded,
     selectedElement: selection.selectedElement,
     /** Read ids are refs: the selection, as the edit mode looks it up. */
     selectedRef: computed(() => selection.selectedId.value),
     select: selection.select,
-    askShown: ask.shown,
-    traceShown: ask.traceShown,
   }
 }
 
 interface ReadParts {
   model: ReturnType<typeof useReadModel>
   selection: ReturnType<typeof useReadSelection>
-  ask: ReturnType<typeof useAskAndTrace>
   structure: SceneFeed['structure']
 }
 
 /** The analysis as parsed, as the scene is fed with it. */
 function useReadFeed(props: ReadProps, parts: ReadParts): ComputedRef<SceneFeed> {
-  const { model, selection, ask, structure } = parts
+  const { model, selection, structure } = parts
   return computed<SceneFeed>(() => ({
     pages: model.pages.value,
     elements: model.elements.value,
     selectedIds: selection.selectedIds.value,
     changedIds: NONE,
     veils: [],
-    highlightIds: ask.highlightIds.value,
     markdown: props.analysis.contentMarkdown,
     structure,
     pick: (id) => selection.pick(id),
@@ -123,16 +116,14 @@ function useReadModel(props: ReadProps) {
 }
 
 /** One element selected at a time. */
-function useReadSelection(props: ReadProps, elementById: ById) {
-  const reasoning = useReasoningStore()
+function useReadSelection(elementById: ById) {
   const selectedId = ref<string | null>(null)
   const selectedElement = computed(() =>
     selectedId.value ? (elementById.value.get(selectedId.value) ?? null) : null,
   )
-  /** A block, a station or a row: select it, and find the trace step that read it. */
+  /** A block, a station or a row was clicked. */
   function pick(id: string): void {
     selectedId.value = id
-    reasoning.selectStepByCitation(id)
   }
   /** Select an element by its ref, when this analysis has it; nothing otherwise. */
   function select(ref: string | null): void {
@@ -153,44 +144,6 @@ function describeState(
     return { title: t('results.analysisFailed'), detail: errorMessage ?? undefined }
   }
   return pageCount ? null : { title: t('parse.noAnalysis') }
-}
-
-// ------------------------------------------------------------ Ask and trace
-
-function useAskAndTrace(props: ReadProps, elementById: ById, bindings: ReadBindings) {
-  const reasoning = useReasoningStore()
-  const documentStore = useDocumentStore()
-  const featureFlags = useFeatureFlagStore()
-  // Same gate as the old Ask tab: the backend runs reasoning and ASK_MODE shows it.
-  const available = computed(() => featureFlags.isEnabled('reasoning'))
-  const shown = computed(() => bindings.askOpen.value && available.value)
-  /**
-   * The trace strip takes a third of the stage: it only shows once a question
-   * has been asked. Before that, the drawer's own empty state says what to do.
-   */
-  const traceShown = computed(
-    () => shown.value && (reasoning.running || reasoning.activeTrace !== null),
-  )
-  /** The refs of the elements the selected step read: pointed out while the trace shows. */
-  const highlightIds = computed<ReadonlySet<string>>(() => {
-    if (!shown.value || !reasoning.selectedStepId) return NONE
-    const step = reasoning.activeTrace?.steps.find((item) => item.id === reasoning.selectedStepId)
-    const read = (step?.citations ?? []).filter((ref) => elementById.value.has(ref))
-    return read.length ? new Set(read) : NONE
-  })
-  // A selected step focuses its first citation through the document store; the
-  // tick bumps on every click, so selecting the same step again reveals it again.
-  watch(
-    () => documentStore.focusTick,
-    () => {
-      const ref = documentStore.focusedRef
-      if (shown.value && ref && elementById.value.has(ref)) void bindings.reveal(ref)
-    },
-  )
-  watch(available, (on) => {
-    if (!on) bindings.askOpen.value = false
-  })
-  return { shown, traceShown, highlightIds }
 }
 
 // ------------------------------------------------------------ structure
@@ -286,15 +239,12 @@ function useReadSelectionUpkeep(
   props: ReadProps,
   read: { elementById: ById; selectedId: Ref<string | null> },
 ): void {
-  const reasoning = useReasoningStore()
-  // The conversation belongs to the document: a new document starts a new one.
+  // Another document: what was selected was an element of the one before.
   watch(
     () => props.analysis.documentId,
-    (id) => {
-      reasoning.reset(id)
+    () => {
       read.selectedId.value = null
     },
-    { immediate: true },
   )
   // A selection that the content no longer has (the frame was replaced) goes.
   watch(read.elementById, (byId) => {
@@ -313,7 +263,7 @@ interface ReadKeys {
 }
 
 /**
- * Escape: drop the selection, then close the block panel, then the Ask drawer. Fields keep their own
+ * Escape: drop the selection, then close the block panel, then the Ask panel. Fields keep their own
  * Escape, and so does the table viewer: listening in the capture phase, this
  * runs before the viewer closes itself, so one Escape does one thing.
  */

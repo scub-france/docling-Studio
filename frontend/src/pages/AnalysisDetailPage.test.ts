@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AnalysisDetailPage from './AnalysisDetailPage.vue'
 import { fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis/api'
+import { useAskStore } from '../features/ask/store'
 import { fetchDocumentPages } from '../features/document/api'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 
@@ -244,36 +245,60 @@ describe('AnalysisDetailPage', () => {
     wrapper.unmount()
   })
 
-  it('toggles the Ask drawer from the header when the reasoning flag is on', async () => {
+  it('toggles the Ask panel from the header, whether or not a model writes answers', async () => {
+    for (const askLevel of ['find', 'answer'] as const) {
+      const flags = useFeatureFlagStore()
+      flags.loaded = true
+      flags.askVisible = true
+      flags.askLevel = askLevel
+
+      const wrapper = await render()
+      const ask = wrapper.get('[data-e2e="ask-tab"]')
+      const workspace = () => wrapper.findComponent({ name: 'AnalysisWorkspace' })
+      expect(ask.text()).toBe('Demander')
+      expect(ask.attributes('aria-expanded')).toBe('false')
+      expect(workspace().props('askOpen')).toBe(false)
+
+      await ask.trigger('click')
+      expect(ask.attributes('aria-expanded')).toBe('true')
+      expect(workspace().props('askOpen')).toBe(true)
+
+      // The panel closes itself through the model.
+      workspace().vm.$emit('update:askOpen', false)
+      await flushPromises()
+      expect(ask.attributes('aria-expanded')).toBe('false')
+      wrapper.unmount()
+    }
+  })
+
+  it('counts the questions asked on the Ask button', async () => {
     const flags = useFeatureFlagStore()
     flags.loaded = true
-    flags.reasoningAvailable = true
     flags.askVisible = true
-
+    flags.askLevel = 'answer'
     const wrapper = await render()
-    const ask = wrapper.get('[data-e2e="ask-tab"]')
-    const workspace = () => wrapper.findComponent({ name: 'AnalysisWorkspace' })
-    expect(ask.attributes('aria-expanded')).toBe('false')
-    expect(workspace().props('askOpen')).toBe(false)
+    expect(wrapper.find('.detail-ask-count').exists()).toBe(false)
 
-    await ask.trigger('click')
-    expect(ask.attributes('aria-expanded')).toBe('true')
-    expect(workspace().props('askOpen')).toBe(true)
-
-    // The drawer closes itself through the model.
-    workspace().vm.$emit('update:askOpen', false)
+    const ask = useAskStore()
+    ask.turns = [{ id: 't1' }, { id: 't2' }] as never
     await flushPromises()
-    expect(ask.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('.detail-ask-count').text()).toBe('2')
     wrapper.unmount()
   })
 
-  it('has no Ask button when the reasoning flag is off', async () => {
+  it('has no Ask button when Ask is hidden, or when the backend cannot answer at all', async () => {
     const flags = useFeatureFlagStore()
     flags.loaded = true
-    flags.reasoningAvailable = false
+    flags.askVisible = false
+    flags.askLevel = 'answer'
+    const hidden = await render()
+    expect(hidden.find('[data-e2e="ask-tab"]').exists()).toBe(false)
+    hidden.unmount()
 
-    const wrapper = await render()
-    expect(wrapper.find('[data-e2e="ask-tab"]').exists()).toBe(false)
-    wrapper.unmount()
+    flags.askVisible = true
+    flags.askLevel = 'off'
+    const off = await render()
+    expect(off.find('[data-e2e="ask-tab"]').exists()).toBe(false)
+    off.unmount()
   })
 })

@@ -1,14 +1,20 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { fetchHealth, type ConversionEngine, type DeploymentMode, type HealthResponse } from './api'
+import {
+  fetchHealth,
+  type AskLevel,
+  type ConversionEngine,
+  type DeploymentMode,
+  type HealthResponse,
+} from './api'
 import { appMaxFileSizeMb, appMaxPageCount } from '../../shared/appConfig'
 
 export type FeatureFlag =
   | 'chunking'
   | 'disclaimer'
   | 'ingestion'
-  | 'reasoning'
   | 'ask'
+  | 'askPanel'
   | 'studioMode'
   | 'ragPipeline'
   | 'inspectMode'
@@ -25,8 +31,8 @@ interface FeatureFlagContext {
   engine: ConversionEngine | null
   deploymentMode: DeploymentMode | null
   ingestionAvailable: boolean
-  reasoningAvailable: boolean
   askVisible: boolean
+  askLevel: AskLevel
   studioModeEnabled: boolean
   ragPipelineEnabled: boolean
   inspectModeEnabled: boolean
@@ -48,19 +54,18 @@ const featureRegistry: Record<FeatureFlag, FeatureFlagDef> = {
     description: 'OpenSearch ingestion pipeline (embedding + vector indexing)',
     isEnabled: (ctx) => ctx.ingestionAvailable,
   },
-  reasoning: {
-    // Backend-gated: `reasoningAvailable` is true on `/api/health` only when
-    // `REASONING_ENABLED=true` AND docling-agent + mellea are importable.
-    // Hides the Ask tab when the runner isn't wired, instead of letting the
-    // user click through to a 503, and whenever ASK_MODE hides Ask.
-    description: 'Ask tab and its reasoning trace (docling-agent runner wired)',
-    isEnabled: (ctx) => ctx.askVisible && ctx.reasoningAvailable,
-  },
   ask: {
     // ASK_MODE=visible on the backend. Gates every Ask surface, including
-    // Settings › Reasoning, where reasoning would otherwise be turned on.
+    // its section in Settings, where the model that writes answers is set.
     description: 'Ask shown in the UI at all (ASK_MODE, hidden by default)',
     isEnabled: (ctx) => ctx.askVisible,
+  },
+  askPanel: {
+    // The Ask panel of an analysis (#462): shown when ASK_MODE shows Ask and
+    // the backend can at least point at the sections (`askLevel` is `find`
+    // or `answer`). `off` hides the button instead of leading to a 503.
+    description: 'Ask panel of an analysis (ASK_MODE visible, askLevel not off)',
+    isEnabled: (ctx) => ctx.askVisible && ctx.askLevel !== 'off',
   },
   // 0.6.1 — Surface master flags (#257). Select which UI surface(s) are
   // exposed; at least one must be on (validated server-side too).
@@ -102,6 +107,8 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   const ingestionAvailable = ref(false)
   const reasoningAvailable = ref(false)
   const askVisible = ref(false)
+  // What Ask can do (#462). Off until health says otherwise.
+  const askLevel = ref<AskLevel>('off')
   // 0.6.1 — Surface master flags (#257). Defaults match production target:
   // legacy Studio off, new RAG pipeline on.
   const studioModeEnabled = ref(false)
@@ -123,8 +130,8 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     engine: engine.value,
     deploymentMode: deploymentMode.value,
     ingestionAvailable: ingestionAvailable.value,
-    reasoningAvailable: reasoningAvailable.value,
     askVisible: askVisible.value,
+    askLevel: askLevel.value,
     studioModeEnabled: studioModeEnabled.value,
     ragPipelineEnabled: ragPipelineEnabled.value,
     inspectModeEnabled: inspectModeEnabled.value,
@@ -153,6 +160,9 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     ingestionAvailable.value = data.ingestionAvailable ?? false
     reasoningAvailable.value = data.reasoningAvailable ?? false
     askVisible.value = (data.askMode ?? 'visible') === 'visible'
+    // A backend older than #462 has no level: it answered when its model was
+    // wired, and did nothing otherwise.
+    askLevel.value = data.askLevel ?? (reasoningAvailable.value ? 'answer' : 'off')
     // 0.6.1 — surface flags. Backward compat: missing studio → false
     // (production target), missing rag pipeline → true (legacy behaviour).
     studioModeEnabled.value = data.studioModeEnabled ?? false
@@ -189,7 +199,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
 
   /**
    * Force a fresh `/api/health` fetch (#317). Called after a runtime-config
-   * write so `reasoningAvailable` (and every surface gated on it) follows
+   * write so `askLevel` (and every surface gated on it) follows
    * without a page reload. Awaits any in-flight load first so the re-fetch
    * cannot resolve against a stale response.
    */
@@ -227,6 +237,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     ingestionAvailable,
     reasoningAvailable,
     askVisible,
+    askLevel,
     studioModeEnabled,
     ragPipelineEnabled,
     inspectModeEnabled,

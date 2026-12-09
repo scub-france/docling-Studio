@@ -154,7 +154,6 @@ services:
         # bake=true by release.yml — the single sanctioned HF touch
         # point. See docs/architecture/huggingface-dependency-map.md.
         BAKE_MODELS: ${BAKE_MODELS:-false}
-        WITH_REASONING: ${WITH_REASONING:-false}
     expose:
       - "8000"
     volumes:
@@ -192,6 +191,13 @@ services:
       RAG_PIPELINE_ENABLED: ${RAG_PIPELINE_ENABLED:-true}
       # Ask in the UI: hidden unless ASK_MODE=visible (docs/configuration.md).
       ASK_MODE: ${ASK_MODE:-hidden}
+      # How Ask ranks sections and who writes its answers (docs/configuration.md).
+      # The model itself is set in Settings, or with REASONING_ENABLED,
+      # OLLAMA_HOST and REASONING_MODEL_ID.
+      ASK_RANKER: ${ASK_RANKER:-auto}
+      ASK_RANKER_MODEL: ${ASK_RANKER_MODEL:-}
+      ASK_SECTIONS_PER_ROUND: ${ASK_SECTIONS_PER_ROUND:-3}
+      ASK_CHAT_MODEL: ${ASK_CHAT_MODEL:-ollama}
       # MCP document server at /mcp (docs/mcp-server.md): on unless
       # MCP_ENABLED=false; Settings can turn it off and on at runtime.
       MCP_ENABLED: ${MCP_ENABLED:-true}
