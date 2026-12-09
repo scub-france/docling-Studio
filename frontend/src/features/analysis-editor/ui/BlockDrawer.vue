@@ -42,7 +42,7 @@
         }}
       </p>
       <template v-else>
-        <template v-if="canEditText">
+        <template v-if="editable">
           <label class="ui-label" :for="fieldId">{{ t('analysisEditor.textPanel') }}</label>
           <div class="panel-field">
             <TwinField
@@ -56,9 +56,30 @@
           </div>
           <p class="panel-hint">{{ t('analysisEditor.textLive') }}</p>
         </template>
-        <p v-else class="panel-note" data-e2e="analysis-editor-panel-not-editable">
-          {{ t('analysisEditor.notEditableHint') }}
-        </p>
+        <template v-else>
+          <template v-if="element.text">
+            <span class="ui-label">{{ t('analysisEditor.textPanel') }}</span>
+            <p
+              class="panel-text"
+              :class="{ 'panel-text--source': isTable }"
+              data-e2e="analysis-panel-text"
+            >
+              {{ element.text }}
+            </p>
+          </template>
+          <p v-if="editing" class="panel-note" data-e2e="analysis-editor-panel-not-editable">
+            {{ t('analysisEditor.notEditableHint') }}
+          </p>
+          <button
+            v-else-if="canEdit"
+            type="button"
+            class="ui-btn ui-btn--sm panel-edit"
+            data-e2e="analysis-panel-edit"
+            @click="emit('edit')"
+          >
+            {{ t('analysisEditor.editText') }}
+          </button>
+        </template>
 
         <h3 class="ui-label panel-section">{{ t('analysisEditor.details') }}</h3>
         <dl class="panel-details" data-e2e="analysis-editor-details-panel">
@@ -87,24 +108,46 @@
   </section>
 </template>
 
+<script lang="ts">
+import type { EditorProvenance } from '../types'
+
+/** What the panel shows of an element, whichever mode it comes from. */
+export interface PanelElement {
+  id: string
+  selfRef: string
+  type: string
+  text: string | null
+  headingLevel: number | null
+  provenance: readonly EditorProvenance[]
+}
+</script>
+
 <script setup lang="ts">
 /**
  * The block panel: a drawer on the right of the scene, for the one selected
- * element. Its text, typed here and applied as it is typed, and its details.
- * It sits beside the page, never over it, and stays open from block to
- * block: click a block, type, click the next one. With nothing selected, or
- * several blocks, it says what to do. Prop-driven: it knows no store.
+ * element, in read and in edit mode. Its text and its details; where the
+ * text can be changed (`editable`), it is typed here and applied as it is
+ * typed. In read mode the text is only shown, with Edit text when the editor
+ * can take it. It sits beside the page, never over it, and stays open from
+ * block to block: click a block, read or type, click the next one. With
+ * nothing selected, or several blocks, it says what to do. Prop-driven: it
+ * knows no store.
  */
 import { computed, nextTick, ref, useId } from 'vue'
 import { useI18n } from '../../../shared/i18n'
 import { useElementLabels } from '../scene/elementLabels'
 import { overviewTint } from '../scene/sceneModel'
 import TwinField from '../scene/TwinField.vue'
-import type { EditorElement } from '../types'
 
 const props = defineProps<{
   /** The single selected element; null with no selection or several. */
-  element: EditorElement | null
+  element: PanelElement | null
+  /** Its text can be typed (edit mode, a text element). */
+  editable: boolean
+  /** Edit mode: an element that cannot be changed says so. */
+  editing: boolean
+  /** Read mode: the editor can take this element, so the panel offers to edit it. */
+  canEdit: boolean
   /** How many elements are selected. */
   selectedCount: number
   /** Rank of the element on the reading line, when it has a box. */
@@ -114,6 +157,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** New text typed for the element. */
   'replace-text': [text: string]
+  /** Edit text asked from the read view. */
+  edit: []
   close: []
 }>()
 
@@ -122,11 +167,7 @@ const { typeLabel } = useElementLabels()
 const fieldId = useId()
 const field = ref<InstanceType<typeof TwinField> | null>(null)
 
-const canEditText = computed(
-  () =>
-    Boolean(props.element?.editable) &&
-    Boolean(props.element?.supportedOperations.includes('replaceText')),
-)
+const isTable = computed(() => ['table', 'document_index'].includes(props.element?.type ?? ''))
 const tint = computed(() => overviewTint(props.element?.type ?? ''))
 
 defineExpose({
@@ -211,6 +252,32 @@ defineExpose({
 .panel-field:focus-within {
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
+}
+/* The text as read, when it is not typed here. A table reads as its source. */
+.panel-text {
+  max-height: 320px;
+  margin: 6px 0 0;
+  overflow: auto;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 21px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.panel-text--source {
+  font:
+    12px/19px var(--font-mono),
+    monospace;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.panel-text + .panel-note,
+.panel-edit {
+  margin-top: 10px;
 }
 .panel-hint {
   margin: 8px 0 0;

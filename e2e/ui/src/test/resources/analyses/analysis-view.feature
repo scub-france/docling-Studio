@@ -7,8 +7,10 @@ Feature: UI - Read view of a finished analysis
   # selected block (analysis-info-bar). Edit in the info bar opens the editor
   # on that block, in the view the read view was in. A deep link
   # ?ref=<self_ref>&page=<n> selects the element. The dock also opens the
-  # structure drawer (analysis-structure-toggle) and outlines every block
-  # (analysis-show-blocks-toggle, aria-checked).
+  # structure drawer (analysis-structure-toggle), outlines every block
+  # (analysis-show-blocks-toggle, aria-checked) and opens the key to the
+  # reading line (analysis-reading-legend-toggle). A block picked in Page view
+  # opens the block panel beside the page (analysis-editor-text-panel).
   # It replaces the old Parse view features (layers bar, Show all, structure
   # rail, Properties panel).
   # Uses editor-text.pdf from e2e/generate-test-data.py (two pages). Rows of
@@ -40,7 +42,7 @@ Feature: UI - Read view of a finished analysis
     # Side by side: the page beside what Docling read on it.
     * click('[data-e2e=analysis-view-twin]')
     * waitFor('[data-e2e=analysis-view-twin][aria-pressed=true]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
 
     # Back to Page.
     * click('[data-e2e=analysis-view-page]')
@@ -58,10 +60,16 @@ Feature: UI - Read view of a finished analysis
     * waitFor('[data-e2e=analysis-editor-reading-order-toggle][aria-checked=true]')
     * waitFor('[data-e2e^=analysis-editor-station-]')
 
+    # The key to the reading line opens above the dock, and closes.
+    * click('[data-e2e=analysis-reading-legend-toggle]')
+    * waitFor('[data-e2e=analysis-reading-legend]')
+    * click('[data-e2e=analysis-reading-legend-close]')
+    * waitUntil("!document.querySelector('[data-e2e=analysis-reading-legend]')")
+
     # Select a block from its row: the info bar says where it is, the read
     # view offers no edit bar; Close drops the selection.
     * click('[data-e2e=analysis-view-twin]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
     * click('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
     * waitFor('[data-e2e=analysis-info-bar]')
     * match text('[data-e2e=analysis-info-facts]') contains 'p. 1'
@@ -83,7 +91,7 @@ Feature: UI - Read view of a finished analysis
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
     * click('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
     * waitFor('[data-e2e=analysis-info-bar]')
     * waitForEnabled('[data-e2e=analysis-info-edit]')
@@ -99,7 +107,7 @@ Feature: UI - Read view of a finished analysis
 
     * call read('classpath:common/helpers/cleanup.feature') { docId: '#(docId)' }
 
-  Scenario: Edit asked in Page view opens the text of the block in a panel under it
+  Scenario: Edit asked in Page view opens the text of the block in a panel beside the page
     * def upload = call read('classpath:common/helpers/upload.feature') { file: 'editor-text.pdf' }
     * def docId = upload.docId
     * def analysis = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
@@ -109,18 +117,48 @@ Feature: UI - Read view of a finished analysis
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
     * click('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
     * click('[data-e2e=analysis-view-page]')
     * waitForEnabled('[data-e2e=analysis-info-edit]')
     * click('[data-e2e=analysis-info-edit]')
 
-    # Still Page view: the text panel is open under the block, ready to type.
+    # Still Page view, on the same page: the block panel is open beside the
+    # scene, the text ready to type. Nothing is laid over the page.
     * waitFor('[data-e2e=analysis-editor-text-panel]')
     * match value('[data-e2e=analysis-editor-text]') == 'Editor alpha paragraph marker.'
     * click('[data-e2e=analysis-editor-text-done]')
     * waitUntil("document.querySelector('[data-e2e=analysis-editor-text-panel]') == null")
     * match optional('[data-e2e=analysis-editor-block-bar]').present == true
+
+    * call read('classpath:common/helpers/cleanup.feature') { docId: '#(docId)' }
+
+  Scenario: Edit analysis and Inspect analysis keep the page in view
+    * def upload = call read('classpath:common/helpers/upload.feature') { file: 'editor-text.pdf' }
+    * def docId = upload.docId
+    * def analysis = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
+    * match analysis.response.status == 'COMPLETED'
+    * def onPageTwo = "document.querySelector('[data-e2e=analysis-editor-page-number]').textContent.trim().startsWith('2')"
+
+    # Go to the second page in the read view.
+    * driver uiBaseUrl + '/analyses/' + analysis.jobId
+    * waitFor('[data-e2e=analysis-editor-page-number]')
+    * click('[data-e2e=page-next]')
+    * waitUntil(onPageTwo)
+
+    # The editor opens on the same scene: still the second page, still Page view.
+    * waitForEnabled('[data-e2e=analysis-edit-toggle]')
+    * click('[data-e2e=analysis-edit-toggle]')
+    * waitFor('[data-e2e=analysis-inspect-toggle]')
+    # The blocks answer again once the draft is loaded.
+    * waitUntil("document.querySelector('[data-e2e=analysis-editor-page] button:not(:disabled)') != null")
+    * assert script(onPageTwo)
+    * waitFor('[data-e2e=analysis-view-page][aria-pressed=true]')
+
+    # And back.
+    * click('[data-e2e=analysis-inspect-toggle]')
+    * waitFor('[data-e2e=analysis-edit-toggle]')
+    * assert script(onPageTwo)
 
     * call read('classpath:common/helpers/cleanup.feature') { docId: '#(docId)' }
 
@@ -141,6 +179,14 @@ Feature: UI - Read view of a finished analysis
     * click('[data-e2e=analysis-structure-row]')
     * waitFor('[data-e2e=analysis-info-bar]')
     * waitFor('[data-e2e=analysis-structure-row][aria-current=true]')
+
+    # In Page view a selected block brings the block panel beside the page:
+    # its text as read, and its details. Closed by hand, it stays closed.
+    * waitFor('[data-e2e=analysis-editor-text-panel]')
+    * waitFor('[data-e2e=analysis-panel-text]')
+    * waitFor('[data-e2e=analysis-editor-details-panel]')
+    * click('[data-e2e=analysis-editor-text-done]')
+    * waitUntil("document.querySelector('[data-e2e=analysis-editor-text-panel]') == null")
 
     # All shows every element, not only the headings.
     * def headings = karate.sizeOf(locateAll('[data-e2e=analysis-structure-row]'))

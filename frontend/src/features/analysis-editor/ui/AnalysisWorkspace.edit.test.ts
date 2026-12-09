@@ -4,7 +4,8 @@ import { defineComponent, h, ref } from 'vue'
 import { createPinia, type Pinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import axe from 'axe-core'
-import AnalysisEditor from './AnalysisEditor.vue'
+import type { Analysis } from '../../../shared/types'
+import AnalysisWorkspace from './AnalysisWorkspace.vue'
 import AnalysisEditorToolbar from './AnalysisEditorToolbar.vue'
 import {
   fetchAnalysisEditHistory,
@@ -94,7 +95,26 @@ const editorResponse = {
   chunksStale: false,
 }
 
-/** The toolbar and the editor, wired as the analysis page wires them. */
+/** The analysis the page hands the workspace: its pages are the draft's. */
+const ANALYSIS: Analysis = {
+  id: 'analysis-1',
+  documentId: 'doc-1',
+  documentFilename: 'guide.pdf',
+  status: 'COMPLETED',
+  contentMarkdown: '## Introduction',
+  contentHtml: null,
+  pagesJson: JSON.stringify(PAGES),
+  chunksJson: null,
+  hasDocumentJson: true,
+  errorMessage: null,
+  progressCurrent: null,
+  progressTotal: null,
+  startedAt: null,
+  completedAt: null,
+  createdAt: '2026-01-01T00:00:00Z',
+}
+
+/** The toolbar and the workspace while editing, wired as the analysis page wires them. */
 const Harness = defineComponent({
   setup() {
     const historyOpen = ref(false)
@@ -104,9 +124,9 @@ const Harness = defineComponent({
           historyOpen: historyOpen.value,
           onToggleHistory: () => (historyOpen.value = !historyOpen.value),
         }),
-        h(AnalysisEditor, {
-          documentId: 'doc-1',
-          analysisId: 'analysis-1',
+        h(AnalysisWorkspace, {
+          analysis: ANALYSIS,
+          editing: true,
           historyOpen: historyOpen.value,
           'onUpdate:historyOpen': (value: boolean) => (historyOpen.value = value),
         }),
@@ -131,6 +151,18 @@ const block = (ref: string) => `[data-e2e="analysis-editor-block-${slug(ref)}"]`
 const station = (ref: string) => `[data-e2e="analysis-editor-station-${slug(ref)}"]`
 const hook = (name: string) => `[data-e2e="${name}"]`
 
+/** The workspace alone, reading until a test turns editing on. */
+async function mountWorkspace(props: Record<string, unknown> = {}) {
+  const pinia = createPinia()
+  const wrapper = mount(AnalysisWorkspace, {
+    props: { analysis: ANALYSIS, editing: false, canEdit: true, ...props },
+    global: { plugins: [pinia], stubs: { PageRaster: true } },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return { wrapper, store: useAnalysisEditorStore(pinia) }
+}
+
 async function showView(wrapper: VueWrapper, view: 'overview' | 'page' | 'twin') {
   await wrapper.get(hook(`analysis-view-${view}`)).trigger('click')
   await flushPromises()
@@ -144,7 +176,7 @@ async function axeViolations(element: Element) {
   return results.violations
 }
 
-describe('AnalysisEditor', () => {
+describe('AnalysisWorkspace, editing', () => {
   // A storage of its own per test: the reading-line switch is remembered there.
   const stored = new Map<string, string>()
   beforeEach(() => {
@@ -163,8 +195,8 @@ describe('AnalysisEditor', () => {
   it('has no detectable Axe violations with a block selected in each view and the history open', async () => {
     const { wrapper } = await mountEditor()
 
+    // A block picked in Page view brings the block panel with it.
     await wrapper.get(block(FIRST.selfRef)).trigger('click')
-    await wrapper.get(hook('analysis-editor-details')).trigger('click')
     expect(wrapper.find(hook('analysis-editor-details-panel')).exists()).toBe(true)
     expect(await axeViolations(wrapper.element)).toEqual([])
 
@@ -182,18 +214,15 @@ describe('AnalysisEditor', () => {
     wrapper.unmount()
   })
 
-  it('opens on the element the read view asked for, once loaded', async () => {
+  it('opens on the element selected while reading, once loaded', async () => {
     vi.mocked(fetchAnalysisEditor).mockResolvedValue(editorResponse as never)
     vi.mocked(fetchAnalysisEditHistory).mockResolvedValue([])
-    const pinia = createPinia()
-    const wrapper = mount(AnalysisEditor, {
-      props: { documentId: 'doc-1', analysisId: 'analysis-1', initialRef: SECOND.selfRef },
-      global: { plugins: [pinia], stubs: { PageRaster: true } },
-      attachTo: document.body,
-    })
+    const { wrapper, store } = await mountWorkspace()
+    await wrapper.get(block(SECOND.selfRef)).trigger('click')
+    await wrapper.setProps({ editing: true })
     await flushPromises()
 
-    expect(useAnalysisEditorStore(pinia).selectedElementId).toBe(SECOND.id)
+    expect(store.selectedElementId).toBe(SECOND.id)
     expect(wrapper.get(block(SECOND.selfRef)).attributes('aria-pressed')).toBe('true')
     expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(true)
     wrapper.unmount()
@@ -254,12 +283,13 @@ describe('AnalysisEditor', () => {
     const barOnPage = `${hook('analysis-editor-page')} ${hook('analysis-editor-block-bar')}`
     expect(wrapper.find(barOnPage).exists()).toBe(false)
     expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(true)
-    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
+    // The panel came with the pick; Edit text puts the cursor in its field.
+    const panel = wrapper.get(hook('analysis-editor-text-panel'))
+    expect(document.activeElement).not.toBe(panel.get(hook('analysis-editor-text')).element)
     await wrapper.get(hook('analysis-editor-edit-text')).trigger('click')
     await flushPromises()
 
     expect(currentView(wrapper)).toBe('page')
-    const panel = wrapper.get(hook('analysis-editor-text-panel'))
     expect(wrapper.find(`.scene ${hook('analysis-editor-text-panel')}`).exists()).toBe(false)
     const field = panel.get(hook('analysis-editor-text'))
     expect((field.element as HTMLTextAreaElement).value).toBe('Accessible paragraph')
@@ -287,16 +317,45 @@ describe('AnalysisEditor', () => {
   it('shows one drawer on the right at a time: the block panel or the history', async () => {
     const { wrapper } = await mountEditor()
     await wrapper.get(block(FIRST.selfRef)).trigger('click')
-    await wrapper.get(hook('analysis-editor-details')).trigger('click')
     expect(wrapper.find(hook('analysis-editor-details-panel')).exists()).toBe(true)
 
     await wrapper.get(hook('analysis-editor-history')).trigger('click')
     expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(true)
     expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
 
+    // The history was opened on purpose: picking another block leaves it there.
+    await wrapper.get(block(SECOND.selfRef)).trigger('click')
+    expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(true)
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
+
     await wrapper.get(hook('analysis-editor-details')).trigger('click')
     expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(true)
     expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('stops following the selection once the panel is closed by hand, until it is asked for', async () => {
+    const { wrapper } = await mountEditor()
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    await wrapper.get(hook('analysis-editor-text-done')).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
+    expect(localStorage.getItem('docling-block-panel')).toBe('off')
+
+    await wrapper.get(block(SECOND.selfRef)).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
+
+    await wrapper.get(hook('analysis-editor-details')).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(true)
+    expect(localStorage.getItem('docling-block-panel')).toBe('on')
+    wrapper.unmount()
+  })
+
+  it('does not open the panel for a block picked in Side by side, where the row shows its text', async () => {
+    const { wrapper } = await mountEditor()
+    await showView(wrapper, 'twin')
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -564,7 +623,7 @@ describe('AnalysisEditor', () => {
     await flushPromises()
     expect(wrapper.find('[role="status"]').text()).toBe("Chargement de l'analyse…")
 
-    // Nothing to show yet: no pages, so Side by side has no page either.
+    // The analysis holds the scene meanwhile, without its Markdown.
     await showView(wrapper, 'twin')
     expect(wrapper.find(hook('analysis-editor-markdown')).exists()).toBe(false)
 
@@ -696,6 +755,131 @@ describe('AnalysisEditor', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Z', ctrlKey: true, shiftKey: true }))
     await flushPromises()
     expect(store.pendingCommands).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
+
+describe('AnalysisWorkspace, from reading to editing and back', () => {
+  // A second page, so the page in view can be told apart from the first.
+  const CLOSING = {
+    ...SECOND,
+    id: 'analysis-1:#/texts/3',
+    selfRef: '#/texts/3',
+    text: 'Closing words',
+    provenance: [{ page: 2, bbox: [10, 10, 90, 30] }],
+  }
+  const TWO_PAGES = [
+    PAGES[0],
+    {
+      page_number: 2,
+      width: 100,
+      height: 100,
+      elements: [
+        {
+          type: 'text',
+          bbox: CLOSING.provenance[0].bbox,
+          content: CLOSING.text,
+          level: 0,
+          self_ref: CLOSING.selfRef,
+        },
+      ],
+    },
+  ]
+  const twoPageResponse = {
+    ...editorResponse,
+    model: { baseAnalysisId: 'analysis-1', elements: [...ELEMENTS, CLOSING] },
+    readingOrder: [...ELEMENTS, CLOSING].map((element) => element.id),
+    result: { contentMarkdown: '## Introduction', pagesJson: JSON.stringify(TWO_PAGES) },
+  }
+  const twoPageAnalysis = { ...ANALYSIS, pagesJson: JSON.stringify(TWO_PAGES) }
+
+  const stored = new Map<string, string>()
+  beforeEach(() => {
+    stored.clear()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    })
+    vi.mocked(fetchAnalysisEditHistory).mockResolvedValue([])
+  })
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+    document.body.innerHTML = ''
+  })
+
+  it('keeps the scene, its view, the page in view and the selection when editing starts', async () => {
+    let resolve: (value: unknown) => void = () => {}
+    vi.mocked(fetchAnalysisEditor).mockReturnValue(new Promise((done) => (resolve = done)) as never)
+    const { wrapper, store } = await mountWorkspace({ analysis: twoPageAnalysis })
+    await showView(wrapper, 'twin')
+    await wrapper.get(hook('page-next')).trigger('click')
+    await wrapper.get(block(CLOSING.selfRef)).trigger('click')
+    expect(wrapper.find(hook('analysis-info-bar')).exists()).toBe(true)
+    const scene = wrapper.get('.scene').element
+
+    await wrapper.setProps({ editing: true })
+    // While the draft loads, the analysis stays on the scene, inert.
+    expect(wrapper.get('.scene').element).toBe(scene)
+    expect(wrapper.get('.scene-loading').text()).toBe("Chargement de l'analyse…")
+    expect(wrapper.get(hook('analysis-editor-page-number')).text()).toBe('2 / 2')
+    expect(wrapper.attributes('data-editor')).toBe('analysis-editor')
+
+    resolve(twoPageResponse)
+    await flushPromises()
+    expect(wrapper.get('.scene').element).toBe(scene)
+    expect(currentView(wrapper)).toBe('twin')
+    expect(wrapper.get(hook('analysis-editor-page-number')).text()).toBe('2 / 2')
+    expect(store.selectedElementId).toBe(CLOSING.id)
+    expect(wrapper.get(block(CLOSING.selfRef)).attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(true)
+    // Edit analysis from the header opens no panel.
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('opens the text of the block when Edit comes from the info bar, and keeps it selected back in reading', async () => {
+    vi.mocked(fetchAnalysisEditor).mockResolvedValue(editorResponse as never)
+    const { wrapper, store } = await mountWorkspace()
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    const scene = wrapper.get('.scene').element
+
+    await wrapper.get(hook('analysis-info-edit')).trigger('click')
+    expect(wrapper.emitted('edit')).toEqual([[]])
+    await wrapper.setProps({ editing: true })
+    await flushPromises()
+    expect(wrapper.get('.scene').element).toBe(scene)
+    expect(store.selectedElementId).toBe(FIRST.id)
+    const field = wrapper.get(
+      `${hook('analysis-editor-text-panel')} ${hook('analysis-editor-text')}`,
+    )
+    expect((field.element as HTMLTextAreaElement).value).toBe('Accessible paragraph')
+    expect(document.activeElement).toBe(field.element)
+
+    await wrapper.setProps({ editing: false })
+    await flushPromises()
+    expect(wrapper.get('.scene').element).toBe(scene)
+    expect(wrapper.attributes('data-editor')).toBeUndefined()
+    expect(wrapper.get(block(FIRST.selfRef)).attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find(hook('analysis-info-bar')).exists()).toBe(true)
+    expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(false)
+    // The panel stays, now read only: the text as parsed, no field.
+    const panel = wrapper.get(hook('analysis-editor-text-panel'))
+    expect(panel.get(hook('analysis-panel-text')).text()).toBe('Accessible paragraph')
+    expect(panel.find(hook('analysis-editor-text')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the scene and says why when the draft cannot be loaded', async () => {
+    vi.mocked(fetchAnalysisEditor).mockRejectedValue(new Error('500: editor unavailable'))
+    const { wrapper } = await mountWorkspace()
+    const scene = wrapper.get('.scene').element
+
+    await wrapper.setProps({ editing: true })
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('500: editor unavailable')
+    expect(wrapper.get('.scene').element).toBe(scene)
+    expect(wrapper.find(block(FIRST.selfRef)).exists()).toBe(true)
     wrapper.unmount()
   })
 })

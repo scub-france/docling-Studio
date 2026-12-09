@@ -34,6 +34,7 @@
       :class="stationClasses(station)"
       :style="stationStyle(station)"
       :aria-label="label(station)"
+      :title="station.back ? t('analysisEditor.stationBack') : undefined"
       :aria-pressed="selected.has(station.id)"
       :disabled="!interactive"
       :data-e2e="`analysis-editor-station-${slug(station)}`"
@@ -203,19 +204,19 @@ function slug(station: Station): string {
   transition: opacity 160ms ease;
 }
 .thread--focus .thread-forward {
-  opacity: 0.4;
+  opacity: 0.28;
 }
 .thread--focus .thread-jump {
-  opacity: 0.3;
+  opacity: 0.22;
 }
 .thread-focus-halo {
   stroke: #ffffff;
-  stroke-width: 7;
-  opacity: 0.9;
+  stroke-width: 9;
+  opacity: 0.95;
 }
 .thread-focus {
   stroke: var(--chunk-highlight);
-  stroke-width: 2.5;
+  stroke-width: 3.5;
 }
 .thread-leader {
   stroke: var(--chunk-highlight);
@@ -323,7 +324,7 @@ function slug(station: Station): string {
 .station--near {
   z-index: 3;
   box-shadow:
-    0 0 0 2px #ffffff,
+    0 0 0 3px var(--highlight-ring),
     0 1px 3px rgba(24, 24, 27, 0.28);
 }
 /* Crowded: a dot with no number, lifted above its neighbours once it opens. */

@@ -17,6 +17,8 @@ export const STORAGE_KEYS = {
   showBlocks: 'docling-show-blocks',
   // The structure drawer of the analysis scene is open ('on') or closed ('off').
   structureOpen: 'docling-structure-open',
+  // The block panel follows the selection in Page view ('on') or waits to be asked for ('off').
+  blockPanel: 'docling-block-panel',
 } as const
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS]

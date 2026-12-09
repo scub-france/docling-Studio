@@ -11,6 +11,9 @@ Feature: UI - Edit and persist Docling analysis changes
   # text field (analysis-editor-text). page-next turns to the second page.
   # Shift-click adds to the selection: Karate has no modifier click, so that
   # click is dispatched with shiftKey from a script.
+  # Read and edit share one scene: while the draft loads, the rows of the
+  # analysis as parsed stay on screen, disabled. A row is therefore waited for
+  # with waitForEnabled before it is clicked.
   # The Markdown shows in Side by side behind analysis-editor-markdown-switch;
   # the switch's aria-checked says which side is shown.
   # Assertions avoid translated labels: the UI may be in French or English.
@@ -41,13 +44,13 @@ Feature: UI - Edit and persist Docling analysis changes
     * def replacement = 'Editor alpha critical marker.'
 
     # Select the paragraph in Side by side, then go back to the page: Edit text
-    # in its block bar opens its text in a panel under the block.
+    # in its block bar opens its text in the block panel, beside the page.
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitForEnabled('[data-e2e=analysis-edit-toggle]')
     * click('[data-e2e=analysis-edit-toggle]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
     * click('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
     * click('[data-e2e=analysis-view-page]')
     * waitFor('[data-e2e=analysis-editor-block-bar]')
@@ -70,7 +73,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * click('[data-e2e=analysis-edit-toggle]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-alpha-critical-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-critical-marker] button')
     * click('[data-e2e=analysis-editor-twin-row-editor-alpha-critical-marker] button')
     * waitFor('[data-e2e=analysis-editor-text]')
     * match value('[data-e2e=analysis-editor-text]') == replacement
@@ -100,7 +103,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * click('[data-e2e=analysis-edit-toggle]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
     * click('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
     * waitFor('[data-e2e=analysis-editor-text]')
     * clear('[data-e2e=analysis-editor-text]')
@@ -122,7 +125,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * click('[data-e2e=analysis-edit-toggle]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-alpha-revised-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-revised-marker] button')
     * click('[data-e2e=analysis-editor-twin-row-editor-alpha-revised-marker] button')
     * waitFor('[data-e2e=analysis-editor-text]')
     * match value('[data-e2e=analysis-editor-text]') == replacement
@@ -161,7 +164,7 @@ Feature: UI - Edit and persist Docling analysis changes
     # on the second page.
     * click('[data-e2e=analysis-editor-markdown-switch][aria-checked=true]')
     * click('[data-e2e=page-next]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-charlie-paragraph-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-charlie-paragraph-marker] button')
     * click('[data-e2e=analysis-editor-twin-row-editor-charlie-paragraph-marker] button')
     * waitFor('[data-e2e=analysis-editor-text]')
     * clear('[data-e2e=analysis-editor-text]')
@@ -179,7 +182,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * click('[data-e2e=analysis-editor-markdown-switch][aria-checked=true]')
     * waitFor('[data-e2e=analysis-editor-clear-selection]')
     * click('[data-e2e=analysis-editor-clear-selection]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-charlie-paragraph-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-charlie-paragraph-marker] button')
     * click('[data-e2e=analysis-editor-twin-row-editor-charlie-paragraph-marker] button')
     * script("document.querySelector('[data-e2e=analysis-editor-twin-row-editor-delta-paragraph-marker] button').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))")
     * waitFor('[data-e2e=analysis-editor-selection-count]')
@@ -215,7 +218,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * click('[data-e2e=analysis-edit-toggle]')
     * waitFor('[data-e2e=analysis-editor-reading-order-toggle][aria-checked=true]')
     * click('[data-e2e=analysis-view-twin]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-structure-one-alpha-paragraph-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-structure-one-alpha-paragraph-marker] button')
     * click('[data-e2e=analysis-editor-twin-row-structure-one-alpha-paragraph-marker] button')
     * waitForEnabled('[data-e2e=analysis-editor-move-later]')
     * click('[data-e2e=analysis-editor-move-later]')
@@ -223,7 +226,7 @@ Feature: UI - Edit and persist Docling analysis changes
 
     # Section two opens the second page: make it a level 2 heading.
     * click('[data-e2e=page-next]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-structure-section-two] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-structure-section-two] button')
     * click('[data-e2e=analysis-editor-twin-row-structure-section-two] button')
     * waitFor('[data-e2e=analysis-editor-heading-level]')
     * select('[data-e2e=analysis-editor-heading-level]', '2')
@@ -256,7 +259,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * click('[data-e2e=analysis-edit-toggle]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
     * click('[data-e2e=analysis-editor-twin-row-editor-alpha-paragraph-marker] button')
     * waitFor('[data-e2e=analysis-editor-text]')
     * clear('[data-e2e=analysis-editor-text]')
@@ -281,7 +284,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * click('[data-e2e=analysis-edit-toggle]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-alpha-recovered-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-recovered-marker] button')
     * click('[data-e2e=analysis-editor-twin-row-editor-alpha-recovered-marker] button')
     * waitFor('[data-e2e=analysis-editor-text]')
     * match value('[data-e2e=analysis-editor-text]') == replacement
@@ -290,7 +293,7 @@ Feature: UI - Edit and persist Docling analysis changes
     # The now-stale draft must not be offered or applied after refresh
     # (the stored draft's expectedAppliedThroughSequence no longer matches).
     * click('[data-e2e=page-next]')
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-charlie-paragraph-marker] button')
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-charlie-paragraph-marker] button')
     * click('[data-e2e=analysis-editor-twin-row-editor-charlie-paragraph-marker] button')
     * waitFor('[data-e2e=analysis-editor-text]')
     * clear('[data-e2e=analysis-editor-text]')
@@ -318,8 +321,8 @@ Feature: UI - Edit and persist Docling analysis changes
     * click('[data-e2e=analysis-edit-toggle]')
     * waitFor('[data-e2e=analysis-view-twin]')
     * click('[data-e2e=analysis-view-twin]')
-    # The rows show once the editor has loaded: the banner would be up by then.
-    * waitFor('[data-e2e=analysis-editor-twin-row-editor-alpha-recovered-marker]')
+    # The saved text shows once the draft has loaded: the banner would be up by then.
+    * waitForEnabled('[data-e2e=analysis-editor-twin-row-editor-alpha-recovered-marker] button')
     * match optional('[data-e2e=analysis-editor-recovered]').present == false
     * waitFor('[data-e2e=analysis-editor-markdown-switch][aria-checked=false]')
     * click('[data-e2e=analysis-editor-markdown-switch][aria-checked=false]')

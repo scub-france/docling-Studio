@@ -260,13 +260,13 @@ watch(
 /* Every block outlined, on demand: a fine frame and a wash in the color of
  * its type, light enough to read the page through. */
 .block--shown {
-  border-color: color-mix(in srgb, var(--tint) 55%, transparent);
-  border-width: 1px;
-  background: color-mix(in srgb, var(--tint) 6%, transparent);
+  border-color: color-mix(in srgb, var(--tint) 85%, transparent);
+  background: color-mix(in srgb, var(--tint) 12%, transparent);
 }
 /* Hovered, or its station or row is: an amber tint. */
 .block--hot:not(:disabled) {
-  background: color-mix(in srgb, var(--chunk-highlight) 9%, transparent);
+  border-color: color-mix(in srgb, var(--chunk-highlight) 75%, transparent);
+  background: color-mix(in srgb, var(--chunk-highlight) 16%, transparent);
 }
 /* Read by a step of the reasoning trace: a dashed amber frame. */
 .block--highlight {
@@ -277,8 +277,9 @@ watch(
 /* Selected: a fine amber ring and a soft halo, no handles. */
 .block--selected {
   border-style: solid;
+  border-width: 2px;
   border-color: var(--chunk-highlight);
-  background: color-mix(in srgb, var(--chunk-highlight) 10%, transparent);
+  background: color-mix(in srgb, var(--chunk-highlight) 18%, transparent);
   box-shadow: 0 0 0 4px var(--highlight-ring);
 }
 /* On a thumbnail, every block is tinted by its type. */

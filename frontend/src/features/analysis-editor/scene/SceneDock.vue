@@ -104,6 +104,23 @@
       <span class="dock-switch-label">{{ t('analysisEditor.readingLine') }}</span>
     </button>
     <button
+      v-if="readingLine"
+      type="button"
+      class="ui-glass__btn ui-glass__btn--icon dock-icon dock-help"
+      :class="{ 'dock-icon--on': legendOpen }"
+      data-e2e="analysis-reading-legend-toggle"
+      :aria-pressed="legendOpen"
+      :aria-label="t('analysisEditor.legend')"
+      :title="t('analysisEditor.legend')"
+      @click="legendOpen = !legendOpen"
+    >
+      <svg v-bind="icon" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M9.6 9.3a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2 1-1.2 1.9" />
+        <path d="M12 17h.01" />
+      </svg>
+    </button>
+    <button
       v-if="view !== 'overview'"
       type="button"
       role="switch"
@@ -124,8 +141,8 @@
 /**
  * The dock of the scene, bottom centre: the three views (a white indicator
  * slides under the active one), the page counter, the zoom (Page only), the
- * reading-line switch and the switch that outlines every block (the Overview
- * always tints them). When the document has a structure to show, a button at
+ * reading-line switch with the button that opens its key, and the switch that
+ * outlines every block (the Overview always tints them). When the document has a structure to show, a button at
  * the left end opens it. Nothing else.
  */
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
@@ -146,6 +163,8 @@ const view = defineModel<SceneView>('view', { required: true })
 const readingLine = defineModel<boolean>('readingLine', { required: true })
 const showBlocks = defineModel<boolean>('showBlocks', { required: true })
 const structureOpen = defineModel<boolean>('structureOpen', { required: true })
+/** The key to the reading line is open above the dock. */
+const legendOpen = defineModel<boolean>('legendOpen', { required: true })
 
 const { t } = useI18n()
 const VIEWS: readonly { id: SceneView; label: string; icon: string }[] = [
@@ -275,6 +294,15 @@ onBeforeUnmount(() => observer?.disconnect())
 }
 .dock-icon--on {
   background: var(--glass-hover);
+}
+.dock-help {
+  width: 28px;
+  margin-left: -4px;
+  color: var(--glass-muted);
+}
+.dock-help:hover,
+.dock-help[aria-pressed='true'] {
+  color: var(--glass-text);
 }
 .dock-value {
   min-width: 44px;

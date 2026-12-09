@@ -46,6 +46,22 @@
     <button
       type="button"
       class="ui-glass__btn ui-glass__btn--icon"
+      :class="{ 'bar-on': panelOpen }"
+      data-e2e="analysis-info-details"
+      :aria-label="t('analysisEditor.details')"
+      :title="t('analysisEditor.details')"
+      :aria-expanded="panelOpen"
+      @click="emit('details')"
+    >
+      <svg v-bind="icon" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5" />
+        <path d="M12 8h.01" />
+      </svg>
+    </button>
+    <button
+      type="button"
+      class="ui-glass__btn ui-glass__btn--icon"
       data-e2e="analysis-info-close"
       :aria-label="t('analysisViewer.close')"
       :title="t('analysisViewer.close')"
@@ -82,9 +98,11 @@ const props = defineProps<{
   canEdit: boolean
   /** The block is a table with content: it can open at full size. */
   canViewTable: boolean
+  /** The block panel is open beside the scene. */
+  panelOpen: boolean
 }>()
 
-const emit = defineEmits<{ edit: []; 'view-table': []; clear: [] }>()
+const emit = defineEmits<{ edit: []; 'view-table': []; details: []; clear: [] }>()
 
 const { t } = useI18n()
 const { typeLabel } = useElementLabels()
@@ -138,6 +156,10 @@ const facts = computed(() =>
   padding: 0 8px;
   font-size: 13px;
   font-weight: 600;
+}
+.bar-on {
+  background: var(--glass-hover);
+  color: var(--glass-text);
 }
 .type-dot {
   width: 8px;

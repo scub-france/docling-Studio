@@ -8,9 +8,10 @@ import { fetchDocumentTree } from '../../document'
 import { useFeatureFlagStore } from '../../feature-flags/store'
 import { runReasoning } from '../../reasoning/api'
 import { useReasoningStore } from '../../reasoning/store'
-import AnalysisViewer from './AnalysisViewer.vue'
+import AnalysisWorkspace from './AnalysisWorkspace.vue'
 
 vi.mock('../../reasoning/api', () => ({ runReasoning: vi.fn() }))
+vi.mock('vue-router', () => ({ onBeforeRouteLeave: vi.fn() }))
 // The PDF is never fetched: the page is drawn from its boxes alone. The
 // outline comes from the mock below.
 vi.mock('../../document', async (importOriginal) => {
@@ -121,9 +122,10 @@ function enableAsk(): void {
   flags.askVisible = true
 }
 
+/** The workspace in read mode, as the analysis page mounts it before Edit. */
 function mountViewer(props: Record<string, unknown> = {}): VueWrapper {
-  return mount(AnalysisViewer, {
-    props: { analysis: ANALYSIS, canEdit: true, ...props },
+  return mount(AnalysisWorkspace, {
+    props: { analysis: ANALYSIS, editing: false, canEdit: true, ...props },
     global: { plugins: [pinia], stubs: { PageRaster: true } },
     attachTo: document.body,
   })
@@ -141,7 +143,7 @@ async function axeViolations(element: Element) {
   return results.violations
 }
 
-describe('AnalysisViewer', () => {
+describe('AnalysisWorkspace, reading', () => {
   const stored = new Map<string, string>()
   beforeEach(() => {
     pinia = createPinia()
@@ -198,11 +200,53 @@ describe('AnalysisViewer', () => {
     await flushPromises()
     await wrapper.get(block('#/texts/2')).trigger('click')
     await wrapper.get(hook('analysis-info-edit')).trigger('click')
-    expect(wrapper.emitted('edit')).toEqual([['#/texts/2']])
+    expect(wrapper.emitted('edit')).toEqual([[]])
 
     await wrapper.setProps({ canEdit: false })
     expect(wrapper.find(hook('analysis-info-bar')).exists()).toBe(true)
     expect(wrapper.find(hook('analysis-info-edit')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('opens the block panel on a block picked in Page view: its text and details, read only', async () => {
+    const wrapper = mountViewer()
+    await flushPromises()
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
+
+    await wrapper.get(block('#/texts/1')).trigger('click')
+    const panel = wrapper.get(hook('analysis-editor-text-panel'))
+    expect(panel.get(hook('analysis-panel-text')).text()).toBe('First paragraph')
+    expect(panel.find(hook('analysis-editor-text')).exists()).toBe(false)
+    const details = panel.get(hook('analysis-editor-details-panel')).text()
+    expect(details).toContain('#/texts/1')
+    expect(details).toContain('p1 · 10, 30, 90, 50')
+    expect(details).toContain('#2')
+    // Nothing is laid over the page: the panel is beside the scene.
+    expect(wrapper.find(`.scene ${hook('analysis-editor-text-panel')}`).exists()).toBe(false)
+
+    // It follows the selection, and offers to edit what the editor can take.
+    await wrapper.get(block('#/tables/0')).trigger('click')
+    expect(panel.get(hook('analysis-panel-text')).text()).toContain('| a | b |')
+    expect(panel.find(hook('analysis-panel-edit')).exists()).toBe(false)
+    await wrapper.get(block('#/texts/1')).trigger('click')
+    await panel.get(hook('analysis-panel-edit')).trigger('click')
+    expect(wrapper.emitted('edit')).toEqual([[]])
+
+    // The info bar's Details closes it, and it then waits to be asked for.
+    await wrapper.get(hook('analysis-info-details')).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
+    await wrapper.get(block('#/texts/0')).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps Ask on the right when a block is picked while it is open', async () => {
+    enableAsk()
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+    await wrapper.get(block('#/texts/1')).trigger('click')
+    expect(wrapper.find(hook('ask-panel')).exists()).toBe(true)
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -260,7 +304,9 @@ describe('AnalysisViewer', () => {
 
   it('says when the structure could not be loaded', async () => {
     vi.mocked(fetchDocumentTree).mockRejectedValue(new Error('500'))
-    const wrapper = mountViewer({ structureOpen: true })
+    // Left open on the last visit: the drawer opens with the page.
+    stored.set('docling-structure-open', 'on')
+    const wrapper = mountViewer()
     await flushPromises()
     expect(wrapper.get(hook('analysis-structure')).text()).toContain(
       'La structure n’a pas pu être chargée.',

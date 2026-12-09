@@ -544,20 +544,24 @@ frontend/src/features/analysis-editor/
 |-- editorView.ts               # zoom, page and box geometry, edit marks
 |-- readElements.ts             # the elements of a finished analysis, for the read view
 |-- scene/                      # the scene both modes share: three views, reading line, dock
-|   |-- AnalysisScene.vue       # the stage, driven by props; the block bar is a slot
+|   |-- AnalysisScene.vue       # the stage, driven by props; the docked bar is a slot
 |   |-- ScenePage.vue           # PDF page with one button per element box
 |   |-- OverviewGrid.vue        # every page small
-|   |-- TwinView.vue            # a page beside its rows
+|   |-- TwinView.vue            # a page beside its rows, each scrolling on its own
 |   `-- ReadingLine.vue, SceneDock.vue, ...
 `-- ui/
-    |-- AnalysisEditor.vue        # the scene wired to the editor store, history drawer
+    |-- AnalysisWorkspace.vue     # the host: one scene for read and edit, and what sits around it
+    |-- sceneFeed.ts              # what a mode hands the scene (pages, elements, selection, ...)
+    |-- readMode.ts               # the read feed: a finished analysis, Ask, deep links
+    |-- editMode.ts               # the edit feed: the draft from the editor store, moves, block panel
     |-- AnalysisEditorToolbar.vue # status, undo/redo, history, save (page header)
-    |-- BlockBar.vue              # actions on the selected block, details popover
+    |-- BlockBar.vue              # actions on the selected block (edit mode)
+    |-- InfoBar.vue               # facts of the selected block, View table, Edit (read mode)
+    |-- BlockDrawer.vue           # the block panel: text and details of the selected element
+    |-- StructureDrawer.vue       # the outline of the document, both modes
     |-- HistoryDrawer.vue         # saved edits with revert and reapply
     |-- EditorBanners.vue         # errors, conflict, recovered draft, stale chunks
-    |-- AnalysisViewer.vue        # the scene wired to a finished analysis (read view)
-    |-- InfoBar.vue               # facts of the selected block, Edit, Close (read view)
-    `-- AskDrawer.vue             # the Ask conversation beside the read view
+    `-- AskDrawer.vue             # the Ask conversation beside the scene (read mode)
 ```
 
 The editor store owns:

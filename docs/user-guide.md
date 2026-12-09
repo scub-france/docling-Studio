@@ -64,15 +64,15 @@ The header shows the state of the analysis, how many blocks and pages it found, 
 
 The dock at the bottom of the page switches between three views:
 
-- **Overview**: every page small, each block tinted by type (headings orange, tables violet, text gray), with the headings of each page under it. Click a block or a heading to open **Page** there.
+- **Overview**: every page small, each block tinted by type (headings orange, tables violet, text gray), with the headings of each page under it. Click a page, a block or a heading to open that page in **Side by side**.
 - **Page** (the default): the pages one under the other. The dock shows the page number, previous and next page, and the zoom.
 - **Side by side**: one page beside what Docling read on it, one row per element in reading order, with the text it extracted. The page and the rows scroll each on their own. A thread joins each block to its row. A table row shows the start of the table; click **View table** to see the whole table. **Blocks / Markdown** at the top of the column shows the whole document as Markdown instead.
 
-The **Reading line** switch in the dock draws the order in which the document is read: a numbered station beside each block, joined by a line. A step back up the page is drawn in red. On a crowded page most stations are dots: point at a block to see its number, the block read before it and the block read after it. The **Blocks** switch outlines every block of the page, tinted by type. The button at the left end of the dock opens the **Structure** of the document: its headings, or every element with **All**; click a row to go to that element. The three are remembered for your next visit.
+The **Reading line** switch in the dock draws the order in which the document is read: a numbered station beside each block, joined by a line. A step back up the page is drawn in red. The **?** button next to the switch explains the marks, among them the red step. On a crowded page most stations are dots: point at a block to see its number, the block read before it and the block read after it. The **Blocks** switch outlines every block of the page, tinted by type. The button at the left end of the dock opens the **Structure** of the document: its headings, or every element with **All**; click a row to go to that element. The three are remembered for your next visit.
 
 ### Select an element
 
-Click a block on the page, a station of the reading line or a row of **Side by side**. A bar on the block says what it is, its number in the reading order, its page and its size in points. On a table, **View table** opens the whole table. On a heading, a paragraph or a list item, **Edit** opens the editor on that block with its text ready to type; tables and pictures cannot be edited yet. Click the cross, or press Escape, to drop the selection.
+Click a block on the page, a station of the reading line or a row of **Side by side**. In **Page**, a panel opens on the right with the text of the block and its details (close it and it waits for **Details** in the bar). A bar at the bottom of the view, just above the dock, says what it is, its number in the reading order, its page and its size in points. On a table, **View table** opens the whole table. On a heading, a paragraph or a list item, **Edit** opens the editor on that block with its text ready to type; tables and pictures cannot be edited yet. Click the cross, or press Escape, to drop the selection.
 
 A link to a precise element (`/analyses/<id>?ref=<element>&page=<n>`, as the MCP tools give) opens the result on that element, selected, in **Page**.
 
@@ -80,7 +80,7 @@ If the analysis is still running, has failed, or has no pages, the page says so 
 
 ## Edit an analysis
 
-On a completed result, click **Edit analysis** to correct extracted text and structure. Click a block on the page and use the bar of actions that appears on it: change its heading level, edit its text in a small panel under it, move it earlier or later in the reading order, or delete it. Shift-click several blocks to merge or delete them together. The dock at the bottom switches between **Overview** (every page small), **Page** and **Side by side** (a page beside what Docling read on it), and shows the **Reading line**, the numbered order in which the document is read. The preview updates as you work; click **Save** to keep the changes or **Discard changes** to abandon the draft. See [Analysis editor](analysis-editor.md#available-actions) for the controls and limits of each action.
+On a completed result, click **Edit analysis** to correct extracted text and structure. Click a block on the page and use the bar of actions that appears on it: change its heading level, edit its text in the panel that opens beside the page, move it earlier or later in the reading order, or delete it. **Edit analysis** and **Inspect analysis** keep you on the same page, in the same view. Shift-click several blocks to merge or delete them together. The dock at the bottom switches between **Overview** (every page small), **Page** and **Side by side** (a page beside what Docling read on it), and shows the **Reading line**, the numbered order in which the document is read. The preview updates as you work; click **Save** to keep the changes or **Discard changes** to abandon the draft. See [Analysis editor](analysis-editor.md#available-actions) for the controls and limits of each action.
 
 The **Reading line** follows unsaved moves, so you can check the new order before saving.
 

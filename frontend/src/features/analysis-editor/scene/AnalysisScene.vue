@@ -43,6 +43,12 @@
     />
     <p v-else-if="!loading" class="scene-empty">{{ t('analysisEditor.noPages') }}</p>
 
+    <ReadingLegend
+      v-if="legendOpen && readingLine"
+      class="scene-legend"
+      :class="{ 'scene-legend--raised': showBar }"
+      @close="legendOpen = false"
+    />
     <Transition name="scene-bar">
       <div v-if="showBar" class="scene-bar">
         <slot name="bar" v-bind="barProps()" />
@@ -54,6 +60,7 @@
       v-model:reading-line="readingLine"
       v-model:show-blocks="showBlocks"
       v-model:structure-open="structureOpen"
+      v-model:legend-open="legendOpen"
       :has-structure="hasStructure"
       :page-index="currentPage"
       :page-count="pages.length"
@@ -77,8 +84,8 @@
  * the user asks for through its events. It owns what is about looking: the
  * page in view, the zoom, the scroll, the reading-line and show-blocks
  * switches and the hovered element. The view is its own too, unless whoever
- * mounts it binds `v-model:view` to carry it from one scene to the next (read
- * view to editor). The structure drawer is not the scene's: it only shows
+ * mounts it binds `v-model:view` to follow it (the workspace does, to know
+ * when Side by side is on). The structure drawer is not the scene's: it only shows
  * the button that opens it (`hasStructure`, `v-model:structure-open`).
  *
  * The bar of the selected block is a slot, filled by whoever mounts the scene
@@ -103,6 +110,7 @@ import {
 } from '../editorView'
 import { useElementLabels } from './elementLabels'
 import OverviewGrid from './OverviewGrid.vue'
+import ReadingLegend from './ReadingLegend.vue'
 import SceneDock from './SceneDock.vue'
 import ScenePage from './ScenePage.vue'
 import TwinView from './TwinView.vue'
@@ -174,6 +182,8 @@ const showMarkdown = ref(false)
 const hoveredId = ref<string | null>(null)
 const readingLine = ref(readSwitch(STORAGE_KEYS.readingLine, true))
 const showBlocks = ref(readSwitch(STORAGE_KEYS.showBlocks, false))
+/** The key to the reading line, opened from the dock. */
+const legendOpen = ref(false)
 /** Bumped to run the glint along the reading line once more. */
 const glintKey = ref(0)
 
@@ -589,6 +599,18 @@ defineExpose({
   flex-direction: column;
   align-items: center;
   padding: 0 24px 180px;
+}
+/* The key to the reading line sits above the dock, and above the bar of the
+ * selection when there is one. */
+.scene-legend {
+  position: absolute;
+  bottom: 78px;
+  left: 50%;
+  z-index: 7;
+  transform: translateX(-50%);
+}
+.scene-legend--raised {
+  bottom: 132px;
 }
 /* The bar of the selection: off the page, just above the dock. It keeps to
  * the width of the stage and scrolls sideways if it must. */
