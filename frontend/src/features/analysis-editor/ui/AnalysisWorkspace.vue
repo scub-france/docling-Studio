@@ -279,6 +279,12 @@ function pick(id: string, additive: boolean): void {
   if (draftReady.value) reasoning.selectStepByCitation(refOf(id) ?? id)
   if (view.value === 'page') panel.followPick()
 }
+// Side by side shows the text in its rows and the Overview has no selection:
+// the panel steps aside there, and comes back to Page with what is selected.
+watch(view, (next) => {
+  if (next !== 'page') panel.hide()
+  else if (active.value.selectedIds.length) panel.followPick()
+})
 function refOf(id: string): string | undefined {
   return active.value.elements.find((element) => element.id === id)?.selfRef
 }

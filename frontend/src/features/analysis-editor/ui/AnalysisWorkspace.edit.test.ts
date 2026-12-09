@@ -318,6 +318,38 @@ describe('AnalysisWorkspace, editing', () => {
     wrapper.unmount()
   })
 
+  it('offers Save and Discard only while there is something to save', async () => {
+    const { wrapper } = await mountEditor()
+    expect(wrapper.find(hook('analysis-editor-save')).exists()).toBe(false)
+    expect(wrapper.find(hook('analysis-editor-discard')).exists()).toBe(false)
+    expect(wrapper.find(hook('analysis-editor-unsaved')).exists()).toBe(false)
+
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    await wrapper.get(hook('analysis-editor-text')).setValue('Edited')
+    expect(wrapper.get(hook('analysis-editor-unsaved')).text()).toBe(
+      '1 modification non enregistrée',
+    )
+    expect(wrapper.get(hook('analysis-editor-save')).classes()).toContain('ui-btn--primary')
+
+    await wrapper.get(hook('analysis-editor-discard')).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-save')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the block panel to Page view: it steps aside in Side by side and comes back', async () => {
+    const { wrapper } = await mountEditor()
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(true)
+
+    // The row shows the text there: the panel would repeat it.
+    await showView(wrapper, 'twin')
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
+
+    await showView(wrapper, 'page')
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('shows one drawer on the right at a time: the block panel or the history', async () => {
     const { wrapper } = await mountEditor()
     await wrapper.get(block(FIRST.selfRef)).trigger('click')
@@ -572,10 +604,11 @@ describe('AnalysisWorkspace, editing', () => {
     expect(earlier().attributes('disabled')).toBeUndefined()
     expect(later().attributes('disabled')).toBeDefined()
 
-    // A heading here does not support moves.
+    // A heading here does not support moves: no arrows, rather than two dead ones.
     await wrapper.get(block(HEADING.selfRef)).trigger('click')
-    expect(earlier().attributes('disabled')).toBeDefined()
-    expect(later().attributes('disabled')).toBeDefined()
+    expect(wrapper.find(hook('analysis-editor-move-earlier')).exists()).toBe(false)
+    expect(wrapper.find(hook('analysis-editor-move-later')).exists()).toBe(false)
+    await wrapper.get(block(SECOND.selfRef)).trigger('click')
 
     // Without the reading line, the bar does not offer to move.
     await wrapper.get(hook('analysis-editor-reading-order-toggle')).trigger('click')

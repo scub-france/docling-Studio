@@ -234,25 +234,50 @@ describe('AnalysisWorkspace, reading', () => {
     wrapper.unmount()
   })
 
-  it('lights the blocks read before and after the one in focus, each with its rank', async () => {
+  it('lights the blocks read before and after the one in focus', async () => {
     const wrapper = mountViewer()
     await flushPromises()
-    expect(wrapper.find('.block-rank').exists()).toBe(false)
 
     // The paragraph is read second: the title before it, the table after it.
     await wrapper.get(block('#/texts/1')).trigger('mouseenter')
     expect(wrapper.get(block('#/texts/0')).classes()).toContain('block--near')
     expect(wrapper.get(block('#/tables/0')).classes()).toContain('block--near')
     expect(wrapper.get(block('#/texts/1')).classes()).not.toContain('block--near')
+    // Their stations carry the numbers: the blocks do not repeat them.
+    expect(wrapper.find('.block-rank').exists()).toBe(false)
+
+    // Without the reading line, blocks say nothing of the order.
+    await wrapper.get(hook('analysis-editor-reading-order-toggle')).trigger('click')
+    expect(wrapper.find('.block--near').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('puts the rank on the blocks where the stations are too crowded to carry it', async () => {
+    // Three one-line blocks a hair apart: their stations shrink to dots.
+    const line = (index: number, top: number) => ({
+      type: 'text',
+      bbox: [10, top, 90, top + 1.2],
+      content: `Line ${index}`,
+      level: 1,
+      self_ref: `#/texts/${index}`,
+    })
+    const pages = [
+      {
+        page_number: 1,
+        width: 100,
+        height: 100,
+        elements: [line(0, 10), line(1, 11.4), line(2, 12.8)],
+      },
+    ]
+    const wrapper = mountViewer({ analysis: { ...ANALYSIS, pagesJson: JSON.stringify(pages) } })
+    await flushPromises()
+    expect(wrapper.find('.block-rank').exists()).toBe(false)
+
+    await wrapper.get(block('#/texts/1')).trigger('mouseenter')
     expect(wrapper.findAll('.block-rank').map((chip) => chip.text())).toEqual(['1', '2', '3'])
     expect(wrapper.get(`${block('#/texts/1')} .block-rank`).classes()).toContain(
       'block-rank--focus',
     )
-
-    // Without the reading line, blocks say nothing of the order.
-    await wrapper.get(hook('analysis-editor-reading-order-toggle')).trigger('click')
-    expect(wrapper.find('.block-rank').exists()).toBe(false)
-    expect(wrapper.find('.block--near').exists()).toBe(false)
     wrapper.unmount()
   })
 

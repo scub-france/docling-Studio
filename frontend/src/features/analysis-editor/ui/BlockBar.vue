@@ -95,7 +95,7 @@
             <span>{{ t('analysisEditor.editText') }}</span>
           </button>
         </template>
-        <template v-if="readingLine">
+        <template v-if="readingLine && canMove">
           <span class="ui-glass__sep" aria-hidden="true" />
           <button
             type="button"
@@ -237,6 +237,8 @@ const canEditText = computed(
   () => Boolean(element.value?.editable) && operations.value.includes('replaceText'),
 )
 const canDelete = computed(() => operations.value.includes('deleteElement'))
+/** An element that cannot move at all gets no arrows; one at an end of the line gets one greyed out. */
+const canMove = computed(() => operations.value.includes('moveElement'))
 const typeColor = computed(() => overviewTint(element.value?.type ?? ''))
 
 const deleteLabel = computed(() => {

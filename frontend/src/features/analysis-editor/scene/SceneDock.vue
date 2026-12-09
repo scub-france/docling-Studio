@@ -3,7 +3,7 @@
     <template v-if="hasStructure">
       <button
         type="button"
-        class="ui-glass__btn ui-glass__btn--icon dock-icon"
+        class="ui-glass__btn dock-structure"
         :class="{ 'dock-icon--on': structureOpen }"
         data-e2e="analysis-structure-toggle"
         :aria-pressed="structureOpen"
@@ -14,6 +14,7 @@
         <svg v-bind="icon" stroke-width="1.8" aria-hidden="true">
           <path d="M4 6h10M8 12h12M8 18h8M4 12h.01M4 18h.01" />
         </svg>
+        <span class="dock-label">{{ t('analysisEditor.structure') }}</span>
       </button>
       <span class="ui-glass__sep" aria-hidden="true" />
     </template>
@@ -295,6 +296,16 @@ onBeforeUnmount(() => observer?.disconnect())
 .dock-icon--on {
   background: var(--glass-hover);
 }
+/* Structure says its name while the stage has room: an icon alone hid it. */
+.dock-structure {
+  height: 34px;
+  gap: 7px;
+  padding: 0 11px;
+  border-radius: 11px;
+  color: var(--glass-text);
+  font-size: 13px;
+  font-weight: 500;
+}
 .dock-help {
   width: 28px;
   margin-left: -4px;
@@ -355,9 +366,13 @@ onBeforeUnmount(() => observer?.disconnect())
   .dock-label {
     display: none;
   }
-  .dock-view {
+  .dock-view,
+  .dock-structure {
     width: 40px;
     padding: 0;
+  }
+  .dock-structure {
+    justify-content: center;
   }
 }
 @container scene (max-width: 720px) {

@@ -68,7 +68,6 @@
       @step="stepPage"
       @zoom="setZoom"
     />
-    <p v-if="footnote" class="scene-foot">{{ footnote }}</p>
     <div v-if="loading" class="scene-loading" role="status">
       {{ t('analysisEditor.loading') }}
     </div>
@@ -353,6 +352,9 @@ function syncViewport(): void {
   }
   if (!el || view.value !== 'page' || !slots.value.length) return
   scrollTop.value = el.scrollTop
+  // A column not laid out yet has no height: where it is scrolled says
+  // nothing of the page in view, which stays the one that was asked for.
+  if (!el.clientHeight) return
   const atEnd = el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1
   currentPage.value = atEnd
     ? slots.value.length - 1
@@ -372,11 +374,14 @@ function scrollColumnTo(top: number, smooth = true): void {
   const el = pageScroller.value
   if (!el) return
   const far = Math.abs(top - el.scrollTop) > 3 * Math.max(el.clientHeight, 1)
+  const glide = smooth && !far && !prefersReducedMotion()
   if (typeof el.scrollTo === 'function') {
-    el.scrollTo({ top, behavior: !smooth || far || prefersReducedMotion() ? 'auto' : 'smooth' })
+    el.scrollTo({ top, behavior: glide ? 'smooth' : 'auto' })
   } else {
     el.scrollTop = top
   }
+  // A jump has landed already: the pages there are drawn now, not at the next frame.
+  if (!glide) syncViewport()
 }
 
 /** Bring the block of an element into the column's view, on whichever page it is. */
@@ -520,21 +525,6 @@ function barProps(): SceneBarProps {
   }
 }
 
-/** Under the stage: where the selected block is, or how many blocks the line counts. */
-const footnote = computed(() => {
-  if (props.loading || !props.pages.length) return ''
-  const box = props.selectedIds.length === 1 ? barAnchor.value?.box : undefined
-  if (!box) return t('analysisEditor.orderCount', { n: ordered.value.length })
-  const [l, top, r, b] = box.bbox.map((value) => Math.round(value))
-  return t('analysisEditor.boxPosition', {
-    page: box.pageNumber,
-    x: l,
-    y: top,
-    w: r - l,
-    h: b - top,
-  })
-})
-
 // ------------------------------------------------------------- lifecycle
 
 let rootObserver: ResizeObserver | null = null
@@ -670,16 +660,6 @@ defineExpose({
   opacity: 0;
   transform: translate(-50%, 8px);
 }
-.scene-foot {
-  position: absolute;
-  bottom: 16px;
-  left: 18px;
-  z-index: 5;
-  margin: 0;
-  color: var(--text-muted);
-  font: 11px var(--font-mono);
-  pointer-events: none;
-}
 .scene-empty {
   margin: 0;
   padding: 48px 24px;
@@ -704,14 +684,6 @@ defineExpose({
   from {
     opacity: 0;
     transform: scale(0.985);
-  }
-}
-/* The note needs room beside the centred dock: below this width it would
- * touch it, then run under it. The stage, not the window: a drawer open
- * beside the scene narrows it just the same. */
-@container scene (max-width: 1280px) {
-  .scene-foot {
-    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

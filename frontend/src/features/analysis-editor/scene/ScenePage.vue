@@ -79,9 +79,9 @@
  * removed blocks and the reading line. `page` mode is full size; `map` mode is
  * an Overview thumbnail: the page fades back and each block is tinted by type.
  * While the reading line shows, the block in focus and the blocks read just
- * before and just after it carry their rank, and the two neighbours light up:
- * the order is read on the blocks themselves, which are easier to see than
- * the stations on a crowded page.
+ * before and just after it light up, and wear their rank where their station
+ * is only a dot: the order is read on the blocks themselves, which are easier
+ * to see than the stations on a crowded page.
  *
  * The frame always keeps the page's size; the raster, the blocks and the line
  * are only there while the page is `live` (in or near the view). Nothing
@@ -185,9 +185,22 @@ function isNear(id: string): boolean {
   const focus = readingFocus.value
   return props.mode === 'page' && Boolean(focus) && (focus?.before === id || focus?.after === id)
 }
-/** The focus and its two neighbours say their rank on their block. */
+/** Blocks whose station carries its number: the block need not repeat it. */
+const numbered = computed(
+  () =>
+    new Set(
+      (thread.value?.stations ?? [])
+        .filter((station) => !station.compact)
+        .map((station) => station.id),
+    ),
+)
+/**
+ * The focus and its two neighbours say their rank on their block, where the
+ * line does not: a station shrunk to a dot, as on a crowded page.
+ */
 function rankShown(id: string): boolean {
-  return props.mode === 'page' && (readingFocus.value?.id === id || isNear(id))
+  if (props.mode !== 'page' || numbered.value.has(id)) return false
+  return readingFocus.value?.id === id || isNear(id)
 }
 
 const veils = computed(() =>

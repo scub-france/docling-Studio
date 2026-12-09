@@ -7,7 +7,7 @@ The analysis editor lets you correct the text and structure that Docling extract
 1. Open **Analyses** and open a completed result. There is no edit mode to enter: the page shows the analysis at once and, a moment later, its saved edits, ready to change. The header then carries the editing actions (status, Undo, Redo, History, Discard changes, Save). An analysis that is still running, failed, or has no Docling document is shown read only, without them.
 2. Click a block on the page, a station of the reading line, or a row in **Side by side**. A bar of actions appears at the bottom of the view, just above the dock; nothing is laid over the page. Its actions depend on what the element supports.
 3. Check the page, the reading line and the Markdown. The editor asks the server to validate the draft as you work, and every view follows the draft. A preview is still a draft.
-4. Click **Save** in the header to make the edits durable, or **Discard changes** to throw away the current draft. The header shows how many edits are pending. **Undo** and **Redo** work on pending edits before you save.
+4. Click **Save** in the header to make the edits durable, or **Discard changes** to throw away the current draft. Both appear, with the number of pending edits, as soon as there is something to save. **Undo** and **Redo** work on pending edits before you save.
 
 ### The editing screen
 
@@ -19,9 +19,9 @@ The dock at the bottom of the screen switches between three views. The selection
 
 The **Reading line** switch in the dock draws the order in which the document is read, in the left margin of the page. Each block has a numbered station: a dark disc for a heading, a rounded square for a table, a ring for the rest. Numbers count across the whole document and only include elements that have a box on a page. A step back up the page is drawn as a red dotted loop with an arrow, and the station it reaches is ringed in red: that is usually a block in the wrong place. Dotted ends show that the line comes from the previous page or goes on to the next. The switch is remembered in this browser.
 
-The **?** button next to the switch opens a key to the line: what the station shapes say, and what a red step means. The line stays off the text. When the margin of the page is too thin to hold the stations, the line runs just outside the page. On a page with many small blocks, most stations shrink to dots and only the headings and the two ends keep their numbers. Point at a block, or select it, to read the order there: the block read before it and the block read after it light up, each with its number, and the two steps between them are drawn solid.
+The **?** button next to the switch opens a key to the line: what the station shapes say, and what a red step means. The line stays off the text. When the margin of the page is too thin to hold the stations, the line runs just outside the page. On a page with many small blocks, most stations shrink to dots and only the headings and the two ends keep their numbers. Point at a block, or select it, to read the order there: the block read before it and the block read after it light up, with their numbers where the line only shows dots, and the two steps between them are drawn solid.
 
-The **Blocks** switch, next to it, outlines every block of the page, tinted by type. The button at the left end of the dock opens the **Structure** of the document in a drawer: its headings, or every element with **All**. Click a row to select that element and bring it into view. Both are remembered in this browser.
+The **Outlines** switch, next to it, outlines every block of the page, tinted by type. The button at the left end of the dock opens the **Structure** of the document in a drawer: its headings, or every element with **All**. Click a row to select that element and bring it into view. Both are remembered in this browser.
 
 - **History**, in the header, opens the saved edits in a drawer on the right.
 - An amber dot marks an element that a pending or saved edit changed. A block that a pending deletion or merge removes stays on the page under a **Deleted** or **Merged** veil until you save.

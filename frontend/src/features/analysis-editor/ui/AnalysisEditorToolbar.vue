@@ -3,6 +3,7 @@
     <output
       class="status-pill"
       :class="{
+        'ui-sr-only': idle,
         'status-pill--pending': store.hasUnsavedChanges && !store.saving,
         'status-pill--saved': justSaved && !store.hasUnsavedChanges && !store.saving,
       }"
@@ -40,10 +41,6 @@
         </svg>
         {{ t('analysisEditor.savedShort') }}
       </span>
-      <template v-else>
-        <span class="status-dot" aria-hidden="true" />
-        {{ t('analysisEditor.noPending') }}
-      </template>
     </output>
     <button
       type="button"
@@ -88,33 +85,36 @@
       <span v-if="store.history.length" class="history-count">{{ store.history.length }}</span>
     </button>
     <slot />
-    <button
-      type="button"
-      class="ui-btn"
-      data-e2e="analysis-editor-discard"
-      :disabled="!store.hasUnsavedChanges"
-      @click="discard"
-    >
-      {{ t('analysisEditor.discard') }}
-    </button>
-    <button
-      type="button"
-      class="ui-btn ui-btn--primary"
-      data-e2e="analysis-editor-save"
-      :disabled="!store.hasUnsavedChanges || store.saving"
-      @click="save"
-    >
-      {{ store.saving ? t('analysisEditor.saving') : t('analysisEditor.save') }}
-    </button>
+    <template v-if="store.hasUnsavedChanges || store.saving">
+      <button
+        type="button"
+        class="ui-btn"
+        data-e2e="analysis-editor-discard"
+        :disabled="store.saving"
+        @click="discard"
+      >
+        {{ t('analysisEditor.discard') }}
+      </button>
+      <button
+        type="button"
+        class="ui-btn ui-btn--primary"
+        data-e2e="analysis-editor-save"
+        :disabled="store.saving"
+        @click="save"
+      >
+        {{ store.saving ? t('analysisEditor.saving') : t('analysisEditor.save') }}
+      </button>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
 /**
- * The editor's actions in the analysis header: the status pill, undo and
- * redo, history, then discard and save, the one orange button. The default
- * slot holds the page's own view actions (download, view analysis), between
- * history and discard.
+ * The editing actions in the analysis header: undo and redo, history, and,
+ * only while there is something to save, the status pill, Discard and Save,
+ * the one orange button. With nothing pending the header reads as that of a
+ * viewer: no "nothing to save" pill, no greyed-out Save. The default slot
+ * holds the page's own action (download), after history.
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from '../../../shared/i18n'
@@ -128,6 +128,8 @@ const { t } = useI18n()
 const justSaved = ref(false)
 let savedTimer: ReturnType<typeof setTimeout> | null = null
 const pendingCount = computed(() => store.pendingCommands.length)
+/** Nothing pending, nothing being saved, nothing just saved: the pill has nothing to say. */
+const idle = computed(() => !store.saving && !store.hasUnsavedChanges && !justSaved.value)
 const icon = {
   width: 16,
   height: 16,
