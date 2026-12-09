@@ -14,6 +14,7 @@ import {
   saveAnalysisEdits,
   setAnalysisEditActive,
 } from '../api'
+import { fetchDocumentTree } from '../../document'
 import { useAnalysisEditorStore } from '../store'
 
 vi.mock('../api', () => ({
@@ -24,12 +25,14 @@ vi.mock('../api', () => ({
   setAnalysisEditActive: vi.fn(),
 }))
 vi.mock('vue-router', () => ({ onBeforeRouteLeave: vi.fn() }))
-// The PDF is never fetched: the page is drawn from its boxes alone.
+// The PDF is never fetched: the page is drawn from its boxes alone. The
+// outline as parsed comes from the mock below.
 vi.mock('../../document', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../document')>()
   const vue = await import('vue')
   return {
     ...actual,
+    fetchDocumentTree: vi.fn().mockResolvedValue([]),
     usePdfDocument: () => ({ document: vue.shallowRef(null), failed: vue.ref(false) }),
   }
 })
@@ -472,6 +475,43 @@ describe('AnalysisWorkspace, editing', () => {
 
     await wrapper.get(hook('analysis-show-blocks-toggle')).trigger('click')
     expect(wrapper.findAll('.block--shown')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('shows the outline as parsed until the draft brings its own', async () => {
+    vi.mocked(fetchDocumentTree).mockResolvedValue([
+      { ref: HEADING.selfRef, type: 'section_header', label: 'As parsed', children: [] },
+    ])
+    let resolve: (value: unknown) => void = () => {}
+    vi.mocked(fetchAnalysisEditor).mockReturnValue(new Promise((done) => (resolve = done)) as never)
+    const { wrapper } = await mountWorkspace({ editing: true })
+    await wrapper.get(hook('analysis-structure-toggle')).trigger('click')
+    await flushPromises()
+
+    // The draft is still on its way: the drawer is not empty meanwhile.
+    const rows = () => wrapper.findAll(hook('analysis-structure-row')).map((row) => row.text())
+    expect(rows()).toEqual(['HAs parsed'])
+
+    resolve({
+      ...editorResponse,
+      tree: [{ elementId: HEADING.id, type: 'section_header', label: 'Edited', children: [] }],
+    })
+    await flushPromises()
+    expect(rows()).toEqual(['HEdited'])
+    wrapper.unmount()
+  })
+
+  it('keeps the outline as parsed when the draft cannot be loaded', async () => {
+    vi.mocked(fetchDocumentTree).mockResolvedValue([
+      { ref: HEADING.selfRef, type: 'section_header', label: 'As parsed', children: [] },
+    ])
+    vi.mocked(fetchAnalysisEditor).mockRejectedValue(new Error('500: editor unavailable'))
+    const { wrapper } = await mountWorkspace({ editing: true })
+    await wrapper.get(hook('analysis-structure-toggle')).trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll(hook('analysis-structure-row')).map((row) => row.text())).toEqual([
+      'HAs parsed',
+    ])
     wrapper.unmount()
   })
 

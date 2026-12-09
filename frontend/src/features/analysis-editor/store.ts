@@ -1,5 +1,5 @@
 import { computed, ref, type Ref } from 'vue'
-import { defineStore } from 'pinia'
+import { acceptHMRUpdate, defineStore } from 'pinia'
 import * as api from './api'
 import {
   findSavedRedoTarget,
@@ -429,3 +429,10 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     discardConflict,
   }
 })
+
+// In development, a change to this file replaces the store in place. Without
+// it a tab left open keeps the old store, which lacks whatever the new code
+// reads from it, and the editor breaks there until the page is reloaded.
+if (import.meta.hot) {
+  import.meta.hot.accept(acceptHMRUpdate(useAnalysisEditorStore, import.meta.hot))
+}

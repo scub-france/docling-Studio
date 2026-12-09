@@ -228,11 +228,13 @@ function useReadStructure(props: ReadProps, state: Ref<ViewState>, open: Ref<boo
       structure.loading = false
     }
   }
-  // The editor brings its own outline: the read one is only fetched to be read.
+  // Fetched whether or not the analysis can be edited: the draft brings its
+  // own outline, but only once it has loaded, and the drawer must not stay
+  // empty until then (or for good, if the draft cannot be loaded).
   watch(
-    () => [open.value, props.analysis.id, props.loading, props.editing, Boolean(state.value)],
-    ([isOpen, , loading, editing, blocked]) => {
-      if (isOpen && !loading && !editing && !blocked) void load()
+    () => [open.value, props.analysis.id, props.loading, Boolean(state.value)],
+    ([isOpen, , loading, blocked]) => {
+      if (isOpen && !loading && !blocked) void load()
     },
     { immediate: true },
   )
