@@ -91,3 +91,57 @@ class TestRateLimiterMiddleware:
         with patch("time.monotonic", return_value=1e12):
             resp = client.get("/test")
             assert resp.status_code == 200
+
+
+def _limiter(app: FastAPI) -> RateLimiterMiddleware:
+    """Return the middleware instance the app built on its first request."""
+    layer = app.middleware_stack
+    while not isinstance(layer, RateLimiterMiddleware):
+        layer = layer.app
+    return layer
+
+
+def _get_from(app: FastAPI, ip: str, *, at: float) -> int:
+    """Send GET /test from client ``ip`` with the clock set to ``at``."""
+    with patch("time.monotonic", return_value=at):
+        return TestClient(app, client=(ip, 50000)).get("/test").status_code
+
+
+class TestIdleBucketEviction:
+    def test_one_off_clients_are_dropped_once_the_window_has_passed(self, limited_app):
+        for i in range(50):
+            _get_from(limited_app, f"10.0.0.{i}", at=1000.0)
+        assert len(_limiter(limited_app)._buckets) == 50
+
+        _get_from(limited_app, "10.0.1.1", at=1061.0)
+
+        assert set(_limiter(limited_app)._buckets) == {"10.0.1.1"}
+
+    def test_memory_stays_bounded_with_ever_new_clients(self, limited_app):
+        # One request from a new IP every 5 s for an hour: 720 clients.
+        held = []
+        for i in range(720):
+            _get_from(limited_app, f"10.0.{i // 256}.{i % 256}", at=1000.0 + 5 * i)
+            held.append(len(_limiter(limited_app)._buckets))
+
+        # Only the clients seen in the last two windows (2 x 60 s / 5 s) can be held.
+        assert max(held) <= 24
+
+    def test_client_active_in_the_window_is_kept(self, limited_app):
+        _get_from(limited_app, "10.0.0.1", at=1000.0)
+        _get_from(limited_app, "10.0.0.2", at=1000.0)
+        _get_from(limited_app, "10.0.0.2", at=1030.0)
+
+        _get_from(limited_app, "10.0.0.3", at=1061.0)
+
+        assert set(_limiter(limited_app)._buckets) == {"10.0.0.2", "10.0.0.3"}
+
+    def test_eviction_does_not_reset_a_limited_client(self, limited_app):
+        for t in (1000.0, 1030.0, 1050.0):
+            assert _get_from(limited_app, "10.0.0.9", at=t) == 200
+        assert _get_from(limited_app, "10.0.0.9", at=1055.0) == 429
+
+        # A sweep runs here; 10.0.0.9 still has two requests in the window.
+        assert _get_from(limited_app, "10.0.0.1", at=1061.0) == 200
+        assert _get_from(limited_app, "10.0.0.9", at=1062.0) == 200
+        assert _get_from(limited_app, "10.0.0.9", at=1063.0) == 429

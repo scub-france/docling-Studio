@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Fixed
+
+- **Rate limiter memory** (#172): the backend's per-IP rate limiter now forgets the clients that sent no request in the last window. It used to keep an entry for every IP it had ever seen, so a long-running server behind changing addresses (proxies, corporate NAT) grew without bound. Limits are unchanged.
+
 ## [0.7.4] - 2026-12-06
 
 ### Added

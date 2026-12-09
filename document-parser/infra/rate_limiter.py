@@ -63,6 +63,26 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
         self._window = window_seconds
         self._exclude = exclude_paths
         self._buckets: dict[str, _ClientBucket] = defaultdict(_ClientBucket)
+        self._next_sweep = 0.0
+
+    def _evict_idle_buckets(self, now: float) -> None:
+        """Drop the buckets of clients with no request left in the window.
+
+        Runs at most once per window. An empty bucket counts the same as a
+        missing one, so no limit changes; the dict holds only the clients
+        seen in the last two windows instead of every IP ever seen.
+        """
+        if now < self._next_sweep:
+            return
+        self._next_sweep = now + self._window
+        cutoff = now - self._window
+        idle = [
+            ip
+            for ip, bucket in self._buckets.items()
+            if not bucket.timestamps or bucket.timestamps[-1] <= cutoff
+        ]
+        for ip in idle:
+            del self._buckets[ip]
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         if request.url.path in self._exclude:
@@ -70,6 +90,7 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
 
         client_ip = request.client.host if request.client else "unknown"
         now = time.monotonic()
+        self._evict_idle_buckets(now)
 
         bucket = self._buckets[client_ip]
         recent = bucket.count_recent(self._window, now)
