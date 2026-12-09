@@ -1,5 +1,5 @@
 <template>
-  <div class="block-bar-layer" @keydown.esc="onEscape">
+  <div class="block-bar-layer">
     <div
       class="block-bar ui-glass"
       role="toolbar"
@@ -73,10 +73,9 @@
           <button
             type="button"
             class="ui-glass__btn"
-            :class="{ 'bar-on': panel === 'text' }"
             data-e2e="analysis-editor-edit-text"
-            :aria-expanded="panel === 'text'"
-            @click="toggle('text')"
+            :aria-expanded="panelOpen"
+            @click="emit('edit-text')"
           >
             <svg v-bind="icon" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" /></svg>
             <span>{{ t('analysisEditor.editText') }}</span>
@@ -128,12 +127,12 @@
         <button
           type="button"
           class="ui-glass__btn ui-glass__btn--icon"
-          :class="{ 'bar-on': panel === 'details' }"
+          :class="{ 'bar-on': panelOpen }"
           data-e2e="analysis-editor-details"
           :aria-label="t('analysisEditor.details')"
           :title="t('analysisEditor.details')"
-          :aria-expanded="panel === 'details'"
-          @click="toggle('details')"
+          :aria-expanded="panelOpen"
+          @click="emit('details')"
         >
           <svg v-bind="icon" aria-hidden="true">
             <circle cx="12" cy="12" r="9" />
@@ -156,72 +155,6 @@
         </svg>
       </button>
     </div>
-
-    <div
-      v-if="panel === 'text' && element && canEditText && view !== 'twin'"
-      class="text-panel ui-pop"
-      :class="`details--${popover.align}`"
-      role="group"
-      :aria-label="t('analysisEditor.textPanel')"
-      :style="{ top: `${popover.offset}px` }"
-      data-e2e="analysis-editor-text-panel"
-    >
-      <span class="text-panel-label">{{ t('analysisEditor.textPanel') }}</span>
-      <div class="text-panel-field">
-        <TwinField
-          ref="field"
-          :key="element.id"
-          :text="element.text"
-          :heading="false"
-          @edit="(text) => emit('replace-text', text)"
-        />
-      </div>
-      <div class="text-panel-foot">
-        <button
-          type="button"
-          class="ui-btn ui-btn--sm"
-          data-e2e="analysis-editor-text-done"
-          @click="panel = null"
-        >
-          {{ t('analysisEditor.textDone') }}
-        </button>
-      </div>
-    </div>
-
-    <div
-      v-if="panel === 'details' && element"
-      class="details ui-pop"
-      :class="`details--${popover.align}`"
-      role="group"
-      :aria-label="t('analysisEditor.details')"
-      :style="{ top: `${popover.offset}px` }"
-      data-e2e="analysis-editor-details-panel"
-    >
-      <dl>
-        <dt>{{ t('analysisEditor.detailsRef') }}</dt>
-        <dd>{{ element.selfRef }}</dd>
-        <dt>{{ t('analysisEditor.detailsType') }}</dt>
-        <dd>{{ element.type }}</dd>
-        <dt>{{ t('analysisEditor.detailsPage') }}</dt>
-        <dd>
-          <span v-if="!element.provenance.length">{{ t('analysisEditor.noPageBox') }}</span>
-          <span
-            v-for="source in element.provenance"
-            :key="`${source.page}-${source.bbox.join(',')}`"
-            class="details-line"
-            >p{{ source.page }} ·
-            {{ source.bbox.map((value) => Math.round(value)).join(', ') }}</span
-          >
-        </dd>
-        <template v-if="rank !== undefined">
-          <dt>{{ t('analysisEditor.detailsOrder') }}</dt>
-          <dd>#{{ rank }}</dd>
-        </template>
-      </dl>
-      <p v-if="!element.editable" class="details-note">
-        {{ t('analysisEditor.notEditableHint') }}
-      </p>
-    </div>
   </div>
 </template>
 
@@ -230,47 +163,42 @@
  * The edit bar of the selected block, dark glass over the page. One element:
  * its type or heading level, Edit text, Read earlier and Read later while the
  * reading line shows, Delete, Details. Several: their count, Merge (or why
- * not), Delete. The scene places the bar; one panel at a time opens under the
- * block, at `popover`: the text of the block, typed in place and applied as
- * it is typed (Side by side has the row itself for that), or its details.
- * An element the editor cannot change says so instead of offering nothing.
+ * not), Delete. The scene docks the bar off the page. Edit text and Details
+ * open nothing here: they ask for the block panel, a drawer beside the scene
+ * (Side by side has the row itself for the text). An element the editor
+ * cannot change says so instead of offering nothing.
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from '../../../shared/i18n'
 import type { MoveTarget } from '../readingMoves'
 import { collectDescendants } from '../readingMoves'
 import { useElementLabels } from '../scene/elementLabels'
-import TwinField from '../scene/TwinField.vue'
 import { overviewTint } from '../scene/sceneModel'
 import type { SceneBarProps } from '../scene/types'
 import { useAnalysisEditorStore } from '../store'
 
-const props = defineProps<{
+defineProps<{
   view: SceneBarProps['view']
   readingLine: boolean
-  popover: SceneBarProps['popover']
   /** Reading-order rank of the selected element, when it has a box. */
   rank: number | undefined
   /** Where Read earlier and Read later put the element; null where it cannot go. */
   moves: { earlier: MoveTarget | null; later: MoveTarget | null }
-  /** The element whose text panel opens at once (Edit asked from the read view). */
-  autoTextId?: string | null
+  /** The block panel is open beside the scene. */
+  panelOpen: boolean
 }>()
 
 const emit = defineEmits<{
-  /** New text typed for the selected element. */
-  'replace-text': [text: string]
-  /** The panel asked by `autoTextId` is open: the request is spent. */
-  'text-opened': []
+  /** Open the block panel, the cursor in the text. */
+  'edit-text': []
+  /** Open or close the block panel. */
+  details: []
   clear: []
 }>()
 
 const store = useAnalysisEditorStore()
 const { t } = useI18n()
 const { typeLabel } = useElementLabels()
-/** The panel open under the block, if any. */
-const panel = ref<'text' | 'details' | null>(null)
-const field = ref<InstanceType<typeof TwinField> | null>(null)
 
 const icon = {
   width: 15,
@@ -299,37 +227,6 @@ const deleteLabel = computed(() => {
   const count = element.value ? collectDescendants(byId, element.value.id).size : 0
   return count ? t('analysisEditor.deleteSection', { n: count }) : t('analysisEditor.deleteElement')
 })
-
-watch(
-  () => (multiIds.value.length ? multiIds.value.join('|') : (element.value?.id ?? '')),
-  () => {
-    panel.value = null
-  },
-)
-
-async function toggle(next: 'text' | 'details'): Promise<void> {
-  panel.value = panel.value === next ? null : next
-  if (panel.value !== 'text') return
-  await nextTick()
-  field.value?.focus()
-}
-
-// Edit asked from the read view: the text panel opens on that element, once.
-watch(
-  () => [props.autoTextId, element.value?.id, canEditText.value, props.view] as const,
-  ([wanted, id, editable, view]) => {
-    if (!wanted || wanted !== id) return
-    emit('text-opened')
-    if (editable && view !== 'twin' && panel.value !== 'text') void toggle('text')
-  },
-  { immediate: true },
-)
-
-function onEscape(event: KeyboardEvent): void {
-  if (!panel.value) return
-  event.stopPropagation()
-  panel.value = null
-}
 
 function changeLevel(event: Event): void {
   const current = element.value
@@ -425,99 +322,6 @@ function deleteElement(): void {
 .bar-on {
   background: var(--glass-hover);
   color: var(--glass-text);
-}
-.details {
-  position: absolute;
-  z-index: 6;
-  width: 300px;
-  box-sizing: border-box;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-lg);
-  color: var(--text);
-}
-.details--left {
-  left: 0;
-}
-.details--right {
-  right: 0;
-}
-.details dl {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  gap: 6px 8px;
-  align-items: baseline;
-  margin: 0;
-}
-.details dt {
-  color: var(--text-muted);
-  font:
-    500 10px var(--font-mono),
-    monospace;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.details dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-  font:
-    12px var(--font-mono),
-    monospace;
-}
-.details-line {
-  display: block;
-}
-.details-note {
-  margin: 10px 0 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-/* The text of the block, typed under it: the page stays in sight. */
-.text-panel {
-  position: absolute;
-  z-index: 6;
-  display: flex;
-  width: min(460px, 84vw);
-  box-sizing: border-box;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-lg);
-  color: var(--text);
-  white-space: normal;
-}
-.text-panel-label {
-  color: var(--text-muted);
-  font:
-    500 10px var(--font-mono),
-    monospace;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.text-panel-field {
-  display: flex;
-  max-height: 260px;
-  overflow: auto;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-elevated);
-  transition:
-    border-color 120ms ease,
-    box-shadow 120ms ease;
-}
-.text-panel-field:focus-within {
-  border-color: var(--accent);
-  box-shadow: var(--focus-ring);
-}
-.text-panel-foot {
-  display: flex;
-  justify-content: flex-end;
 }
 @media (prefers-reduced-motion: reduce) {
   .block-bar {

@@ -87,15 +87,15 @@ export function findPagesBetween(
 /**
  * Scroll offset that brings `[top, bottom]` into a view of `viewHeight` at
  * `scrollTop`, or null when it already shows. `clearTop` and `clearBottom`
- * are the strips the block bar and the dock cover. A block is centred; one
+ * keep it off the top edge and clear of the dock and the bar above it. A block is centred; one
  * taller than the view is aligned on its top.
  */
 export function computeRevealScroll(
   span: { top: number; bottom: number },
   scrollTop: number,
   viewHeight: number,
-  clearTop = 64,
-  clearBottom = 96,
+  clearTop = 24,
+  clearBottom = 150,
 ): number | null {
   const visible =
     span.top >= scrollTop + clearTop && span.bottom <= scrollTop + viewHeight - clearBottom
@@ -126,36 +126,6 @@ export const BLOCK_PAD = 3
 /** The rect grown by `pad` on every side. */
 export function inflateRect(rect: Rect, pad: number): Rect {
   return { x: rect.x - pad, y: rect.y - pad, w: rect.w + pad * 2, h: rect.h + pad * 2 }
-}
-
-/** Height of the block bar, and the gap kept between it, its block and its popover. */
-export const BAR_HEIGHT = 42
-const GAP = 6
-
-/** Position of the block bar and of its popover, relative to the page frame. */
-export interface BarPlacement {
-  top: number
-  /** Set when the bar starts at the block's left edge. */
-  left?: number
-  /** Set when the bar ends at the block's right edge (block on the right side). */
-  right?: number
-  /** Top of the popover (text editor, details): under the block, never over it. */
-  popoverTop: number
-}
-
-/**
- * The bar goes just above the block, or just under it when the block touches
- * the top of the page. Its popover opens under the block, so the block stays
- * visible while its text is edited.
- */
-export function placeBlockBar(block: Rect, frameWidth: number): BarPlacement {
-  const above = block.y - BAR_HEIGHT - GAP >= 0
-  const top = above ? block.y - BAR_HEIGHT - GAP : block.y + block.h + GAP
-  const popoverTop = above ? block.y + block.h + GAP : top + BAR_HEIGHT + GAP
-  if (block.x + block.w / 2 > frameWidth * 0.6) {
-    return { top, right: Math.max(0, frameWidth - block.x - block.w), popoverTop }
-  }
-  return { top, left: Math.max(0, block.x), popoverTop }
 }
 
 /** Element ids a command changes in place: the element left with the new text, level or position. */

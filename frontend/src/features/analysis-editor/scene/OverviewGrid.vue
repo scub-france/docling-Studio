@@ -26,6 +26,7 @@
           :box="thumbBox(page)"
           :live="isLive(page.page_number)"
           mode="map"
+          @click="(event: MouseEvent) => openFromThumb(event, index)"
         />
         <ul v-if="headings.get(page.page_number)?.length" class="thumb-heads">
           <li v-for="heading in headings.get(page.page_number)" :key="heading.id">
@@ -65,6 +66,12 @@ const props = defineProps<{
   currentPage: number
 }>()
 const emit = defineEmits<{ 'open-page': [index: number]; 'open-element': [id: string] }>()
+
+/** A click on the thumbnail, outside its blocks (they open their own element): its page. */
+function openFromThumb(event: MouseEvent, index: number): void {
+  if (event.target instanceof Element && event.target.closest('button')) return
+  emit('open-page', index)
+}
 
 const THUMB_WIDTH = 300
 /** Thumbnails this far outside the view already draw, so a scroll finds them ready. */
@@ -198,6 +205,7 @@ defineExpose({
 }
 /* A thumbnail lifts under the pointer. */
 .thumb-page {
+  cursor: pointer;
   transition: transform 220ms var(--ease-out);
 }
 .thumb-page:hover {

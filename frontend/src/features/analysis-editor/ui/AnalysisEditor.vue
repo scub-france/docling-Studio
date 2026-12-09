@@ -50,16 +50,26 @@
             <BlockBar
               :view="bar.view"
               :reading-line="bar.readingLine"
-              :popover="bar.popover"
               :rank="bar.rank"
               :moves="moves"
-              :auto-text-id="autoTextId"
-              @replace-text="replaceSelectedText"
-              @text-opened="autoTextId = null"
+              :panel-open="blockOpen"
+              @edit-text="openBlockText"
+              @details="toggleBlockPanel"
               @clear="clearSelection"
             />
           </template>
         </AnalysisScene>
+        <Transition name="drawer">
+          <BlockDrawer
+            v-if="blockOpen"
+            ref="blockDrawer"
+            :element="multiIds.length ? null : store.selectedElement"
+            :selected-count="selectedIds.length"
+            :rank="selectedRank"
+            @replace-text="replaceSelectedText"
+            @close="blockOpen = false"
+          />
+        </Transition>
         <Transition name="drawer">
           <HistoryDrawer
             v-if="historyOpen"
@@ -79,8 +89,10 @@
 /**
  * The analysis editor: the analysis scene wired to the editor store. The
  * scene shows the draft (its pages, its elements in reading order, the edit
- * marks); the edit bar rides on the selected block; the structure of the
- * draft opens as a drawer on the left, the history as one on the right. The header actions (status, undo, save) live in
+ * marks); the edit bar of the selection docks above the dock; the structure
+ * of the draft opens as a drawer on the left; on the right, one drawer at a
+ * time: the block panel (the text and the details of the selected element)
+ * or the history. Nothing opens over the page. The header actions (status, undo, save) live in
  * `AnalysisEditorToolbar`.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -96,6 +108,7 @@ import { indexBoxes, orderWithBoxes } from '../scene/sceneModel'
 import type { SceneElement, SceneVeil, SceneView } from '../scene/types'
 import { useAnalysisEditorStore } from '../store'
 import BlockBar from './BlockBar.vue'
+import BlockDrawer from './BlockDrawer.vue'
 import EditorBanners from './EditorBanners.vue'
 import HistoryDrawer from './HistoryDrawer.vue'
 import StructureDrawer, { type StructureNode } from './StructureDrawer.vue'
@@ -117,8 +130,9 @@ const structureOpen = defineModel<boolean>('structureOpen', { default: false })
 const store = useAnalysisEditorStore()
 const { t } = useI18n()
 const scene = ref<InstanceType<typeof AnalysisScene> | null>(null)
-/** The element whose text panel opens once it is selected: Edit asked from the read view. */
-const autoTextId = ref<string | null>(null)
+/** The block panel, on the right; the history takes its place when it opens, and the reverse. */
+const blockOpen = ref(false)
+const blockDrawer = ref<InstanceType<typeof BlockDrawer> | null>(null)
 
 const elementsById = computed(() => new Map(store.elements.map((element) => [element.id, element])))
 
@@ -164,16 +178,25 @@ const selectedIds = computed<string[]>(() =>
   multiIds.value.length ? multiIds.value : store.selectedElementId ? [store.selectedElementId] : [],
 )
 
+/** The elements on the reading line (those with a box), in reading order. */
+const readingLineIds = computed(() => orderWithBoxes(sceneElements.value, indexBoxes(store.pages)))
+
 /** Where Read earlier and Read later put the selected element, on the reading line. */
 const moves = computed(() => {
   const element = multiIds.value.length ? null : store.selectedElement
   if (!element?.supportedOperations.includes('moveElement')) return { earlier: null, later: null }
-  const ordered = orderWithBoxes(sceneElements.value, indexBoxes(store.pages))
+  const ordered = readingLineIds.value
   const descendants = collectDescendants(elementsById.value, element.id)
   return {
     earlier: findMoveTarget(ordered, element.id, 'earlier', descendants),
     later: findMoveTarget(ordered, element.id, 'later', descendants),
   }
+})
+/** Rank of the single selected element on the reading line, from 1; undefined off the line. */
+const selectedRank = computed(() => {
+  const id = multiIds.value.length ? null : store.selectedElementId
+  const index = id ? readingLineIds.value.indexOf(id) : -1
+  return index >= 0 ? index + 1 : undefined
 })
 
 // Edit marks: a dot on changed elements, a veil over the boxes the draft removes.
@@ -251,7 +274,23 @@ function editText(id: string, text: string): void {
   const element = elementsById.value.get(id)
   if (element?.editable && text !== (element.text ?? '')) store.queueReplaceText(id, text)
 }
-/** Text typed in the bar's text panel, for the one selected element. */
+/** Open the block panel with the cursor in the text of the selected element. */
+async function openBlockText(): Promise<void> {
+  historyOpen.value = false
+  blockOpen.value = true
+  await nextTick()
+  await blockDrawer.value?.focusText()
+}
+function toggleBlockPanel(): void {
+  blockOpen.value = !blockOpen.value
+  if (blockOpen.value) historyOpen.value = false
+}
+// One drawer on the right at a time.
+watch(historyOpen, (open) => {
+  if (open) blockOpen.value = false
+})
+
+/** Text typed in the block panel, for the one selected element. */
 function replaceSelectedText(text: string): void {
   if (store.selectedElementId && !multiIds.value.length) editText(store.selectedElementId, text)
 }
@@ -265,7 +304,8 @@ async function copyConflictDetails(): Promise<void> {
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
-    if (selectedIds.value.length) clearSelection()
+    if (blockOpen.value) blockOpen.value = false
+    else if (selectedIds.value.length) clearSelection()
     else if (historyOpen.value) historyOpen.value = false
     else if (structureOpen.value) structureOpen.value = false
     else return
@@ -317,9 +357,11 @@ watch(
       : undefined
     if (!id) return
     store.selectedElementId = id
-    autoTextId.value = id
     await nextTick()
     await scene.value?.reveal(id)
+    // Edit asked on a block of the read view: its text is ready to type. In
+    // Side by side the row itself is the field.
+    if (view.value !== 'twin' && store.selectedElement?.editable) await openBlockText()
   },
 )
 watch(

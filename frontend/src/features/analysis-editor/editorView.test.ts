@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  BAR_HEIGHT,
   DEFAULT_ZOOM,
   collectChangedIds,
   collectPendingRemovals,
@@ -9,7 +8,6 @@ import {
   findPageIndexAt,
   findPagesBetween,
   layoutPages,
-  placeBlockBar,
   stepZoom,
   inflateRect,
   toPixelRect,
@@ -70,25 +68,6 @@ describe('zoom', () => {
     expect(toPixelRect([10, 20, 30, 50], 2)).toEqual({ x: 20, y: 40, w: 40, h: 60 })
     expect(toPixelRect([10, 20, 10, 50], 2)).toBeNull()
     expect(inflateRect({ x: 20, y: 40, w: 40, h: 60 }, 3)).toEqual({ x: 17, y: 37, w: 46, h: 66 })
-  })
-})
-
-describe('placeBlockBar', () => {
-  it('puts the bar above the block and the popover under it', () => {
-    const placement = placeBlockBar({ x: 70, y: 200, w: 400, h: 50 }, 715)
-    expect(placement).toEqual({ top: 200 - BAR_HEIGHT - 6, left: 70, popoverTop: 256 })
-  })
-
-  it('puts the bar under a block that touches the top of the page', () => {
-    const placement = placeBlockBar({ x: 70, y: 10, w: 400, h: 30 }, 715)
-    expect(placement.top).toBe(46)
-    expect(placement.popoverTop).toBe(46 + BAR_HEIGHT + 6)
-  })
-
-  it('aligns the bar on the right edge of a block on the right side', () => {
-    const placement = placeBlockBar({ x: 500, y: 300, w: 150, h: 40 }, 715)
-    expect(placement.right).toBe(65)
-    expect(placement.left).toBeUndefined()
   })
 })
 
@@ -182,6 +161,6 @@ describe('reveal scroll', () => {
   })
 
   it('aligns a block taller than the view on its top', () => {
-    expect(computeRevealScroll({ top: 1000, bottom: 2000 }, 0, 600)).toBe(936)
+    expect(computeRevealScroll({ top: 1000, bottom: 2000 }, 0, 600)).toBe(976)
   })
 })

@@ -61,7 +61,6 @@
         <span v-if="block.first && changed.has(block.id)" class="edit-dot" aria-hidden="true" />
       </button>
       <ReadingLine v-if="thread" :thread="thread" :map="mode === 'map'" />
-      <slot :anchor="anchorRect" :width="box.width" />
     </template>
   </div>
 </template>
@@ -73,9 +72,8 @@
  * an Overview thumbnail: the page fades back and each block is tinted by type.
  *
  * The frame always keeps the page's size; the raster, the blocks and the line
- * are only there while the page is `live` (in or near the view). The default
- * slot is laid over the page and receives the rectangle of the block the bar
- * attaches to (`anchorRef`), for the block bar.
+ * are only there while the page is `live` (in or near the view). Nothing
+ * else is laid over the page: the bar of the selection lives off it.
  */
 import { computed, ref, watch } from 'vue'
 import type { Page, Rect } from '../../../shared/types'
@@ -92,8 +90,6 @@ const props = defineProps<{
   box: { width: number; height: number; scale: number }
   live: boolean
   mode: 'page' | 'map'
-  /** The block the bar attaches to, when it is on this page. */
-  anchorRef?: string | null
 }>()
 
 const {
@@ -177,11 +173,6 @@ const veils = computed(() =>
     return rect ? [{ rect: inflateRect(rect, pad.value), label: veil.label }] : []
   }),
 )
-
-const anchorRect = computed<Rect | null>(() => {
-  if (!props.anchorRef) return null
-  return blocks.value.find((block) => block.ref === props.anchorRef)?.rect ?? null
-})
 
 function rectStyle(rect: Rect): Record<string, string> {
   return {

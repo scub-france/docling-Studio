@@ -7,7 +7,7 @@
       :elements="elements"
       :current-page="currentPage"
       @open-page="openPage"
-      @open-element="openElement"
+      @open-element="pickFromOverview"
     />
 
     <div
@@ -24,19 +24,7 @@
           :box="slots[index]"
           :live="isLive(index)"
           mode="page"
-          :anchor-ref="barAnchor && barAnchor.pageIndex === index ? barAnchor.ref : null"
-        >
-          <template #default="{ anchor, width }">
-            <div
-              v-if="showBar && anchor"
-              :key="barKey"
-              class="scene-bar"
-              :style="barStyle(placeBlockBar(anchor, width))"
-            >
-              <slot name="bar" v-bind="barProps(placeBlockBar(anchor, width))" />
-            </div>
-          </template>
-        </ScenePage>
+        />
         <p v-if="!pages.length && !loading" class="scene-empty">
           {{ t('analysisEditor.noPages') }}
         </p>
@@ -52,24 +40,12 @@
       :text-width="twinSize.textWidth"
       :row-ids="rowsByPage.get(twinPage.page_number) ?? []"
       :markdown="markdown"
-      :anchor-ref="barAnchor && barAnchor.pageIndex === currentPage ? barAnchor.ref : null"
-    >
-      <template #bar="{ anchor, width }">
-        <div
-          v-if="showBar && anchor"
-          :key="barKey"
-          class="scene-bar"
-          :style="barStyle(placeBlockBar(anchor, width))"
-        >
-          <slot name="bar" v-bind="barProps(placeBlockBar(anchor, width))" />
-        </div>
-      </template>
-    </TwinView>
+    />
     <p v-else-if="!loading" class="scene-empty">{{ t('analysisEditor.noPages') }}</p>
 
-    <Transition name="scene-docked">
-      <div v-if="barDocked" :key="barKey" class="scene-bar scene-bar--docked">
-        <slot name="bar" v-bind="barProps(null)" />
+    <Transition name="scene-bar">
+      <div v-if="showBar" class="scene-bar">
+        <slot name="bar" v-bind="barProps()" />
       </div>
     </Transition>
 
@@ -103,9 +79,12 @@
  * switches and the hovered element. The view is its own too, unless whoever
  * mounts it binds `v-model:view` to carry it from one scene to the next (read
  * view to editor). The structure drawer is not the scene's: it only shows
- * the button that opens it (`hasStructure`, `v-model:structure-open`). The bar of the selected block is a slot, filled by
- * whoever mounts the scene (the edit bar in the editor, an info bar in the
- * read view).
+ * the button that opens it (`hasStructure`, `v-model:structure-open`).
+ *
+ * The bar of the selected block is a slot, filled by whoever mounts the scene
+ * (the edit bar in the editor, an info bar in the read view). It never sits
+ * on the page, where it would hide what is around the block and stay there:
+ * it docks at the bottom of the stage, just above the dock.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue'
 import type { Page } from '../../../shared/types'
@@ -113,7 +92,6 @@ import { useI18n } from '../../../shared/i18n'
 import { STORAGE_KEYS } from '../../../shared/storage/keys'
 import { usePdfDocument } from '../../document'
 import {
-  BAR_HEIGHT,
   DEFAULT_ZOOM,
   PAGE_GAP,
   STAGE_PAD_TOP,
@@ -121,9 +99,7 @@ import {
   findPageIndexAt,
   findPagesBetween,
   layoutPages,
-  placeBlockBar,
   toPixelRect,
-  type BarPlacement,
 } from '../editorView'
 import { useElementLabels } from './elementLabels'
 import OverviewGrid from './OverviewGrid.vue'
@@ -260,7 +236,7 @@ provideSceneContext({
     hoveredId.value = null
     if (from === 'overview') {
       emit('pick', id, false)
-      openElement(id)
+      void openElement(id)
       return
     }
     emit('pick', id, additive && !props.readonly)
@@ -425,9 +401,8 @@ function stepPage(delta: 1 | -1): void {
   scrollColumnTo(slot.top - STAGE_PAD_TOP)
 }
 
-// The column is drawn anew each time Page opens: it comes back on the block
-// asked for, else where it was left, else at the top of the current page.
-let revealOnOpen: string | null = null
+// The column is drawn anew each time Page opens: it comes back where it was
+// left, else at the top of the current page.
 let leftAt: { page: number; scroll: number } | null = null
 watch(view, async (next, previous) => {
   hoveredId.value = null
@@ -436,14 +411,11 @@ watch(view, async (next, previous) => {
   await nextTick()
   const el = pageScroller.value
   if (!el) return
-  if (leftAt && leftAt.page === currentPage.value && !revealOnOpen) {
+  if (leftAt && leftAt.page === currentPage.value) {
     el.scrollTop = leftAt.scroll
   } else {
     el.scrollTop = Math.max(0, (slots.value[currentPage.value]?.top ?? 0) - STAGE_PAD_TOP)
   }
-  syncViewport()
-  if (revealOnOpen) revealInColumn(revealOnOpen, false)
-  revealOnOpen = null
   syncViewport()
 })
 
@@ -456,15 +428,23 @@ const twinSize = computed(() =>
 
 // --------------------------------------------------------------- overview
 
+/** From the Overview, a page: that page in Side by side, beside what was read on it. */
 function openPage(index: number): void {
   currentPage.value = index
-  view.value = 'page'
+  view.value = 'twin'
 }
-/** From the Overview: Page, on the element's block. */
-function openElement(id: string): void {
+/** From the Overview, a block or a heading: its page in Side by side, the element selected. */
+async function openElement(id: string): Promise<void> {
   currentPage.value = pageIndexOf(id) ?? currentPage.value
-  revealOnOpen = id
-  view.value = 'page'
+  view.value = 'twin'
+  await nextTick()
+  twin.value?.revealRow(id, false)
+}
+
+/** A heading listed under a thumbnail: selected, and opened like a block. */
+function pickFromOverview(id: string): void {
+  emit('pick', id, false)
+  void openElement(id)
 }
 
 // -------------------------------------------------------------- the bar
@@ -473,7 +453,7 @@ const showBar = computed(
   () => !props.loading && props.selectedIds.length > 0 && view.value !== 'overview',
 )
 /**
- * The selected block the bar attaches to, and its page: a block of the page
+ * The selected block the bar speaks of, and its page: a block of the page
  * in view when the selection has one, else the first block in reading order.
  */
 const barAnchor = computed(() => {
@@ -492,25 +472,7 @@ const barAnchor = computed(() => {
   }
   return first
 })
-/** The bar sits on its block while that block is drawn; otherwise it docks at the top. */
-const barDocked = computed(() => {
-  if (!showBar.value) return false
-  const anchor = barAnchor.value
-  if (!anchor) return true
-  if (view.value === 'twin') return anchor.pageIndex !== currentPage.value
-  return !isLive(anchor.pageIndex)
-})
-/** A new key per selection, so the bar settles in again on the next block. */
-const barKey = computed(() => props.selectedIds.join('|'))
-
-function barStyle(placement: BarPlacement): Record<string, string> {
-  const style: Record<string, string> = { top: `${placement.top}px` }
-  if (placement.right !== undefined) style.right = `${placement.right}px`
-  else style.left = `${placement.left ?? 0}px`
-  return style
-}
-
-function barProps(placement: BarPlacement | null): SceneBarProps {
+function barProps(): SceneBarProps {
   const single = props.selectedIds.length === 1 ? props.selectedIds[0] : null
   const box = barAnchor.value?.box
   return {
@@ -525,12 +487,6 @@ function barProps(placement: BarPlacement | null): SceneBarProps {
           height: Math.round(box.bbox[3] - box.bbox[1]),
         }
       : null,
-    popover: placement
-      ? {
-          offset: placement.popoverTop - placement.top,
-          align: placement.right !== undefined ? 'right' : 'left',
-        }
-      : { offset: BAR_HEIGHT + 6, align: 'left' },
     clear: () => emit('clear'),
   }
 }
@@ -632,28 +588,31 @@ defineExpose({
   box-sizing: border-box;
   flex-direction: column;
   align-items: center;
-  padding: 0 24px 130px;
+  padding: 0 24px 180px;
 }
+/* The bar of the selection: off the page, just above the dock. It keeps to
+ * the width of the stage and scrolls sideways if it must. */
 .scene-bar {
   position: absolute;
-  z-index: 5;
-}
-.scene-bar--docked {
-  top: 12px;
+  bottom: 78px;
   left: 50%;
   z-index: 7;
+  max-width: calc(100% - 24px);
+  overflow-x: auto;
+  border-radius: var(--radius-lg);
   transform: translateX(-50%);
+  scrollbar-width: none;
 }
-.scene-docked-enter-active,
-.scene-docked-leave-active {
+.scene-bar-enter-active,
+.scene-bar-leave-active {
   transition:
     opacity 140ms ease,
-    transform 140ms var(--ease-out);
+    transform 160ms var(--ease-out);
 }
-.scene-docked-enter-from,
-.scene-docked-leave-to {
+.scene-bar-enter-from,
+.scene-bar-leave-to {
   opacity: 0;
-  transform: translate(-50%, -6px);
+  transform: translate(-50%, 8px);
 }
 .scene-foot {
   position: absolute;
@@ -703,8 +662,8 @@ defineExpose({
   .page-scroller {
     animation: none;
   }
-  .scene-docked-enter-active,
-  .scene-docked-leave-active {
+  .scene-bar-enter-active,
+  .scene-bar-leave-active {
     transition: none;
   }
 }

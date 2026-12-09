@@ -232,32 +232,36 @@ describe('AnalysisEditor', () => {
     wrapper.unmount()
   })
 
-  it('opens Page on a block clicked in the Overview', async () => {
+  it('opens Side by side on a block clicked in the Overview', async () => {
     const { wrapper, store } = await mountEditor()
     await showView(wrapper, 'overview')
     expect(wrapper.get('[role="group"][aria-label="Page 1"]').text()).toContain('3 blocs')
 
     await wrapper.get(block(SECOND.selfRef)).trigger('click', { shiftKey: true })
     await flushPromises()
-    expect(currentView(wrapper)).toBe('page')
+    expect(currentView(wrapper)).toBe('twin')
     // A click in the Overview always selects one block.
     expect(store.selectedElementId).toBe(SECOND.id)
     expect(store.mergeSelection).toEqual([])
     wrapper.unmount()
   })
 
-  it('edits the text of a block in a panel under it, without leaving the view', async () => {
+  it('keeps the bar and the text off the page: a docked bar, a panel beside the scene', async () => {
     const { wrapper, store } = await mountEditor()
 
     await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    // Nothing is laid over the page: the bar is not inside it.
+    const barOnPage = `${hook('analysis-editor-page')} ${hook('analysis-editor-block-bar')}`
+    expect(wrapper.find(barOnPage).exists()).toBe(false)
+    expect(wrapper.find(hook('analysis-editor-block-bar')).exists()).toBe(true)
     expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
     await wrapper.get(hook('analysis-editor-edit-text')).trigger('click')
     await flushPromises()
 
     expect(currentView(wrapper)).toBe('page')
-    const field = wrapper.get(
-      `${hook('analysis-editor-text-panel')} ${hook('analysis-editor-text')}`,
-    )
+    const panel = wrapper.get(hook('analysis-editor-text-panel'))
+    expect(wrapper.find(`.scene ${hook('analysis-editor-text-panel')}`).exists()).toBe(false)
+    const field = panel.get(hook('analysis-editor-text'))
     expect((field.element as HTMLTextAreaElement).value).toBe('Accessible paragraph')
     expect(document.activeElement).toBe(field.element)
 
@@ -266,10 +270,33 @@ describe('AnalysisEditor', () => {
       { type: 'replaceText', elementId: FIRST.id, text: 'Edited' },
     ])
 
+    // The panel stays open from block to block and follows the selection.
+    await wrapper.get(block(SECOND.selfRef)).trigger('click')
+    await flushPromises()
+    const next = wrapper.get(hook('analysis-editor-text')).element as HTMLTextAreaElement
+    expect(next.value).toBe('Second paragraph')
+    expect(wrapper.get(hook('analysis-editor-details-panel')).text()).toContain('#/texts/2')
+
     await wrapper.get(hook('analysis-editor-text-done')).trigger('click')
     expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
     // The block stays selected: only the panel closed.
-    expect(store.selectedElementId).toBe(FIRST.id)
+    expect(store.selectedElementId).toBe(SECOND.id)
+    wrapper.unmount()
+  })
+
+  it('shows one drawer on the right at a time: the block panel or the history', async () => {
+    const { wrapper } = await mountEditor()
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    await wrapper.get(hook('analysis-editor-details')).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-details-panel')).exists()).toBe(true)
+
+    await wrapper.get(hook('analysis-editor-history')).trigger('click')
+    expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(true)
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
+
+    await wrapper.get(hook('analysis-editor-details')).trigger('click')
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(true)
+    expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(false)
     wrapper.unmount()
   })
 

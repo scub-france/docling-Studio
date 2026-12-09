@@ -33,9 +33,7 @@
           data-e2e="analysis-twin-page-scroller"
           @scroll.passive="onScroll"
         >
-          <ScenePage :page="page" :box="box" :live="true" mode="page" :anchor-ref="anchorRef">
-            <template #default="slot"><slot name="bar" v-bind="slot" /></template>
-          </ScenePage>
+          <ScenePage :page="page" :box="box" :live="true" mode="page" />
         </div>
         <svg class="twin-gutter" aria-hidden="true" :width="TWIN_GUTTER" :height="bodyHeight">
           <template v-if="!showMarkdown">
@@ -176,7 +174,6 @@ const props = defineProps<{
   /** Ids of the rows of this page, in reading order. */
   rowIds: readonly string[]
   markdown: string | null
-  anchorRef: string | null
 }>()
 /** The text column shows the raw Markdown instead of the rows. */
 const showMarkdown = defineModel<boolean>('showMarkdown', { default: false })
@@ -466,7 +463,7 @@ defineExpose({
   flex: none;
   box-sizing: content-box;
   margin: 0 -14px 0 -24px;
-  padding: 8px 14px 130px 24px;
+  padding: 8px 14px 180px 24px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -501,7 +498,7 @@ defineExpose({
   flex: none;
   box-sizing: border-box;
   min-width: 0;
-  padding: 8px 6px 130px 0;
+  padding: 8px 6px 180px 0;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;

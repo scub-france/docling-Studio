@@ -42,10 +42,8 @@ export interface SceneBarProps {
   readingLine: boolean
   /** Rank of a single selected element in the reading order, when it has a box. */
   rank: number | undefined
-  /** Page of the box the bar is tied to, and that box's size in points. */
+  /** Page of the box the bar speaks of, and that box's size in points. */
   pageNumber: number | null
   size: { width: number; height: number } | null
-  /** Where the bar's popover opens, from the top of the bar. */
-  popover: { offset: number; align: 'left' | 'right' }
   clear: () => void
 }
