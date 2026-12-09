@@ -18,6 +18,7 @@ import type {
   AnalysisEditHistoryEntry,
   AnalysisEditorResponse,
   EditorElement,
+  TableOperation,
 } from './types'
 import { parseAnalysisPages } from './types'
 
@@ -45,6 +46,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
   const error = ref<string | null>(null)
   const conflict = ref<string | null>(null)
   const previewError = ref<string | null>(null)
+  /** Why the table refused the last correction, which was taken back. */
+  const tableEditError = ref<string | null>(null)
   /** A save the server refused (not a 409): the pending edits stay on screen. */
   const saveError = ref<string | null>(null)
   const historyError = ref<string | null>(null)
@@ -195,6 +198,26 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     queue({ type: 'mergeText', elementIds, separator })
     selectedElementId.value = targetId
     mergeSelection.value = [targetId]
+  }
+
+  /**
+   * Correct the grid of a table (#461). One deliberate gesture: previewed at once.
+   *
+   * A correction the table refuses (a 400 says why) is taken back: left in
+   * the queue, it would make every later correction fail with it.
+   */
+  async function queueTableEdit(elementId: string, operation: TableOperation): Promise<void> {
+    const before = { pending: pendingCommands.value, redo: redoCommands.value }
+    tableEditError.value = null
+    queue({ type: 'editTable', elementId, ...operation })
+    previewScheduler.clearDebounce()
+    await previewNow()
+    const refusal = previewError.value
+    if (!refusal?.startsWith('400:')) return
+    tableEditError.value = refusal.slice(4).trim()
+    setCommandStacks(before)
+    persistPendingCommands()
+    refreshPreview()
   }
 
   function moveElement(
@@ -414,6 +437,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     queueHeadingLevel,
     queueDelete,
     queueDeleteElements,
+    queueTableEdit,
+    tableEditError,
     undo,
     redo,
     mergeSelected,

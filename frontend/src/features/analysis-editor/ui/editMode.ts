@@ -32,6 +32,8 @@ interface EditBindings {
   askOpen: Ref<boolean>
   /** The table open at full size: its viewer keeps its own Escape. */
   tableId: Ref<string | null>
+  /** The table being corrected (#461): Escape leaves it before anything else. */
+  tableEditId: Ref<string | null>
 }
 
 type EditorStore = ReturnType<typeof useAnalysisEditorStore>
@@ -305,13 +307,15 @@ interface EditKeys extends EditBindings {
 }
 
 /**
- * Escape closes one thing at a time: the selection, the block panel, the
+ * Escape closes one thing at a time: the table being corrected, the
+ * selection, the block panel, the
  * history, Ask, the structure. Ctrl or Cmd+Z undoes, with Shift redoes, unless a
  * field has the keys.
  */
 function useEditKeys(props: EditProps, store: EditorStore, keys: EditKeys): void {
   function closeOne(): boolean {
-    if (keys.selectedIds.value.length) keys.clear()
+    if (keys.tableEditId.value) keys.tableEditId.value = null
+    else if (keys.selectedIds.value.length) keys.clear()
     else if (keys.panelOpen.value) keys.panelOpen.value = false
     else if (keys.historyOpen.value) keys.historyOpen.value = false
     else if (keys.askOpen.value) keys.askOpen.value = false

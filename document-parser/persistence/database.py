@@ -41,7 +41,42 @@ def configure_database(db_path: str, default_embedder: str) -> None:
 # `domain/value_objects.py` and `domain/models.py`. Triggers maintain
 # `updated_at` on mutable rows (documents, stores) so the column
 # reflects the last write without service-layer plumbing.
-_SCHEMA = """
+# The command types an edit stream may hold: `domain.analysis_editing.CommandType`.
+_EDIT_COMMAND_TYPES = (
+    "replaceText",
+    "mergeText",
+    "setHeadingLevel",
+    "moveElement",
+    "deleteElement",
+    "deleteElements",
+    "editTable",
+    "setCommandActive",
+)
+
+
+def _edit_commands_ddl(table: str) -> str:
+    """The `analysis_edit_commands` table, under the name given: its own, or
+    a temporary one while an older database is rebuilt around a new CHECK."""
+    types = ",".join(f"'{name}'" for name in _EDIT_COMMAND_TYPES)
+    return f"""
+CREATE TABLE IF NOT EXISTS {table} (
+    id TEXT PRIMARY KEY,
+    analysis_id TEXT NOT NULL REFERENCES analysis_edit_streams(analysis_id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL CHECK(sequence > 0),
+    command_version INTEGER NOT NULL CHECK(command_version > 0),
+    command_type TEXT NOT NULL CHECK(command_type IN ({types})),
+    payload_json TEXT NOT NULL,
+    previous_hash TEXT,
+    command_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(analysis_id, sequence),
+    UNIQUE(analysis_id, command_hash)
+);
+"""
+
+
+_SCHEMA = (
+    """
 -- Documents — aggregate root. Lifecycle state machine (#202) lives
 -- inline; CHECK enforces the six canonical states from
 -- DocumentLifecycleState. `updated_at` mirrors `lifecycle_state_at` for
@@ -267,21 +302,9 @@ CREATE TABLE IF NOT EXISTS analysis_edit_streams (
     created_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS analysis_edit_commands (
-    id TEXT PRIMARY KEY,
-    analysis_id TEXT NOT NULL REFERENCES analysis_edit_streams(analysis_id) ON DELETE CASCADE,
-    sequence INTEGER NOT NULL CHECK(sequence > 0),
-    command_version INTEGER NOT NULL CHECK(command_version > 0),
-    command_type TEXT NOT NULL CHECK(command_type IN
-        ('replaceText','mergeText','setHeadingLevel','moveElement','deleteElement','deleteElements',
-         'setCommandActive')),
-    payload_json TEXT NOT NULL,
-    previous_hash TEXT,
-    command_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    UNIQUE(analysis_id, sequence),
-    UNIQUE(analysis_id, command_hash)
-);
+"""
+    + _edit_commands_ddl("analysis_edit_commands")
+    + """
 
 CREATE TABLE IF NOT EXISTS edited_analysis_cache (
     analysis_id TEXT PRIMARY KEY REFERENCES analysis_edit_streams(analysis_id) ON DELETE CASCADE,
@@ -296,6 +319,7 @@ CREATE TABLE IF NOT EXISTS edited_analysis_cache (
     updated_at TEXT NOT NULL
 );
 """
+)
 
 
 async def init_db() -> None:
@@ -309,6 +333,7 @@ async def init_db() -> None:
         await db.executescript(_SCHEMA)
         await _upgrade_from_0_7_3(db)
         await _add_missing_columns(db, _ADDED_COLUMNS_0_8_0)
+        await _rebuild_edit_commands_for_new_types(db)
         await _seed_default_store(db)
         await db.commit()
     logger.info("Database initialized at %s", DB_PATH)
@@ -370,6 +395,39 @@ async def _add_missing_columns(
         if column not in existing:
             await db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
             logger.info("Upgraded database: added %s.%s", table, column)
+
+
+_EDIT_COMMAND_COLUMNS = (
+    "id, analysis_id, sequence, command_version, command_type, payload_json, "
+    "previous_hash, command_hash, created_at"
+)
+
+
+async def _rebuild_edit_commands_for_new_types(db: aiosqlite.Connection) -> None:
+    """Let an older database store the command types added since (#461).
+
+    The types are a CHECK of `analysis_edit_commands`, and SQLite cannot
+    change a CHECK: the table is rebuilt around the current one, its rows
+    copied as they are. Idempotent: a table that already allows every type
+    is left alone. Runs inside the caller's transaction, so a failure leaves
+    the old table in place.
+    """
+    cursor = await db.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'analysis_edit_commands'"
+    )
+    row = await cursor.fetchone()
+    if row is None or all(f"'{name}'" in row[0] for name in _EDIT_COMMAND_TYPES):
+        return
+    rebuilt = "analysis_edit_commands_rebuilt"
+    await db.execute(f"DROP TABLE IF EXISTS {rebuilt}")
+    await db.execute(_edit_commands_ddl(rebuilt))
+    await db.execute(
+        f"INSERT INTO {rebuilt} ({_EDIT_COMMAND_COLUMNS}) "
+        f"SELECT {_EDIT_COMMAND_COLUMNS} FROM analysis_edit_commands"
+    )
+    await db.execute("DROP TABLE analysis_edit_commands")
+    await db.execute(f"ALTER TABLE {rebuilt} RENAME TO analysis_edit_commands")
+    logger.info("Upgraded database: analysis_edit_commands accepts the new command types")
 
 
 async def _seed_default_store(db: aiosqlite.Connection) -> None:

@@ -15,6 +15,7 @@ from docling_core.types.doc import (
     DocItemLabel,
     DoclingDocument,
     SectionHeaderItem,
+    TableItem,
     TextItem,
     TitleItem,
 )
@@ -29,6 +30,8 @@ from domain.analysis_editing import (
     check_mergeable_labels,
     check_move_target,
 )
+from domain.table_grid import TableEditError, apply_table_operation
+from infra.docling_tables import read_grid, write_grid
 
 
 @dataclass(frozen=True)
@@ -130,8 +133,21 @@ class DoclingDocumentEditor:
             document.delete_items(node_items=[item])
         elif command.command_type == "deleteElements":
             self._delete_elements(document, logical_objects, payload)
+        elif command.command_type == "editTable":
+            item = self._get(logical_objects, str(payload.get("elementId", "")))
+            self._edit_table(item, payload)
         else:
             raise AnalysisEditError(f"Unsupported edit command: {command.command_type}")
+
+    @staticmethod
+    def _edit_table(item: Any, payload: dict[str, Any]) -> None:
+        """Correct the grid of a table (#461): the rules are the domain's."""
+        if not isinstance(item, TableItem):
+            raise AnalysisEditError("editTable requires a table element")
+        try:
+            write_grid(item, apply_table_operation(read_grid(item), payload))
+        except TableEditError as exc:
+            raise AnalysisEditError(str(exc)) from exc
 
     @staticmethod
     def _replace_text(item: Any, value: Any) -> None:

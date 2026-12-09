@@ -80,6 +80,7 @@
 import { computed } from 'vue'
 import { useI18n } from '../../../shared/i18n'
 import type { AnalysisEditHistoryEntry } from '../types'
+import { columnName, slotName } from '../tableGrid'
 
 const props = defineProps<{
   history: AnalysisEditHistoryEntry[]
@@ -132,6 +133,19 @@ function summary(entry: AnalysisEditHistoryEntry): string {
       return Array.isArray(payload.elementIds)
         ? t('analysisEditor.history.elements', { n: payload.elementIds.length })
         : ''
+    case 'editTable': {
+      const key = `tableEditor.history.${String(payload.operation)}`
+      const label = t(key, {
+        cell:
+          typeof payload.row === 'number' && typeof payload.col === 'number'
+            ? slotName({ row: payload.row, col: payload.col })
+            : '',
+        row: typeof payload.row === 'number' ? payload.row + 1 : '',
+        col: typeof payload.col === 'number' ? columnName(payload.col) : '',
+        text: excerpt(payload.text),
+      })
+      return label === key ? t('analysisEditor.structuralChange') : label
+    }
     case 'deleteElement':
     case 'moveElement': {
       const label = typeof payload.elementId === 'string' ? props.labelOf(payload.elementId) : null

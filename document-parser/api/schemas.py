@@ -17,6 +17,7 @@ from pydantic import (
     Field,
     RootModel,
     field_validator,
+    model_validator,
 )
 
 from domain.analysis_editing import CommandType
@@ -27,6 +28,7 @@ from domain.app_config import (
     LLMHostProbeResult,
     ReasoningConfigView,
 )
+from domain.table_grid import MAX_CELL_TEXT_LENGTH, MAX_TABLE_COLS, MAX_TABLE_ROWS
 from domain.value_objects import (
     ReasoningStep,
     ReasoningStepKind,
@@ -231,13 +233,64 @@ class DeleteElementsEditRequest(_CamelModel):
     element_ids: list[ElementId] = Field(max_length=MAX_ELEMENT_IDS)
 
 
+TableOperation = Literal[
+    "setCellText",
+    "mergeCells",
+    "splitCell",
+    "insertRow",
+    "deleteRow",
+    "insertColumn",
+    "deleteColumn",
+    "setHeaderRow",
+]
+
+# What each table operation needs besides the element and the operation.
+_TABLE_OPERATION_FIELDS: dict[str, tuple[str, ...]] = {
+    "setCellText": ("row", "col", "text"),
+    "mergeCells": ("row", "col", "row_span", "col_span"),
+    "splitCell": ("row", "col"),
+    "insertRow": ("row",),
+    "deleteRow": ("row",),
+    "insertColumn": ("col",),
+    "deleteColumn": ("col",),
+    "setHeaderRow": ("row", "header"),
+}
+
+
+class EditTableEditRequest(_CamelModel):
+    """One correction of a table's grid (#461). Rows and columns count from 0.
+
+    One command type for every table operation: `operation` names it, and the
+    other fields are those it needs (`_TABLE_OPERATION_FIELDS`), null otherwise.
+    """
+
+    type: Literal["editTable"]
+    element_id: ElementId
+    operation: TableOperation
+    row: int | None = Field(default=None, ge=0, le=MAX_TABLE_ROWS)
+    col: int | None = Field(default=None, ge=0, le=MAX_TABLE_COLS)
+    row_span: int | None = Field(default=None, ge=1, le=MAX_TABLE_ROWS)
+    col_span: int | None = Field(default=None, ge=1, le=MAX_TABLE_COLS)
+    text: str | None = Field(default=None, max_length=MAX_CELL_TEXT_LENGTH)
+    header: bool | None = None
+
+    @model_validator(mode="after")
+    def _check_operation_fields(self) -> EditTableEditRequest:
+        needed = _TABLE_OPERATION_FIELDS[self.operation]
+        missing = [name for name in needed if getattr(self, name) is None]
+        if missing:
+            raise ValueError(f"{self.operation} needs {', '.join(missing)}")
+        return self
+
+
 AnalysisEditCommandRequest = Annotated[
     ReplaceTextEditRequest
     | MergeTextEditRequest
     | SetHeadingLevelEditRequest
     | MoveElementEditRequest
     | DeleteElementEditRequest
-    | DeleteElementsEditRequest,
+    | DeleteElementsEditRequest
+    | EditTableEditRequest,
     Field(discriminator="type"),
 ]
 
@@ -263,6 +316,32 @@ class EditorProvenanceResponse(_CamelModel):
     bbox: tuple[float, float, float, float]
 
 
+class EditorTableCellResponse(_CamelModel):
+    """One cell of a table (#461). Rows and columns count from 0."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    row: int
+    col: int
+    row_span: int
+    col_span: int
+    text: str
+    column_header: bool
+    row_header: bool
+    # [left, top, right, bottom] on the table's page; null when unknown.
+    bbox: tuple[float, float, float, float] | None
+
+
+class EditorTableResponse(_CamelModel):
+    """The grid of a table element: its size and its cells in reading order."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    row_count: int
+    col_count: int
+    cells: list[EditorTableCellResponse]
+
+
 class EditorElementResponse(_CamelModel):
     """One element of the editor model, as the projector emits it.
 
@@ -283,6 +362,8 @@ class EditorElementResponse(_CamelModel):
     editable: bool
     supported_operations: list[CommandType]
     non_editable_reason: str | None
+    # The grid of a table element (#461); null for every other element.
+    table: EditorTableResponse | None
 
 
 class AnalysisEditorModelResponse(_CamelModel):
@@ -371,6 +452,17 @@ class DeleteElementsPayloadResponse(_StoredPayload):
     element_ids: list[str]
 
 
+class EditTablePayloadResponse(_StoredPayload):
+    element_id: str
+    operation: TableOperation
+    row: int | None
+    col: int | None
+    row_span: int | None
+    col_span: int | None
+    text: str | None
+    header: bool | None
+
+
 class SetCommandActivePayloadResponse(_StoredPayload):
     """A revert (`active: false`) or reapply of the saved edit `targetSequence`."""
 
@@ -386,6 +478,7 @@ EditCommandPayloadResponse = (
     | MoveElementPayloadResponse
     | DeleteElementPayloadResponse
     | DeleteElementsPayloadResponse
+    | EditTablePayloadResponse
     | SetCommandActivePayloadResponse
 )
 

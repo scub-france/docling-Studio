@@ -514,6 +514,105 @@ describe('AnalysisWorkspace, editing', () => {
     wrapper.unmount()
   })
 
+  it('corrects a table in its workbench, beside its crop, and comes back with Escape', async () => {
+    const GRID = {
+      rowCount: 1,
+      colCount: 2,
+      cells: [0, 1].map((col) => ({
+        row: 0,
+        col,
+        rowSpan: 1,
+        colSpan: 1,
+        text: col ? 'b' : 'a',
+        columnHeader: false,
+        rowHeader: false,
+        bbox: [10 + col * 40, 84, 50 + col * 40, 96],
+      })),
+    }
+    const TABLE = {
+      ...FIRST,
+      id: 'analysis-1:#/tables/0',
+      selfRef: '#/tables/0',
+      type: 'table',
+      text: '| a | b |',
+      provenance: [{ page: 1, bbox: [10, 84, 90, 96] }],
+      editable: false,
+      supportedOperations: ['editTable'],
+      nonEditableReason: null,
+      table: GRID,
+    }
+    const elements = [...ELEMENTS, TABLE]
+    const pages = [
+      {
+        ...PAGES[0],
+        elements: [
+          ...PAGES[0].elements,
+          {
+            type: 'table',
+            bbox: [10, 84, 90, 96],
+            content: TABLE.text,
+            level: 0,
+            self_ref: '#/tables/0',
+          },
+        ],
+      },
+    ]
+    const response = {
+      ...editorResponse,
+      model: { baseAnalysisId: 'analysis-1', elements },
+      readingOrder: elements.map((element) => element.id),
+      result: { contentMarkdown: '', pagesJson: JSON.stringify(pages) },
+    }
+    vi.mocked(previewAnalysisEdits).mockResolvedValue(response as never)
+    const { wrapper, store } = await mountEditor(response)
+
+    await wrapper.get(block(TABLE.selfRef)).trigger('click')
+    const bar = wrapper.get(hook('analysis-editor-block-bar'))
+    // A table is no longer "not editable": it has its own way in.
+    expect(bar.find(hook('analysis-editor-not-editable')).exists()).toBe(false)
+    expect(bar.find(hook('analysis-editor-edit-text')).exists()).toBe(false)
+
+    await bar.get(hook('analysis-editor-edit-table')).trigger('click')
+    await flushPromises()
+
+    const bench = wrapper.get(hook('analysis-table-editor'))
+    expect(bench.attributes('data-cols')).toBe('2')
+    // The scene steps aside without being taken down: its view comes back as it was.
+    expect((wrapper.get('[data-view]').element as HTMLElement).style.display).toBe('none')
+    expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
+
+    await bench.get(hook('analysis-table-cell-0-1')).trigger('click')
+    await bench.get(hook('analysis-table-cell-input')).setValue('B')
+    await bench.get(hook('analysis-table-insert-column')).trigger('click')
+    await flushPromises()
+
+    expect(store.pendingCommands).toEqual([
+      {
+        type: 'editTable',
+        elementId: TABLE.id,
+        operation: 'setCellText',
+        row: 0,
+        col: 1,
+        text: 'B',
+      },
+      { type: 'editTable', elementId: TABLE.id, operation: 'insertColumn', col: 2 },
+    ])
+    // Structure corrections are previewed at once, not after a pause.
+    expect(previewAnalysisEdits).toHaveBeenCalled()
+    expect(wrapper.find(hook('analysis-editor-unsaved')).exists()).toBe(true)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+
+    expect(wrapper.find(hook('analysis-table-editor')).exists()).toBe(false)
+    expect((wrapper.get('[data-view]').element as HTMLElement).style.display).toBe('')
+    // The table is still the selected block: Escape closed one thing only.
+    expect(store.selectedElementId).toBe(TABLE.id)
+    wrapper.unmount()
+    // The preview of this test must not answer the tests that follow.
+    vi.mocked(previewAnalysisEdits).mockReset()
+  })
+
   it('outlines every block when asked, and remembers it', async () => {
     const { wrapper } = await mountEditor()
     expect(wrapper.findAll('.block--shown')).toHaveLength(0)

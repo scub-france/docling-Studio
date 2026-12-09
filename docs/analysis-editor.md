@@ -40,11 +40,38 @@ The views, the zoom and the reading line only change what you see.
 | Delete several elements | Select them as for a merge, then click **Delete N selected** in the bar. | The selected elements are removed together. |
 | Change reading order | In **Side by side**, drag a row by its grip (it shows on the left when you point at the row) and drop it on another row: above its middle to be read before it, below to be read after it. Or, with the reading line shown, select a movable element and click **Read earlier** or **Read later** in its bar. The new order shows at once; the server confirms it a moment later. | The element moves just before the block read before it, or just after the block read after it, counting only blocks on the reading line. A heading moves with its section and never lands inside it. The arrows are unavailable at either end of the line. The PDF page image and original box positions do not move. |
 
-An action appears in the bar only if the selected element supports it. Only text can be edited for now: headings, paragraphs and list items. A table, a picture or a list as a whole shows **Not editable** in its bar. **Details** in the bar opens the same panel, which also lists the element's reference, type, page boxes and its number on the reading line. Invalid changes show a validation error in the preview or when saving; they are not saved until corrected.
+An action appears in the bar only if the selected element supports it. Text is edited in place: headings, paragraphs and list items. A table is corrected in its own view, with **Edit table** (see [Correct a table](#correct-a-table)). A picture or a list as a whole shows **Not editable** in its bar. **Details** in the bar opens the same panel, which also lists the element's reference, type, page boxes and its number on the reading line. Invalid changes show a validation error in the preview or when saving; they are not saved until corrected.
 
 The reading line follows the current preview, including unsaved moves, and runs a short glint along its path when it changes.
 
 The editor keeps an unsaved draft in the current browser session so it can offer to restore it after a reload. If another tab or user saves first, the editor reports a conflict. Reload the saved result before trying again; copy your pending edits from the conflict notice if you need to keep them.
+
+## Correct a table
+
+Select a table and click **Edit table** in its bar. The page gives way to the table alone: on the left the table as the PDF prints it, on the right the grid Docling understood. The column letters and row numbers are those of a spreadsheet, and a header row is flagged in the margin.
+
+**Fix the text of a cell.** Click the cell and type. The cell is lit on the PDF, so you can read the printed value while you type it. **Tab** goes to the next cell, **Shift+Tab** to the previous one, **Enter** to the cell below. The text is applied when you leave the cell. **Escape** gives the cell its text back.
+
+**Fix the structure.** The bar at the bottom works on the selection:
+
+| Action | What it does |
+|--------|--------------|
+| **Merge** | Makes one cell of the selected cells. Shift-click a second cell to extend the selection; a merged cell it touches is taken whole. The texts are joined in reading order. |
+| **Split** | Gives a merged cell back its single cells. The text stays in the first one. |
+| **+ Row** | Adds an empty row under the selection. |
+| **+ Column** | Adds an empty column right of the selection. |
+| **Header** | Marks the row of the cell as a header row, or takes the mark off. |
+| **Row**, **Column** (bin) | Deletes the row or the column of the cell. The last row and the last column cannot be deleted. |
+
+A row or a column added or deleted inside a merged cell makes that cell grow or shrink with it, instead of cutting it. A slot Docling left without a cell is hatched; typing in it creates the cell.
+
+**When Docling read no cell.** Docling sometimes finds where a table is on the page and none of its rows or columns. The view then says so instead of showing a grid: click **Start the grid** to get a first cell, add rows and columns, and type what the PDF shows.
+
+If the table refuses a correction, the reason shows under the grid and the correction is dropped, so the next one is not held up by it.
+
+Each correction is a pending edit like any other: it is previewed at once, saved with **Save**, undone with **Undo** and listed in **History**, where it can be reverted. The Markdown, HTML and JSON downloads carry the corrected table. If the page of the table was [verified](user-guide.md#mark-the-pages-you-checked), it reads **Modified since** once the correction is saved.
+
+The button at the top left, or **Escape**, goes back to the page.
 
 ## Revert or reapply a saved edit
 
@@ -89,6 +116,24 @@ The editor routes live under `/api/documents/{id}`. Each one takes an optional `
 | `POST …/analysis-edits` | Saves the `commands`. `expectedAppliedThroughSequence` is the last sequence the client saw. |
 | `GET …/analysis-edits/history` | The saved commands, each with its active state. |
 | `PATCH …/analysis-edits/history/{sequence}` | Reverts (`"active": false`) or reapplies (`"active": true`) one saved command. Also takes `expectedAppliedThroughSequence`. |
+
+A table element of the model carries its grid in `table`: `rowCount`, `colCount` and `cells`, each with `row`, `col`, `rowSpan`, `colSpan`, `text`, `columnHeader`, `rowHeader` and `bbox` (its box on the page, or `null`). Rows and columns count from 0. Every other element has `"table": null`. A table is corrected with one command, `editTable`:
+
+```json
+{ "type": "editTable", "elementId": "<analysis>:#/tables/4",
+  "operation": "setCellText", "row": 2, "col": 2, "text": "4.76 [4.02, 5.49]" }
+```
+
+| `operation` | Needs | What it does |
+| --- | --- | --- |
+| `setCellText` | `row`, `col`, `text` | Replaces the text of the cell covering that slot; an uncovered slot gets a cell. |
+| `mergeCells` | `row`, `col`, `rowSpan`, `colSpan` | Makes one cell of the rectangle. Refused when it would cut a merged cell. |
+| `splitCell` | `row`, `col` | Gives a merged cell back its single cells. |
+| `insertRow`, `insertColumn` | `row` or `col` | Adds an empty row or column before that position (the count adds it at the end). |
+| `deleteRow`, `deleteColumn` | `row` or `col` | Removes it. The last one cannot be removed. |
+| `setHeaderRow` | `row`, `header` | Marks or unmarks the cells of a row as column headers. |
+
+A command that lacks what its operation needs answers `422`; one the table cannot take (a cell outside it, a merge cutting a merged cell, a split of a plain cell) answers `400` with the reason.
 
 `GET …/export?format=md` or `format=json`, with `analysisId` and `edited=true`, downloads the saved edited result. Without `edited`, the export is the original result of the analysis named by `analysisId`, or the active result, edits included, when `analysisId` is left out.
 

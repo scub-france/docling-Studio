@@ -42,7 +42,8 @@ if TYPE_CHECKING:
     )
 
 
-ENGINE_VERSION = "analysis-editor-1"
+# 2: the editor model carries the grid of each table (#461).
+ENGINE_VERSION = "analysis-editor-2"
 logger = logging.getLogger(__name__)
 
 

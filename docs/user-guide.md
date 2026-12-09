@@ -91,7 +91,7 @@ The **Reading line** switch in the dock draws the order in which the document is
 
 ### Select an element
 
-Click a block on the page, a station of the reading line or a row of **Side by side**. In **Page**, a panel opens on the right with the text of the block and its details; in **Side by side** the row itself shows the text, so the panel steps aside (close it and it waits for **Details** in the bar). A bar at the bottom of the view, just above the dock, says what it is, its number in the reading order, its page and its size in points. On a table, **View table** opens the whole table. On a heading, a paragraph or a list item, **Edit** opens the editor on that block with its text ready to type; tables and pictures cannot be edited yet. Click the cross, or press Escape, to drop the selection.
+Click a block on the page, a station of the reading line or a row of **Side by side**. In **Page**, a panel opens on the right with the text of the block and its details; in **Side by side** the row itself shows the text, so the panel steps aside (close it and it waits for **Details** in the bar). A bar at the bottom of the view, just above the dock, says what it is, its number in the reading order, its page and its size in points. On a table, **View table** opens the whole table. On a heading, a paragraph or a list item, **Edit text** opens its text ready to type. On a table, **Edit table** opens [its grid beside its crop](analysis-editor.md#correct-a-table), to correct its cells and its structure. Pictures cannot be edited yet. Click the cross, or press Escape, to drop the selection.
 
 A link to a precise element (`/analyses/<id>?ref=<element>&page=<n>`, as the MCP tools give) opens the result on that element, selected, in **Page**.
 

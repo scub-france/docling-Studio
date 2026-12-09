@@ -62,7 +62,7 @@
           {{ typeLabel(element) }}
         </span>
         <span
-          v-if="!element.editable"
+          v-if="!element.editable && !canEditTable"
           class="bar-hint"
           :title="t('analysisEditor.notEditableHint')"
           data-e2e="analysis-editor-not-editable"
@@ -80,6 +80,21 @@
               <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
             </svg>
             <span>{{ t('analysisEditor.viewTable') }}</span>
+          </button>
+        </template>
+        <!-- A table is corrected in its own view: its grid beside its crop (#461). -->
+        <template v-if="canEditTable">
+          <span class="ui-glass__sep" aria-hidden="true" />
+          <button
+            type="button"
+            class="ui-glass__btn"
+            data-e2e="analysis-editor-edit-table"
+            @click="emit('edit-table')"
+          >
+            <svg v-bind="icon" aria-hidden="true">
+              <path d="M4 5h16v14H4zM4 10h16M4 15h16M10 5v14" />
+            </svg>
+            <span>{{ t('tableEditor.open') }}</span>
           </button>
         </template>
         <template v-if="canEditText && view !== 'twin'">
@@ -210,6 +225,8 @@ const emit = defineEmits<{
   /** Open or close the block panel. */
   details: []
   'view-table': []
+  /** Open the grid of the selected table, to correct it. */
+  'edit-table': []
   clear: []
 }>()
 
@@ -235,6 +252,9 @@ const operations = computed(() => element.value?.supportedOperations ?? [])
 const canSetLevel = computed(() => operations.value.includes('setHeadingLevel'))
 const canEditText = computed(
   () => Boolean(element.value?.editable) && operations.value.includes('replaceText'),
+)
+const canEditTable = computed(
+  () => operations.value.includes('editTable') && Boolean(element.value?.table),
 )
 const canDelete = computed(() => operations.value.includes('deleteElement'))
 /** An element that cannot move at all gets no arrows; one at an end of the line gets one greyed out. */

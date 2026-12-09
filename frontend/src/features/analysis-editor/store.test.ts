@@ -102,6 +102,82 @@ describe('analysis editor selection state', () => {
     expect(values.has('analysis-editor-pending:doc-1:analysis-1')).toBe(false)
   })
 
+  describe('table corrections', () => {
+    const TABLE_ID = 'analysis-1:#/tables/0'
+    const saved = {
+      appliedThroughSequence: 0,
+      model: { elements: [] },
+      readingOrder: [],
+      result: { pagesJson: '[]' },
+    }
+    function tableStore() {
+      const store = useAnalysisEditorStore()
+      store.documentId = 'doc-1'
+      store.saved = saved as never
+      return store
+    }
+    // In braces: a function returned from `beforeEach` is run as its cleanup,
+    // and `mockReset()` returns the mock.
+    beforeEach(() => {
+      vi.mocked(previewAnalysisEdits).mockReset()
+    })
+
+    it('queues a correction and previews it at once', async () => {
+      vi.mocked(previewAnalysisEdits).mockResolvedValue(saved as never)
+      const store = tableStore()
+
+      await store.queueTableEdit(TABLE_ID, { operation: 'insertRow', row: 2 })
+
+      expect(store.pendingCommands).toEqual([
+        { type: 'editTable', elementId: TABLE_ID, operation: 'insertRow', row: 2 },
+      ])
+      expect(previewAnalysisEdits).toHaveBeenCalledTimes(1)
+      expect(store.tableEditError).toBeNull()
+    })
+
+    it('takes back a correction the table refuses, keeps the others, and says why', async () => {
+      vi.mocked(previewAnalysisEdits).mockResolvedValue(saved as never)
+      const store = tableStore()
+      await store.queueTableEdit(TABLE_ID, { operation: 'setCellText', row: 0, col: 0, text: 'a' })
+
+      vi.mocked(previewAnalysisEdits).mockRejectedValueOnce(
+        new Error('400: A row cannot be inserted at position 9'),
+      )
+      await store.queueTableEdit(TABLE_ID, { operation: 'insertRow', row: 8 })
+
+      // The refused row is gone; the cell text typed before it is still pending.
+      expect(store.pendingCommands).toEqual([
+        {
+          type: 'editTable',
+          elementId: TABLE_ID,
+          operation: 'setCellText',
+          row: 0,
+          col: 0,
+          text: 'a',
+        },
+      ])
+      expect(store.tableEditError).toBe('A row cannot be inserted at position 9')
+      // The refusal is not left as a preview error blocking the editor.
+      expect(store.previewError).toBeNull()
+      // The next correction that applies clears the message.
+      await store.queueTableEdit(TABLE_ID, { operation: 'insertRow', row: 1 })
+      expect(store.tableEditError).toBeNull()
+      expect(store.pendingCommands).toHaveLength(2)
+    })
+
+    it('keeps a correction when the preview fails for another reason than a refusal', async () => {
+      vi.mocked(previewAnalysisEdits).mockRejectedValue(new Error('Failed to fetch'))
+      const store = tableStore()
+
+      await store.queueTableEdit(TABLE_ID, { operation: 'deleteRow', row: 0 })
+
+      // The network is not the table saying no: what was asked is not thrown away.
+      expect(store.pendingCommands).toHaveLength(1)
+      expect(store.tableEditError).toBeNull()
+      expect(store.previewError).toBe('Failed to fetch')
+    })
+  })
+
   it('shows a move at once, then takes the order the server replays', async () => {
     const element = (id: string) => ({ id, children: [], supportedOperations: ['moveElement'] })
     const saved = {

@@ -134,7 +134,12 @@ function listChangedIds(type: string, payload: Record<string, unknown>): string[
     const ids = payload.elementIds
     return Array.isArray(ids) && typeof ids[0] === 'string' ? [ids[0]] : []
   }
-  if (type === 'replaceText' || type === 'setHeadingLevel' || type === 'moveElement') {
+  if (
+    type === 'replaceText' ||
+    type === 'setHeadingLevel' ||
+    type === 'moveElement' ||
+    type === 'editTable'
+  ) {
     return typeof payload.elementId === 'string' ? [payload.elementId] : []
   }
   return []

@@ -44,6 +44,7 @@
         </div>
         <AnalysisScene
           v-else
+          v-show="!tableEdit"
           ref="scene"
           v-model:view="view"
           v-model:structure-open="structureOpen"
@@ -78,6 +79,7 @@
               @edit-text="panel.openText"
               @details="panel.toggle"
               @view-table="viewSelectedTable"
+              @edit-table="editSelectedTable"
               @clear="bar.clear"
             />
             <InfoBar
@@ -94,6 +96,18 @@
             />
           </template>
         </AnalysisScene>
+        <!-- One table, corrected beside its crop (#461): it takes the place of
+             the scene, which keeps its view and its scroll for the way back. -->
+        <TableWorkbench
+          v-if="tableEdit"
+          :document-id="analysis.documentId"
+          :element="tableEdit.element"
+          :page="tableEdit.page"
+          :busy="store.previewing"
+          :error="store.tableEditError ?? store.previewError"
+          @edit="(operation) => store.queueTableEdit(tableEdit!.element.id, operation)"
+          @close="tableEditId = null"
+        />
         <Transition name="trace">
           <TraceTimeline
             v-if="traceShown"
@@ -184,6 +198,7 @@ import EditorBanners from './EditorBanners.vue'
 import HistoryDrawer from './HistoryDrawer.vue'
 import InfoBar from './InfoBar.vue'
 import StructureDrawer from './StructureDrawer.vue'
+import TableWorkbench from './TableWorkbench.vue'
 import { useBlockPanel } from './blockPanel'
 import { useEditMode } from './editMode'
 import { useReadMode } from './readMode'
@@ -216,6 +231,8 @@ const panel = useBlockPanel({ askOpen, historyOpen })
 
 /** The table open at full size, whichever feed it comes from. */
 const tableId = ref<string | null>(null)
+/** The table of the draft being corrected in its workbench (#461). */
+const tableEditId = ref<string | null>(null)
 
 const read = useReadMode(props, {
   askOpen,
@@ -239,7 +256,14 @@ const {
   replaceSelectedText,
   labelOf,
   copyConflictDetails,
-} = useEditMode(props, { historyOpen, structureOpen, panelOpen: panel.open, askOpen, tableId })
+} = useEditMode(props, {
+  historyOpen,
+  structureOpen,
+  panelOpen: panel.open,
+  askOpen,
+  tableId,
+  tableEditId,
+})
 
 // Verified pages (#459): a completed analysis has pages to mark. A saved edit
 // can change which pages still hold what was verified, so the marks are read
@@ -339,6 +363,35 @@ const canViewTable = computed(() => {
 function viewSelectedTable(): void {
   tableId.value = panelElement.value?.id ?? null
 }
+
+// The table being corrected (#461), with the page it is on for its crop.
+const tableEdit = computed(() => {
+  if (!draftReady.value || !tableEditId.value) return null
+  const element = store.elements.find((candidate) => candidate.id === tableEditId.value)
+  if (!element?.table) return null
+  const pageNumber = element.provenance[0]?.page
+  const page = store.pages.find((candidate) => candidate.page_number === pageNumber) ?? null
+  return { element, page }
+})
+function editSelectedTable(): void {
+  if (!store.selectedElement?.table) return
+  store.tableEditError = null
+  // The block panel would sit beside a grid it says nothing about.
+  panel.hide()
+  tableEditId.value = store.selectedElement.id
+}
+watch(
+  () => [tableEditId.value, tableEdit.value] as const,
+  async ([id, open], [previousId]) => {
+    // The table went away under the workbench (an undo, a discard): close it.
+    if (id && !open && draftReady.value) tableEditId.value = null
+    // Back on the scene: the table that was corrected is in view.
+    if (!id && previousId) {
+      await nextTick()
+      await scene.value?.reveal(previousId)
+    }
+  },
+)
 
 /** The single selected element, as the panel shows it: the draft's, or the analysis's as parsed. */
 const panelElement = computed<PanelElement | null>(() => {
