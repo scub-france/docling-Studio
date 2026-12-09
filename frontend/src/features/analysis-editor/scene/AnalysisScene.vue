@@ -224,6 +224,19 @@ function pageIndexOf(id: string): number | null {
   return index >= 0 ? index : null
 }
 
+/** The element whose place in the order is being read, and its two neighbours on the line. */
+const readingFocus = computed(() => {
+  if (!readingLine.value || view.value === 'overview') return null
+  const id = hoveredId.value ?? (props.selectedIds.length === 1 ? props.selectedIds[0] : null)
+  const index = id ? ordered.value.indexOf(id) : -1
+  if (!id || index < 0) return null
+  return {
+    id,
+    before: ordered.value[index - 1] ?? null,
+    after: ordered.value[index + 1] ?? null,
+  }
+})
+
 provideSceneContext({
   documentId: toRef(props, 'documentId'),
   pdfDocument,
@@ -239,6 +252,7 @@ provideSceneContext({
   veilsByPage,
   hoveredId,
   readingLine,
+  readingFocus,
   showBlocks,
   interactive: computed(() => !props.loading),
   readonly: computed(() => props.readonly),

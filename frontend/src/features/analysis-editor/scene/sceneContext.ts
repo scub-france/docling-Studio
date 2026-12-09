@@ -27,6 +27,12 @@ export interface SceneContext {
   /** The element under the pointer: its block, its station and its row light together. */
   hoveredId: Ref<string | null>
   readingLine: Ref<boolean>
+  /**
+   * While the reading line shows: the element in focus (under the pointer,
+   * else the single selected one) and the elements read just before and just
+   * after it. Their blocks light up with their rank, on whichever page they are.
+   */
+  readingFocus: ComputedRef<{ id: string; before: string | null; after: string | null } | null>
   /** Every block is outlined, tinted by its type, not only the picked ones. */
   showBlocks: Ref<boolean>
   /** Off while the scene loads: the pages show, their blocks do not react. */

@@ -234,6 +234,28 @@ describe('AnalysisWorkspace, reading', () => {
     wrapper.unmount()
   })
 
+  it('lights the blocks read before and after the one in focus, each with its rank', async () => {
+    const wrapper = mountViewer()
+    await flushPromises()
+    expect(wrapper.find('.block-rank').exists()).toBe(false)
+
+    // The paragraph is read second: the title before it, the table after it.
+    await wrapper.get(block('#/texts/1')).trigger('mouseenter')
+    expect(wrapper.get(block('#/texts/0')).classes()).toContain('block--near')
+    expect(wrapper.get(block('#/tables/0')).classes()).toContain('block--near')
+    expect(wrapper.get(block('#/texts/1')).classes()).not.toContain('block--near')
+    expect(wrapper.findAll('.block-rank').map((chip) => chip.text())).toEqual(['1', '2', '3'])
+    expect(wrapper.get(`${block('#/texts/1')} .block-rank`).classes()).toContain(
+      'block-rank--focus',
+    )
+
+    // Without the reading line, blocks say nothing of the order.
+    await wrapper.get(hook('analysis-editor-reading-order-toggle')).trigger('click')
+    expect(wrapper.find('.block-rank').exists()).toBe(false)
+    expect(wrapper.find('.block--near').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('offers to view a table, not to edit it: the editor only changes text', async () => {
     const wrapper = mountViewer()
     await flushPromises()

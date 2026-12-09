@@ -58,8 +58,9 @@
  *
  * The station under the pointer (or the one selected, when nothing is
  * hovered) is the focus: the step that reaches it and the step that leaves it
- * are drawn solid over the rest, and the stations before and after it open
- * with their numbers. On a crowded page, where most stations are dots, that
+ * are drawn solid over the rest. The blocks themselves say the rest: the
+ * page lights the block read before and the block read after, each with its
+ * rank (see ScenePage). On a crowded page, where most stations are dots, that
  * is how the order is read: point at a block, see where reading comes from
  * and where it goes.
  */
@@ -103,23 +104,8 @@ const focusPath = computed(() => {
   if (index < 0) return ''
   return (props.thread.steps[index - 1] ?? '') + (props.thread.steps[index] ?? '')
 })
-/** The stations read just before and just after the focus: they show their numbers. */
-const nearIds = computed(() => {
-  const index = focusIndex.value
-  const stations = props.thread.stations
-  const near = new Set<string>()
-  if (index < 0) return near
-  if (stations[index - 1]) near.add(stations[index - 1].id)
-  if (stations[index + 1]) near.add(stations[index + 1].id)
-  return near
-})
-
 function isOpen(station: Station): boolean {
-  return (
-    selected.value.has(station.id) ||
-    hoveredId.value === station.id ||
-    nearIds.value.has(station.id)
-  )
+  return selected.value.has(station.id) || hoveredId.value === station.id
 }
 
 function stationClasses(station: Station): Record<string, boolean> {
@@ -129,14 +115,13 @@ function stationClasses(station: Station): Record<string, boolean> {
     'station--on': on,
     'station--back': station.back && !on,
     'station--hot': hoveredId.value === station.id && !on,
-    'station--near': nearIds.value.has(station.id) && !on,
-    // A crowded station is a dot until it is in focus, or next to it.
+    // A crowded station is a dot until it is hovered or selected.
     'station--compact': station.compact && !isOpen(station),
   }
 }
 
 function stationStyle(station: Station): Record<string, string> {
-  // A crowded station opens to the full size when in focus, or next to it.
+  // A crowded station opens to the full size when hovered or selected.
   const open = station.compact && !props.map && isOpen(station)
   const diameter = open ? OPEN_DIAMETER : station.r * 2
   return {
@@ -319,13 +304,6 @@ function slug(station: Station): string {
     0 0 0 3px var(--highlight-ring),
     0 1px 2px rgba(24, 24, 27, 0.18);
   color: var(--on-bright);
-}
-/* Read just before or just after the block in focus: open, with its number. */
-.station--near {
-  z-index: 3;
-  box-shadow:
-    0 0 0 3px var(--highlight-ring),
-    0 1px 3px rgba(24, 24, 27, 0.28);
 }
 /* Crowded: a dot with no number, lifted above its neighbours once it opens. */
 .station--compact {

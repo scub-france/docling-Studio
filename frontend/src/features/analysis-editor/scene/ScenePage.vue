@@ -39,6 +39,7 @@
           'block--hot': hoveredId === block.id && !selected.has(block.id),
           'block--highlight': highlighted.has(block.id),
           'block--shown': showBlocks && mode === 'page',
+          'block--near': isNear(block.id) && !selected.has(block.id),
         }"
         :style="{ ...rectStyle(block.rect), '--tint': block.tint }"
         :aria-label="block.label"
@@ -59,6 +60,13 @@
         @blur="hover(null)"
       >
         <span v-if="block.first && changed.has(block.id)" class="edit-dot" aria-hidden="true" />
+        <span
+          v-if="block.first && rankShown(block.id)"
+          class="block-rank"
+          :class="{ 'block-rank--focus': readingFocus?.id === block.id }"
+          aria-hidden="true"
+          >{{ ranks.get(block.id) }}</span
+        >
       </button>
       <ReadingLine v-if="thread" :thread="thread" :map="mode === 'map'" />
     </template>
@@ -70,6 +78,10 @@
  * One PDF page of the scene, with a button over each block, the veils of
  * removed blocks and the reading line. `page` mode is full size; `map` mode is
  * an Overview thumbnail: the page fades back and each block is tinted by type.
+ * While the reading line shows, the block in focus and the blocks read just
+ * before and just after it carry their rank, and the two neighbours light up:
+ * the order is read on the blocks themselves, which are easier to see than
+ * the stations on a crowded page.
  *
  * The frame always keeps the page's size; the raster, the blocks and the line
  * are only there while the page is `live` (in or near the view). Nothing
@@ -106,6 +118,7 @@ const {
   veilsByPage,
   hoveredId,
   readingLine,
+  readingFocus,
   showBlocks,
   interactive,
   describe,
@@ -166,6 +179,16 @@ const thread = computed(() => {
     },
   )
 })
+
+/** Read just before or just after the element in focus. */
+function isNear(id: string): boolean {
+  const focus = readingFocus.value
+  return props.mode === 'page' && Boolean(focus) && (focus?.before === id || focus?.after === id)
+}
+/** The focus and its two neighbours say their rank on their block. */
+function rankShown(id: string): boolean {
+  return props.mode === 'page' && (readingFocus.value?.id === id || isNear(id))
+}
 
 const veils = computed(() =>
   (veilsByPage.value.get(props.page.page_number) ?? []).flatMap((veil) => {
@@ -268,6 +291,36 @@ watch(
   border-color: color-mix(in srgb, var(--chunk-highlight) 75%, transparent);
   background: color-mix(in srgb, var(--chunk-highlight) 16%, transparent);
 }
+/* Read just before or just after the block in focus: lit, more softly. */
+.block--near {
+  border-color: color-mix(in srgb, var(--chunk-highlight) 70%, transparent);
+  background: color-mix(in srgb, var(--chunk-highlight) 10%, transparent);
+}
+/* The rank of the block in the reading order, worn on its top edge. */
+.block-rank {
+  position: absolute;
+  top: -10px;
+  left: 8px;
+  z-index: 1;
+  min-width: 18px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border: 1.5px solid var(--chunk-highlight);
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.18);
+  color: #92400e;
+  font:
+    600 10px/15px var(--font-mono),
+    monospace;
+  text-align: center;
+  pointer-events: none;
+  animation: dot-in 140ms var(--ease-out);
+}
+.block-rank--focus {
+  background: var(--chunk-highlight);
+  color: var(--on-bright);
+}
 /* Read by a step of the reasoning trace: a dashed amber frame. */
 .block--highlight {
   border-style: dashed;
@@ -332,7 +385,8 @@ watch(
     transition: none;
   }
   .scene-veil,
-  .edit-dot {
+  .edit-dot,
+  .block-rank {
     animation: none;
   }
 }
