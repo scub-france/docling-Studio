@@ -1,7 +1,8 @@
 /**
  * The text of an answer, cut into what the panel draws: plain words, the
  * quoted words (passed over with the pen of their citation) and the numbered
- * marks the model wrote as `[1]`, `[2]`.
+ * marks the server put in it, `⟦1⟧`, `⟦2⟧`: brackets the model cannot write,
+ * so a `[3]` of its own prose (a reference of the paper) stays text.
  */
 
 export type AnswerPart =
@@ -14,9 +15,9 @@ interface Quoted {
   quote: string
 }
 
-const MARK = /\[(\d+)\]/g
-/** A mark the stream has not finished writing: `[`, `[1`. */
-const OPEN_MARK = /\[\d*$/
+const MARK = /⟦(\d+)⟧/g
+/** A mark the stream has not finished writing: `⟦`, `⟦1`. */
+const OPEN_MARK = /⟦\d*$/
 /** Shorter than this, a quote would light up words all over the answer. */
 const MIN_QUOTE = 3
 

@@ -59,6 +59,18 @@ def open_passage(text: str) -> str:
     return head[:word_end] if word_end > 0 else head
 
 
+# Shorter than this, words shared by an answer and a "quote" prove nothing.
+SELF_QUOTE_MIN_CHARS = 20
+
+
+def quotes_itself(answer: str, quote: str) -> bool:
+    """Whether a "quote" is the answer's own sentence given back as the
+    document's: what a small model does when asked to cite a summary. Such a
+    marker cites nothing, and is dropped rather than shown as not found."""
+    claimed = normalise_quote(quote)
+    return len(claimed) >= SELF_QUOTE_MIN_CHARS and claimed in normalise_quote(answer)
+
+
 def locate_cited(
     index: DocumentIndex,
     element: ResolvedElement,

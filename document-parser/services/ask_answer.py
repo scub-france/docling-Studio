@@ -8,26 +8,51 @@ by its citation, whose quote was looked for in the document first.
 A reply that says the excerpts do not answer is dropped while more sections
 can still be opened: the reader sees the next ones being read, not a "no"
 that the turn is about to take back.
+
+The model is bounded on every side: its reply is no longer read past
+`ANSWER_MAX_CHARS`, an answer keeps `MAX_CITATIONS` citations, and its stream
+is closed as soon as the round has what it needs, or the reader has left.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from domain.anchors import normalise_quote
-from domain.ask import CitationEvent, DeltaEvent
-from domain.ask_citations import build_citation, find_marks, locate_cited, open_passage
-from domain.ask_markers import Marker, MarkerParser, VerdictGate
-from services.ask_prompt import assign_handles, build_answer_messages
+from domain.ask import ANSWER_MAX_CHARS, MAX_CITATIONS, CitationEvent, DeltaEvent
+from domain.ask_citations import (
+    build_citation,
+    find_marks,
+    locate_cited,
+    open_passage,
+    quotes_itself,
+)
+from domain.ask_markers import (
+    READ_WORD,
+    WANTED_MAX_CHARS,
+    Marker,
+    MarkerParser,
+    VerdictGate,
+    format_mark,
+    read_wanted,
+    strip_mark_characters,
+)
+from services.ask_prompt import (
+    OUTLINE_MAX_ENTRIES,
+    assign_handles,
+    build_answer_messages,
+    build_outline,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from domain.ask import AskCitation, AskEvent, AskMark, AskMessage
-    from domain.ask_sections import SectionReading
+    from domain.ask import AskCitation, AskEvent, AskHistoryEntry, AskMark
+    from domain.ask_sections import AskSection, SectionReading
     from domain.navigation import ResolvedElement
     from domain.ports import ChatModel, PageTextReader
     from domain.quote_marks import Glyph
@@ -50,6 +75,8 @@ class TurnAnswer:
     citations: list[AskCitation] = field(default_factory=list)
     readings: list[SectionReading] = field(default_factory=list)
     next_handle: int = 1
+    # The sections the model asked to open next, after a round that did not answer.
+    wanted: list[str] = field(default_factory=list)
     # (element ref, quote) -> the mark it already has.
     numbers: dict[tuple[str, str], int] = field(default_factory=dict)
     # The characters of each page looked at, read once for the turn.
@@ -57,16 +84,23 @@ class TurnAnswer:
 
 
 class AnswerWriter:
-    def __init__(self, *, chat: ChatModel, page_text: PageTextReader | None) -> None:
+    def __init__(
+        self,
+        *,
+        chat: ChatModel,
+        page_text: PageTextReader | None,
+        context_tokens: int | None = None,
+    ) -> None:
         self._chat = chat
         self._page_text = page_text
+        self._context_tokens = context_tokens
 
     async def write(
         self,
         document: AskDocument,
         question: str,
         readings: list[SectionReading],
-        history: list[AskMessage],
+        history: list[AskHistoryEntry],
         answer: TurnAnswer,
         *,
         last: bool,
@@ -78,22 +112,49 @@ class AnswerWriter:
         answer.next_handle += len(handles)
         answer.readings.extend(readings)
         gate, parser = VerdictGate(), MarkerParser()
-        stream = self._chat.stream(build_answer_messages(question, excerpts, history))
-        try:
+        messages = build_answer_messages(
+            question,
+            build_outline(document.outline.sections),
+            excerpts,
+            history,
+            more_to_read=not last,
+        )
+        received = 0
+        # What follows a "not found" while sections are left: where the model
+        # would look next.
+        aside = ""
+        # Closed on the way out, whatever the way: the model stops writing
+        # when the round has its verdict, when the reply runs too long, and
+        # when the reader has gone.
+        async with aclosing(
+            self._chat.stream(messages, context_tokens=self._context_tokens)
+        ) as stream:
             async for piece in stream:
+                # A mark is the server's: the model cannot write one.
+                piece = strip_mark_characters(piece)
+                received += len(piece)
                 text = gate.feed(piece)
                 if gate.found is False and not last:
-                    break
+                    aside += text
+                    # Enough once the line naming the sections has ended.
+                    named = aside.partition(READ_WORD)[2]
+                    if len(aside) >= WANTED_MAX_CHARS or "\n" in named.lstrip("\n"):
+                        break
+                    continue
                 async for event in self._send(document, parser.feed(text), handles, gate, answer):
                     yield event
-        finally:
-            close = getattr(stream, "aclose", None)
-            if close is not None:
-                await close()
+                if received > ANSWER_MAX_CHARS:
+                    logger.warning(
+                        "The reply of %s passed %d characters and was cut there",
+                        self._chat.model_id,
+                        ANSWER_MAX_CHARS,
+                    )
+                    break
         # A reply that ended before its verdict could be told is decided now.
         held = gate.close()
         answer.found = bool(gate.found)
         if not answer.found and not last:
+            answer.wanted = self._read_wanted(document, aside + held)
             return
         tail = [*parser.feed(held), *parser.close()]
         async for event in self._send(document, tail, handles, gate, answer):
@@ -101,6 +162,12 @@ class AnswerWriter:
         if not answer.found and not answer.text.strip():
             answer.text = NOT_FOUND_SENTENCE
             yield DeltaEvent(NOT_FOUND_SENTENCE)
+
+    @staticmethod
+    def _read_wanted(document: AskDocument, reply: str) -> list[str]:
+        """The refs of the sections a "not found" reply asks to open next."""
+        sections = document.outline.sections[:OUTLINE_MAX_ENTRIES]
+        return [sections[n - 1].ref for n in read_wanted(reply, sections=len(sections))]
 
     async def _send(
         self,
@@ -124,11 +191,19 @@ class AnswerWriter:
             number = answer.numbers.get(key)
             citation = None
             if number is None:
+                # An answer is a few sentences: past the cap a marker is a
+                # model that cites without end, and leaves no mark.
+                if len(answer.citations) >= MAX_CITATIONS:
+                    continue
                 number = len(answer.citations) + 1
-                answer.numbers[key] = number
                 citation = await self._cite(document, number, cited, piece.quote, answer)
+                # Words the document does not hold and the answer does: the
+                # model quoted itself. Nothing is cited.
+                if not citation.verified and quotes_itself(answer.text, citation.quote):
+                    continue
+                answer.numbers[key] = number
                 answer.citations.append(citation)
-            mark = f"[{number}]"
+            mark = format_mark(number)
             answer.text += mark
             yield DeltaEvent(mark)
             if citation is not None:
@@ -147,10 +222,11 @@ class AnswerWriter:
         quote = quote.strip() or open_passage(cited.element.text)
         own = cited.reading.section
         others = [r.section for r in answer.readings if r.section is not own]
-        element, elsewhere, verified = locate_cited(
-            document.index, cited.element, quote, [own, *others]
+        # Looking for the words in the document, then on the page, is CPU
+        # work and pdfium: one trip off the event loop for both.
+        element, elsewhere, verified, marks = await asyncio.to_thread(
+            self._locate, document, cited.element, quote, [own, *others], answer
         )
-        marks = await self._find_marks(document, element, quote, answer) if verified else ()
         return build_citation(
             n=number,
             element=element,
@@ -160,11 +236,25 @@ class AnswerWriter:
             marks=marks,
         )
 
-    async def _find_marks(
+    def _locate(
+        self,
+        document: AskDocument,
+        cited: ResolvedElement,
+        quote: str,
+        sections: list[AskSection],
+        answer: TurnAnswer,
+    ) -> tuple[ResolvedElement, AskSection | None, bool, tuple[AskMark, ...]]:
+        """Where the document holds the quote, and its lines on the page.
+        Blocking: run in a thread."""
+        element, elsewhere, verified = locate_cited(document.index, cited, quote, sections)
+        marks = self._find_marks(document, element, quote, answer) if verified else ()
+        return element, elsewhere, verified, marks
+
+    def _find_marks(
         self, document: AskDocument, element: ResolvedElement, quote: str, answer: TurnAnswer
     ) -> tuple[AskMark, ...]:
-        """Best effort, off the event loop (pdfium blocks): a page that cannot
-        be read leaves the citation shown by its block."""
+        """Best effort: a page that cannot be read leaves the citation shown
+        by its block."""
         reader, path = self._page_text, document.storage_path
         if reader is None or not path:
             return ()
@@ -178,4 +268,4 @@ class AnswerWriter:
                     answer.glyphs[page] = []
             return answer.glyphs[page]
 
-        return await asyncio.to_thread(find_marks, document.index, element, quote, read_glyphs)
+        return find_marks(document.index, element, quote, read_glyphs)

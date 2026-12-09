@@ -136,7 +136,7 @@ const QUESTION: AskMessage = {
 const ANSWER: AskMessage = {
   id: 'm1',
   role: 'assistant',
-  content: 'It starts with a paragraph [1], holds a table [2] and ends there [3].',
+  content: 'It starts with a paragraph ⟦1⟧, holds a table ⟦2⟧ and ends there ⟦3⟧.',
   createdAt: '2026-12-09T10:00:04Z',
   level: 'answer',
   found: true,
@@ -688,6 +688,22 @@ describe('AnalysisWorkspace, reading', () => {
     wrapper.unmount()
   })
 
+  it('marks nothing on the page for a quote the document does not hold', async () => {
+    const citations = ANSWER.citations!.map((item) => ({ ...item, verified: false }))
+    enableAsk('answer', [QUESTION, { ...ANSWER, citations }])
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+
+    expect(wrapper.find(hook('ask-mark')).exists()).toBe(false)
+    expect(wrapper.find(hook('ask-flag')).exists()).toBe(false)
+    expect(wrapper.find('.block--cited').exists()).toBe(false)
+    // Its source still leads to the block the model pointed at.
+    await wrapper.get(`${hook('ask-source')}[data-n="3"]`).trigger('click')
+    await flushPromises()
+    expect((wrapper.get('.page-scroller').element as HTMLElement).scrollTop).toBeGreaterThan(0)
+    wrapper.unmount()
+  })
+
   it('draws nothing of Ask on the page once the panel is closed', async () => {
     enableAsk('answer', [QUESTION, ANSWER])
     const wrapper = mountViewer({ askOpen: true })
@@ -723,6 +739,51 @@ describe('AnalysisWorkspace, reading', () => {
     // Nothing is selected for it: Ask keeps the right side.
     expect(wrapper.find('[aria-pressed="true"].block').exists()).toBe(false)
     expect(wrapper.find(hook('ask-panel')).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('comes to the first passage quoted as a question is answered, and stays there for the next', async () => {
+    enableAsk('answer')
+    const [first, , third] = ANSWER.citations!
+    vi.mocked(streamAsk).mockImplementation(async (_id, _request, onEvent) => {
+      onEvent({ event: 'delta', data: { text: 'It ends there ⟦1⟧' } })
+      // The first quote is on the second page.
+      onEvent({ event: 'citation', data: { ...third, n: 1 } })
+      await Promise.resolve()
+      onEvent({ event: 'citation', data: { ...first, n: 2 } })
+      onEvent({
+        event: 'done',
+        data: {
+          messageId: 'm9',
+          found: true,
+          answer: 'It ends there ⟦1⟧',
+          modelId: 'stub',
+          durationMs: 1,
+        },
+      })
+    })
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+    const scroller = wrapper.get('.page-scroller').element as HTMLElement
+    const firstPage = wrapper.get(hook('analysis-editor-page')).element as HTMLElement
+    expect(scroller.scrollTop).toBe(0)
+
+    await wrapper.get(hook('ask-composer-input')).setValue('What are the last words?')
+    await wrapper.get(hook('ask-run-btn')).trigger('submit')
+    await flushPromises()
+
+    // The page went down to the first quote, and did not come back up for the second.
+    expect(scroller.scrollTop).toBeGreaterThan(parseFloat(firstPage.style.height))
+    expect(useAskStore(pinia).focus).toMatchObject({ n: 1 })
+    wrapper.unmount()
+  })
+
+  it('does not move the page for a conversation read back', async () => {
+    enableAsk('answer', [QUESTION, ANSWER])
+    const wrapper = mountViewer({ askOpen: true })
+    await flushPromises()
+    expect((wrapper.get('.page-scroller').element as HTMLElement).scrollTop).toBe(0)
+    expect(useAskStore(pinia).focus).toBeNull()
     wrapper.unmount()
   })
 

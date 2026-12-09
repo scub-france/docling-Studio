@@ -3,6 +3,8 @@ recorded stream, the stub model, and the factories that choose among them."""
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 import logging
 from dataclasses import replace
@@ -13,7 +15,7 @@ import pytest
 
 from bootstrap import factories
 from domain.app_config import ReasoningConfig
-from domain.ask import ChatMessage, ChatModelError, Ranking
+from domain.ask import ANSWER_MAX_TOKENS, ChatMessage, ChatModelError, RankerLoadError, Ranking
 from domain.ask_ranking import judge_confidence, order_by_score
 from domain.ports import ChatModel, SectionRanker
 from infra.llm.ollama_chat import OllamaChatModel
@@ -21,6 +23,7 @@ from infra.llm.stub_chat import StubChatModel
 from infra.rankers.cross_encoder import CrossEncoderRanker, has_cross_encoder_deps
 from infra.rankers.fallback import FallbackRanker
 from infra.rankers.lexical import LexicalRanker
+from infra.rankers.prefilter import PREFILTER_LIMIT, PrefilteredRanker
 from infra.settings import settings
 
 PASSAGES = [
@@ -83,6 +86,7 @@ def test_the_rankers_are_section_rankers():
     assert isinstance(LexicalRanker(), SectionRanker)
     assert isinstance(CrossEncoderRanker("some/model"), SectionRanker)
     assert isinstance(FallbackRanker(LexicalRanker(), LexicalRanker()), SectionRanker)
+    assert isinstance(PrefilteredRanker(LexicalRanker(), LexicalRanker()), SectionRanker)
 
 
 # --- The fallback ---------------------------------------------------------------
@@ -108,6 +112,83 @@ def test_a_ranker_that_fails_is_replaced_for_good_with_a_warning(caplog):
     assert first == second == LexicalRanker().rank(QUESTION, PASSAGES)
     assert (broken.calls, ranker.is_degraded) == (1, True)
     assert caplog.text.count("falls back to the lexical ranker") == 1
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [ImportError("No module named 'torch'"), RankerLoadError("not a model")],
+    ids=["nothing to import", "nothing to load"],
+)
+def test_whatever_says_the_model_is_not_there_is_a_reason_to_fall_back(failure):
+    class Unloadable:
+        def rank(self, question, passages):
+            raise failure
+
+    ranker = FallbackRanker(Unloadable(), LexicalRanker())
+
+    assert ranker.rank(QUESTION, PASSAGES) == LexicalRanker().rank(QUESTION, PASSAGES)
+    assert ranker.is_degraded is True
+
+
+def test_a_failure_while_scoring_is_raised_and_replaces_nothing():
+    """Falling back there would rank the two wordings of a follow-up with two
+    rankers, and hide the fault for good."""
+
+    class Failing:
+        calls = 0
+
+        def rank(self, question, passages):
+            self.calls += 1
+            raise RuntimeError("out of memory on the device")
+
+    failing = Failing()
+    ranker = FallbackRanker(failing, LexicalRanker())
+
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="out of memory"):
+            ranker.rank(QUESTION, PASSAGES)
+    assert (failing.calls, ranker.is_degraded) == (2, False)
+
+
+# --- The prefilter --------------------------------------------------------------
+
+
+class _Counting:
+    """Scores a passage by its length, and keeps what it was given."""
+
+    def __init__(self) -> None:
+        self.seen: list[list[str]] = []
+
+    def rank(self, question: str, passages: list[str]) -> Ranking:
+        self.seen.append(passages)
+        return Ranking(scores=tuple(float(len(p)) for p in passages), none_score=-1.0)
+
+
+def test_a_short_outline_goes_to_the_ranker_whole():
+    inner = _Counting()
+    ranker = PrefilteredRanker(inner, LexicalRanker(), limit=10)
+
+    assert ranker.rank(QUESTION, PASSAGES) == inner.rank(QUESTION, PASSAGES)
+    assert inner.seen[0] == PASSAGES
+
+
+def test_a_long_outline_is_narrowed_lexically_before_the_ranker_reads_it():
+    filler = [f"Annex {number}: nothing of interest here" for number in range(20)]
+    passages = [*filler[:10], PASSAGES[2], *filler[10:], PASSAGES[3] + " The water filter too."]
+    inner = _Counting()
+    ranker = PrefilteredRanker(inner, LexicalRanker(), limit=2)
+
+    ranking = ranker.rank(QUESTION, passages)
+
+    # The two passages that share the question's words, in reading order.
+    assert inner.seen == [[passages[10], passages[21]]]
+    assert len(ranking.scores) == len(passages)
+    assert (ranking.scores[10], ranking.scores[21]) == (len(passages[10]), len(passages[21]))
+    # The others keep the lowest score the ranker gave, and its "none" is passed on.
+    assert set(ranking.scores) == {float(len(passages[10])), float(len(passages[21]))}
+    assert ranking.scores[0] == min(ranking.scores)
+    assert ranking.none_score == -1.0
+    assert PREFILTER_LIMIT == 150
 
 
 def test_a_ranker_that_works_is_never_replaced():
@@ -147,7 +228,7 @@ def test_the_cross_encoder_loads_nothing_until_it_is_asked():
 def test_a_model_that_cannot_be_loaded_raises_and_auto_falls_back(tmp_path):
     ranker = CrossEncoderRanker(str(tmp_path / "not-a-model"), local_files_only=True)
 
-    with pytest.raises(Exception):  # noqa: B017 — whatever transformers raises for it
+    with pytest.raises(RankerLoadError, match="could not be loaded"):
         ranker.rank(QUESTION, PASSAGES)
     fallback = FallbackRanker(ranker, LexicalRanker())
     assert order_by_score(fallback.rank(QUESTION, PASSAGES).scores)[0] == 2
@@ -284,21 +365,28 @@ async def test_the_reply_is_read_piece_by_piece_from_the_recorded_stream():
             {"role": "user", "content": "Question: why?"},
         ],
         "stream": True,
-        "options": {"temperature": 0, "num_ctx": 8192},
+        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": ANSWER_MAX_TOKENS},
         "think": False,
     }
 
 
-async def test_a_schema_is_passed_as_the_format_of_the_reply():
+async def test_the_window_asked_for_is_the_caller_s_and_the_reply_is_bounded():
     seen: list[dict] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(json.loads(request.content))
         return httpx.Response(200, content=_RECORDED)
 
-    await _say(_ollama(handler), *_MESSAGES, json_schema={"type": "object"})
+    await _say(_ollama(handler), *_MESSAGES, context_tokens=12000)
+    await _say(
+        _ollama(handler, capabilities=("completion", "thinking")), *_MESSAGES, context_tokens=12000
+    )
 
-    assert seen[0]["format"] == {"type": "object"}
+    plain, reasoning = (body["options"] for body in seen)
+    assert (plain["num_ctx"], plain["num_predict"]) == (12000, 1024)
+    # A reasoning model thinks within the same limits: it is given room for it.
+    assert reasoning["num_ctx"] > 12000
+    assert reasoning["num_predict"] > 1024
 
 
 async def test_a_reasoning_model_thinks_apart_and_only_its_answer_is_read():
@@ -335,6 +423,54 @@ async def test_a_host_that_does_not_describe_its_model_is_told_not_to_think():
 
     assert await _say(model, *_MESSAGES) == ["Yes."]
     assert seen[0]["think"] is False
+
+
+async def test_a_host_that_could_not_say_what_the_model_is_is_asked_again():
+    """A model still loading, a host restarting: "no" for this call only."""
+    answers = [
+        httpx.Response(503, json={"error": "loading model"}),
+        httpx.ConnectError("refused"),
+        httpx.Response(200, json={"capabilities": ["completion", "thinking"]}),
+    ]
+    probes: list[int] = []
+    seen: list[dict] = []
+
+    def host(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/show":
+            probes.append(1)
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, content=_lines({"message": {"content": "Yes."}, "done": True}))
+
+    model = OllamaChatModel("http://ollama:11434", "qwen3:4b", transport=httpx.MockTransport(host))
+
+    for _ in range(4):
+        await _say(model, *_MESSAGES)
+
+    # Asked until the host answered; kept from then on.
+    assert len(probes) == 3
+    assert [body["think"] for body in seen] == [False, False, True, True]
+
+
+async def test_questions_arriving_together_share_one_probe():
+    probes: list[int] = []
+
+    async def host(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/show":
+            probes.append(1)
+            await asyncio.sleep(0.01)
+            return httpx.Response(200, json={"capabilities": ["completion"]})
+        return httpx.Response(200, content=_lines({"message": {"content": "Yes."}, "done": True}))
+
+    model = OllamaChatModel("http://ollama:11434", "qwen3:4b", transport=httpx.MockTransport(host))
+
+    replies = await asyncio.gather(*(_say(model, *_MESSAGES) for _ in range(5)))
+
+    assert replies == [["Yes."]] * 5
+    assert len(probes) == 1
 
 
 def _lines(*chunks: dict) -> bytes:
@@ -384,24 +520,36 @@ async def test_a_host_that_refuses_the_think_switch_is_asked_again_without_it():
     assert ["think" in body for body in seen] == [True, False]
 
 
+_SECRET = "/root/.ollama/models/blobs/sha256-1234"
+
+
 @pytest.mark.parametrize(
     ("response", "message"),
     [
         (
-            httpx.Response(404, json={"error": 'model "qwen3:4b" not found, try pulling it first'}),
-            "The model qwen3:4b is not installed on http://ollama:11434",
+            httpx.Response(404, json={"error": f'model "qwen3:4b" not found in {_SECRET}'}),
+            "The model qwen3:4b is not installed on the model host. Pull it there",
         ),
-        (httpx.Response(500, json={"error": "out of memory"}), "answered 500: out of memory"),
         (
-            httpx.Response(502, content=b"<html>bad gateway</html>"),
-            "answered 502: <html>bad gateway",
+            httpx.Response(500, json={"error": f"out of memory loading {_SECRET}"}),
+            r"refused the request for qwen3:4b \(HTTP 500\)",
         ),
-        (httpx.Response(400, json={"error": "invalid options"}), "answered 400: invalid options"),
-        (httpx.Response(200, content=b"<html>not ollama</html>\n"), "not an Ollama stream"),
+        (
+            httpx.Response(502, content=f"<html>bad gateway {_SECRET}</html>".encode()),
+            r"refused the request for qwen3:4b \(HTTP 502\)",
+        ),
+        (
+            httpx.Response(400, json={"error": "invalid options"}),
+            r"refused the request for qwen3:4b \(HTTP 400\)",
+        ),
+        (
+            httpx.Response(200, content=f"<html>{_SECRET}</html>\n".encode()),
+            "The host of the model qwen3:4b sent a reply that is not an Ollama stream",
+        ),
         (httpx.Response(200, content=b"[1, 2]\n"), "not an Ollama stream"),
         (
-            httpx.Response(200, content=_lines({"error": "model runner has unexpectedly stopped"})),
-            "The model failed: model runner has unexpectedly stopped",
+            httpx.Response(200, content=_lines({"error": f"runner stopped at {_SECRET}"})),
+            "The model qwen3:4b failed while answering",
         ),
     ],
     ids=[
@@ -414,15 +562,26 @@ async def test_a_host_that_refuses_the_think_switch_is_asked_again_without_it():
         "error in the stream",
     ],
 )
-async def test_what_the_host_answers_wrong_is_an_error_a_reader_can_act_on(response, message):
-    with pytest.raises(ChatModelError, match=message):
+async def test_what_the_host_answers_wrong_is_an_error_a_reader_can_act_on(
+    response, message, caplog
+):
+    with (
+        caplog.at_level(logging.WARNING, logger="infra.llm.ollama_chat"),
+        pytest.raises(ChatModelError, match=message) as raised,
+    ):
         await _say(_ollama(lambda request: response), *_MESSAGES)
+
+    # The reader is told which model; where the host is and what it said is
+    # for the log.
+    assert "ollama:11434" not in str(raised.value)
+    assert _SECRET not in str(raised.value)
+    assert "http://ollama:11434" in caplog.text
 
 
 @pytest.mark.parametrize(
     ("failure", "message"),
     [
-        (httpx.ConnectError("refused"), "The model host http://ollama:11434 did not answer."),
+        (httpx.ConnectError("refused"), "The host of the model qwen3:4b did not answer."),
         (httpx.ReadTimeout("slow"), "The model qwen3:4b took too long to answer"),
     ],
     ids=["unreachable", "too slow"],
@@ -431,8 +590,47 @@ async def test_a_host_that_does_not_answer_is_an_error_too(failure, message):
     def handler(request: httpx.Request) -> httpx.Response:
         raise failure
 
-    with pytest.raises(ChatModelError, match=message):
+    with pytest.raises(ChatModelError, match=message) as raised:
         await _say(_ollama(handler), *_MESSAGES)
+
+    assert "ollama:11434" not in str(raised.value)
+
+
+class _Endless(httpx.AsyncByteStream):
+    """A reply the host never finishes, and whether the request was closed."""
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    async def __aiter__(self):
+        while True:
+            yield _lines({"message": {"content": "again "}, "done": False})
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+async def test_closing_the_reply_closes_the_request_to_the_host():
+    body = _Endless()
+    stream = _ollama(lambda request: httpx.Response(200, stream=body)).stream(list(_MESSAGES))
+
+    assert await anext(stream) == "again "
+    await stream.aclose()
+
+    # Nobody reads any more: the model is not left writing.
+    assert body.closed is True
+
+
+@pytest.mark.parametrize(
+    "model",
+    [StubChatModel(), OllamaChatModel("http://ollama:11434", "qwen3:4b")],
+    ids=["stub", "ollama"],
+)
+async def test_a_reply_is_a_generator_its_reader_can_close(model):
+    stream = model.stream([ChatMessage("user", "Question: why?")], context_tokens=8192)
+
+    assert inspect.isasyncgen(stream)
+    await stream.aclose()
 
 
 async def test_pieces_already_read_are_kept_when_the_stream_breaks():
@@ -506,8 +704,11 @@ def test_the_cross_encoder_asked_for_by_name_is_built_alone(monkeypatch):
 
     ranker = factories.build_section_ranker()
 
-    assert isinstance(ranker, CrossEncoderRanker)
-    assert ranker.model_id == "/models/granite"
+    # Alone: no lexical ranker to fall back on, only one to narrow a long
+    # outline before the model reads it.
+    assert isinstance(ranker, PrefilteredRanker)
+    assert isinstance(ranker._ranker, CrossEncoderRanker)
+    assert ranker._ranker.model_id == "/models/granite"
 
 
 def test_the_cross_encoder_asked_for_without_torch_leaves_ask_off(monkeypatch, caplog):

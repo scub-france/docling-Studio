@@ -205,7 +205,9 @@ onMounted(() => composer.value?.focus())
   z-index: 8;
   display: flex;
   flex: none;
-  width: 460px;
+  /* Docked at every width: nothing goes over the page. It gives up width
+     before the page does. */
+  width: clamp(320px, 34vw, 460px);
   max-width: 100%;
   box-sizing: border-box;
   flex-direction: column;
@@ -219,16 +221,6 @@ onMounted(() => composer.value?.focus())
       transparent 75%
     ),
     var(--bg-surface);
-}
-/* Narrow screens: the panel covers the page instead of squeezing it. */
-@media (max-width: 1100px) {
-  .ask-panel {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    box-shadow: var(--shadow-lg);
-  }
 }
 .ask-head {
   display: flex;

@@ -108,6 +108,12 @@ class AnalysisEditService:
             self._unedited_projection = (base.id, base_hash, projection)
         return await self._build_snapshot(document, base, projection, sequence)
 
+    async def read_applied_sequence(self, analysis_id: str) -> int:
+        """The sequence `load_editor` reports for this analysis, without
+        loading or projecting it: enough to tell whether a reader of the
+        edited document already holds this one."""
+        return await self._edits.find_last_sequence(analysis_id)
+
     async def load_current_edited(self, document_id: str) -> EditorSnapshot:
         """The current analysis with its saved edits, as document features read it.
 

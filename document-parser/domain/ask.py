@@ -27,6 +27,16 @@ AskConfidence = Literal["ok", "low"]
 AskRole = Literal["user", "assistant"]
 
 QUESTION_MAX_CHARS = 2000
+# What a model may write in one reply, in tokens: an answer is a few
+# sentences, and a model that never stops must not hold a turn.
+ANSWER_MAX_TOKENS = 1024
+# The same bound on the reader's side, in characters: past it the reply is
+# no longer read.
+ANSWER_MAX_CHARS = 6000
+# Citations kept in one answer; a marker past them leaves no mark.
+MAX_CITATIONS = 12
+# Turns kept in a thread: the oldest go when a new one is stored.
+MAX_THREAD_TURNS = 50
 
 
 class AskError(Exception):
@@ -52,7 +62,14 @@ class AskOffError(AskError):
 
 class ChatModelError(Exception):
     """Raised by a `ChatModel` that cannot answer: host unreachable, unknown
-    model, a broken stream. The message is shown to the reader."""
+    model, a broken stream. The message is shown to the reader: it names the
+    model, never the host or what the host said."""
+
+
+class RankerLoadError(Exception):
+    """Raised by a `SectionRanker` whose model cannot be loaded: nothing to
+    fetch it from, a folder that is not a model. Not a failure of one
+    ranking: another ranker may take over for good."""
 
 
 @dataclass(frozen=True)
@@ -161,6 +178,9 @@ class SelectionEvent:
     section_count: int
     scope: AskScope | None
     candidates: tuple[AskCandidate, ...]
+    # Sections of the whole document left out because their text layer
+    # cannot be read.
+    unreadable_sections: int = 0
 
 
 @dataclass(frozen=True)
@@ -234,6 +254,7 @@ class AskMessage:
     found: bool | None = None
     confidence: AskConfidence | None = None
     section_count: int | None = None
+    unreadable_sections: int = 0
     candidates: tuple[AskCandidate, ...] = ()
     reads: tuple[AskRead, ...] = ()
     citations: tuple[AskCitation, ...] = ()
@@ -243,6 +264,17 @@ class AskMessage:
     # The analysis has saved edits newer than the ones this answer read.
     # Computed when the thread is read, never stored.
     stale: bool = False
+
+
+@dataclass(frozen=True)
+class AskHistoryEntry:
+    """An earlier message as a new turn needs it: who said what, and how far
+    the turn went. Nothing of what the answer showed."""
+
+    role: AskRole
+    content: str
+    scope: AskScope | None = None
+    level: AskLevel | None = None
 
 
 @dataclass(frozen=True)

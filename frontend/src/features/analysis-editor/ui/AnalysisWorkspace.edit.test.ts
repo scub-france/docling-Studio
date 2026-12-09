@@ -963,7 +963,7 @@ describe('AnalysisWorkspace, editing', () => {
     const answer = {
       id: 'm1',
       role: 'assistant' as const,
-      content: 'It is accessible [1], twice [2].',
+      content: 'It is accessible ⟦1⟧, twice ⟦2⟧.',
       createdAt: '2026-12-09T10:00:04Z',
       level: 'answer' as const,
       found: true,

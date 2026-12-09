@@ -19,6 +19,7 @@ from infra.llm.stub_chat import StubChatModel
 from infra.rankers.cross_encoder import CrossEncoderRanker, has_cross_encoder_deps
 from infra.rankers.fallback import FallbackRanker
 from infra.rankers.lexical import LexicalRanker
+from infra.rankers.prefilter import PrefilteredRanker
 from infra.settings import settings
 from persistence.store_repo import SqliteStoreRepository
 from services.analysis_service import AnalysisConfig, AnalysisService
@@ -116,7 +117,9 @@ def build_section_ranker() -> SectionRanker | None:
         return LexicalRanker()
     encoder = CrossEncoderRanker(settings.ask_ranker_model)
     logger.info("Ask ranks sections with %s (loaded on the first question)", encoder.model_id)
-    return encoder if kind == "cross-encoder" else FallbackRanker(encoder, LexicalRanker())
+    # A long outline is narrowed lexically before the model reads it.
+    ranker = PrefilteredRanker(encoder, LexicalRanker())
+    return ranker if kind == "cross-encoder" else FallbackRanker(ranker, LexicalRanker())
 
 
 def describe_section_ranker(ranker: SectionRanker | None) -> str:

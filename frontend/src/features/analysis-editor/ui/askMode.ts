@@ -18,6 +18,7 @@ import {
   type AskOutline,
   type AskRead,
   type AskScope,
+  type AskTurn,
 } from '@/features/ask'
 import { useFeatureFlagStore } from '@/features/feature-flags'
 import { indexBoxes } from '../scene/sceneModel'
@@ -78,6 +79,9 @@ export function useAskMode(props: AskProps, bindings: AskBindings) {
   /** The turn whose marks are on the page, while the panel shows. */
   const turn = computed(() => (shown.value ? store.activeTurn : null))
 
+  const reveal = useAskReveal(bindings, idByRef)
+  leadToFirstPassage(turn, store, reveal)
+
   return {
     shown,
     level,
@@ -99,8 +103,45 @@ export function useAskMode(props: AskProps, bindings: AskBindings) {
       return selectedIds.length === 1 ? findSection(elements, selectedIds[0]) : null
     }),
     outline: computed<AskOutline>(() => describeDocument(bindings.feed())),
-    ...useAskReveal(bindings, idByRef),
+    ...reveal,
   }
+}
+
+/**
+ * The page answers: as a turn asked on this visit gets its first quote, the
+ * page comes to it, once. Where no model writes, it comes to the first
+ * section read when the turn ends. A turn read back from the conversation
+ * moves nothing, and neither do the next quotes: the reader may be reading.
+ */
+function leadToFirstPassage(
+  turn: ComputedRef<AskTurn | null>,
+  store: ReturnType<typeof useAskStore>,
+  reveal: ReturnType<typeof useAskReveal>,
+): void {
+  const led = new Set<string>()
+  watch(
+    () => {
+      const now = turn.value
+      return now ? ([now.id, now.state, now.citations.length] as const) : null
+    },
+    (now, before) => {
+      const current = turn.value
+      if (!now || !current) return
+      const [id, state] = now
+      const asked = state === 'running' || (before?.[0] === id && before[1] === 'running')
+      if (!asked || led.has(id)) return
+      // The first quote found in the document: one that was not leads nowhere sure.
+      const first = current.citations.find(isVerified)
+      if (first) {
+        led.add(id)
+        store.focusCitation(id, first.n)
+        void reveal.revealCitation(first)
+      } else if (state === 'done' && current.level === 'find' && current.reads.length) {
+        led.add(id)
+        void reveal.revealSection(current.reads[0])
+      }
+    },
+  )
 }
 
 /** The citations of a turn, as the scene draws them. */
@@ -108,8 +149,10 @@ function useQuotes(
   turn: ComputedRef<{ citations: readonly AskCitation[] } | null>,
   idByRef: ComputedRef<ReadonlyMap<string, string>>,
 ): ComputedRef<readonly SceneQuote[]> {
+  // A quote the server did not find in the document marks nothing on the
+  // page: its source still leads to the block the model pointed at.
   return computed(() =>
-    (turn.value?.citations ?? []).map((citation) => {
+    (turn.value?.citations ?? []).filter(isVerified).map((citation) => {
       const pen = penOf(citation.n)
       const id = idByRef.value.get(citation.ref)
       return {
@@ -121,6 +164,10 @@ function useQuotes(
       }
     }),
   )
+}
+
+function isVerified(citation: AskCitation): boolean {
+  return citation.verified
 }
 
 /** The headings of the document and the pages of its tables, in reading order. */

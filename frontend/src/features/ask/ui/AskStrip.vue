@@ -10,7 +10,13 @@
       />
     </div>
     <div class="strip-line">
-      <p class="strip-status" :class="{ shimmer: running }" data-e2e="ask-strip-status">
+      <p
+        class="strip-status"
+        :class="{ shimmer: running }"
+        role="status"
+        aria-live="polite"
+        data-e2e="ask-strip-status"
+      >
         <template v-if="summary">
           <strong>{{ summary.read }}</strong
           >{{ summary.rest }}
@@ -46,6 +52,9 @@
         </svg>
       </button>
     </div>
+    <p v-if="turn.unreadableSections > 0" class="strip-note" data-e2e="ask-unreadable">
+      {{ t('ask.unreadable', { n: turn.unreadableSections }) }}
+    </p>
   </div>
 </template>
 
@@ -146,6 +155,12 @@ const summary = computed(() => {
   min-height: 22px;
   align-items: center;
   gap: 8px;
+}
+.strip-note {
+  margin: 6px 0 0;
+  color: var(--warning-text, var(--text-muted));
+  font-size: 12px;
+  line-height: 1.45;
 }
 .strip-status {
   min-width: 0;

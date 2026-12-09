@@ -10,22 +10,24 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from api.ask import encode_event, router
+from api.ask import HEARTBEAT, encode_event, get_heartbeat_seconds, keep_alive, router
 from api.state import AppState, get_app_state
 from domain.ask import AskCitation, AskMark, ChatModelError, CitationEvent, ErrorEvent
 from domain.models import AnalysisStatus
 from infra.llm.stub_chat import StubChatModel
 from persistence import database
-from tests.ask_helpers import ANALYSIS, PrintedPages, ScriptedChat, build_manual, seed
+from tests.ask_helpers import ANALYSIS, MARK_1, PrintedPages, ScriptedChat, build_manual, seed
 
 BASE = f"/api/analyses/{ANALYSIS}/ask"
 QUESTION = "How often should the water filter be replaced?"
 
 
-def _client(service) -> TestClient:
+def _client(service, *, heartbeat: float | None = None) -> TestClient:
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState(ask_service=service)
+    if heartbeat is not None:
+        app.dependency_overrides[get_heartbeat_seconds] = lambda: heartbeat
     return TestClient(app)
 
 
@@ -55,7 +57,8 @@ def _events(response) -> list[tuple[str, dict]]:
     """The server-sent events of a response: `(name, data)`."""
     events = []
     for frame in response.text.split("\n\n"):
-        if not frame:
+        # A line opening with a colon is a comment: the heartbeat.
+        if not frame or frame.startswith(":"):
             continue
         name, data = frame.split("\n")
         assert name.startswith("event: ")
@@ -175,9 +178,11 @@ def test_without_a_model_the_events_are_selection_reads_sources_done(find_client
         "sectionCount",
         "scope",
         "candidates",
+        "unreadableSections",
     }
     assert (selection["level"], selection["confidence"]) == ("find", "ok")
     assert (selection["sectionCount"], selection["scope"]) == (5, None)
+    assert selection["unreadableSections"] == 0
     assert selection["candidates"][0] == {
         "rank": 1,
         "ref": "#/texts/4",
@@ -226,7 +231,7 @@ def test_with_a_model_the_answer_is_streamed_with_its_citation(answer_client):
     assert kinds[-2:] == ["sources", "done"]
     assert kinds.index("citation") > kinds.index("delta")
     answer = "".join(delta["text"] for delta in _of(events, "delta"))
-    assert answer == "Replace the water filter every six months. [1]"
+    assert answer == f"Replace the water filter every six months. {MARK_1}"
     (citation,) = _of(events, "citation")
     assert citation == {
         "n": 1,
@@ -276,13 +281,13 @@ def test_scope_and_also_read_are_passed_on(find_client):
 
 def test_a_failure_once_the_stream_is_open_is_an_error_event(tmp_path, monkeypatch):
     wired = _seeded(tmp_path, monkeypatch, "ask-failing")
-    chat = ScriptedChat(ChatModelError("The model host http://ollama did not answer."))
+    chat = ScriptedChat(ChatModelError("The model scripted took too long to answer."))
     with _client(wired.service(chat=chat)) as client:
         response = client.post(BASE, json={"question": QUESTION})
 
     events = _events(response)
     assert response.status_code == 200
-    assert events[-1] == ("error", {"message": "The model host http://ollama did not answer."})
+    assert events[-1] == ("error", {"message": "The model scripted took too long to answer."})
     assert "done" not in [name for name, _ in events]
 
 
@@ -349,6 +354,7 @@ def test_a_turn_is_kept_as_a_question_and_an_answer(answer_client):
         "found",
         "confidence",
         "sectionCount",
+        "unreadableSections",
         "candidates",
         "reads",
         "citations",
@@ -411,3 +417,107 @@ def test_a_long_document_sends_at_most_eight_candidates(tmp_path, monkeypatch):
     assert selection["sectionCount"] == 12
     assert len(selection["candidates"]) == 8
     assert [c["rank"] for c in selection["candidates"]] == list(range(1, 9))
+
+
+# --- The heartbeat --------------------------------------------------------------
+
+_FIRST, _SECOND = "event: read\ndata: {}\n\n", "event: done\ndata: {}\n\n"
+
+
+async def test_a_stream_that_says_nothing_for_a_while_sends_comment_lines():
+    async def frames():
+        yield _FIRST
+        await asyncio.sleep(0.08)
+        yield _SECOND
+
+    sent = [frame async for frame in keep_alive(frames(), 0.01)]
+
+    # Every frame of the turn, in order, and comments while it was silent.
+    assert HEARTBEAT == ": ping\n\n"
+    assert (sent[0], sent[-1]) == (_FIRST, _SECOND)
+    assert len(sent) >= 4
+    assert set(sent[1:-1]) == {HEARTBEAT}
+
+
+async def test_a_stream_that_keeps_talking_gets_no_comment():
+    async def frames():
+        for _ in range(5):
+            yield _FIRST
+        yield _SECOND
+
+    assert [frame async for frame in keep_alive(frames(), 5)] == [_FIRST] * 5 + [_SECOND]
+
+
+async def test_the_wait_for_the_next_frame_is_not_started_again_by_a_comment():
+    produced: list[int] = []
+
+    async def frames():
+        for number in range(3):
+            await asyncio.sleep(0.03)
+            produced.append(number)
+            yield f"data: {number}\n\n"
+
+    sent = [frame async for frame in keep_alive(frames(), 0.005)]
+
+    assert [frame for frame in sent if frame != HEARTBEAT] == [
+        "data: 0\n\n",
+        "data: 1\n\n",
+        "data: 2\n\n",
+    ]
+    assert produced == [0, 1, 2]
+
+
+@pytest.mark.parametrize("waiting", [True, False], ids=["while it waits", "between two frames"])
+async def test_a_reader_who_leaves_stops_the_turn(waiting):
+    closed: list[bool] = []
+
+    async def frames():
+        try:
+            yield _FIRST
+            await asyncio.sleep(60)
+            yield _SECOND
+        finally:
+            closed.append(True)
+
+    stream = keep_alive(frames(), 0.01)
+    assert await anext(stream) == _FIRST
+    if waiting:
+        assert await anext(stream) == HEARTBEAT
+
+    await stream.aclose()
+
+    assert closed == [True]
+
+
+async def test_a_failure_of_the_turn_is_raised_through_the_heartbeat():
+    async def frames():
+        yield _FIRST
+        await asyncio.sleep(0.03)
+        raise RuntimeError("broken")
+
+    stream = keep_alive(frames(), 0.01)
+
+    with pytest.raises(RuntimeError, match="broken"):
+        [frame async for frame in stream]
+
+
+def test_a_turn_waiting_for_its_model_keeps_the_connection_alive(tmp_path, monkeypatch):
+    async def slow():
+        await asyncio.sleep(0.15)
+        yield "FOUND\nEvery six months."
+
+    wired = _seeded(tmp_path, monkeypatch, "ask-slow")
+    with _client(wired.service(chat=ScriptedChat(slow)), heartbeat=0.02) as client:
+        response = client.post(BASE, json={"question": QUESTION})
+        thread = client.get(f"{BASE}/thread").json()
+
+    assert response.text.count(HEARTBEAT) >= 2
+    events = _events(response)
+    assert [name for name, _ in events][-2:] == ["sources", "done"]
+    assert _of(events, "done")[0]["answer"] == "Every six months."
+    # The turn was not disturbed: it is stored like any other.
+    assert len(thread["messages"]) == 2
+
+
+def test_the_default_silence_before_a_comment_is_fifteen_seconds():
+    assert get_heartbeat_seconds() == 15.0

@@ -11,6 +11,11 @@ Each candidate becomes one passage for the ranker: its breadcrumb and the
 first characters of its text. That is the form the ranker was trained on;
 change it and the ranker is fed text it has never seen.
 
+Only words count. A picture without caption has none, and neither has an
+element whose text layer cannot be read (`domain.ask_readability`): both are
+left out of what is ranked and shown, and a section with nothing else is not
+a candidate.
+
 Pure: everything is read from the `DocumentIndex` it is given.
 """
 
@@ -21,6 +26,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from domain.ask import AskRead, AskScope
+from domain.ask_readability import is_unreadable
 from domain.element_reader import list_section_refs, pick_within_budget, read_element_text
 from domain.navigation import is_heading, read_cost
 from domain.outline_builder import build_outline
@@ -67,6 +73,10 @@ class AskOutline:
 
     sections: tuple[AskSection, ...]
     total_tokens: int
+    # Sections left out because nothing of their text can be read.
+    unreadable_sections: int = 0
+    # The document has more headings than were taken: sections are missing.
+    node_limited: bool = False
 
 
 @dataclass(frozen=True)
@@ -78,17 +88,30 @@ class SectionReading:
     elements: tuple[ResolvedElement, ...]
 
 
+@dataclass
+class _Collected:
+    """What walking the outline gathers."""
+
+    sections: list[AskSection]
+    unreadable: int = 0
+
+
 def list_sections(index: DocumentIndex, *, max_nodes: int = 200) -> AskOutline:
     """The candidates of a document, in reading order."""
     outline = build_outline(index, depth=_ALL_LEVELS, max_nodes=max_nodes)
-    sections: list[AskSection] = []
+    collected = _Collected(sections=[])
     for node in outline.nodes:
-        _collect(index, node, (), sections)
-    return AskOutline(sections=tuple(sections), total_tokens=outline.total_est_tokens)
+        _collect(index, node, (), collected)
+    return AskOutline(
+        sections=tuple(collected.sections),
+        total_tokens=outline.total_est_tokens,
+        unreadable_sections=collected.unreadable,
+        node_limited=outline.node_limited,
+    )
 
 
 def _collect(
-    index: DocumentIndex, node: OutlineNode, trail: tuple[str, ...], out: list[AskSection]
+    index: DocumentIndex, node: OutlineNode, trail: tuple[str, ...], out: _Collected
 ) -> None:
     if node.kind != "section":
         refs = list_section_refs(index, node.ref)
@@ -115,12 +138,32 @@ def _collect(
         _collect(index, child, crumbs, out)
 
 
+# What stands for a picture that has no caption: a mark of its place when a
+# section is read, and no words to rank a section on, to show as its opening
+# or to quote.
+NO_WORDS = "[figure]"
+
+
+def has_words(text: str) -> bool:
+    """Whether an element's text holds words of the document: not the bare
+    placeholder of a picture or a chart without caption."""
+    stripped = text.strip()
+    return bool(stripped) and stripped != NO_WORDS
+
+
+def read_words(index: DocumentIndex, ref: str) -> str:
+    """The words of an element: nothing for a picture without caption, and
+    nothing for a text layer that cannot be read."""
+    text = read_element_text(index, ref)
+    return text if has_words(text) and not is_unreadable(text) else ""
+
+
 def _name_preamble(index: DocumentIndex, refs: list[str]) -> str:
     """What comes before the first heading, named by its first words. A
     picture or a table opening the document is no name: "[figure]" says
     nothing to a reader choosing where to look."""
     for ref in refs:
-        text = read_element_text(index, ref).strip()
+        text = read_words(index, ref).strip()
         if text and not text.startswith("["):
             return truncate_title(text)
     return truncate_title(read_element_text(index, refs[0])) if refs else ""
@@ -128,7 +171,7 @@ def _name_preamble(index: DocumentIndex, refs: list[str]) -> str:
 
 def _append(
     index: DocumentIndex,
-    out: list[AskSection],
+    out: _Collected,
     ref: str,
     title: str,
     breadcrumb: str,
@@ -138,12 +181,19 @@ def _append(
     body_from: int,
 ) -> None:
     """Add the candidate, unless it holds no text to read under its heading."""
-    body = flatten(" ".join(read_element_text(index, r) for r in refs[body_from:]))
+    texts = {r: read_element_text(index, r) for r in refs}
+    unreadable = {r for r, text in texts.items() if is_unreadable(text)}
+    body = flatten(
+        " ".join(texts[r] for r in refs[body_from:] if r not in unreadable and has_words(texts[r]))
+    )
     if not body:
+        # Nothing under the heading is one thing; text that cannot be read
+        # is another, and the reader is told how many sections it cost.
+        out.unreadable += any(r in unreadable for r in refs[body_from:])
         return
     pages = sorted({page for r in refs for page in index.pages_of.get(r, ())})
     first_page = index.page_numbers[0] if index.page_numbers else 1
-    out.append(
+    out.sections.append(
         AskSection(
             ref=ref,
             title=title,
@@ -152,7 +202,8 @@ def _append(
             refs=tuple(refs),
             page_start=pages[0] if pages else first_page,
             page_end=pages[-1] if pages else first_page,
-            est_tokens=sum(read_cost(read_element_text(index, r)) for r in refs),
+            # What reading it costs: the elements a read leaves out are free.
+            est_tokens=sum(read_cost(texts[r]) for r in refs if r not in unreadable),
             passage=build_passage(breadcrumb if kind == "section" else "", body),
             snippet=clip(body, SNIPPET_CHARS),
         )
@@ -244,9 +295,12 @@ def find_sections(sections: tuple[AskSection, ...], refs: list[str]) -> list[int
 def read_section(index: DocumentIndex, section: AskSection, budget: int) -> SectionReading | None:
     """Read a section in reading order until `budget` tokens are spent.
 
-    None when nothing of it can be read.
+    Elements whose text layer cannot be read are skipped: they would spend
+    the budget on text nobody, reader or model, can use. None when nothing of
+    the section can be read.
     """
-    elements, spent, _truncated, _cursor = pick_within_budget(index, list(section.refs), budget)
+    refs = [ref for ref in section.refs if not is_unreadable(read_element_text(index, ref))]
+    elements, spent, _truncated, _cursor = pick_within_budget(index, refs, budget)
     if not elements:
         return None
     pages = sorted({element.page for element in elements if element.page is not None})

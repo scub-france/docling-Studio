@@ -7,14 +7,20 @@
 A turn is refused before the stream opens (404, 409, 422, 503) or not at all:
 once the first event has gone, a failure is an `error` event and the end of
 the stream. Event names and shapes: docs/design/462-ask-local-chat.md §8.
+
+While a turn has nothing to say (a model loading, a reasoning model
+thinking), a comment line goes out every few seconds: a proxy or a browser
+that sees nothing for a while takes the stream for dead.
 """
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import aclosing, suppress
 from dataclasses import asdict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import StreamingResponse
 
 from api import deps  # noqa: TC001
@@ -47,7 +53,7 @@ from domain.ask import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator, AsyncIterator
 
     from pydantic import BaseModel
 
@@ -68,6 +74,20 @@ _STREAM_HEADERS = {
     # Tells nginx not to hold the events back until its buffer fills.
     "X-Accel-Buffering": "no",
 }
+
+
+# A line a client ignores (it opens with a colon): sent when nothing else was
+# for this long.
+HEARTBEAT = ": ping\n\n"
+HEARTBEAT_SECONDS = 15.0
+
+
+def get_heartbeat_seconds() -> float:
+    """How long the stream may stay silent before a comment line is sent."""
+    return HEARTBEAT_SECONDS
+
+
+HeartbeatDep = Annotated[float, Depends(get_heartbeat_seconds)]
 
 
 def _to_http_error(error: AskError) -> HTTPException:
@@ -102,12 +122,50 @@ def encode_event(event: AskEvent) -> str:
     return f"event: {name}\ndata: {data.model_dump_json(by_alias=True)}\n\n"
 
 
+async def keep_alive(frames: AsyncGenerator[str, None], interval: float) -> AsyncIterator[str]:
+    """`frames`, with a comment line whenever `interval` seconds pass without
+    one. The turn is not disturbed: the next frame is waited for, not asked
+    again. Closing this closes `frames`, which is how a reader who left
+    stops the turn."""
+    pending: asyncio.Task[str] | None = None
+    try:
+        while True:
+            if pending is None:
+                pending = asyncio.ensure_future(anext(frames))
+            done, _ = await asyncio.wait({pending}, timeout=interval)
+            if not done:
+                yield HEARTBEAT
+                continue
+            task, pending = pending, None
+            try:
+                frame = task.result()
+            except StopAsyncIteration:
+                return
+            yield frame
+    finally:
+        if pending is not None and not pending.done():
+            # The turn is in the middle of something, a model's reply most
+            # likely: cancelled there, it closes what it holds on its way out.
+            pending.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await pending
+        else:
+            if pending is not None and not pending.cancelled():
+                pending.exception()  # read, so that it is not reported as lost
+            await frames.aclose()
+
+
 @router.post(
     "/{analysis_id}/ask",
     response_class=StreamingResponse,
     responses={200: {"content": {"text/event-stream": {}}}},
 )
-async def ask(analysis_id: str, body: AskRequest, service: deps.AskServiceDep) -> StreamingResponse:
+async def ask(
+    analysis_id: str,
+    body: AskRequest,
+    service: deps.AskServiceDep,
+    heartbeat: HeartbeatDep,
+) -> StreamingResponse:
     """Ask a question about an analysis, read with its saved edits."""
     try:
         turn = await service.prepare(
@@ -116,11 +174,14 @@ async def ask(analysis_id: str, body: AskRequest, service: deps.AskServiceDep) -
     except AskError as exc:
         raise _to_http_error(exc) from exc
 
-    async def stream() -> AsyncIterator[str]:
-        async for event in service.run(turn):
-            yield encode_event(event)
+    async def stream() -> AsyncGenerator[str, None]:
+        async with aclosing(service.run(turn)) as events:
+            async for event in events:
+                yield encode_event(event)
 
-    return StreamingResponse(stream(), media_type="text/event-stream", headers=_STREAM_HEADERS)
+    return StreamingResponse(
+        keep_alive(stream(), heartbeat), media_type="text/event-stream", headers=_STREAM_HEADERS
+    )
 
 
 @router.get("/{analysis_id}/ask/thread", response_model=AskThreadResponse)

@@ -7,7 +7,9 @@ Hugging Face id or a local folder, from settings.
 `torch` and `transformers` come with Docling in the `local` image and are
 absent from the `remote` one, so they are imported on first use, never at
 module import. The model is loaded on the first question, off the event loop
-(the caller runs `rank` in a thread), and kept.
+(the caller runs `rank` in a thread), and kept. A model that cannot be loaded
+raises `RankerLoadError`, which is what lets another ranker take over; a
+failure while scoring is raised as it is.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ import logging
 import threading
 from typing import Any
 
-from domain.ask import Ranking
+from domain.ask import RankerLoadError, Ranking
 
 logger = logging.getLogger(__name__)
 
@@ -68,17 +70,25 @@ class CrossEncoderRanker:
 
     def _load(self) -> tuple[Any, Any, Any, str]:
         if self._loaded is None:
-            import torch
-            from transformers import AutoModelForSequenceClassification, AutoTokenizer
+            try:
+                import torch
+                from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-            tokenizer = AutoTokenizer.from_pretrained(
-                self._model_id, local_files_only=self._local_files_only
-            )
-            model = AutoModelForSequenceClassification.from_pretrained(
-                self._model_id, local_files_only=self._local_files_only
-            )
-            device = _pick_device(torch)
-            model.to(device).eval()
+                tokenizer = AutoTokenizer.from_pretrained(
+                    self._model_id, local_files_only=self._local_files_only
+                )
+                model = AutoModelForSequenceClassification.from_pretrained(
+                    self._model_id, local_files_only=self._local_files_only
+                )
+                device = _pick_device(torch)
+                model.to(device).eval()
+            except Exception as exc:
+                # Whatever `from_pretrained` raises for it (no network, not a
+                # model, a device that refuses it): one error to tell apart
+                # from a failure while scoring.
+                raise RankerLoadError(
+                    f"The section ranker {self._model_id} could not be loaded"
+                ) from exc
             logger.info("Section ranker %s loaded on %s", self._model_id, device)
             self._loaded = (torch, tokenizer, model, device)
         return self._loaded

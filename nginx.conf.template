@@ -56,7 +56,8 @@ server {
         gzip off;
         proxy_read_timeout 900s;
         proxy_send_timeout 900s;
-        client_max_body_size ${NGINX_MAX_BODY_SIZE};
+        # A question and a few refs, not an upload.
+        client_max_body_size 64k;
     }
 
     # MCP document server; on unless the backend runs with MCP_ENABLED=false

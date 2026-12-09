@@ -59,7 +59,7 @@ Feature: Ask — the page answers: sections found, then an answer with verified 
     * match turn.names !contains 'citation'
     * match turn.names !contains 'error'
 
-    * match turn.selection contains { messageId: '#string', level: 'find', confidence: '#regex ok|low', sectionCount: '#number', scope: '#null' }
+    * match turn.selection contains { messageId: '#string', level: 'find', confidence: '#regex ok|low', sectionCount: '#number', unreadableSections: 0, scope: '#null' }
     * match each turn.selection.candidates == candidate
     * assert turn.selection.candidates.length <= 8
     * assert turn.selection.sectionCount >= 4
@@ -199,7 +199,8 @@ Feature: Ask — the page answers: sections found, then an answer with verified 
     # The answer is what was streamed, and it carries its mark.
     * match turn.done contains { found: true, modelId: '#string' }
     * match turn.done.answer == turn.answer
-    * match turn.answer contains '[1]'
+    # The server's marks are written in brackets the model cannot produce.
+    * match turn.answer contains '⟦1⟧'
     * match turn.answer !contains '[E'
 
     * match turn.citations == '#[_ > 0]'

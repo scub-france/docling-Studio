@@ -12,7 +12,7 @@ Never a model for readers: it understands nothing.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from domain.ask_markers import (
     QUESTION_LABEL,
@@ -22,7 +22,7 @@ from domain.ask_markers import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator
 
     from domain.ask import ChatMessage
 
@@ -41,8 +41,8 @@ class StubChatModel:
         return STUB_MODEL_ID
 
     async def stream(
-        self, messages: list[ChatMessage], *, json_schema: dict[str, Any] | None = None
-    ) -> AsyncIterator[str]:
+        self, messages: list[ChatMessage], *, context_tokens: int | None = None
+    ) -> AsyncGenerator[str, None]:
         prompt = messages[-1].content if messages else ""
         # Word by word, as a model streams: the readers of the stream are
         # exercised on pieces, not on one block.

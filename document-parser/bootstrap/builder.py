@@ -18,6 +18,7 @@ the layer packages, and a composition root is by definition outside them.
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
@@ -199,6 +200,10 @@ class AppStateBuilder:
         """
         self._ask = _AskParts(
             ranker=build_section_ranker(),
+            # One ranking at a time, on a thread of its own: a cross-encoder
+            # over a long outline must not hold the threads everything else
+            # (the database, the page reads) is run on.
+            rank_executor=ThreadPoolExecutor(max_workers=1, thread_name_prefix="ask-ranker"),
             documents=AskDocumentLoader(
                 analysis_repo=repos.analysis_repo,
                 document_repo=repos.document_repo,
@@ -238,6 +243,7 @@ class AppStateBuilder:
                 ranker=parts.ranker,
                 chat=parts.chat,
                 page_text=parts.page_text,
+                rank_executor=parts.rank_executor,
                 config=AskConfig(
                     sections_per_round=settings.ask_sections_per_round,
                     max_reads=parts.budgets.max_rounds,
@@ -306,10 +312,11 @@ class AppStateBuilder:
 
 @dataclass(frozen=True)
 class _AskParts:
-    """What an AskService is built from. The first four are built once; the
+    """What an AskService is built from. The first five are built once; the
     chat model follows the model settings, the budgets the MCP ones."""
 
     ranker: SectionRanker | None
+    rank_executor: ThreadPoolExecutor
     documents: AskDocumentLoader
     threads: SqliteAskThreadRepository
     page_text: PageTextReader

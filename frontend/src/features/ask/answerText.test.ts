@@ -3,7 +3,7 @@ import { highlightTerms, questionTerms, splitAnswer } from './answerText'
 
 describe('splitAnswer', () => {
   it('cuts the text around its numbered marks', () => {
-    expect(splitAnswer('The mean is 4.21 [1], higher than before [2].')).toEqual([
+    expect(splitAnswer('The mean is 4.21 ⟦1⟧, higher than before ⟦2⟧.')).toEqual([
       { kind: 'text', text: 'The mean is 4.21 ' },
       { kind: 'cite', n: 1 },
       { kind: 'text', text: ', higher than before ' },
@@ -18,7 +18,7 @@ describe('splitAnswer', () => {
   })
 
   it('ties the quoted words to their citation', () => {
-    const parts = splitAnswer('It reports “4.21 [3.54, 4.86]” [1] overall.', [
+    const parts = splitAnswer('It reports “4.21 [3.54, 4.86]” ⟦1⟧ overall.', [
       { n: 1, quote: '4.21 [3.54, 4.86]' },
     ])
     expect(parts).toEqual([
@@ -53,11 +53,18 @@ describe('splitAnswer', () => {
   })
 
   it('holds back a mark the stream has not finished, while the answer is live', () => {
-    expect(splitAnswer('The mean [', [], true)).toEqual([{ kind: 'text', text: 'The mean ' }])
-    expect(splitAnswer('The mean [1', [], true)).toEqual([{ kind: 'text', text: 'The mean ' }])
-    expect(splitAnswer('The mean [1]', [], true)).toEqual([
+    expect(splitAnswer('The mean ⟦', [], true)).toEqual([{ kind: 'text', text: 'The mean ' }])
+    expect(splitAnswer('The mean ⟦1', [], true)).toEqual([{ kind: 'text', text: 'The mean ' }])
+    expect(splitAnswer('The mean ⟦1⟧', [], true)).toEqual([
       { kind: 'text', text: 'The mean ' },
       { kind: 'cite', n: 1 },
+    ])
+    // A bracket of the model's own is text at once: only the server writes marks.
+    expect(splitAnswer('An interval [3', [], true)).toEqual([
+      { kind: 'text', text: 'An interval [3' },
+    ])
+    expect(splitAnswer('See Smith [3] here', [{ n: 3, quote: 'zzz' }], false)).toEqual([
+      { kind: 'text', text: 'See Smith [3] here' },
     ])
     // Once the answer has ended, what is written is shown.
     expect(splitAnswer('An interval [3.54', [], false)).toEqual([

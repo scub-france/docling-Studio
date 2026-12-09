@@ -1036,6 +1036,9 @@ class AskSelectionData(_CamelModel):
     section_count: int
     scope: AskScopeResponse | None
     candidates: list[AskCandidateResponse]
+    unreadable_sections: int = Field(
+        description="Sections of the document left out: their text layer cannot be read"
+    )
 
 
 class AskRoundData(_CamelModel):
@@ -1075,6 +1078,7 @@ class AskAssistantMessageResponse(_CamelModel):
     found: bool | None
     confidence: AskConfidence | None
     section_count: int | None
+    unreadable_sections: int
     candidates: list[AskCandidateResponse]
     reads: list[AskReadResponse]
     citations: list[AskCitationResponse]

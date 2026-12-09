@@ -151,8 +151,8 @@ describe('a turn, event by event', () => {
     expect(turn.reads).toEqual([READ])
 
     stream.emit({ event: 'delta', data: { text: 'The mean is 4.21' } })
-    stream.emit({ event: 'delta', data: { text: ' [1].' } })
-    expect(turn.answer).toBe('The mean is 4.21 [1].')
+    stream.emit({ event: 'delta', data: { text: ' ⟦1⟧.' } })
+    expect(turn.answer).toBe('The mean is 4.21 ⟦1⟧.')
 
     stream.emit({ event: 'citation', data: CITATION })
     expect(turn.citations).toEqual([CITATION])
@@ -161,7 +161,7 @@ describe('a turn, event by event', () => {
     expect(turn.sources).toEqual(SOURCES)
     expect(turn.state).toBe('running')
 
-    stream.emit(done({ answer: 'The mean is 4.21 [1].', modelId: 'qwen3:4b' }))
+    stream.emit(done({ answer: 'The mean is 4.21 ⟦1⟧.', modelId: 'qwen3:4b' }))
     stream.end()
     await asking
 
@@ -191,11 +191,11 @@ describe('a turn, event by event', () => {
       [2, false],
     ])
 
-    stream.emit(done({ answer: 'Because [1] [2].' }))
+    stream.emit(done({ answer: 'Because ⟦1⟧ ⟦2⟧.' }))
     stream.end()
     await asking
     // The stored answer wins over the pieces received.
-    expect(turn.answer).toBe('Because [1] [2].')
+    expect(turn.answer).toBe('Because ⟦1⟧ ⟦2⟧.')
   })
 
   it('at the find level, ends with the sections read and no answer', async () => {
@@ -370,7 +370,7 @@ describe('the thread', () => {
     {
       id: 'm1',
       role: 'assistant',
-      content: 'The mean is 4.21 [1].',
+      content: 'The mean is 4.21 ⟦1⟧.',
       createdAt: '2026-12-09T10:00:04Z',
       level: 'answer',
       found: true,
@@ -398,7 +398,7 @@ describe('the thread', () => {
       state: 'done',
       level: 'answer',
       found: true,
-      answer: 'The mean is 4.21 [1].',
+      answer: 'The mean is 4.21 ⟦1⟧.',
       modelId: 'qwen3:4b',
       stale: false,
     })
@@ -459,6 +459,17 @@ describe('the thread', () => {
     await store.refresh()
     expect(store.turns).toHaveLength(1)
     expect(store.turns[0]).toMatchObject({ id: 'm1', stale: true })
+  })
+
+  it('keeps a turn that failed when the thread is read again: it was never stored', async () => {
+    const store = await standOn('a1', stored)
+    vi.mocked(streamAsk).mockRejectedValueOnce(new Error('503: Ask is off'))
+    await store.ask('Why?')
+    expect(store.turns).toHaveLength(2)
+    vi.mocked(fetchAskThread).mockResolvedValueOnce({ analysisId: 'a1', messages: stored })
+    await store.refresh()
+    expect(store.turns.map((turn) => turn.state)).toEqual(['done', 'error'])
+    expect(store.turns[1].question).toBe('Why?')
   })
 
   it('is not read again while a turn runs', async () => {
@@ -578,7 +589,7 @@ describe('the turn in view', () => {
   it('is the last one, until a citation of another is pointed at', async () => {
     const store = await standOn('a1', [
       { id: 'u1', role: 'user', content: 'One?', createdAt: '' },
-      { id: 'm1', role: 'assistant', content: 'One [1].', createdAt: '', citations: [CITATION] },
+      { id: 'm1', role: 'assistant', content: 'One ⟦1⟧.', createdAt: '', citations: [CITATION] },
       { id: 'u2', role: 'user', content: 'Two?', createdAt: '' },
       { id: 'm2', role: 'assistant', content: 'Two.', createdAt: '' },
     ])

@@ -5,7 +5,7 @@
         v-if="part.kind === 'cite'"
         type="button"
         class="cite"
-        :class="{ 'cite--unknown': !known.has(part.n) }"
+        :class="{ 'cite--unknown': !known.has(part.n), 'cite--unverified': unverified.has(part.n) }"
         :style="penStyle(part.n)"
         :disabled="!known.has(part.n)"
         :aria-label="t('ask.citation', { n: part.n })"
@@ -51,7 +51,13 @@ const props = defineProps<{
 const emit = defineEmits<{ cite: [n: number] }>()
 const { t } = useI18n()
 
-const parts = computed(() => splitAnswer(props.answer, props.citations, props.live))
+// Only words the server found in the document go under the pen: a quote it
+// did not find is the model's word, and must not look like the document's.
+const verified = computed(() => props.citations.filter((citation) => citation.verified))
+const unverified = computed(
+  () => new Set(props.citations.filter((c) => !c.verified).map((c) => c.n)),
+)
+const parts = computed(() => splitAnswer(props.answer, verified.value, props.live))
 /** A mark can be written before its citation is known: it waits for it. */
 const known = computed(() => new Set(props.citations.map((citation) => citation.n)))
 
@@ -127,6 +133,11 @@ function wordsOf(text: string): string[] {
 .cite:focus-visible {
   outline: 2px solid var(--pen-ink);
   outline-offset: 1px;
+}
+.cite--unverified {
+  border: 1px dashed var(--border-strong, var(--border));
+  background: transparent;
+  color: var(--text-muted);
 }
 .cite--unknown {
   background: var(--bg-elevated);

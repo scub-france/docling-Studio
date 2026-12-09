@@ -6,7 +6,7 @@ Infrastructure adapters (local Docling, Docling Serve, etc.) implement these.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, Iterator
 from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
         StoredEditCommand,
     )
     from domain.app_config import LLMHostProbeResult
-    from domain.ask import AskMessage, ChatMessage, Ranking
+    from domain.ask import AskHistoryEntry, AskMessage, ChatMessage, Ranking
     from domain.models import (
         AnalysisJob,
         Chunk,
@@ -423,6 +423,11 @@ class AnalysisRepository(Protocol):
 
     async def find_by_id(self, analysis_id: str) -> AnalysisJob | None: ...
 
+    async def find_summary_by_id(self, analysis_id: str) -> AnalysisJob | None:
+        """Like `find_by_id`, without the content: to know an analysis is
+        there, whose it is and how far it got."""
+        ...
+
     async def find_by_document(
         self, document_id: str, *, limit: int = 200, offset: int = 0
     ) -> list[AnalysisJob]: ...
@@ -464,6 +469,11 @@ class AnalysisEditRepository(Protocol):
     async def create_stream(self, stream: EditStream) -> None: ...
 
     async def list_commands(self, analysis_id: str) -> list[StoredEditCommand]: ...
+
+    async def find_last_sequence(self, analysis_id: str) -> int:
+        """The sequence of the last stored command, 0 for an empty stream:
+        `list_commands` without reading a command."""
+        ...
 
     async def find_cache(self, analysis_id: str) -> EditedAnalysisCache | None: ...
 
@@ -529,6 +539,11 @@ class ActiveAnalysisResultReader(Protocol):
     async def load_editor(
         self, document_id: str, analysis_id: str | None = None
     ) -> EditorSnapshot: ...
+
+    async def read_applied_sequence(self, analysis_id: str) -> int:
+        """The saved-edit sequence `load_editor` would report for this
+        analysis, 0 without edits, read without projecting the document."""
+        ...
 
 
 class AnalysisDocumentEngine(Protocol):
@@ -878,26 +893,42 @@ class ChatModel(Protocol):
         ...
 
     def stream(
-        self, messages: list[ChatMessage], *, json_schema: dict[str, Any] | None = None
-    ) -> AsyncIterator[str]:
+        self, messages: list[ChatMessage], *, context_tokens: int | None = None
+    ) -> AsyncGenerator[str, None]:
         """The reply, piece by piece as the model writes it.
 
-        `json_schema` constrains the reply to that shape, for an adapter that
-        can. Raises `domain.ask.ChatModelError` when the model cannot answer.
+        A generator, so that a caller that has read enough closes it
+        (`aclose`) and the model stops writing. `context_tokens` is the
+        window the conversation may need, for an adapter that sizes one; the
+        same value for every call, or a host reloads its model between them.
+        Raises `domain.ask.ChatModelError` when the model cannot answer.
         """
         ...
 
 
 class AskThreadRepository(Protocol):
     """Port for the conversation kept with an analysis (#462): one thread
-    each, deleted with the analysis."""
+    each, deleted with the analysis, the last `MAX_THREAD_TURNS` turns kept."""
+
+    async def open_thread(self, analysis_id: str) -> str:
+        """The id of the thread of an analysis, created when there is none.
+
+        A turn takes it before it starts and stores under it: a thread
+        cleared meanwhile is another thread, and the turn is not kept."""
+        ...
+
+    async def list_recent(self, analysis_id: str, limit: int) -> list[AskHistoryEntry]:
+        """The last `limit` messages, oldest first, without what the answers
+        showed: what a new turn needs of the earlier ones."""
+        ...
 
     async def list_messages(self, analysis_id: str) -> list[AskMessage]:
         """The messages of the thread, oldest first; empty without a thread."""
         ...
 
-    async def append(self, analysis_id: str, messages: list[AskMessage]) -> None:
-        """Add messages at the end of the thread, creating it when needed."""
+    async def append(self, thread_id: str, messages: list[AskMessage]) -> bool:
+        """Add messages at the end of the thread and drop its oldest turns
+        past the cap. False, and nothing stored, when the thread is gone."""
         ...
 
     async def clear(self, analysis_id: str) -> None:

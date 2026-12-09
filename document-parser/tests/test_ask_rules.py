@@ -33,6 +33,7 @@ from domain.ask_sections import (
 from domain.element_reader import resolve
 from domain.navigation import BoundingBox
 from tests.ask_helpers import (
+    GARBLED,
     INTRO,
     PrintedPages,
     build_manual,
@@ -151,11 +152,11 @@ def test_a_table_is_given_to_the_ranker_and_shown_as_its_cells():
 
 def test_a_long_section_shows_a_snippet_cut_and_marked():
     document = build_manual()
-    document.texts[3].text = "x" * 500
+    document.texts[3].text = "ab" * 250
 
     snippet = list_sections(index_of(document)).sections[1].snippet
 
-    assert snippet == "x" * SNIPPET_CHARS + "…"
+    assert snippet == "ab" * (SNIPPET_CHARS // 2) + "…"
 
 
 # --- Scope and "also read" ----------------------------------------------------
@@ -567,3 +568,218 @@ def test_a_preamble_opening_on_a_picture_is_named_by_its_first_words():
     first = list_sections(index_of(document)).sections[0]
 
     assert (first.kind, first.title) == ("preamble", "A leaflet about heat pumps.")
+    # The picture gives the ranker no words, and the reader no opening.
+    assert "[figure]" not in first.passage
+    assert first.snippet == "A leaflet about heat pumps."
+
+
+def test_a_section_holding_only_a_picture_is_no_candidate():
+    from docling_core.types.doc import (
+        BoundingBox,
+        CoordOrigin,
+        DocItemLabel,
+        DoclingDocument,
+        ProvenanceItem,
+        Size,
+    )
+
+    from domain.ask_sections import list_sections
+    from tests.ask_helpers import index_of
+
+    def prov(top: int) -> ProvenanceItem:
+        box = BoundingBox(l=50, t=top, r=500, b=top + 20, coord_origin=CoordOrigin.TOPLEFT)
+        return ProvenanceItem(page_no=1, bbox=box, charspan=(0, 1))
+
+    document = DoclingDocument(name="leaflet")
+    document.add_page(page_no=1, size=Size(width=595, height=842))
+    document.add_picture(prov=prov(40))
+    for number, top in enumerate((80, 160, 240), start=1):
+        document.add_heading(text=f"{number} Part", level=1, prov=prov(top))
+        document.add_text(
+            label=DocItemLabel.TEXT, text=f"Words of part {number}.", prov=prov(top + 40)
+        )
+
+    titles = [section.title for section in list_sections(index_of(document)).sections]
+
+    assert titles == ["1 Part", "2 Part", "3 Part"]
+
+
+# --- A text layer that cannot be read ----------------------------------------------
+
+# "s'il est utilisé sous surveillance", as the manual's text layer gives it.
+CIPHER_SAMPLE = "V·LO HVW XWLOLVp VRXV VXUYHLOODQFH"
+
+
+def test_a_shifted_text_layer_is_told_from_words():
+    from domain.ask_readability import MIN_LETTERS, MIN_VOWEL_SHARE, is_unreadable, measure_vowels
+
+    assert CIPHER_SAMPLE in GARBLED
+    letters, vowels = measure_vowels(GARBLED)
+    assert letters >= MIN_LETTERS
+    assert vowels / letters < MIN_VOWEL_SHARE
+    assert is_unreadable(GARBLED) is True
+    assert is_unreadable(f"{CIPHER_SAMPLE} GHV HQIDQWV") is True
+    # The sample alone is 29 letters at 0.21: one short of what is judged.
+    assert measure_vowels(CIPHER_SAMPLE) == (29, 6)
+    assert is_unreadable(CIPHER_SAMPLE) is False
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Cet appareil peut être utilisé par des enfants âgés d'au moins huit ans s'il est "
+        "utilisé sous surveillance.",
+        "Débranchez l'alimentation électrique avant toute intervention sur la pompe à chaleur.",
+        "Disconnect the power supply before opening the casing, then check the pressure switch.",
+        "Tighten the four bolts with a torque wrench. Fix the unit on a level base.",
+        "Die Wärmepumpe muss vor jeder Wartung vollständig vom Stromnetz getrennt werden.",
+        "Der Schutzschalter schützt den Verdichter vor Überlast.",
+        "Przed otwarciem obudowy należy odłączyć urządzenie od zasilania elektrycznego.",
+        "W Szczebrzeszynie chrząszcz brzmi w trzcinie i Szczebrzeszyn z tego słynie.",
+        # Few vowels, and words all the same: a table of the manual, units, a rhythm.
+        "| Task | Interval |\n| --- | --- |\n| Water filter | 6 months |\n| Fins | 12 months |",
+        "| Puissance | 14 kW | Débit | 2400 m³/h | Pression | 35 dB(A) | Poids | 98 kg |",
+        "Twelfth strengths, rhythms and crypts: lynx, nymphs, glyphs.",
+        "word " * 200,
+    ],
+    ids=[
+        "french",
+        "french accents",
+        "english",
+        "english short words",
+        "german",
+        "german compounds",
+        "polish",
+        "polish consonants",
+        "table",
+        "units",
+        "few vowels",
+        "one word",
+    ],
+)
+def test_clean_text_is_never_taken_for_a_broken_layer(sentence):
+    from domain.ask_readability import is_unreadable
+
+    assert is_unreadable(sentence) is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "R32", "kW", "§ 4.2.1", "1 234,50 € HT", "Это руководство по установке теплового насоса."],
+    ids=["empty", "reference", "unit", "number", "amount", "another script"],
+)
+def test_what_is_too_short_or_not_latin_is_not_judged(text):
+    from domain.ask_readability import is_unreadable
+
+    assert is_unreadable(text) is False
+
+
+def test_accented_vowels_and_y_are_vowels():
+    from domain.ask_readability import measure_vowels, measure_words
+
+    assert measure_vowels("été à Œuvre, ÿ ! 42 ł") == (10, 7)
+    assert measure_words("HVW est là, kW XWLOLVp VRXV") == (4, 2)
+
+
+def _garble(document, *positions: int):
+    for position in positions:
+        document.texts[position].text = GARBLED
+    return document
+
+
+def test_an_element_that_cannot_be_read_is_left_out_of_what_is_ranked_and_shown():
+    from docling_core.types.doc import DocItemLabel
+
+    document = build_manual()
+    document.add_text(label=DocItemLabel.TEXT, text=GARBLED)
+    document.add_text(label=DocItemLabel.TEXT, text="Wear gloves.")
+    index = index_of(document)
+
+    outline = list_sections(index)
+
+    safety = outline.sections[4]
+    assert safety.snippet == "Disconnect the power supply before opening the casing. Wear gloves."
+    assert safety.passage == f"4 Safety: {safety.snippet}"
+    # It is still part of the section: a scope or "also read" on it finds the section.
+    assert len(safety.refs) == 4
+    assert outline.unreadable_sections == 0
+    # Reading the section skips it, and costs what is read.
+    reading = read_section(index, safety, 1200)
+    assert [element.text for element in reading.elements] == [
+        "4 Safety",
+        "Disconnect the power supply before opening the casing.",
+        "Wear gloves.",
+    ]
+    assert reading.read.tokens == safety.est_tokens
+    assert GARBLED not in "".join(element.text for element in reading.elements)
+
+
+def test_a_section_with_no_readable_words_left_is_not_a_candidate_and_is_counted():
+    # The intro under the title and the body of "3 Warranty".
+    outline = list_sections(index_of(_garble(build_manual(), 1, 7)))
+
+    assert [section.title for section in outline.sections] == [
+        "1 Installation",
+        "2 Maintenance",
+        "4 Safety",
+    ]
+    assert outline.unreadable_sections == 2
+
+
+def test_a_heading_with_nothing_under_it_is_not_counted_as_unreadable():
+    document = build_nested()
+    document.add_heading(text="4 Notes", level=1)
+
+    assert list_sections(index_of(document)).unreadable_sections == 0
+
+
+def test_a_picture_without_caption_has_no_words():
+    from domain.ask_sections import NO_WORDS, has_words
+
+    assert NO_WORDS == "[figure]"
+    assert has_words("[figure]") is False
+    assert has_words("  [figure]\n") is False
+    assert has_words("") is False
+    assert has_words("[figure] Figure 3: the circuit") is True
+    assert has_words("Replace the filter.") is True
+
+
+# --- What fits a round ----------------------------------------------------------------
+
+
+def test_a_round_keeps_the_sections_that_fit_its_budget_in_the_order_given():
+    from domain.ask_ranking import fit_round
+
+    sections = list_sections(index_of(build_manual(7))).sections
+    cost = [min(section.est_tokens, 40) for section in sections]
+    batch = [5, 2, 6, 1]
+
+    assert fit_round(batch, sections, read_tokens=40, budget=sum(cost)) == batch
+    assert fit_round(batch, sections, read_tokens=40, budget=cost[5] + cost[2]) == [5, 2]
+    # The first is read whatever it costs: a round is never empty.
+    assert fit_round(batch, sections, read_tokens=40, budget=1) == [5]
+    assert fit_round([], sections, read_tokens=40, budget=100) == []
+
+
+# --- Where the model would read next ---------------------------------------------
+
+
+def test_the_sections_a_not_found_reply_asks_for_are_read_off_its_read_line():
+    from domain.ask_markers import read_wanted
+
+    assert read_wanted("\nREAD S4, S12\nNothing here.", sections=20) == [4, 12]
+    assert read_wanted("READ: S 3 and S3, s7", sections=20) == [3]
+    # Unknown numbers are left out, and three sections are enough.
+    assert read_wanted("READ S0, S21, S2, S5, S6, S7", sections=20) == [2, 5, 6]
+    # Without the word, a section named in passing asks for nothing.
+    assert read_wanted("Section S4 does not say.", sections=20) == []
+    assert read_wanted("READ\nS4 is elsewhere", sections=20) == []
+
+
+def test_the_sections_asked_for_go_first_among_those_not_opened():
+    from domain.ask_ranking import move_up
+
+    assert move_up([5, 2, 9, 4, 7], 2, [7, 9]) == [5, 2, 7, 9, 4]
+    # What was read stays read; a section out of the queue is not added.
+    assert move_up([5, 2, 9, 4], 2, [5, 1, 4]) == [5, 2, 4, 9]
+    assert move_up([5, 2, 9], 2, []) == [5, 2, 9]

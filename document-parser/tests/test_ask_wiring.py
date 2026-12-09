@@ -3,6 +3,8 @@ settings, and how a change saved in Settings takes effect without a restart."""
 
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 import pytest
@@ -14,6 +16,7 @@ from domain.app_config import ReasoningConfig
 from domain.mcp_config import McpRuntimeConfig
 from infra.settings import settings
 from persistence import database
+from services.ask_prompt import size_context
 
 _MODEL = ReasoningConfig(
     enabled=True, ollama_host="http://ollama:11434", model_id="qwen3:4b", max_iterations=5
@@ -164,3 +167,33 @@ async def test_the_container_carries_what_the_routes_need(tmp_path, monkeypatch,
     builder, _ = await _boot(tmp_path, monkeypatch)
 
     assert getattr(builder.state, field) is not None
+
+
+async def test_the_ranker_keeps_its_own_thread_through_every_rebuild(tmp_path, monkeypatch):
+    builder, _ = await _boot(tmp_path, monkeypatch)
+    before = builder.state.ask_service
+
+    await builder.state.app_config_service.update_reasoning(_MODEL)
+
+    after = builder.state.ask_service
+    assert after is not before
+    executor = after._rank_executor
+    assert isinstance(executor, ThreadPoolExecutor)
+    assert executor is before._rank_executor
+    # One ranking at a time, apart from the threads everything else shares.
+    assert executor._max_workers == 1
+    assert (
+        executor.submit(lambda: threading.current_thread().name).result().startswith("ask-ranker")
+    )
+
+
+async def test_the_window_asked_of_the_model_follows_the_budgets(tmp_path, monkeypatch):
+    builder, _ = await _boot(tmp_path, monkeypatch)
+    # Three sections of 1,200 tokens: the 8k a small model is run with.
+    assert builder.state.ask_service.config.context_tokens == 8192
+
+    wide, _ = await _boot(tmp_path, monkeypatch, ask_sections_per_round=8)
+
+    config = wide.state.ask_service.config
+    assert config.context_tokens == size_context(8, config.read_tokens)
+    assert 8 * config.read_tokens < config.context_tokens <= 32768

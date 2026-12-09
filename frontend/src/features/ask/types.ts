@@ -80,6 +80,8 @@ export interface AskSelection {
   level: AskLevel
   confidence: AskConfidence
   sectionCount: number
+  /** Sections left out because the PDF's text under them cannot be read. */
+  unreadableSections?: number
   scope: AskScope | null
   candidates: AskCandidate[]
 }
@@ -123,6 +125,7 @@ export interface AskMessage {
   found?: boolean | null
   confidence?: AskConfidence | null
   sectionCount?: number | null
+  unreadableSections?: number | null
   candidates?: AskCandidate[]
   reads?: AskRead[]
   citations?: AskCitation[]
@@ -156,6 +159,7 @@ export interface AskTurn {
   level: AskLevel | null
   confidence: AskConfidence
   sectionCount: number
+  unreadableSections: number
   candidates: AskCandidate[]
   reads: AskRead[]
   round: number

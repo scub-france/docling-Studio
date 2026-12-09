@@ -166,15 +166,17 @@ Request body of `POST`:
 
 Each event is `event: <name>` and `data: <one JSON object>`, in this order. `selection` and `sources` and `done` come exactly once (unless `error` cuts the turn).
 
+Between two events the stream may carry a comment line, `: ping`, followed by an empty line: it is sent whenever 15 seconds pass without an event (a model loading, a reasoning model thinking), so that no proxy or browser takes the stream for dead. It is not an event and carries nothing: a client skips any line that opens with a colon, as the SSE format says.
+
 | Event | Data |
 |---|---|
-| `selection` | `{ "messageId", "level": "find" \| "answer", "confidence": "ok" \| "low", "sectionCount": 31, "scope": { "ref", "title" } \| null, "candidates": [Candidate] }` |
+| `selection` | `{ "messageId", "level": "find" \| "answer", "confidence": "ok" \| "low", "sectionCount": 31, "scope": { "ref", "title" } \| null, "candidates": [Candidate], "unreadableSections": 0 }` |
 | `read` | `{ "ref", "title", "pageStart", "pageEnd", "tokens", "elementRefs": ["#/texts/3", …] }` — one per section, as it is opened |
 | `round` | `{ "round": 2 }` — the sections read did not answer, the next ones are being opened (level `answer` only) |
-| `delta` | `{ "text": "…" }` — a piece of the answer; citation marks appear in it as `[1]`, `[2]` (level `answer` only) |
+| `delta` | `{ "text": "…" }` — a piece of the answer; citation marks appear in it as `⟦1⟧`, `⟦2⟧` (level `answer` only) |
 | `citation` | `Citation` — sent as soon as its mark has gone out in a `delta` |
 | `sources` | `{ "sectionsRead": 3, "sectionsTotal": 31, "tokensRead": 1850, "tokensTotal": 30200, "percent": 6 }` |
-| `done` | `{ "messageId", "found": true, "answer": "…full text with [n] marks…" \| null, "modelId": "qwen3:4b" \| null, "durationMs": 4210 }` |
+| `done` | `{ "messageId", "found": true, "answer": "…full text with ⟦n⟧ marks…" \| null, "modelId": "qwen3:4b" \| null, "durationMs": 4210 }` |
 | `error` | `{ "message": "…" }` |
 
 ```
@@ -193,6 +195,12 @@ Citation  = { "n": 1, "ref": "#/tables/4", "label": "table", "sectionRef", "sect
 
 At most 8 candidates are sent: the ones read first, then the best of the others. At level `find` there is no `delta`, `round` or `citation`; `done.found` is true when at least one section was read and `done.answer` is null.
 
+**Citation marks.** A mark is `⟦n⟧`: U+27E6, the number of the citation, U+27E7. It is the same in `delta.text`, in `done.answer` and in the stored `content`. Only the server writes one: the two characters are taken out of whatever the model writes, so a `[3]` in the model's own prose is text, and nothing but `⟦n⟧` is to be rendered as a citation. An answer carries at most 12 citations; a marker past them leaves no mark.
+
+**Unreadable sections.** `unreadableSections` is the number of sections of the whole document (not of the scope) that are not candidates because their text layer cannot be read: a PDF whose font has no character map gives shifted letters for text. `0` when there is none. `sectionCount` does not count them. A document with nothing else answers `409` before the stream opens.
+
+**Errors.** The `message` of an `error` event names the model, never the model host or what the host answered: those go to the server log.
+
 At level `answer`, `done.found` is false when the model said the sections read do not answer, after the last round; `answer` then holds its sentence saying so.
 
 ### Thread
@@ -203,12 +211,14 @@ AskMessage = { "id", "role": "user" | "assistant", "content": "…", "createdAt"
                // user only:
                "scope": { "ref", "title" } | null,
                // assistant only:
-               "level", "found", "confidence", "sectionCount",
+               "level", "found", "confidence", "sectionCount", "unreadableSections": 0,
                "candidates": [Candidate], "reads": [Read], "citations": [Citation],
                "sources": {…} | null, "modelId", "appliedSequence": 4, "stale": false }
 ```
 
 A turn stores two messages, the question and the answer, when it ends with `done`. `stale` is true when the analysis has saved edits newer than `appliedSequence`: the page may no longer hold the words. One thread per analysis; it is deleted with the analysis.
+
+A thread keeps its last 50 turns (100 messages): storing a turn past that drops the oldest one. A turn that ends after its thread was deleted (`DELETE …/ask/thread` while it streamed) still ends with `done`, and is not stored: the thread stays empty. A message stored by another version of the application is read with what it has: a field it lacks takes its empty value (`[]`, `""`, `0`, `null`).
 
 ### Health and settings
 
@@ -225,7 +235,7 @@ A turn stores two messages, the question and the answer, when it ends with `done
 
 `askLevel` is `off` only when no ranker can be built (never in practice: the lexical one has no dependency); `answer` when `REASONING_ENABLED` is true or `ASK_CHAT_MODEL=stub`; `find` otherwise.
 
-`nginx.conf.template` needs `proxy_buffering off` on `/api/analyses/*/ask`, as `/mcp` has. One request per turn: the rate limiter is not a concern.
+`nginx.conf.template` needs `proxy_buffering off` on `/api/analyses/*/ask`, as `/mcp` has, and accepts a body of 64 KB at most there: a question and a few refs, not an upload. One request per turn: the rate limiter is not a concern.
 
 ### What the first real runs changed
 
@@ -235,6 +245,9 @@ Tried on a French heat pump manual with the Granite reranker and two local model
 - **A reasoning model thinks apart.** Asked not to think, `qwen3` wrote its thinking into the answer. The Ollama adapter asks the host what the model is (`/api/show`); a model with the `thinking` capability is told to think, and only its `content` is read. Its first word comes late (about 20 s against 2 s for `granite4.1:3b`).
 - **A follow-up is ranked twice**, as asked and as rewritten to stand alone, each section keeping its better score. A small model's rewrite once sent the ranking elsewhere; it can now add, not take away. The model is given the question as typed.
 - **"Not found" is said by the panel**, in the reader's language, with the model's own sentence beneath: small models say it in English whatever the question.
+- **The model reads the outline, and says where to look.** "What is this document about?" read three unrelated sections, and "Comment hiverner…" never reached the section HIVERNAGE: the English reranker does not tie the two words. Every prompt now carries the outline, each section numbered (`S12`). A sentence about what the document covers may come from it, without a marker. After `NOT FOUND`, while sections are left, the model may add `READ S4, S12`: those go first in the next round (`domain/ask_ranking.move_up`). Both local models then answered the wintering question, from the right section.
+- **A quote is the document's or it is nothing.** Asked to cite a summary, a small model gave back its own sentence as the quote, under the handle of a picture. A wordless element takes no handle; a "quote" found nowhere that is a sentence of the answer is dropped (`domain/ask_citations.quotes_itself`); any other quote not found is sent `verified: false`, and the panel neither highlights it nor marks the page for it.
+- **Unreadable text.** Part of that PDF's text layer is a shifted cipher. Such elements are left out of what the ranker and the model read (`domain/ask_readability.py`), a section with nothing else is no candidate, and `selection.unreadableSections` says how many.
 - **French.** The English reranker put the right section first on two questions out of four, and fourth on one (read in the second round). The round loop absorbs part of it; a multilingual ranker is the real answer (open question below).
 
 ## 9. Code layout

@@ -24,6 +24,7 @@ from docling_core.types.doc import (
 )
 
 from domain.ask import Ranking
+from domain.ask_markers import format_mark
 from domain.models import AnalysisJob, AnalysisStatus, Document
 from domain.quote_marks import Glyph
 from infra.docling_analysis_engine import DoclingAnalysisEngine
@@ -42,7 +43,7 @@ from services.current_analysis import CurrentAnalysisResolver
 from tests.analysis_state_helpers import set_selection
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator, AsyncIterator, Callable
 
     from domain.ask import ChatMessage
 
@@ -63,6 +64,12 @@ SECTIONS = (
     ("7 Contact", "Write to the service desk for anything else."),
 )
 PAGE_WIDTH, PAGE_HEIGHT = 600, 800
+# The mark of the first citation, as an answer carries it.
+MARK_1 = format_mark(1)
+# A sentence whose text layer is shifted: what a PDF without character map
+# gives for "cet appareil peut être utilisé par des enfants s'il est utilisé
+# sous surveillance".
+GARBLED = "FHW DSSDUHLO SHXW rWUH XWLOLVp SDU GHV HQIDQWV V·LO HVW XWLOLVp VRXV VXUYHLOODQFH"
 
 
 def build_manual(sections: int = 4, *, with_table: bool = False) -> DoclingDocument:
@@ -155,26 +162,49 @@ BY_RELEVANCE = {"2 Maintenance": 9.0, "3 Warranty": 6.0, "1 Installation": 3.0}
 
 class ScriptedChat:
     """A chat model that says what the test wrote, a few characters at a
-    time, and keeps what it was asked."""
+    time, and keeps what it was asked.
 
-    def __init__(self, *replies: str | Exception, piece: int = 7) -> None:
+    A reply is a text, an error to raise, or a function returning the pieces
+    of a reply that a text cannot be (one that never ends, one that waits).
+    """
+
+    def __init__(
+        self,
+        *replies: str | Exception | Callable[[], AsyncIterator[str]],
+        piece: int = 7,
+    ) -> None:
         self._replies = list(replies)
         self._piece = piece
         self.prompts: list[list[ChatMessage]] = []
+        self.contexts: list[int | None] = []
+        # Streams opened, and those closed before the reply was read whole.
+        self.opened = 0
+        self.cut_short = 0
 
     @property
     def model_id(self) -> str:
         return "scripted"
 
     async def stream(
-        self, messages: list[ChatMessage], *, json_schema: dict[str, Any] | None = None
-    ) -> AsyncIterator[str]:
+        self, messages: list[ChatMessage], *, context_tokens: int | None = None
+    ) -> AsyncGenerator[str, None]:
         self.prompts.append(messages)
+        self.contexts.append(context_tokens)
         reply = self._replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
-        for start in range(0, len(reply), self._piece):
-            yield reply[start : start + self._piece]
+        self.opened += 1
+        read_whole = False
+        try:
+            if callable(reply):
+                async for piece in reply():
+                    yield piece
+            else:
+                for start in range(0, len(reply), self._piece):
+                    yield reply[start : start + self._piece]
+            read_whole = True
+        finally:
+            self.cut_short += not read_whole
 
 
 class PrintedPages:
@@ -233,6 +263,7 @@ class Wired:
         page_text: Any = None,
         config: AskConfig | None = None,
         no_ranker: bool = False,
+        rank_executor: Any = None,
     ) -> AskService:
         return AskService(
             documents=self.loader,
@@ -241,6 +272,7 @@ class Wired:
             chat=chat,
             page_text=page_text,
             config=config,
+            rank_executor=rank_executor,
         )
 
     async def id_of(self, text: str) -> str:

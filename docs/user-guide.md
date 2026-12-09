@@ -134,11 +134,13 @@ What a turn shows, in order:
 
 - **The sections considered.** A strip has one bar per section of the document; the ones being read light up. Under it: how many sections were read, and what share of the document that is. **Sections** unfolds the list, with a score for each. **Also read** on a section asks again with that section read too.
 - **The answer**, as it is written. Each fact carries a numbered mark, and the words quoted from the document are highlighted in the answer.
-- **The sources.** One card per mark: the passage, its page, its section, and **Verified** when the server found the quoted words in the document. A quote it did not find says so: do not trust it.
+- **The sources.** One card per mark: the passage, its page, its section, and **Verified** when the server found the quoted words in the document. A quote it did not find says so, is not highlighted and marks nothing on the page: do not trust it.
 
 On the page, the quoted words are highlighted where they are, in the colour of their mark, with the number in the margin. Click a mark or a source: the page comes into view. When the PDF has no text layer under the words, the whole block is tinted instead.
 
-When the sections read do not answer, Ask says so instead of guessing, and offers the next sections to look into.
+The model also sees the outline of the document. When the sections read do not answer, it names the ones to open next; if those do not answer either, Ask says so instead of guessing, and offers where else to look.
+
+Some PDFs carry text that cannot be read under some of their fonts (it shows as `V·LO HVW XWLOLVp`). Ask leaves those sections out, and a line under the strip says how many.
 
 **Without a model**, Ask still finds where the document speaks of your question: it ranks the sections, opens the best ones and lights their blocks on the page. It writes no answer. The panel says so, with a link to the settings where a model is set.
 
@@ -146,7 +148,7 @@ How it behaves:
 
 - **What it reads.** The analysis on screen, with its saved edits: correct a table, save, and Ask reads the corrected table. An answer given before an edit is marked as older than the document.
 - **Inside a section.** Select a block before asking: the chip under the field names its section, and the question is asked inside it. Remove the chip to ask the whole document.
-- **The conversation is kept** with the analysis, on the server: it is there when you come back. The bin in the panel's header deletes it.
+- **The conversation is kept** with the analysis, on the server: it is there when you come back, up to its last 50 questions. The bin in the panel's header deletes it.
 - **Follow-up questions** work ("and for the other one?"): the earlier questions and answers go with the new one.
 - **It reads a part of the document, not all of it**: three sections at a time, five at most for one question. The line under the strip says how much.
 - **Language.** The model that ranks the sections is an English one. On a document in another language it ranks less well: use **Sections** and **Also read** when the right section was not opened.

@@ -6,12 +6,18 @@ from __future__ import annotations
 import pytest
 
 from domain.ask_markers import (
+    MARK_CLOSE,
+    MARK_OPEN,
     MAX_MARKER_CHARS,
+    MAX_VERDICT_HOLD,
     Marker,
     MarkerParser,
     VerdictGate,
     find_handle_lines,
     format_handle_line,
+    format_mark,
+    remove_marks,
+    strip_mark_characters,
 )
 
 
@@ -223,3 +229,181 @@ def test_an_element_is_given_under_its_handle_and_found_again():
 
     assert find_handle_lines(prompt) == [(1, "Replace the filter."), (2, "| a | b |")]
     assert find_handle_lines("no excerpt here") == []
+
+
+# --- The verdict, hardened ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reply", "text"),
+    [
+        ("FOUND\n**Important**: five years.", "**Important**: five years."),
+        ("FOUND\n* one\n* two", "* one\n* two"),
+        ("FOUND\n\n`code` first", "`code` first"),
+        ("**FOUND**\n**Important**", "**Important**"),
+        ("**FOUND:** Five years.", "Five years."),
+        ("FOUND: *Five* years.", "*Five* years."),
+    ],
+    ids=["bold", "bullet", "code", "dressed then bold", "colon inside bold", "colon then italics"],
+)
+def test_markdown_that_opens_the_answer_is_the_answer_s(reply, text):
+    assert _gate(reply) == (True, text)
+    assert _gate(*_by_characters(reply)) == (True, text)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Found in section 3, the compressor is covered for five years.",
+        "FOUND five years in the warranty section.",
+        "Found it: five years.",
+    ],
+)
+def test_found_is_a_verdict_only_when_its_line_ends_after_it(reply):
+    assert _gate(reply) == (True, reply)
+    assert _gate(*_by_characters(reply)) == (True, reply)
+
+
+@pytest.mark.parametrize(
+    ("reply", "text"),
+    [
+        ("Verdict: NOT FOUND\nThe sections do not say.", "The sections do not say."),
+        ("Answer: **NOT_FOUND**.\n\nNothing on this.", "Nothing on this."),
+        ("Verdict: NOT FOUND", ""),
+        (
+            "The answer is NOT FOUND in the sections read.",
+            "The answer is NOT FOUND in the sections read.",
+        ),
+    ],
+    ids=["label", "dressed label", "label alone", "a sentence"],
+)
+def test_not_found_anywhere_on_the_first_line_is_not_found(reply, text):
+    assert _gate(reply) == (False, text)
+    assert _gate(*_by_characters(reply)) == (False, text)
+
+
+def test_not_found_in_lower_case_inside_a_sentence_is_an_answer():
+    reply = "The interval is not found in section 2, but section 3 gives six months."
+
+    assert _gate(reply) == (True, reply)
+
+
+def test_not_found_on_a_later_line_is_text():
+    reply = "Five years.\nFor the fins: NOT FOUND."
+
+    assert _gate(reply) == (True, reply)
+
+
+@pytest.mark.parametrize("filler", ["\n", " ", "*", "#", "> "], ids=repr)
+def test_a_reply_of_nothing_but_dressing_does_not_hold_the_turn_for_ever(filler):
+    gate = VerdictGate()
+    fed = ""
+    while gate.found is None:
+        assert gate.feed(filler) in ("", fed + filler)
+        fed += filler
+        assert len(fed) <= MAX_VERDICT_HOLD + len(filler)
+
+    # Given up on: an answer, handed on as it came.
+    assert gate.found is True
+    assert MAX_VERDICT_HOLD <= len(fed) < MAX_VERDICT_HOLD + len(filler)
+    assert gate.feed("more") == "more"
+
+
+def test_a_first_line_without_end_is_handed_on_once_enough_of_it_is_held():
+    gate = VerdictGate()
+    words = "The compressor is covered for five years and the other parts for two years, "
+
+    assert gate.feed(words[:40]) == ""
+    assert gate.feed(words[40:]) == words
+    assert gate.found is True
+
+
+# --- The markers, hardened ----------------------------------------------------------
+
+
+def test_handles_joined_by_and_are_several_markers_read_as_the_bracket_closes():
+    parser = MarkerParser()
+
+    assert parser.feed("See [E7 and E9] for") == ["See ", Marker(7, ""), Marker(9, ""), " for"]
+    assert _parse(*_by_characters("See [E7 and E9] for more")) == [
+        "See ",
+        Marker(7, ""),
+        Marker(9, ""),
+        " for more",
+    ]
+
+
+def test_a_full_stop_between_the_closing_quote_and_the_bracket_is_not_part_of_the_words():
+    parser = MarkerParser()
+
+    assert parser.feed('It is [E7: "the value".] Then') == [
+        "It is ",
+        Marker(7, "the value"),
+        " Then",
+    ]
+    assert _parse(*_by_characters('[E7: "the value".]')) == [Marker(7, "the value")]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The [e2e tests] run nightly",
+        "See [E7 is cited] for more",
+        "An [E7 or E9] choice",
+        "The [E2E] suite",
+    ],
+)
+def test_a_bracket_that_closes_without_being_a_marker_is_text_at_once(text):
+    parser = MarkerParser()
+
+    # Nothing is held once the bracket has closed: no waiting for 700 characters.
+    assert parser.feed(text) == [text]
+    assert _parse(*_by_characters(text)) == [text]
+
+
+def test_a_handle_followed_by_a_letter_is_a_word_before_its_bracket_closes():
+    parser = MarkerParser()
+
+    assert parser.feed("The [e2") == ["The "]
+    assert parser.feed("e tes") == ["[e2e tes"]
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "[E3: 'exact words']",
+        "[E3: \u2018exact words\u2019]",
+        "[E3: \u201aexact words\u2018]",
+        "[E3: \u201eexact words\u201c]",
+        "[E3: \u2039exact words\u203a]",
+        "[E3 'exact words'.]",
+    ],
+    ids=["straight single", "curly single", "low single", "low double", "angle single", "stop"],
+)
+def test_every_kind_of_quote_mark_is_read(written):
+    assert _parse(f"x {written} y") == ["x ", Marker(3, "exact words"), " y"]
+    assert _parse(*_by_characters(f"x {written} y")) == ["x ", Marker(3, "exact words"), " y"]
+
+
+def test_an_apostrophe_inside_single_quotes_does_not_end_the_words():
+    assert _parse("[E3: 'l'appareil est sous tension']") == [
+        Marker(3, "l'appareil est sous tension")
+    ]
+
+
+# --- The marks ----------------------------------------------------------------------
+
+
+def test_a_mark_is_written_in_brackets_no_model_is_left_to_write():
+    assert format_mark(3) == f"{MARK_OPEN}3{MARK_CLOSE}"
+    assert (MARK_OPEN, MARK_CLOSE) == ("\u27e6", "\u27e7")
+    forged = f"As said {format_mark(3)} and [3], {MARK_OPEN}9{MARK_CLOSE}."
+
+    assert strip_mark_characters(forged) == "As said 3 and [3], 9."
+
+
+def test_an_answer_goes_back_to_a_model_without_its_marks():
+    answer = f"Every six months {format_mark(1)}. Five years{format_mark(12)}, they say."
+
+    assert remove_marks(answer) == "Every six months. Five years, they say."
+    assert remove_marks("No mark [1] here.") == "No mark [1] here."

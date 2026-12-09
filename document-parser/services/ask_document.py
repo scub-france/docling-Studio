@@ -8,7 +8,9 @@ parse.
 
 The index is cached by `(analysis, saved-edit sequence)`: a sequence only
 grows, and each value names one document, so an entry can never be stale.
-The loader is built once and outlives every rebuild of the service above it.
+The sequence is read on its own first, so a question about a document
+already indexed loads neither the analysis nor its projection. The loader is
+built once and outlives every rebuild of the service above it.
 """
 
 from __future__ import annotations
@@ -75,20 +77,16 @@ class AskDocumentLoader:
         self._cache: OrderedDict[tuple[str, int], tuple[DocumentIndex, AskOutline]] = OrderedDict()
 
     async def require_analysis(self, analysis_id: str) -> AnalysisJob:
-        job = await self._analyses.find_by_id(analysis_id)
+        """The analysis, without its content: that it exists, whose it is
+        and how far it got."""
+        job = await self._analyses.find_summary_by_id(analysis_id)
         if job is None:
             raise AskNotFoundError(f"Analysis not found: {analysis_id}")
         return job
 
-    async def read_sequence(self, job: AnalysisJob) -> int:
+    async def read_sequence(self, analysis_id: str) -> int:
         """The sequence of the last saved edit of an analysis, 0 without any."""
-        if not job.has_docling_document():
-            return 0
-        try:
-            snapshot = await self._results.load_editor(job.document_id, job.id)
-        except (AnalysisEditNotFoundError, AnalysisEditUnavailableError):
-            return 0
-        return snapshot.applied_through_sequence
+        return await self._results.read_applied_sequence(analysis_id)
 
     async def load(self, analysis_id: str) -> AskDocument:
         """The analysis with its saved edits, indexed.
@@ -100,19 +98,29 @@ class AskDocumentLoader:
         job = await self.require_analysis(analysis_id)
         if job.status != AnalysisStatus.COMPLETED:
             raise AskUnavailableError("Only a completed analysis can be asked about")
-        if not job.has_docling_document():
+        if await self._analyses.find_parsed_document_id(job.id) is None:
             raise AskUnavailableError(
                 "This analysis has no Docling document. Re-run the analysis to ask about it."
             )
-        try:
-            snapshot = await self._results.load_editor(job.document_id, job.id)
-        except AnalysisEditNotFoundError as exc:
-            raise AskNotFoundError(str(exc)) from exc
-        except AnalysisEditUnavailableError as exc:
-            raise AskUnavailableError(str(exc)) from exc
-        sequence = snapshot.applied_through_sequence
-        index, outline = await self._index(job.id, sequence, snapshot.projection.document_json)
+        sequence = await self.read_sequence(job.id)
+        cached = self._take_cached((job.id, sequence))
+        if cached is None:
+            try:
+                snapshot = await self._results.load_editor(job.document_id, job.id)
+            except AnalysisEditNotFoundError as exc:
+                raise AskNotFoundError(str(exc)) from exc
+            except AnalysisEditUnavailableError as exc:
+                raise AskUnavailableError(str(exc)) from exc
+            # An edit saved since the sequence was read: the snapshot's own.
+            sequence = snapshot.applied_through_sequence
+            cached = await self._index(job.id, sequence, snapshot.projection.document_json)
+        index, outline = cached
         if not outline.sections:
+            if outline.unreadable_sections:
+                raise AskUnavailableError(
+                    "The text of this analysis cannot be read: the text layer of the PDF is "
+                    "garbled."
+                )
             raise AskUnavailableError("This analysis has no page with text to read")
         document = await self._documents.find_by_id(job.document_id)
         return AskDocument(
@@ -128,9 +136,8 @@ class AskDocumentLoader:
         self, analysis_id: str, sequence: int, document_json: str
     ) -> tuple[DocumentIndex, AskOutline]:
         key = (analysis_id, sequence)
-        cached = self._cache.get(key)
+        cached = self._take_cached(key)
         if cached is not None:
-            self._cache.move_to_end(key)
             return cached
         # Parsing and walking a document is CPU work, kept off the event loop.
         built = await asyncio.to_thread(self._build, analysis_id, document_json)
@@ -139,6 +146,12 @@ class AskDocumentLoader:
             self._cache.popitem(last=False)
         return built
 
+    def _take_cached(self, key: tuple[str, int]) -> tuple[DocumentIndex, AskOutline] | None:
+        cached = self._cache.get(key)
+        if cached is not None:
+            self._cache.move_to_end(key)
+        return cached
+
     def _build(self, analysis_id: str, document_json: str) -> tuple[DocumentIndex, AskOutline]:
         try:
             data = json.loads(document_json or "{}")
@@ -146,4 +159,13 @@ class AskDocumentLoader:
             logger.exception("Unreadable Docling document for analysis %s", analysis_id)
             raise AskUnavailableError("The document of this analysis cannot be read") from exc
         index = build_index(data, self._tree)
-        return index, list_sections(index, max_nodes=_MAX_OUTLINE_NODES)
+        outline = list_sections(index, max_nodes=_MAX_OUTLINE_NODES)
+        if outline.node_limited:
+            # Once per build: the index is cached under its sequence.
+            logger.warning(
+                "Analysis %s has more than %d headings: the sections past them cannot be "
+                "found by Ask",
+                analysis_id,
+                _MAX_OUTLINE_NODES,
+            )
+        return index, outline

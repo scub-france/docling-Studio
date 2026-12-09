@@ -14,6 +14,7 @@ function newTurn(id: string, question: string, scope: AskScope | null): AskTurn 
     level: null,
     confidence: 'ok',
     sectionCount: 0,
+    unreadableSections: 0,
     candidates: [],
     reads: [],
     round: 1,
@@ -36,6 +37,7 @@ export function applyAskEvent(turn: AskTurn, { event, data }: AskEvent): void {
       turn.level = data.level
       turn.confidence = data.confidence
       turn.sectionCount = data.sectionCount
+      turn.unreadableSections = data.unreadableSections ?? 0
       // The backend names the section it kept: a ref inside it was enough to ask.
       turn.scope = data.scope
       turn.candidates = data.candidates
@@ -89,6 +91,7 @@ export function turnsFromThread(messages: readonly AskMessage[]): AskTurn[] {
       level: message.level ?? null,
       confidence: message.confidence ?? 'ok',
       sectionCount: message.sectionCount ?? 0,
+      unreadableSections: message.unreadableSections ?? 0,
       candidates: message.candidates ?? [],
       reads: message.reads ?? [],
       answer: message.content ?? '',
@@ -186,7 +189,12 @@ export const useAskStore = defineStore('ask', () => {
       const fresh = turnsFromThread(thread.messages)
       // The turns asked on this visit keep their local id: the same turn stays in view.
       const localId = new Map(turns.value.map((turn) => [turn.messageId, turn.id]))
-      turns.value = fresh.map((turn) => ({ ...turn, id: localId.get(turn.messageId) ?? turn.id }))
+      // A turn that was stopped or failed was never stored: it stays where it was asked.
+      const unstored = turns.value.filter((turn) => turn.state !== 'done')
+      turns.value = [
+        ...fresh.map((turn) => ({ ...turn, id: localId.get(turn.messageId) ?? turn.id })),
+        ...unstored,
+      ]
     } catch {
       // The thread on screen stays: a failed refresh says nothing new.
     }

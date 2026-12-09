@@ -5,21 +5,25 @@ one JSON object per line, each carrying a piece of the reply. Nothing else
 of Ollama is used, and no client library: the answer is text.
 
 Every failure becomes a `ChatModelError` whose message a reader can act on
-(the host does not answer, the model is not installed).
+(the host does not answer, the model is not installed). The message names
+the model and nothing else: where the host is and what it answered go to
+the log, not to a browser.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+from contextlib import aclosing
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from domain.ask import ChatModelError
+from domain.ask import ANSWER_MAX_TOKENS, ChatModelError
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator
 
     from domain.ask import ChatMessage
 
@@ -32,8 +36,12 @@ _SHOW_TIMEOUT = httpx.Timeout(5.0)
 # take a while, the following ones do not.
 _TIMEOUT = httpx.Timeout(connect=5.0, read=300.0, write=30.0, pool=5.0)
 # Ollama's default window is smaller than one turn of Ask (three sections of
-# 1,200 tokens, the question, the conversation).
+# 1,200 tokens, the outline, the question, the conversation). What a caller
+# that does not size its own is given.
 _CONTEXT_TOKENS = 8192
+# What a reasoning model may spend thinking before it answers: its thinking
+# counts against the same limit as its answer, and must not use it up.
+_THINKING_TOKENS = 2048
 _THINK_OPEN, _THINK_CLOSE = "<think>", "</think>"
 
 
@@ -47,6 +55,8 @@ class OllamaChatModel:
         self._model_id = model_id
         self._transport = transport
         self._thinking: bool | None = None
+        # One question to the host at a time about what the model is.
+        self._probe = asyncio.Lock()
 
     @property
     def model_id(self) -> str:
@@ -54,9 +64,16 @@ class OllamaChatModel:
 
     async def _thinks(self) -> bool:
         """Whether the model is a reasoning one, as its host describes it.
-        Asked once; a host that does not say counts as no."""
-        if self._thinking is None:
-            self._thinking = False
+
+        Kept once the host has said; a host that does not answer, or answers
+        an error, counts as no for this call and is asked again at the next:
+        a model still loading must not be taken for a plain one for good.
+        Calls arriving together share one question."""
+        if self._thinking is not None:
+            return self._thinking
+        async with self._probe:
+            if self._thinking is not None:
+                return self._thinking
             try:
                 async with httpx.AsyncClient(
                     timeout=_SHOW_TIMEOUT, transport=self._transport
@@ -67,37 +84,47 @@ class OllamaChatModel:
                 if response.status_code == 200:
                     capabilities = response.json().get("capabilities") or []
                     self._thinking = "thinking" in capabilities
+                    return self._thinking
             except (httpx.HTTPError, ValueError, AttributeError):
                 logger.debug("Could not read the capabilities of %s", self._model_id)
-        return self._thinking
+        return False
 
     async def stream(
-        self, messages: list[ChatMessage], *, json_schema: dict[str, Any] | None = None
-    ) -> AsyncIterator[str]:
+        self, messages: list[ChatMessage], *, context_tokens: int | None = None
+    ) -> AsyncGenerator[str, None]:
+        thinks = await self._thinks()
+        room = _THINKING_TOKENS if thinks else 0
         payload: dict[str, Any] = {
             "model": self._model_id,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
             "stream": True,
-            # An answer from excerpts, not a creation: the same question on
-            # the same text should read the same.
-            "options": {"temperature": 0, "num_ctx": _CONTEXT_TOKENS},
+            "options": {
+                # An answer from excerpts, not a creation: the same question
+                # on the same text should read the same.
+                "temperature": 0,
+                "num_ctx": (context_tokens or _CONTEXT_TOKENS) + room,
+                # A model that never stops is stopped by its host.
+                "num_predict": ANSWER_MAX_TOKENS + room,
+            },
             # A reasoning model keeps its thinking apart when asked to think,
             # and some write it into the answer when asked not to: so it
             # thinks, and only `content` is read. Any other model is told not to.
-            "think": await self._thinks(),
+            "think": thinks,
         }
-        if json_schema is not None:
-            payload["format"] = json_schema
         try:
-            async for piece in self._post(payload):
-                yield piece
+            # Closed with the caller's: the request to the host ends when
+            # nobody reads the reply any more.
+            async with aclosing(self._post(payload)) as pieces:
+                async for piece in pieces:
+                    yield piece
         except _ThinkRefusedError:
             # An Ollama, or a model, that does not know the switch.
             del payload["think"]
-            async for piece in self._post(payload):
-                yield piece
+            async with aclosing(self._post(payload)) as pieces:
+                async for piece in pieces:
+                    yield piece
 
-    async def _post(self, payload: dict[str, Any]) -> AsyncIterator[str]:
+    async def _post(self, payload: dict[str, Any]) -> AsyncGenerator[str, None]:
         thinking = _ThinkingFilter()
         try:
             async with (
@@ -109,32 +136,67 @@ class OllamaChatModel:
                 async for line in response.aiter_lines():
                     if not line.strip():
                         continue
-                    chunk = _decode(line)
+                    chunk = self._decode(line)
                     if chunk.get("error"):
-                        raise ChatModelError(f"The model failed: {chunk['error']}")
+                        logger.warning(
+                            "Ollama model %s failed on %s: %s",
+                            self._model_id,
+                            self._host,
+                            chunk["error"],
+                        )
+                        raise ChatModelError(
+                            f"The model {self._model_id} failed while answering. "
+                            f"See the server log."
+                        )
                     text = thinking.feed((chunk.get("message") or {}).get("content") or "")
                     if text:
                         yield text
                     if chunk.get("done"):
                         break
         except httpx.TimeoutException as exc:
-            raise ChatModelError(
-                f"The model {self._model_id} took too long to answer on {self._host}."
-            ) from exc
+            logger.warning("Ollama model %s timed out on %s", self._model_id, self._host)
+            raise ChatModelError(f"The model {self._model_id} took too long to answer.") from exc
         except httpx.HTTPError as exc:
-            logger.debug("Ollama chat failed on %s: %s", self._host, exc)
-            raise ChatModelError(f"The model host {self._host} did not answer.") from exc
+            logger.warning("Ollama chat for %s failed on %s: %s", self._model_id, self._host, exc)
+            raise ChatModelError(
+                f"The host of the model {self._model_id} did not answer. "
+                f"Check the model host in Settings."
+            ) from exc
 
     def _refuse(self, status: int, body: bytes, payload: dict[str, Any]) -> Exception:
         detail = _read_error(body)
         if status == 400 and "think" in payload and "think" in detail.lower():
             return _ThinkRefusedError()
+        logger.warning(
+            "Ollama answered %s for %s on %s: %s",
+            status,
+            self._model_id,
+            self._host,
+            detail or "no detail",
+        )
         if status == 404:
             return ChatModelError(
-                f"The model {self._model_id} is not installed on {self._host}. "
+                f"The model {self._model_id} is not installed on the model host. "
                 f"Pull it there, or choose another model in Settings."
             )
-        return ChatModelError(f"The model host answered {status}: {detail or 'no detail'}")
+        return ChatModelError(
+            f"The model host refused the request for {self._model_id} (HTTP {status}). "
+            f"See the server log."
+        )
+
+    def _decode(self, line: str) -> dict[str, Any]:
+        try:
+            chunk = json.loads(line)
+        except json.JSONDecodeError:
+            chunk = None
+        if not isinstance(chunk, dict):
+            logger.warning(
+                "Not an Ollama stream from %s for %s: %.200s", self._host, self._model_id, line
+            )
+            raise ChatModelError(
+                f"The host of the model {self._model_id} sent a reply that is not an Ollama stream."
+            )
+        return chunk
 
 
 class _ThinkRefusedError(Exception):
@@ -165,16 +227,6 @@ class _ThinkingFilter:
             rest = self._head
         self._head = None
         return rest
-
-
-def _decode(line: str) -> dict[str, Any]:
-    try:
-        chunk = json.loads(line)
-    except json.JSONDecodeError as exc:
-        raise ChatModelError("The model host sent a reply that is not an Ollama stream.") from exc
-    if not isinstance(chunk, dict):
-        raise ChatModelError("The model host sent a reply that is not an Ollama stream.")
-    return chunk
 
 
 def _read_error(body: bytes) -> str:

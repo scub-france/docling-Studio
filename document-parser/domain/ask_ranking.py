@@ -68,6 +68,16 @@ def plan_reading(ranked: list[int], forced: list[int]) -> list[int]:
     return [*forced, *(position for position in ranked if position not in forced)]
 
 
+def move_up(queue: list[int], already_read: int, wanted: list[int]) -> list[int]:
+    """The reading order once the model has said where it would look next:
+    the sections it named come first among those not opened yet, in the order
+    it gave. What was read stays read; a section that is not in the queue (out
+    of the scope asked) is not added to it."""
+    opened, waiting = queue[:already_read], queue[already_read:]
+    ahead = [position for position in dict.fromkeys(wanted) if position in waiting]
+    return [*opened, *ahead, *(position for position in waiting if position not in ahead)]
+
+
 def take_round(
     queue: list[int], already_read: int, *, per_round: int, max_reads: int, forced: int = 0
 ) -> list[int]:
@@ -79,6 +89,27 @@ def take_round(
     size = max(per_round, forced) if already_read == 0 else per_round
     size = min(size, max_reads - already_read)
     return queue[already_read : already_read + size] if size > 0 else []
+
+
+def fit_round(
+    batch: list[int], sections: tuple[AskSection, ...], *, read_tokens: int, budget: int
+) -> list[int]:
+    """The sections of a round that fit what a model can be sent at once.
+
+    In the order given: the first always, then each next one while the reads
+    add up within `budget` tokens. A section costs what reading it spends,
+    `read_tokens` at most. The ones left out stay first in line for the
+    next round.
+    """
+    kept: list[int] = []
+    spent = 0
+    for position in batch:
+        cost = min(sections[position].est_tokens, read_tokens)
+        if kept and spent + cost > budget:
+            break
+        kept.append(position)
+        spent += cost
+    return kept
 
 
 def select_candidates(

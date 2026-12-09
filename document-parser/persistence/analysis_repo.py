@@ -121,6 +121,14 @@ class SqliteAnalysisRepository:
             row = await cursor.fetchone()
             return _row_to_job(row) if row else None
 
+    async def find_summary_by_id(self, analysis_id: str) -> AnalysisJob | None:
+        """Like `find_by_id`, without the content: a row carries the Docling
+        JSON, the HTML and the Markdown, and knowing it exists needs none."""
+        async with get_connection() as db:
+            cursor = await db.execute(f"{_SELECT_SUMMARY} WHERE aj.id = ?", (analysis_id,))
+            row = await cursor.fetchone()
+            return _row_to_job(row) if row else None
+
     async def find_latest_parsed_ids(self, document_ids: list[str]) -> dict[str, str]:
         """For each document, the id of its latest completed analysis with a parse.
 

@@ -83,7 +83,7 @@ function turn(over: Partial<AskTurn> = {}): AskTurn {
     candidates: [SECTION, OTHER],
     reads: [READ],
     round: 1,
-    answer: 'The mean is 4.21 [3.54, 4.86] [1].',
+    answer: 'The mean is 4.21 [3.54, 4.86] ⟦1⟧.',
     citations: [CITATION],
     sources: SOURCES,
     found: true,
@@ -236,13 +236,13 @@ describe('AskPanel, a turn', () => {
     expect(wrapper.get(hook('ask-strip-status')).text()).toBe('Lecture de 6.2 Main results…')
     expect(wrapper.get(hook('ask-strip')).findAll('.bar--read')).toHaveLength(1)
 
-    stream.emit({ event: 'delta', data: { text: 'The mean is 4.21 [3.54, 4.86] [' } })
+    stream.emit({ event: 'delta', data: { text: 'The mean is 4.21 [3.54, 4.86] ⟦' } })
     await flushPromises()
     // The mark the stream has not finished is held back.
     expect(wrapper.get(hook('ask-answer')).text()).toBe('The mean is 4.21 [3.54, 4.86]')
     expect(wrapper.get(hook('ask-strip-status')).text()).toBe('Rédaction de la réponse…')
 
-    stream.emit({ event: 'delta', data: { text: '1].' } })
+    stream.emit({ event: 'delta', data: { text: '1⟧.' } })
     stream.emit({ event: 'citation', data: CITATION })
     stream.emit({ event: 'sources', data: SOURCES })
     stream.emit({
@@ -250,7 +250,7 @@ describe('AskPanel, a turn', () => {
       data: {
         messageId: 'm1',
         found: true,
-        answer: 'The mean is 4.21 [3.54, 4.86] [1].',
+        answer: 'The mean is 4.21 [3.54, 4.86] ⟦1⟧.',
         modelId: 'qwen3:4b',
         durationMs: 10,
       },
@@ -385,7 +385,7 @@ describe('AskPanel, an answer and its sources', () => {
   })
 
   it('leaves a mark without a citation waiting', () => {
-    const wrapper = mountPanel([turn({ answer: 'It says so [3].' })])
+    const wrapper = mountPanel([turn({ answer: 'It says so ⟦3⟧.' })])
     const mark = wrapper.get(hook('ask-cite'))
     expect(mark.attributes('data-n')).toBe('3')
     expect(mark.attributes('disabled')).toBeDefined()
@@ -601,6 +601,28 @@ describe('AskPanel, when the document does not say', () => {
     ])
     expect(wrapper.find(hook('ask-not-found-note')).exists()).toBe(false)
     wrapper.unmount()
+  })
+
+  it('keeps the pen for words found in the document: a quote that was not is plain text', () => {
+    const invented = { ...CITATION, n: 1, quote: 'a manual for a heat pump', verified: false }
+    const answer = 'This is a manual for a heat pump ⟦1⟧.'
+    const doubtful = mountPanel([turn({ answer, citations: [invented] })])
+    expect(doubtful.get(hook('ask-answer')).find('mark').exists()).toBe(false)
+    expect(doubtful.get(hook('ask-cite')).classes()).toContain('cite--unverified')
+    doubtful.unmount()
+
+    const sure = mountPanel([turn({ answer, citations: [{ ...invented, verified: true }] })])
+    expect(sure.get(hook('ask-answer')).get('mark').text()).toBe('a manual for a heat pump')
+    sure.unmount()
+  })
+
+  it('says how many sections were left out because their text cannot be read', () => {
+    const wrapper = mountPanel([turn({ unreadableSections: 3 })])
+    expect(wrapper.get(hook('ask-unreadable')).text()).toContain('3 section(s) écartée(s)')
+    wrapper.unmount()
+    const clean = mountPanel([turn()])
+    expect(clean.find(hook('ask-unreadable')).exists()).toBe(false)
+    clean.unmount()
   })
 
   it('says it in its own words where no model does', () => {
