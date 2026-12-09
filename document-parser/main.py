@@ -29,6 +29,7 @@ from api.document_versions import router as document_versions_router
 from api.documents import router as documents_router
 from api.graph import router as graph_router
 from api.ingestion import router as ingestion_router
+from api.library import router as library_router
 from api.mcp import router as mcp_router
 from api.page_reviews import router as page_reviews_router
 from api.reasoning import router as reasoning_router
@@ -123,6 +124,8 @@ if is_host_check_on(settings.api_allowed_hosts):
     app.add_middleware(ApiHostGuardMiddleware, allowed_hosts=settings.api_allowed_hosts)
 log_host_check(settings.api_allowed_hosts)
 
+# Before the documents router: its `/{doc_id}` would take `/analysis-overview`.
+app.include_router(library_router)
 app.include_router(documents_router)
 app.include_router(sample_document_router)
 app.include_router(document_chunks_router)

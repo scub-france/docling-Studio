@@ -31,9 +31,10 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('../../pages/HistoryPage.vue'),
   },
   {
+    // The list of every analysis is gone (#460): a document carries its own
+    // analyses, in the library. Old links land there.
     path: '/analyses',
-    name: ROUTES.ANALYSIS_LIBRARY,
-    component: () => import('../../pages/AnalysisLibraryPage.vue'),
+    redirect: { name: ROUTES.DOCS_LIBRARY },
   },
   {
     // Also where the MCP server's citation deep links land: `?ref=` focuses an

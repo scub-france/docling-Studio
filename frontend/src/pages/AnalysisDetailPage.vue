@@ -8,8 +8,8 @@
       <header class="detail-header ui-page-header">
         <div class="ui-page-header__main">
           <div class="ui-eyebrow">
-            <RouterLink :to="{ name: ROUTES.ANALYSIS_LIBRARY }">
-              {{ t('analyses.title') }}
+            <RouterLink :to="{ name: ROUTES.DOCS_LIBRARY }" data-e2e="analysis-back-to-library">
+              {{ t('docs.title') }}
             </RouterLink>
             <span class="eyebrow-sep" aria-hidden="true">/</span>
             <span class="ui-chip ui-chip--label" :class="STATUS_CHIP[analysis.status]">{{

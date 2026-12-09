@@ -418,6 +418,28 @@ class AnalysisSummaryResponse(_CamelModel):
     verified_page_count: int = 0
 
 
+class DocumentAnalysisOverviewResponse(_CamelModel):
+    """The analyses of one document, as its row in the library sums them up (#460)."""
+
+    document_id: str
+    # The analysis the document opens on; None when it has none.
+    current_analysis_id: str | None = None
+    analysis_count: int = 0
+    # The most recent analysis, whatever its status; None when it has none.
+    latest_analysis: AnalysisSummaryResponse | None = None
+    # Pages of the current analysis verified and unchanged since (#459).
+    verified_page_count: int = 0
+
+
+class SelectCurrentAnalysisRequest(_CamelModel):
+    analysis_id: str = Field(min_length=1, max_length=200)
+
+
+class CurrentAnalysisResponse(_CamelModel):
+    document_id: str
+    current_analysis_id: str
+
+
 class PageReviewResponse(_CamelModel):
     """One verified page of an analysis (#459)."""
 

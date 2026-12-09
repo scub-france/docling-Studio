@@ -4,7 +4,7 @@ The analysis editor lets you correct the text and structure that Docling extract
 
 ## Edit an analysis
 
-1. Open **Analyses** and open a completed result. There is no edit mode to enter: the page shows the analysis at once and, a moment later, its saved edits, ready to change. The header then carries the editing actions (status, Undo, Redo, History, Discard changes, Save). An analysis that is still running, failed, or has no Docling document is shown read only, without them.
+1. In **Documents**, open a document that has a completed analysis. There is no edit mode to enter: the page shows the analysis at once and, a moment later, its saved edits, ready to change. The header then carries the editing actions (status, Undo, Redo, History, Discard changes, Save). An analysis that is still running, failed, or has no Docling document is shown read only, without them.
 2. Click a block on the page, a station of the reading line, or a row in **Side by side**. A bar of actions appears at the bottom of the view, just above the dock; nothing is laid over the page. Its actions depend on what the element supports.
 3. Check the page, the reading line and the Markdown. The editor asks the server to validate the draft as you work, and every view follows the draft. A preview is still a draft.
 4. Click **Save** in the header to make the edits durable, or **Discard changes** to throw away the current draft. Both appear, with the number of pending edits, as soon as there is something to save. **Undo** and **Redo** work on pending edits before you save.

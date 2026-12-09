@@ -120,6 +120,18 @@ export type AnalysisSummary = Pick<
   verifiedPageCount?: number
 }
 
+/** The analyses of one document, as its row in the library sums them up (#460). */
+export interface DocumentAnalysisOverview {
+  documentId: string
+  /** The analysis the document opens on; null when it has none. */
+  currentAnalysisId: string | null
+  analysisCount: number
+  /** The most recent analysis, whatever its status; null when it has none. */
+  latestAnalysis: AnalysisSummary | null
+  /** Pages of the current analysis verified and unchanged since (#459). */
+  verifiedPageCount: number
+}
+
 /** A page marked verified (#459): still as verified, or changed by a saved edit since. */
 export type PageReviewStatus = 'verified' | 'modified'
 

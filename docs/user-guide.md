@@ -25,22 +25,20 @@ flowchart LR
 
 | Item | What it is for |
 |------|----------------|
-| **Home** | Drop a PDF to import it. Shows counters and your 5 latest documents. |
-| **Docs** | Your PDFs: import, open, analyze several at once, download, delete. |
-| **Analyses** | Every analysis: open the result, delete. |
+| **Documents** | Your PDFs, each with its analyses: import, open, analyze, download, delete. The app opens here. |
 | **Settings** | Foldable sections: theme and language, the setup for **Ask** when Ask is shown (`ASK_MODE=visible`), and the [MCP server](mcp-server.md#configure-from-studio). |
 
 ## Try the sample document
 
-While you have no document, **Home** and **Docs** offer a sample: a 23-page research paper with headings, figures, formulas and tables, shipped with its analysis.
+While you have no document, **Documents** offers a sample: a 23-page research paper with headings, figures, formulas and tables, shipped with its analysis.
 
 Click **Open the sample**. The analysis opens at once, since nothing has to be converted. Use it to try the reading line, Side by side and the editor.
 
-The sample is then a document like any other, marked **Sample** in **Docs**. Delete it when you no longer need it. **Stop offering the sample** hides the offer in this browser. An admin can remove it for everyone with `SAMPLE_DOCUMENT_ENABLED=false`.
+The sample is then a document like any other, marked **Sample** in **Documents**. Delete it when you no longer need it. **Stop offering the sample** hides the offer in this browser. An admin can remove it for everyone with `SAMPLE_DOCUMENT_ENABLED=false`.
 
 ## Import a PDF
 
-1. Go to **Docs** and click **Import**.
+1. Go to **Documents** and click **Import**.
 2. Drop one or more PDFs, or click to choose them.
 3. Wait until each file shows **Imported**.
 
@@ -48,25 +46,38 @@ Only PDFs are accepted; other files are skipped. Files over the size limit (50 M
 
 Importing does not analyze the PDF. That is the next step.
 
-To look at the pages first, open the document from **Docs**. It shows in the same viewer as a result, without the boxes: switch between **Page** and **Scroll**, or type a page number.
+To look at the pages first, open the document from **Documents** before you analyse it. It shows in the same viewer as a result, without the boxes: switch between **Page** and **Scroll**, or type a page number.
+
+## The documents list
+
+Each row is one document: its name and page count, where its analysis stands (**Not analysed**, **Queued**, **Running**, **Analysed** or **Failed**), how many of its pages you [verified](#mark-the-pages-you-checked), and when it was imported.
+
+Click a row to open the document on its analysis. A document that was never analysed opens on its PDF, where you can start one.
+
+### The analyses of a document
+
+A document can be analysed more than once. The arrow at the start of its row unfolds its analyses, newest first. The one marked **Active** is the one the document opens on, and the one downloads, the editor and **Ask** read.
+
+- Click an analysis to open it.
+- **Make active** on a completed analysis puts it in place of the active one.
+- The bin deletes that analysis only. If it was the active one, the latest that remains takes its place.
 
 ## Run an analysis
 
-1. In **Docs**, click **Open visualization** on the document.
-2. Open the **Document actions** menu (`⋯`) and click **New analysis**. While Docling works, a bar under the title shows how far it is: the percentage and the pages done for a long PDF, the time elapsed otherwise. When the analysis completes, its result opens by itself. If it fails, the reason shows next to the button.
+In **Documents**, click the magnifier on the row of the document. The analysis opens and shows how far Docling is. To start one from the PDF instead, open a document that has no analysis, then the **Document actions** menu (`⋯`) and **New analysis**. While Docling works, a bar under the title shows how far it is: the percentage and the pages done for a long PDF, the time elapsed otherwise. When the analysis completes, its result opens by itself. If it fails, the reason shows next to the button.
 
 There are no options to choose here. The server settings apply: OCR on, table structure on, and the table mode set by the admin ("accurate" by default).
 
 ### Several documents at once
 
-1. In **Docs**, tick the documents to analyze. The box in the header ticks every listed document.
-2. Click **Analyze**. One analysis starts per document, and **Analyses** opens.
+1. In **Documents**, tick the documents to analyze. The box in the header ticks every listed document.
+2. Click **Analyze**. One analysis starts per document.
 
-Their status updates by itself until they end, with the percentage of long PDFs. The server runs three analyses at a time and queues the others. If some analyses cannot start, **Docs** stays open and lists them with the reason. They stay ticked, so you can try again.
+The status on each row updates by itself until its analysis ends, with the percentage of long PDFs. The server runs three analyses at a time and queues the others. If some analyses cannot start, the list names them with the reason. They stay ticked, so you can try again.
 
 ## Open the result
 
-The result opens by itself at the end of **New analysis**. To open it later, go to **Analyses** and click its row. The status must be `COMPLETED`.
+The result opens by itself at the end of **New analysis**. To open it later, go to **Documents** and click the row of the document. To open another of its analyses, unfold the row and click that analysis.
 
 The header shows the state of the analysis, how many blocks and pages it found, and the file name. Its buttons open the document and download the result. On a completed analysis they also carry the editing actions: the page is editable as it is, with no mode to enter.
 

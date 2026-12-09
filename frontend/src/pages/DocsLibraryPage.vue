@@ -3,7 +3,7 @@
     <header class="ui-page-header">
       <div class="ui-page-header__main">
         <div class="ui-eyebrow">
-          <span>{{ t('nav.studio') }}</span>
+          <span>{{ t('library.eyebrow') }}</span>
           <template v-if="docStore.documents.length">
             <span class="eyebrow-sep" aria-hidden="true">·</span>
             <span>{{ docStore.documents.length }}</span>
@@ -70,7 +70,12 @@
                     @change="onToggleListed"
                   />
                 </th>
+                <th class="col-toggle">
+                  <span class="ui-sr-only">{{ t('library.versions') }}</span>
+                </th>
                 <th>{{ t('docs.colName') }}</th>
+                <th class="col-analysis">{{ t('library.colAnalysis') }}</th>
+                <th class="col-verified">{{ t('library.colVerified') }}</th>
                 <th class="col-updated">{{ t('docs.colUpdated') }}</th>
                 <th class="col-actions">
                   <span class="ui-sr-only">{{ t('docs.download') }}</span>
@@ -78,91 +83,168 @@
               </tr>
             </thead>
             <tbody>
-              <tr
-                v-for="doc in filteredDocs"
-                :key="doc.id"
-                class="doc-row"
-                :class="{ 'doc-row--selected': selected.has(doc.id) }"
-                data-e2e="doc-row"
-                :data-doc-id="doc.id"
-                @click="openDoc(doc.id)"
-              >
-                <td class="col-select" @click.stop>
-                  <input
-                    type="checkbox"
-                    class="select-box"
-                    :checked="selected.has(doc.id)"
-                    :aria-label="t('docs.selectRow', { name: doc.filename })"
-                    data-e2e="doc-select"
-                    @change="onToggleOne(doc.id)"
-                  />
-                </td>
-                <td class="col-name">
-                  <div class="name-cell">
-                    <svg class="doc-icon" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-                      <path d="M14 3v5h5" />
-                    </svg>
-                    <span class="doc-filename" :title="doc.filename">{{ doc.filename }}</span>
-                    <span
-                      v-if="doc.isSample"
-                      class="ui-chip ui-chip--label ui-chip--info"
-                      data-e2e="doc-sample-chip"
-                    >
-                      {{ t('sample.chip') }}
-                    </span>
-                  </div>
-                </td>
-                <td class="col-updated">
-                  <span class="updated-time">{{ formatUpdated(doc) }}</span>
-                </td>
-                <td class="col-actions" @click.stop>
-                  <div class="row-actions">
-                    <button
-                      class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
-                      type="button"
-                      :title="t('docs.openVisualization')"
-                      :aria-label="t('docs.openVisualization')"
-                      @click="openDoc(doc.id)"
-                    >
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
-                        <circle cx="12" cy="12" r="2.5" />
-                      </svg>
-                    </button>
-                    <DownloadDropdown :doc-id="doc.id" icon-only pdf-only />
-                    <button
-                      class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
-                      type="button"
-                      :disabled="analysisStore.running"
-                      :title="t('newAnalysis.title')"
-                      :aria-label="t('newAnalysis.title')"
-                      @click="startAnalysis(doc.id)"
-                    >
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <circle cx="11" cy="11" r="6" />
-                        <path d="m16 16 5 5" />
-                      </svg>
-                    </button>
-                    <AnalysisImportButton
-                      icon-only
-                      :document-id="doc.id"
-                      @imported="onAnalysisImported"
+              <template v-for="doc in filteredDocs" :key="doc.id">
+                <tr
+                  class="doc-row"
+                  :class="{
+                    'doc-row--selected': selected.has(doc.id),
+                    'doc-row--open': expanded.has(doc.id),
+                  }"
+                  data-e2e="doc-row"
+                  :data-doc-id="doc.id"
+                  @click="openDoc(doc)"
+                >
+                  <td class="col-select" @click.stop>
+                    <input
+                      type="checkbox"
+                      class="select-box"
+                      :checked="selected.has(doc.id)"
+                      :aria-label="t('docs.selectRow', { name: doc.filename })"
+                      data-e2e="doc-select"
+                      @change="onToggleOne(doc.id)"
                     />
+                  </td>
+                  <td class="col-toggle" @click.stop>
                     <button
-                      class="icon-button ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
                       type="button"
-                      :title="t('docs.delete')"
-                      :aria-label="t('docs.delete')"
-                      @click="deleteDoc(doc.id, doc.filename)"
+                      class="versions-toggle ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                      :aria-expanded="expanded.has(doc.id)"
+                      :aria-label="t('library.versionsOf', { name: doc.filename })"
+                      :title="t('library.versions')"
+                      data-e2e="doc-versions-toggle"
+                      @click="toggleVersions(doc.id)"
                     >
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
-                      </svg>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
                     </button>
-                  </div>
-                </td>
-              </tr>
+                  </td>
+                  <td class="col-name">
+                    <div class="name-cell">
+                      <svg class="doc-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                        <path d="M14 3v5h5" />
+                      </svg>
+                      <!-- The name is the link: the row opens what it leads to. -->
+                      <RouterLink
+                        :to="targetOf(doc)"
+                        class="doc-filename"
+                        :title="doc.filename"
+                        data-e2e="doc-open"
+                        @click.stop
+                      >
+                        {{ doc.filename }}
+                      </RouterLink>
+                      <span
+                        v-if="doc.isSample"
+                        class="ui-chip ui-chip--label ui-chip--info"
+                        data-e2e="doc-sample-chip"
+                      >
+                        {{ t('sample.chip') }}
+                      </span>
+                      <span v-if="doc.pageCount" class="ui-mono doc-pages">
+                        {{ t('library.pages', { n: doc.pageCount }) }}
+                      </span>
+                    </div>
+                  </td>
+                  <td class="col-analysis">
+                    <div class="analysis-cell">
+                      <AnalysisStatusChip
+                        v-if="latestOf(doc.id)"
+                        :analysis="latestOf(doc.id)!"
+                        hook="doc-analysis-status"
+                      />
+                      <!-- Said only once known: a list whose analyses could not be
+                           read must not call every document "not analysed". -->
+                      <span
+                        v-else-if="library.overview.has(doc.id)"
+                        class="ui-chip ui-chip--label"
+                        data-e2e="doc-analysis-status"
+                        data-status="NONE"
+                      >
+                        {{ t('library.status.NONE') }}
+                      </span>
+                      <span
+                        v-if="countOf(doc.id) > 1"
+                        class="ui-mono analysis-count"
+                        data-e2e="doc-analysis-count"
+                      >
+                        {{ t('library.analysisCount', { n: countOf(doc.id) }) }}
+                      </span>
+                    </div>
+                  </td>
+                  <td class="col-verified">
+                    <span
+                      v-if="verifiedOf(doc)"
+                      class="verified"
+                      :class="{ 'verified--complete': verifiedOf(doc)!.complete }"
+                      data-e2e="doc-verified"
+                      :data-verified="verifiedOf(doc)!.verified"
+                      :data-total="verifiedOf(doc)!.total"
+                    >
+                      <span
+                        class="ui-progress verified-bar"
+                        :style="{ '--value': verifiedOf(doc)!.percent }"
+                        aria-hidden="true"
+                      />
+                      <span class="ui-mono"
+                        >{{ verifiedOf(doc)!.verified }} / {{ verifiedOf(doc)!.total }}</span
+                      >
+                    </span>
+                  </td>
+                  <td class="col-updated">
+                    <span class="updated-time">{{ formatUpdated(doc) }}</span>
+                  </td>
+                  <td class="col-actions" @click.stop>
+                    <div class="row-actions">
+                      <DownloadDropdown :doc-id="doc.id" icon-only pdf-only />
+                      <button
+                        class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                        type="button"
+                        :disabled="analysisStore.running"
+                        :title="t('newAnalysis.title')"
+                        :aria-label="t('newAnalysis.title')"
+                        data-e2e="doc-analyze"
+                        @click="startAnalysis(doc.id)"
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <circle cx="11" cy="11" r="6" />
+                          <path d="m16 16 5 5" />
+                        </svg>
+                      </button>
+                      <AnalysisImportButton
+                        icon-only
+                        :document-id="doc.id"
+                        @imported="onAnalysisImported"
+                      />
+                      <button
+                        class="icon-button ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
+                        type="button"
+                        :title="t('docs.delete')"
+                        :aria-label="t('docs.delete')"
+                        data-e2e="doc-delete-row"
+                        @click="deleteDoc(doc.id, doc.filename)"
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
+                        </svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                <!-- The analyses of the document: its versions (#460). -->
+                <tr v-if="expanded.has(doc.id)" class="versions-row">
+                  <td colspan="7">
+                    <DocumentVersions
+                      :document-id="doc.id"
+                      :analyses="library.versions.get(doc.id) ?? null"
+                      :current-analysis-id="library.overview.get(doc.id)?.currentAnalysisId ?? null"
+                      :failed="library.versionsFailed.has(doc.id)"
+                      :busy="changing"
+                      @make-active="(analysisId) => makeActive(doc.id, analysisId)"
+                      @delete="(analysisId) => deleteVersion(doc.id, analysisId)"
+                    />
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </table>
 
@@ -240,8 +322,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import { useDocumentStore } from '../features/document/store'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
@@ -249,16 +331,18 @@ import SampleDocumentCard from '../features/document/ui/SampleDocumentCard.vue'
 import { useSampleOffer } from '../features/document/sampleOffer'
 import { AnalysisImportButton } from '../features/analysis'
 import { fetchDocumentAnalysisSummaries } from '../features/analysis/api'
+import { AnalysisStatusChip, DocumentVersions, useLibraryStore } from '../features/library'
 import { useAnalysisStore } from '../features/analysis/store'
 import type { BatchLaunch } from '../features/analysis/store'
 import { keepListed, getSelectionState, toggleListed, toggleOne } from './DocsLibraryPage.logic'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
-import type { Document, OpenedSample } from '../shared/types'
+import type { AnalysisSummary, Document, OpenedSample } from '../shared/types'
 import { formatRelativeTime } from '../shared/format'
 import { appLocale } from '../shared/appConfig'
 
 const docStore = useDocumentStore()
+const library = useLibraryStore()
 const sampleOffer = useSampleOffer()
 const analysisStore = useAnalysisStore()
 const route = useRoute()
@@ -340,8 +424,8 @@ function findFilename(id: string): string {
   return docStore.documents.find((doc) => doc.id === id)?.filename ?? id
 }
 
-// Start one analysis per selected document, then follow them in the Analysis
-// library. When some cannot start, stay here: those documents stay selected.
+// Start one analysis per selected document and follow them here, on their
+// rows. Those that cannot start stay selected.
 async function analyzeSelected(): Promise<void> {
   launching.value = true
   launchFailures.value = []
@@ -349,11 +433,9 @@ async function analyzeSelected(): Promise<void> {
     const ids = listedIds.value.filter((id) => selected.value.has(id))
     const launch = await analysisStore.runBatch(ids)
     selected.value = new Set(launch.failed.map((failure) => failure.documentId))
-    if (launch.failed.length) {
-      launchFailures.value = launch.failed
-      return
-    }
-    router.push({ name: ROUTES.ANALYSIS_LIBRARY })
+    launchFailures.value = launch.failed
+    await library.load()
+    library.follow()
   } finally {
     launching.value = false
   }
@@ -366,8 +448,88 @@ function formatUpdated(doc: Document): string {
   return formatRelativeTime(doc.createdAt, appLocale.value)
 }
 
-function openDoc(id: string): void {
-  router.push({ name: ROUTES.DOC_WORKSPACE, params: { id } })
+// ---------------------------------------------------------------------------
+// The analyses of each document (#460)
+// ---------------------------------------------------------------------------
+function latestOf(documentId: string): AnalysisSummary | null {
+  return library.overview.get(documentId)?.latestAnalysis ?? null
+}
+
+function countOf(documentId: string): number {
+  return library.overview.get(documentId)?.analysisCount ?? 0
+}
+
+/** How far the active analysis of a document is verified; null without one. */
+function verifiedOf(
+  doc: Document,
+): { verified: number; total: number; percent: number; complete: boolean } | null {
+  const entry = library.overview.get(doc.id)
+  if (!entry?.currentAnalysisId || !doc.pageCount) return null
+  const verified = Math.min(entry.verifiedPageCount, doc.pageCount)
+  return {
+    verified,
+    total: doc.pageCount,
+    percent: Math.round((verified / doc.pageCount) * 100),
+    complete: verified === doc.pageCount,
+  }
+}
+
+/**
+ * Where a document opens: on its active analysis, or on the one that is
+ * running or failed when it has no other, or on the PDF itself when it was
+ * never analysed, which is where an analysis starts.
+ */
+function targetOf(doc: Document): RouteLocationRaw {
+  const entry = library.overview.get(doc.id)
+  const analysisId = entry?.currentAnalysisId ?? entry?.latestAnalysis?.id
+  return analysisId
+    ? { name: ROUTES.ANALYSIS_DETAIL, params: { id: analysisId } }
+    : { name: ROUTES.DOC_WORKSPACE, params: { id: doc.id } }
+}
+
+function openDoc(doc: Document): void {
+  router.push(targetOf(doc))
+}
+
+const expanded = ref<Set<string>>(new Set())
+/** A version is being made active or deleted. */
+const changing = ref(false)
+
+function toggleVersions(documentId: string): void {
+  const next = new Set(expanded.value)
+  if (next.has(documentId)) {
+    next.delete(documentId)
+    library.forgetVersions(documentId)
+  } else {
+    next.add(documentId)
+    void library.loadVersions(documentId)
+  }
+  expanded.value = next
+}
+
+async function makeActive(documentId: string, analysisId: string): Promise<void> {
+  changing.value = true
+  try {
+    await library.makeActive(documentId, analysisId)
+  } catch (error) {
+    console.error('Failed to make the analysis active', error)
+    window.alert(t('library.makeActiveFailed'))
+  } finally {
+    changing.value = false
+  }
+}
+
+async function deleteVersion(documentId: string, analysisId: string): Promise<void> {
+  if (!window.confirm(t('analyses.deleteConfirm'))) return
+  changing.value = true
+  try {
+    await library.removeVersion(documentId, analysisId)
+  } catch (error) {
+    console.error('Failed to delete the analysis', error)
+    window.alert(t('library.deleteFailed'))
+  } finally {
+    changing.value = false
+  }
 }
 
 async function startAnalysis(documentId: string): Promise<void> {
@@ -397,14 +559,19 @@ async function deleteDoc(id: string, filename: string): Promise<void> {
   if (!window.confirm(t('docs.deleteConfirm', { n: 1, name: filename, analyses: analysisCount })))
     return
   await docStore.remove(id)
+  expanded.value = new Set([...expanded.value].filter((docId) => docId !== id))
+  await library.load()
 }
 
 // ---------------------------------------------------------------------------
 // Lifecycle
 // ---------------------------------------------------------------------------
-onMounted(() => {
-  docStore.load()
+onMounted(async () => {
+  await Promise.all([docStore.load(), library.load()])
+  // An analysis left running, here or from another page, is followed to its end.
+  library.follow()
 })
+onBeforeUnmount(() => library.stopFollowing())
 </script>
 
 <style scoped>
@@ -579,10 +746,105 @@ onMounted(() => {
 
 .doc-filename {
   overflow: hidden;
+  border-radius: 4px;
   color: var(--text);
   font-weight: 500;
+  text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.doc-filename:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.doc-pages {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* The chevron that unfolds the analyses of a document: its versions (#460). */
+.col-toggle {
+  width: 30px;
+  padding-right: 0 !important;
+  padding-left: 4px !important;
+}
+
+.versions-toggle {
+  color: var(--text-muted);
+}
+
+.versions-toggle svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 180ms var(--ease-out);
+}
+
+.versions-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+/* An unfolded document and its versions read as one block. */
+.doc-row--open {
+  border-bottom-color: transparent;
+}
+
+.versions-row td {
+  height: auto;
+  padding: 0;
+}
+
+.versions-row {
+  border-bottom: 1px solid var(--border);
+}
+
+.col-analysis {
+  width: 230px;
+  white-space: nowrap;
+}
+
+.analysis-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.analysis-count {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* How far the active analysis is verified (#459): a thin bar and the count. */
+.col-verified {
+  width: 120px;
+  white-space: nowrap;
+}
+
+.verified {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.verified-bar {
+  width: 40px;
+}
+
+.verified--complete {
+  color: var(--success);
+}
+
+.verified--complete .verified-bar::after {
+  background: var(--success);
 }
 
 .col-updated {
@@ -597,7 +859,7 @@ onMounted(() => {
 }
 
 .col-actions {
-  width: 176px;
+  width: 148px;
   padding-right: 10px !important;
   text-align: right !important;
 }
@@ -721,7 +983,8 @@ onMounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .doc-row {
+  .doc-row,
+  .versions-toggle svg {
     transition: none;
   }
   .bulk-enter-active,

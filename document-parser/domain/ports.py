@@ -420,6 +420,22 @@ class AnalysisRepository(Protocol):
         """Every analysis of one document, without the content and uncapped."""
         ...
 
+    async def find_latest_summaries(self, document_ids: list[str]) -> dict[str, AnalysisJob]:
+        """For each document that has any analysis, its most recent one,
+        without its content, whatever its status (#460)."""
+        ...
+
+    async def count_by_document(self, document_ids: list[str]) -> dict[str, int]:
+        """How many analyses each document has; documents with none are left out."""
+        ...
+
+    async def select_as_current(self, document_id: str, analysis_id: str) -> None:
+        """Make `analysis_id` the active analysis of `document_id` (#460).
+
+        Raises `AnalysisNotSelectableError` when the analysis is gone or
+        belongs to another document."""
+        ...
+
     async def find_by_id(self, analysis_id: str) -> AnalysisJob | None: ...
 
     async def find_by_document(

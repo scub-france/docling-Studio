@@ -17,7 +17,7 @@ Feature: UI — Reasoning feature flag
 
     # The other nav items must still render
     * waitFor('[data-e2e=nav-docs]')
-    * waitFor('[data-e2e=nav-analyses]')
+    * waitFor('[data-e2e=nav-settings]')
 
     # nav-reasoning must NOT be present (v-if="reasoningEnabled" gates it on
     # `reasoningAvailable` in the health response)

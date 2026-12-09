@@ -1,7 +1,8 @@
 @ui @regression
 Feature: UI - The sample document, offered while the library is empty (#458)
 
-  # With no document, /docs and / show the sample card (sample-card): the
+  # With no document, the library (/docs, where / leads) shows the sample
+  # card (sample-card): the
   # first page of the paper, its title (sample-title), its size
   # (sample-facts), a button that opens it (sample-open) and a link that
   # waves it away (sample-dismiss, remembered by the browser), beside the link that imports
@@ -58,8 +59,9 @@ Feature: UI - The sample document, offered while the library is empty (#458)
     * match karate.sizeOf(locateAll('[data-e2e=doc-sample-chip]')) == 1
     * match karate.sizeOf(locateAll('[data-e2e=sample-card]')) == 0
 
-  Scenario: The sample is offered on the home page too
+  Scenario: Opening the app lands on the library, which offers the sample
     * driver uiBaseUrl
+    * waitForUrl('/docs')
     * waitFor('[data-e2e=sample-card]')
     * click('[data-e2e=sample-open]')
     * waitForUrl('/analyses/')

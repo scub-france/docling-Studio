@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from domain.exceptions import AnalysisNotSelectableError
 from domain.models import AnalysisJob, AnalysisStatus
 from persistence.database import get_connection
 from persistence.document_analysis_repo import read_document_analysis_state, write_selection
@@ -129,6 +131,53 @@ class SqliteAnalysisRepository:
             return {}
         async with get_connection() as db:
             return await _find_latest_parsed_ids(db, document_ids)
+
+    async def find_latest_summaries(self, document_ids: list[str]) -> dict[str, AnalysisJob]:
+        """For each document that has any analysis, its most recent one,
+        without its content, whatever its status (#460)."""
+        if not document_ids:
+            return {}
+        placeholders = ",".join("?" for _ in document_ids)
+        async with get_connection() as db:
+            cursor = await db.execute(
+                f"""{_SELECT_SUMMARY}
+                    WHERE aj.document_id IN ({placeholders})
+                      AND aj.rowid = (
+                          SELECT l.rowid FROM analysis_jobs l
+                          WHERE l.document_id = aj.document_id
+                          ORDER BY l.created_at DESC, l.rowid DESC LIMIT 1)""",
+                tuple(document_ids),
+            )
+            return {row["document_id"]: _row_to_job(row) for row in await cursor.fetchall()}
+
+    async def count_by_document(self, document_ids: list[str]) -> dict[str, int]:
+        """How many analyses each document has; documents with none are left out (#460)."""
+        if not document_ids:
+            return {}
+        placeholders = ",".join("?" for _ in document_ids)
+        async with get_connection() as db:
+            cursor = await db.execute(
+                f"""SELECT document_id, COUNT(*) AS analyses FROM analysis_jobs
+                    WHERE document_id IN ({placeholders}) GROUP BY document_id""",
+                tuple(document_ids),
+            )
+            return {row["document_id"]: row["analyses"] for row in await cursor.fetchall()}
+
+    async def select_as_current(self, document_id: str, analysis_id: str) -> None:
+        """Make `analysis_id` the active analysis of `document_id` (#460).
+
+        Raises:
+            AnalysisNotSelectableError: the analysis is gone or belongs to
+                another document (the state triggers refuse it).
+        """
+        async with get_connection() as db:
+            try:
+                await write_selection(db, document_id, analysis_id)
+            except sqlite3.IntegrityError as exc:
+                raise AnalysisNotSelectableError(
+                    f"Analysis {analysis_id} cannot be selected"
+                ) from exc
+            await db.commit()
 
     async def find_parsed_document_id(self, analysis_id: str) -> str | None:
         """The document an analysis with a parse belongs to, or None."""

@@ -10,6 +10,8 @@ import { ROUTES } from './names'
  * `resolveSurface` is a pure helper consumed by the router's `beforeEach`
  * guard. Returns the target route name to redirect to, or `null` when
  * the requested route is allowed.
+ *
+ * With the docs surface on, `/` is the documents library (#460).
  */
 
 export const STUDIO_SURFACE_ROUTES: ReadonlySet<string> = new Set([
@@ -31,6 +33,9 @@ export interface SurfaceFlags {
 }
 
 export function resolveSurface(routeName: string, flags: SurfaceFlags): string | null {
+  // The library is where the app opens (#460). The home page only remains
+  // for an install that turned the docs surface off.
+  if (routeName === ROUTES.HOME && flags.rag) return ROUTES.DOCS_LIBRARY
   if (STUDIO_SURFACE_ROUTES.has(routeName) && !flags.studio) {
     return flags.rag ? ROUTES.DOCS_LIBRARY : ROUTES.HOME
   }

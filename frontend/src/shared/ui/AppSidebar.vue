@@ -91,14 +91,9 @@ function strokeIcon(...paths: string[]): Component {
 }
 
 // Inline stroke icons, so the sidebar needs no icon library.
-const HomeIcon = strokeIcon('M3 10.5 12 3l9 7.5', 'M5 9v11h5v-6h4v6h5V9')
 const DocsIcon = strokeIcon(
   'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z',
   'M14 3v5h5',
-)
-const AnalysesIcon = strokeIcon(
-  'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z',
-  'M7 8h10M7 12h10M7 16h6',
 )
 const SettingsIcon = strokeIcon(
   'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
@@ -113,27 +108,15 @@ type NavItem = {
   matchPrefixes: readonly string[]
 }
 
+// Two doors (#460): the documents, each with its analyses, and the settings.
+// An analysis is opened from its document, so it lights Documents too.
 const items: NavItem[] = [
-  {
-    key: 'home',
-    to: { name: ROUTES.HOME },
-    labelKey: 'nav.home',
-    icon: HomeIcon,
-    matchPrefixes: ['/'],
-  },
   {
     key: 'docs',
     to: { name: ROUTES.DOCS_LIBRARY },
     labelKey: 'nav.docs',
     icon: DocsIcon,
-    matchPrefixes: ['/docs'],
-  },
-  {
-    key: 'analyses',
-    to: { name: ROUTES.ANALYSIS_LIBRARY },
-    labelKey: 'nav.analyses',
-    icon: AnalysesIcon,
-    matchPrefixes: ['/analyses'],
+    matchPrefixes: ['/docs', '/analyses'],
   },
   {
     key: 'settings',
@@ -144,8 +127,8 @@ const items: NavItem[] = [
   },
 ]
 
-// Until the first navigation has resolved the route is still "/": marking an
-// entry active then would light Home for an instant on every hard load.
+// Until the first navigation has resolved the route is still "/": no entry
+// is marked active before the page that opens is known.
 const routeReady = ref(false)
 void useRouter()
   .isReady()

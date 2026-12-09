@@ -115,7 +115,7 @@ describe('AnalysisDetailPage', () => {
     const wrapper = await render()
     const eyebrow = () => wrapper.get('.ui-eyebrow').text()
     expect(wrapper.get('h1').text()).toBe('fixture.pdf')
-    expect(eyebrow()).toBe('Analyses/COMPLETED·3 blocs·2 pages')
+    expect(eyebrow()).toBe('Documents/COMPLETED·3 blocs·2 pages')
     // With nothing to save, the header is that of a viewer: no Save, no Discard,
     // no orange button; undo, redo and the history stay within reach.
     expect(wrapper.findAll('.ui-btn--primary')).toHaveLength(0)

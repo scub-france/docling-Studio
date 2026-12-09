@@ -23,6 +23,7 @@ from services.document_tree_service import DocumentTreeService
 from services.export_service import ExportService
 from services.graph_service import GraphService
 from services.ingestion_service import IngestionService
+from services.library_service import LibraryService
 from services.mcp_config_service import McpConfigService
 from services.page_review_service import PageReviewService
 from services.preview_service import PreviewService
@@ -78,6 +79,13 @@ def get_analysis_edit_service(state: AppStateDep) -> AnalysisEditService:
 
 
 AnalysisEditServiceDep = Annotated[AnalysisEditService, Depends(get_analysis_edit_service)]
+
+
+def get_library_service(state: AppStateDep) -> LibraryService:
+    return require(state.library_service, detail="Library service not available")
+
+
+LibraryServiceDep = Annotated[LibraryService, Depends(get_library_service)]
 
 
 def get_page_review_service(state: AppStateDep) -> PageReviewService:

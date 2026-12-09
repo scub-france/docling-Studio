@@ -232,6 +232,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     inspectModeEnabled,
     linkedModeEnabled,
     analysisEditorEnabled,
+    sampleDocumentEnabled,
     appVersion,
     loaded,
     error,

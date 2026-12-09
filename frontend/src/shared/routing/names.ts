@@ -14,7 +14,6 @@ export const ROUTES = {
   HOME: 'home',
   STUDIO: 'studio',
   HISTORY: 'history',
-  ANALYSIS_LIBRARY: 'analysis-library',
   ANALYSIS_DETAIL: 'analysis-detail',
   DOCUMENTS: 'documents',
   SEARCH: 'search',

@@ -33,7 +33,18 @@ describe('resolveSurface', () => {
   })
 
   it('leaves surface-neutral routes untouched', () => {
-    expect(resolveSurface(ROUTES.HOME, { studio: false, rag: true })).toBeNull()
     expect(resolveSurface(ROUTES.SETTINGS, { studio: false, rag: true })).toBeNull()
+    expect(resolveSurface(ROUTES.ANALYSIS_DETAIL, { studio: false, rag: true })).toBeNull()
+    expect(resolveSurface(ROUTES.ANALYSIS_DETAIL, { studio: true, rag: false })).toBeNull()
+  })
+
+  it('opens the app on the documents library when the docs surface is on (#460)', () => {
+    expect(resolveSurface(ROUTES.HOME, { studio: false, rag: true })).toBe(ROUTES.DOCS_LIBRARY)
+    expect(resolveSurface(ROUTES.HOME, { studio: true, rag: true })).toBe(ROUTES.DOCS_LIBRARY)
+  })
+
+  it('keeps the home page for an install without the docs surface, with no redirect loop', () => {
+    expect(resolveSurface(ROUTES.HOME, { studio: true, rag: false })).toBeNull()
+    expect(resolveSurface(ROUTES.HOME, { studio: false, rag: false })).toBeNull()
   })
 })
