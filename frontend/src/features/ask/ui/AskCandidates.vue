@@ -131,7 +131,7 @@ function snippetOf(candidate: AskCandidate): SnippetPart[] {
   padding-top: 2px;
   color: #b97a0a;
   font:
-    600 11px/1.4 var(--font-mono),
+    600 12px/1.4 var(--font-mono),
     monospace;
 }
 .candidate-body {
@@ -149,7 +149,7 @@ function snippetOf(candidate: AskCandidate): SnippetPart[] {
 .candidate-title {
   min-width: 0;
   overflow: hidden;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -158,13 +158,13 @@ function snippetOf(candidate: AskCandidate): SnippetPart[] {
   flex: none;
   color: var(--text-muted);
   font:
-    500 10.5px/1.4 var(--font-mono),
+    500 11px/1.4 var(--font-mono),
     monospace;
 }
 .candidate-crumb {
   overflow: hidden;
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -177,13 +177,13 @@ function snippetOf(candidate: AskCandidate): SnippetPart[] {
   line-clamp: 2;
   color: var(--text-secondary);
   font:
-    400 13.5px/1.5 'Source Serif 4',
+    400 14px/1.5 'Source Serif 4',
     'Iowan Old Style',
     Georgia,
     serif;
 }
 .candidates--results .candidate-snippet {
-  font-size: 14.5px;
+  font-size: 15px;
 }
 /* A word of the question, found in the section. */
 .hit {
@@ -196,7 +196,7 @@ function snippetOf(candidate: AskCandidate): SnippetPart[] {
   flex: none;
   padding-right: 10px;
   color: var(--success);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 .candidate-also {

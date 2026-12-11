@@ -71,7 +71,7 @@ defineExpose({
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 21px;
   resize: none;
 }

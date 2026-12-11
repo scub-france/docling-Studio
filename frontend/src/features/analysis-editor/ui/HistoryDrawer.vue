@@ -257,7 +257,7 @@ function formatDate(value: string): string {
 }
 .history-meta {
   color: var(--text-muted);
-  font: 11px var(--font-mono);
+  font: 12px var(--font-mono);
 }
 .status-active {
   color: var(--success);

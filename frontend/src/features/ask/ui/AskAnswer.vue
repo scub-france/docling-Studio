@@ -119,7 +119,7 @@ function wordsOf(text: string): string[] {
   background: var(--pen);
   color: var(--pen-ink);
   font:
-    700 9.5px/1 var(--font-mono),
+    700 11px/1 var(--font-mono),
     monospace;
   vertical-align: 0.28em;
   white-space: nowrap;

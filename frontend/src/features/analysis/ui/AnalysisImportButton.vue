@@ -86,6 +86,6 @@ async function onSelect(event: Event): Promise<void> {
 .analysis-import-error {
   max-width: 220px;
   color: var(--error);
-  font-size: 11px;
+  font-size: 12px;
 }
 </style>

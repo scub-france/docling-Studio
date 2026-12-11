@@ -227,7 +227,7 @@ function formatPreviewText(n: GraphNode): string {
   align-self: center;
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .nd-fields dd {
@@ -273,7 +273,7 @@ function formatPreviewText(n: GraphNode): string {
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .nd-prov-page {

@@ -293,7 +293,7 @@ defineExpose({ draw })
   box-shadow: var(--shadow-sm);
   color: var(--text-secondary);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
   transition:
     background-color var(--transition),
@@ -327,7 +327,7 @@ defineExpose({ draw })
 .legend-count {
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .overlay-canvas {
@@ -358,7 +358,7 @@ defineExpose({ draw })
   margin-bottom: 4px;
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;

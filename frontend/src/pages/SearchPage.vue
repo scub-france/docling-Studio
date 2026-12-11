@@ -163,7 +163,7 @@ onMounted(() => {
   min-width: 0;
   overflow: hidden;
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -179,7 +179,7 @@ onMounted(() => {
 .result-content {
   margin: 0;
   color: var(--text-secondary);
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.6;
 }
 

@@ -157,7 +157,7 @@ const facts = computed(() =>
   padding: 0 8px;
   color: var(--glass-muted);
   font:
-    11px var(--font-mono),
+    12px var(--font-mono),
     monospace;
 }
 @media (prefers-reduced-motion: reduce) {

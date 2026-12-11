@@ -247,7 +247,7 @@ onMounted(() => composer.value?.focus())
   overflow: hidden;
   color: var(--text-muted);
   font:
-    500 10.5px/1 var(--font-mono),
+    500 11px/1 var(--font-mono),
     monospace;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -279,6 +279,6 @@ onMounted(() => composer.value?.focus())
   border-radius: var(--radius);
   background: var(--warning-muted);
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 </style>

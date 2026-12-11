@@ -568,7 +568,7 @@ onMounted(() => {
 
 .row-label {
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 20px;
 }
@@ -688,13 +688,13 @@ onMounted(() => {
   flex: 1;
   min-width: 0;
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
 }
 
 .sub-meta {
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .sub-chevron {
@@ -741,7 +741,7 @@ onMounted(() => {
 .code-name {
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 /* The same width whether it reads "Copy" or "Copied". */
@@ -783,7 +783,7 @@ onMounted(() => {
 .tool-chip {
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .stepper {
@@ -849,14 +849,14 @@ onMounted(() => {
 }
 
 .unit {
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .text-input {
   width: 260px;
   max-width: 100%;
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 /* No spinner arrows: the stepper and the unit say what the number is. */
@@ -904,7 +904,7 @@ input[type='number'] {
 .footer-note {
   flex: 1 1 260px;
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .footer-note.dirty {

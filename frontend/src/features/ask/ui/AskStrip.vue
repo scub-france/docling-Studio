@@ -168,7 +168,7 @@ const summary = computed(() => {
   margin: 0;
   overflow: hidden;
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;

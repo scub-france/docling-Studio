@@ -110,7 +110,7 @@ onBeforeUnmount(() => accordion?.unregister(props.id))
 .acc-summary {
   overflow: hidden;
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;

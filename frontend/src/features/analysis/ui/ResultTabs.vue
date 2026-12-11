@@ -432,7 +432,7 @@ async function copyElement(idx: number, content: string) {
 .element-bbox {
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 /* --- Copy buttons: shown on hover of their block, or when focused --- */
@@ -553,7 +553,7 @@ async function copyElement(idx: number, content: string) {
   align-self: flex-start;
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {

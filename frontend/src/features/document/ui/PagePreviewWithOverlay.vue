@@ -679,7 +679,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 0 2px;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .preview-page-label {

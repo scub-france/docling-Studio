@@ -140,14 +140,14 @@ function whereOf(citation: AskCitation): string {
   background: var(--pen);
   color: var(--pen-ink);
   font:
-    700 10px/1 var(--font-mono),
+    700 11px/1 var(--font-mono),
     monospace;
 }
 .source-where {
   min-width: 0;
   flex: 1;
   overflow: hidden;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -157,7 +157,7 @@ function whereOf(citation: AskCitation): string {
   flex: none;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 .source-check--ok {
@@ -169,7 +169,7 @@ function whereOf(citation: AskCitation): string {
 .source-section {
   overflow: hidden;
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

@@ -190,7 +190,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   border-radius: var(--radius);
   color: var(--text-secondary);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;

@@ -56,7 +56,7 @@ const ratio = computed(() =>
 
 .review-text {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .review-progress--complete {

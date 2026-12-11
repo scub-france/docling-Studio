@@ -250,7 +250,7 @@ defineExpose({
   border-radius: var(--radius);
   background: var(--bg-elevated);
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 21px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -55,14 +55,14 @@ defineProps<{
 
 .acc-row-label {
   color: var(--text);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 20px;
 }
 
 .acc-row-hint {
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
 }
 

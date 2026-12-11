@@ -159,7 +159,7 @@ function formatDate(value: string): string {
 .version-date {
   flex: none;
   color: var(--text);
-  font-size: 11px;
+  font-size: 12px;
   text-decoration: none;
 }
 
@@ -181,7 +181,7 @@ function formatDate(value: string): string {
 
 .version-verified {
   color: var(--success);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .version-error {

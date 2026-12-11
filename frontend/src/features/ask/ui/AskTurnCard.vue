@@ -260,7 +260,7 @@ function askAgain(request: Omit<AskAgain, 'turn'>): void {
   overflow: hidden;
   color: var(--text-muted);
   font:
-    600 10px/1.3 var(--font-mono),
+    600 11px/1.3 var(--font-mono),
     monospace;
   letter-spacing: 0.06em;
   text-overflow: ellipsis;
@@ -296,7 +296,7 @@ function askAgain(request: Omit<AskAgain, 'turn'>): void {
   gap: 8px;
   margin: -4px 0 0;
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .turn-others__text {
   min-width: 0;
@@ -331,7 +331,7 @@ function askAgain(request: Omit<AskAgain, 'turn'>): void {
 .turn-miss__note {
   margin: 6px 0 0;
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -348,7 +348,7 @@ function askAgain(request: Omit<AskAgain, 'turn'>): void {
   margin: 6px 0 0;
   color: var(--text-muted);
   font:
-    600 10.5px/1 var(--font-mono),
+    600 11px/1 var(--font-mono),
     monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -370,7 +370,7 @@ function askAgain(request: Omit<AskAgain, 'turn'>): void {
   border-radius: var(--radius);
   background: var(--bg-elevated);
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .turn-note strong {
@@ -386,7 +386,7 @@ function askAgain(request: Omit<AskAgain, 'turn'>): void {
   border-radius: var(--radius);
   background: var(--error-muted);
   color: var(--error);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }

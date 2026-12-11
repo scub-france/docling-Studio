@@ -236,7 +236,7 @@ onMounted(() => {
 /* Hosts, model ids and counts are machine-written. */
 .mono-field {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .mono-field:disabled {
@@ -274,7 +274,7 @@ onMounted(() => {
 
 .test-result {
   margin-top: 6px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .test-result.ok {
@@ -288,7 +288,7 @@ onMounted(() => {
 .test-error {
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 /* What this section drives, said once above its fields. */
@@ -305,7 +305,7 @@ onMounted(() => {
   border-radius: var(--radius);
   background: var(--bg-elevated);
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .notice.error {

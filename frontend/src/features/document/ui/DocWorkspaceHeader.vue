@@ -6,7 +6,7 @@
         <span class="eyebrow-sep" aria-hidden="true">/</span>
         <span v-if="doc.fileSize">{{ formatSize(doc.fileSize) }}</span>
         <span v-if="doc.fileSize" class="eyebrow-sep" aria-hidden="true">·</span>
-        <span>{{ formatRelativeTime(doc.lifecycleStateAt ?? doc.createdAt) }}</span>
+        <span>{{ formatRelativeTime(doc.lifecycleStateAt ?? doc.createdAt, appLocale) }}</span>
       </div>
       <h1 class="ui-title" :title="doc.filename">{{ doc.filename }}</h1>
     </div>
@@ -19,6 +19,7 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
 import type { Document } from '../../../shared/types'
+import { appLocale } from '../../../shared/appConfig'
 import { formatSize, formatRelativeTime } from '../../../shared/format'
 import { useI18n } from '../../../shared/i18n'
 import { ROUTES } from '../../../shared/routing/names'

@@ -141,7 +141,7 @@ onMounted(async () => {
 
 .sample-included {
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -159,7 +159,7 @@ onMounted(async () => {
 .sample-facts {
   margin: 0;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .sample-lead {

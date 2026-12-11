@@ -98,7 +98,7 @@ function formatDuration(analysis: AnalysisSummary) {
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
   text-align: left;
   text-overflow: ellipsis;

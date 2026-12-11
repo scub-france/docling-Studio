@@ -536,7 +536,7 @@ defineExpose({ load })
 .graph-stats {
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .graph-legend {
@@ -549,7 +549,7 @@ defineExpose({ load })
   border: 1px solid var(--border);
   background: var(--bg-surface);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
   transition:
     background-color var(--transition),

@@ -151,8 +151,15 @@
       </div>
     </div>
 
-    <!-- Docked, like the bar of a block: never over what is being corrected. -->
-    <div class="bench-bar ui-glass" role="toolbar" :aria-label="t('tableEditor.actions')">
+    <!-- Docked, like the bar of a block: never over what is being corrected.
+         A press on the bar leaves the focus in the cell being typed: taking it
+         would send the text, disable the buttons, and lose the click. -->
+    <div
+      class="bench-bar ui-glass"
+      role="toolbar"
+      :aria-label="t('tableEditor.actions')"
+      @mousedown.prevent
+    >
       <span class="bar-selection" data-e2e="analysis-table-selection">
         <span class="bar-dot" aria-hidden="true" />
         {{ selectionLabel }}
@@ -601,7 +608,7 @@ defineExpose({ commit })
 .bench-label {
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -657,9 +664,9 @@ defineExpose({ commit })
 .grid-letter,
 .grid-number {
   background: var(--bg-elevated);
-  color: var(--text-faint);
+  color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   user-select: none;
 }

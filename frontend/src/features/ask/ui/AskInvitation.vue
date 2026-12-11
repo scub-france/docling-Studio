@@ -122,7 +122,7 @@ const { t } = useI18n()
   margin: 26px 0 8px;
   color: var(--text-muted);
   font:
-    600 10.5px/1 var(--font-mono),
+    600 11px/1 var(--font-mono),
     monospace;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -149,7 +149,7 @@ const { t } = useI18n()
   background: var(--bg-surface);
   color: var(--text);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
   text-align: left;
   cursor: pointer;
   transition:

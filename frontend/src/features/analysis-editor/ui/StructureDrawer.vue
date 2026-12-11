@@ -412,7 +412,7 @@ watch(
   flex: none;
   min-width: 22px;
   color: var(--text-muted);
-  font: 500 10px var(--font-mono);
+  font: 500 11px var(--font-mono);
   letter-spacing: 0.02em;
 }
 .structure-tree :deep(.tree-row[aria-current='true'] .tree-tag) {

@@ -926,7 +926,7 @@ onBeforeUnmount(() => {
 .model-id {
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* A setting that belongs to the switch above it: indented under its label. */

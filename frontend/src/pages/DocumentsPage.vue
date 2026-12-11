@@ -315,7 +315,7 @@ onMounted(() => {
 .doc-row-detail {
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .badge-count {

@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: var(--bg-elevated);
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
   transition:
@@ -217,7 +217,7 @@ onBeforeUnmount(() => {
 }
 .history-count {
   color: var(--text-muted);
-  font: 11px var(--font-mono);
+  font: 12px var(--font-mono);
 }
 @media (prefers-reduced-motion: reduce) {
   .status-pill {

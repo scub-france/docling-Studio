@@ -260,7 +260,7 @@ function slug(station: Station): string {
   color: #92400e;
   cursor: pointer;
   font:
-    600 10px/1 var(--font-mono),
+    600 11px/1 var(--font-mono),
     monospace;
   transform: translate(-50%, -50%);
   transition:

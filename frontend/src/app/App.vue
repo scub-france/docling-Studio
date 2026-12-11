@@ -395,7 +395,7 @@ body {
   border-radius: var(--radius-pill);
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.02em;
 }
 

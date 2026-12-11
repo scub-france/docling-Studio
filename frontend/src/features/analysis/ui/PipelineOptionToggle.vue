@@ -109,7 +109,7 @@ defineProps<{
   border-radius: 50%;
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   cursor: help;
   transition:

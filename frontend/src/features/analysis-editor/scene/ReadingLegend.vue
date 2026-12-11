@@ -88,7 +88,7 @@ const { t } = useI18n()
   padding: 10px 14px 14px;
   border-radius: var(--radius-lg);
   color: var(--glass-text);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.45;
   animation: legend-in 160ms var(--ease-out);
 }
@@ -135,7 +135,7 @@ const { t } = useI18n()
   background: #ffffff;
   color: #92400e;
   font:
-    600 9px/1 var(--font-mono),
+    600 11px/1 var(--font-mono),
     monospace;
 }
 .mark--head {
