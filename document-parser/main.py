@@ -23,14 +23,18 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from api.analyses import router as analyses_router
 from api.analysis_edits import router as analysis_edits_router
+from api.ask import retired_router as reasoning_retired_router
+from api.ask import router as ask_router
 from api.config import router as config_router
 from api.document_chunks import router as document_chunks_router
 from api.document_versions import router as document_versions_router
 from api.documents import router as documents_router
 from api.graph import router as graph_router
 from api.ingestion import router as ingestion_router
+from api.library import router as library_router
 from api.mcp import router as mcp_router
-from api.reasoning import router as reasoning_router
+from api.page_reviews import router as page_reviews_router
+from api.sample_document import router as sample_document_router
 from api.schemas import HealthResponse
 from api.state import AppState
 from api.stores import router as stores_router
@@ -121,20 +125,24 @@ if is_host_check_on(settings.api_allowed_hosts):
     app.add_middleware(ApiHostGuardMiddleware, allowed_hosts=settings.api_allowed_hosts)
 log_host_check(settings.api_allowed_hosts)
 
+# Before the documents router: its `/{doc_id}` would take `/analysis-overview`.
+app.include_router(library_router)
 app.include_router(documents_router)
+app.include_router(sample_document_router)
 app.include_router(document_chunks_router)
 app.include_router(analyses_router)
 app.include_router(analysis_edits_router)
+app.include_router(page_reviews_router)
 app.include_router(stores_router)
 # Document versions (#267) — workspace History timeline.
 app.include_router(document_versions_router)
 # Graph view — mounted regardless; individual requests 503 if Neo4j is absent.
 app.include_router(graph_router)
-# Live reasoning (#303). Mounted unconditionally so the route is
-# introspectable in OpenAPI; the handler 503s when reasoning is off.
-app.include_router(reasoning_router)
-# Runtime config (#317, #364) — admin panel read/write over the reasoning and
-# MCP knobs.
+# Ask (#462): a question about an analysis, answered as a stream.
+app.include_router(ask_router)
+app.include_router(reasoning_retired_router)
+# Runtime config (#317, #364) — admin panel read/write over the knobs of the
+# model that writes Ask's answers, and the MCP ones.
 app.include_router(config_router)
 # What the MCP transport publishes (#364) — answers even when it is off.
 app.include_router(mcp_router)
@@ -155,6 +163,7 @@ async def health() -> HealthResponse:
     # Tolerates a missing container: the app is importable (and this endpoint
     # answerable) before lifespan has run, which is how the API tests mount it.
     state: AppState = getattr(app.state, "container", None) or AppState()
+    ask_level = state.ask_service.level if state.ask_service is not None else "off"
     return HealthResponse(
         status="ok" if db_status == "ok" else "degraded",
         version=settings.app_version,
@@ -168,7 +177,8 @@ async def health() -> HealthResponse:
         ),
         paste_allowed_image_types=settings.paste_allowed_image_types,
         ingestion_available=state.ingestion_service is not None,
-        reasoning_available=_is_reasoning_available(state),
+        ask_level=ask_level,
+        reasoning_available=ask_level == "answer",
         ask_mode=settings.ask_mode,
         # 0.6.1 — Surface flags (#257).
         studio_mode_enabled=settings.studio_mode_enabled,
@@ -177,6 +187,7 @@ async def health() -> HealthResponse:
         inspect_mode_enabled=settings.inspect_mode_enabled,
         linked_mode_enabled=settings.linked_mode_enabled,
         analysis_editor_enabled=settings.analysis_editor_enabled,
+        sample_document_enabled=settings.sample_document_enabled,
     )
 
 
@@ -189,11 +200,3 @@ async def _probe_database() -> str:
         db_status = "error"
         logger.warning("Health check: database unreachable", exc_info=True)
     return db_status
-
-
-def _is_reasoning_available(state: AppState) -> bool:
-    # True when the runner is wired and reports itself available. Actual
-    # Ollama reachability is checked lazily at call time so health checks
-    # never block on the LLM host. Follows #317 runtime rebuilds.
-    runner = state.reasoning_runner
-    return runner is not None and runner.is_available

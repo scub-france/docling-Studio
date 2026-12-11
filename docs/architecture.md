@@ -85,11 +85,12 @@ in that test until they are migrated:
 
 | Prefix | What it serves |
 |--------|----------------|
-| `/api/documents` | Documents, their PDF (`/export`, `/preview`, `/pages`), chunks (deprecated, removed in 0.8.0), versions, graph (Neo4j, deprecated), Ask (`POST /api/documents/{id}/reasoning`), and the [analysis editor](analysis-editor.md#api) (`/analysis-editor`, `/analysis-edits/…`) |
-| `/api/analyses` | Analyses: start, import, list (in full or as light `/summaries`), read, delete; rechunk and edit its chunks (deprecated, removed in 0.8.0) |
+| `/api/documents` | Documents, their PDF (`/export`, `/preview`, `/pages`), chunks (deprecated, removed in 0.8.0), versions, graph (Neo4j, deprecated), and the [analysis editor](analysis-editor.md#api) (`/analysis-editor`, `/analysis-edits/…`); the library's view of each document's analyses (`/analysis-overview`) and the choice of the active one (`PUT /{id}/current-analysis`) |
+| `/api/analyses` | Analyses: start, import, list (in full or as light `/summaries`), read, delete; rechunk and edit its chunks (deprecated, removed in 0.8.0); the verified pages of an analysis (`/{id}/page-reviews`); Ask (`POST /{id}/ask`, a stream of server-sent events) and its conversation (`/{id}/ask/thread`) |
+| `/api/sample-document` | The sample document shipped with the app: what it is, its thumbnail, and `POST` to open it. Answers `404` when `SAMPLE_DOCUMENT_ENABLED=false` |
 | `/api/stores` | Ingestion targets (OpenSearch, Neo4j). Deprecated, removed in 0.8.0 |
 | `/api/ingestion` | Sending chunks to stores, when ingestion is on. Deprecated, removed in 0.8.0 |
-| `/api/config` | The reasoning and MCP settings edited in **Settings** (`/reasoning`, `/mcp`) |
+| `/api/config` | The settings edited in **Settings**: the model Ask writes with (`/reasoning`) and the MCP server (`/mcp`) |
 | `/api/mcp` | Read only: what the MCP server published at start (`GET /api/mcp/server`) |
 | `/api/health` | Status, engine, version, and the flags the frontend reads |
 | `/mcp` | The MCP server itself (streamable HTTP), outside `/api`. See [MCP server](mcp-server.md) |
@@ -121,7 +122,15 @@ An analysis waits in `PENDING` until one of the `MAX_CONCURRENT_ANALYSES` slots 
 
 ### Ask
 
-`api/reasoning.py` calls `services/reasoning_service.py`, which runs [docling-agent](https://github.com/docling-project/docling-agent) through a port (`ReasoningRunner`). The adapter is `infra/docling_agent_reasoning.py`. `domain/trace_builder.py` turns the agent's raw result into the steps shown in the timeline.
+`api/ask.py` streams one turn of `services/ask_service.py` as server-sent events (`POST /api/analyses/{id}/ask`). The turn is a fixed pipeline, the one the MCP tools let an agent run, done by the server:
+
+1. the analysis is read with its saved edits (`services/ask_document.py`) and cut into sections (`domain/ask_sections.py`);
+2. a `SectionRanker` scores each section against the question: `infra/rankers/cross_encoder.py` (the Granite reranker) or `infra/rankers/lexical.py` (BM25, no dependency);
+3. the best sections are read within the token budget of the MCP tools;
+4. with a `ChatModel` (`infra/llm/ollama_chat.py`), an answer is written from those sections only. The model marks each fact with the passage and the exact words (`domain/ask_markers.py`); the server looks the words up in the document and in the PDF's text layer (`domain/ask_citations.py`), so a quote is shown verified or not, with its place on the page. When the model says the sections do not answer, the next ones are read, up to the round cap;
+5. the question and the answer are stored with the analysis (`persistence/ask_thread_repo.py`).
+
+Without a `ChatModel` the turn stops after step 3. Text from a document goes to the model inside `<document-content>`, neutralised (`domain/untrusted.py`), as it does over MCP. The design is in [docs/design/462-ask-local-chat.md](design/462-ask-local-chat.md).
 
 ## Frontend
 
@@ -134,7 +143,7 @@ An analysis waits in `PENDING` until one of the `MAX_CONCURRENT_ANALYSES` slots 
 
 A feature uses another feature only through its `index.ts`. ESLint enforces it (`no-restricted-imports`).
 
-On start, the app reads `/api/health`. The answer decides which pages exist (`STUDIO_MODE_ENABLED`, `RAG_PIPELINE_ENABLED`), whether the Ask tab shows up (`ASK_MODE`, and a wired reasoning runner), and whether **Edit analysis** does (`ANALYSIS_EDITOR_ENABLED`).
+On start, the app reads `/api/health`. The answer decides which pages exist (`STUDIO_MODE_ENABLED`, `RAG_PIPELINE_ENABLED`), whether the Ask button shows up (`ASK_MODE`, and a wired reasoning runner), and whether **Edit analysis** does (`ANALYSIS_EDITOR_ENABLED`).
 
 ## Going further
 

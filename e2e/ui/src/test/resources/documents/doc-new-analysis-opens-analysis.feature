@@ -3,7 +3,7 @@ Feature: UI — Doc workspace: New analysis opens the analysis once it completes
 
   # Launching an analysis from /docs/:id used to leave the user on the
   # document once it finished. The workspace now opens the new analysis on
-  # its Parse view, and Back returns to the document.
+  # its read view, and Back returns to the document.
 
   Background:
     * url baseUrl
@@ -20,7 +20,7 @@ Feature: UI — Doc workspace: New analysis opens the analysis once it completes
     * waitForEnabled('[data-e2e=document-actions-new-analysis]')
     * click('[data-e2e=document-actions-new-analysis]')
 
-    # The Parse view only exists on /analyses/:id. A first analysis can take
+    # The read view only exists on /analyses/:id. A first analysis can take
     # minutes while the models load, so this wait gets a longer budget.
     * retry(300, 1000).waitFor('[data-e2e=parse-tab]')
     * waitForUrl('/analyses/')

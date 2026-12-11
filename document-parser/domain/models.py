@@ -55,6 +55,8 @@ class Document:
     created_at: datetime = field(default_factory=get_utc_now)
     lifecycle_state: DocumentLifecycleState = DocumentLifecycleState.UPLOADED
     lifecycle_state_at: datetime | None = None
+    # The sample document shipped with the application (#458), not an upload.
+    is_sample: bool = False
 
     def transition_to(
         self,
@@ -190,6 +192,7 @@ class AnalysisOutput:
     pages_json: str
     document_json: str | None = None
     chunks_json: str | None = None
+    confidence_json: str | None = None
 
 
 @dataclass
@@ -202,6 +205,9 @@ class AnalysisJob:
     pages_json: str | None = None
     document_json: str | None = None
     chunks_json: str | None = None
+    # Docling's confidence scores (`domain.confidence.confidence_payload`),
+    # None when the engine returned none.
+    confidence_json: str | None = None
     error_message: str | None = None
     progress_current: int | None = None
     progress_total: int | None = None
@@ -242,6 +248,7 @@ class AnalysisJob:
         self.pages_json = output.pages_json
         self.document_json = output.document_json
         self.chunks_json = output.chunks_json
+        self.confidence_json = output.confidence_json
         self.completed_at = get_utc_now()
 
     def update_progress(self, current: int, total: int) -> None:

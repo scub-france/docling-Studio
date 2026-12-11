@@ -1,0 +1,10 @@
+{"model":"qwen3:4b","created_at":"2026-12-09T14:02:11.412Z","message":{"role":"assistant","content":"FOUND"},"done":false}
+{"model":"qwen3:4b","created_at":"2026-12-09T14:02:11.443Z","message":{"role":"assistant","content":"\n"},"done":false}
+{"model":"qwen3:4b","created_at":"2026-12-09T14:02:11.474Z","message":{"role":"assistant","content":"Every"},"done":false}
+{"model":"qwen3:4b","created_at":"2026-12-09T14:02:11.505Z","message":{"role":"assistant","content":" six"},"done":false}
+{"model":"qwen3:4b","created_at":"2026-12-09T14:02:11.536Z","message":{"role":"assistant","content":" months"},"done":false}
+{"model":"qwen3:4b","created_at":"2026-12-09T14:02:11.567Z","message":{"role":"assistant","content":" [E1: \""},"done":false}
+{"model":"qwen3:4b","created_at":"2026-12-09T14:02:11.598Z","message":{"role":"assistant","content":"every six months"},"done":false}
+{"model":"qwen3:4b","created_at":"2026-12-09T14:02:11.629Z","message":{"role":"assistant","content":"\"]"},"done":false}
+{"model":"qwen3:4b","created_at":"2026-12-09T14:02:11.660Z","message":{"role":"assistant","content":"."},"done":false}
+{"model":"qwen3:4b","created_at":"2026-12-09T14:02:11.702Z","message":{"role":"assistant","content":""},"done_reason":"stop","done":true,"total_duration":1843291750,"load_duration":61284125,"prompt_eval_count":412,"prompt_eval_duration":903441000,"eval_count":21,"eval_duration":861207000}

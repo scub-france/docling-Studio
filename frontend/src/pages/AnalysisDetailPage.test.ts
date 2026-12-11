@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AnalysisDetailPage from './AnalysisDetailPage.vue'
 import { fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis/api'
+import { useAskStore } from '../features/ask/store'
 import { fetchDocumentPages } from '../features/document/api'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 
@@ -17,7 +18,7 @@ vi.mock('vue-router', () => ({
   onBeforeRouteLeave: vi.fn(),
 }))
 
-describe('AnalysisDetailPage analysis editor flag', () => {
+describe('AnalysisDetailPage', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
@@ -36,37 +37,92 @@ describe('AnalysisDetailPage analysis editor flag', () => {
   async function render(): Promise<ReturnType<typeof mount>> {
     const wrapper = mount(AnalysisDetailPage, {
       props: { id: 'analysis-1' },
-      global: { stubs: ['AnalysisEditor', 'DocParseTab', 'DownloadDropdown'] },
+      global: { stubs: ['AnalysisWorkspace', 'DownloadDropdown'] },
     })
     await flushPromises()
     return wrapper
   }
 
-  it('hides editor action and editor when the flag is disabled', async () => {
+  it('shows the analysis read only when the editor flag is off', async () => {
     const flags = useFeatureFlagStore()
     flags.loaded = true
     flags.analysisEditorEnabled = false
 
     const wrapper = await render()
-    expect(wrapper.find('[data-e2e="analysis-edit-toggle"]').exists()).toBe(false)
-    expect(wrapper.find('[data-e2e="analysis-inspect-toggle"]').exists()).toBe(false)
-    expect(wrapper.find('analysis-editor-stub').exists()).toBe(false)
+    expect(wrapper.find('[data-e2e="analysis-editor-toolbar"]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'AnalysisWorkspace' }).props('editing')).toBe(false)
+    expect(wrapper.get('download-dropdown-stub').attributes('edited')).toBe('false')
     wrapper.unmount()
   })
 
-  it('shows the editor action and opens editor when enabled', async () => {
+  it('makes an analysis that can be edited editable from the start, with no mode to enter', async () => {
     const flags = useFeatureFlagStore()
     flags.loaded = true
     flags.analysisEditorEnabled = true
 
     const wrapper = await render()
-    expect(wrapper.get('download-dropdown-stub').attributes('edited')).toBe('false')
-    await wrapper.get('[data-e2e="analysis-edit-toggle"]').trigger('click')
-    expect(wrapper.find('analysis-editor-stub').exists()).toBe(true)
+    const workspace = () => wrapper.findAllComponents({ name: 'AnalysisWorkspace' })
+    expect(wrapper.find('[data-e2e="analysis-edit-toggle"]').exists()).toBe(false)
+    expect(wrapper.find('[data-e2e="analysis-inspect-toggle"]').exists()).toBe(false)
+    expect(workspace()).toHaveLength(1)
+    expect(workspace()[0].props('editing')).toBe(true)
+    // Status, undo, history and save sit in the header; the download gives the edited result.
+    expect(wrapper.find('[data-e2e="analysis-editor-toolbar"]').exists()).toBe(true)
     expect(wrapper.get('download-dropdown-stub').attributes('edited')).toBe('true')
+
+    // The editor is switched off: the same workspace goes on, read only.
     flags.analysisEditorEnabled = false
     await flushPromises()
-    expect(wrapper.find('analysis-editor-stub').exists()).toBe(false)
+    expect(workspace()).toHaveLength(1)
+    expect(workspace()[0].props('editing')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps read only an analysis that is not complete, or kept no Docling document', async () => {
+    const flags = useFeatureFlagStore()
+    flags.loaded = true
+    flags.analysisEditorEnabled = true
+    const base = { id: 'analysis-1', documentId: 'doc-1', createdAt: '2025-01-01T00:00:00Z' }
+    for (const analysis of [
+      { ...base, status: 'COMPLETED', hasDocumentJson: false },
+      { ...base, status: 'RUNNING', hasDocumentJson: true },
+      { ...base, status: 'FAILED', hasDocumentJson: true },
+    ]) {
+      vi.mocked(fetchAnalysis).mockResolvedValue(analysis as never)
+      const wrapper = await render()
+      expect(wrapper.findComponent({ name: 'AnalysisWorkspace' }).props('editing')).toBe(false)
+      expect(wrapper.find('[data-e2e="analysis-editor-toolbar"]').exists()).toBe(false)
+      wrapper.unmount()
+    }
+  })
+
+  it('heads the page with the state, the block count, the way to the document and the title', async () => {
+    const flags = useFeatureFlagStore()
+    flags.loaded = true
+    flags.analysisEditorEnabled = true
+    vi.mocked(fetchAnalysis).mockResolvedValue({
+      id: 'analysis-1',
+      documentId: 'doc-1',
+      documentFilename: 'fixture.pdf',
+      status: 'COMPLETED',
+      hasDocumentJson: true,
+      createdAt: '2025-01-01T00:00:00Z',
+      pagesJson: JSON.stringify([
+        { page_number: 1, width: 612, height: 792, elements: [{}, {}] },
+        { page_number: 2, width: 612, height: 792, elements: [{}] },
+      ]),
+    } as never)
+
+    const wrapper = await render()
+    const eyebrow = () => wrapper.get('.ui-eyebrow').text()
+    expect(wrapper.get('h1').text()).toBe('fixture.pdf')
+    expect(eyebrow()).toBe('Documents/COMPLETED·3 blocs·Ouvrir le document')
+    // With nothing to save, the header is that of a viewer: no Save, no Discard,
+    // no orange button; undo, redo and the history stay within reach.
+    expect(wrapper.findAll('.ui-btn--primary')).toHaveLength(0)
+    expect(wrapper.find('[data-e2e="analysis-editor-save"]').exists()).toBe(false)
+    expect(wrapper.find('[data-e2e="analysis-editor-discard"]').exists()).toBe(false)
+    expect(wrapper.find('[data-e2e="analysis-editor-history"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -100,11 +156,16 @@ describe('AnalysisDetailPage analysis editor flag', () => {
 
     const wrapper = mount(AnalysisDetailPage, {
       props: { id: 'analysis-1' },
-      global: { stubs: ['AnalysisEditor', 'DocParseTab', 'DownloadDropdown'] },
+      global: { stubs: ['AnalysisWorkspace', 'DownloadDropdown'] },
     })
     await flushPromises()
-    const parse = wrapper.findComponent({ name: 'DocParseTab' })
-    expect((parse.props('analysis') as { pagesJson: string }).pagesJson).toContain('page_number')
+    const workspace = wrapper.findComponent({ name: 'AnalysisWorkspace' })
+    expect((workspace.props('analysis') as { pagesJson: string }).pagesJson).toContain(
+      'page_number',
+    )
+    // The frame shows as loading until the content arrives.
+    expect(workspace.props('loading')).toBe(true)
+    expect(workspace.props('editing')).toBe(false)
     resolveAnalysis({
       id: 'analysis-1',
       documentId: 'doc-1',
@@ -115,7 +176,9 @@ describe('AnalysisDetailPage analysis editor flag', () => {
       pagesJson: '[{"page_number":1,"width":612,"height":792,"elements":[]}]',
     } as never)
     await flushPromises()
-    expect(wrapper.get('[data-e2e="analysis-edit-toggle"]').attributes('disabled')).toBeUndefined()
+    // The frame cannot be edited; the analysis itself can, as soon as it is there.
+    expect(workspace.props('loading')).toBe(false)
+    expect(workspace.props('editing')).toBe(true)
     wrapper.unmount()
   })
 
@@ -136,7 +199,7 @@ describe('AnalysisDetailPage analysis editor flag', () => {
 
     const wrapper = await render()
     expect(wrapper.find('.state--error').exists()).toBe(true)
-    expect(wrapper.find('doc-parse-tab-stub').exists()).toBe(false)
+    expect(wrapper.find('analysis-workspace-stub').exists()).toBe(false)
     wrapper.unmount()
   })
   it('opens the full analysis when the summary list cannot be loaded', async () => {
@@ -144,7 +207,7 @@ describe('AnalysisDetailPage analysis editor flag', () => {
 
     const wrapper = await render()
     expect(wrapper.find('.state--error').exists()).toBe(false)
-    expect(wrapper.find('doc-parse-tab-stub').exists()).toBe(true)
+    expect(wrapper.find('analysis-workspace-stub').exists()).toBe(true)
     expect(fetchDocumentPages).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -156,7 +219,7 @@ describe('AnalysisDetailPage analysis editor flag', () => {
     vi.mocked(fetchDocumentPages).mockRejectedValue(new Error('missing'))
 
     const wrapper = await render()
-    expect(wrapper.find('doc-parse-tab-stub').exists()).toBe(true)
+    expect(wrapper.find('analysis-workspace-stub').exists()).toBe(true)
     expect(fetchAnalysis).toHaveBeenCalledWith('analysis-1')
     wrapper.unmount()
   })
@@ -168,5 +231,74 @@ describe('AnalysisDetailPage analysis editor flag', () => {
     expect(wrapper.find('.state--error').exists()).toBe(true)
     expect(fetchDocumentPages).not.toHaveBeenCalled()
     wrapper.unmount()
+  })
+
+  it('passes the deep link to the workspace', async () => {
+    const wrapper = mount(AnalysisDetailPage, {
+      props: { id: 'analysis-1', focusRef: '#/texts/3', page: 2 },
+      global: { stubs: ['AnalysisWorkspace', 'DownloadDropdown'] },
+    })
+    await flushPromises()
+    const workspace = wrapper.findComponent({ name: 'AnalysisWorkspace' })
+    expect(workspace.props('focusRef')).toBe('#/texts/3')
+    expect(workspace.props('page')).toBe(2)
+    wrapper.unmount()
+  })
+
+  it('toggles the Ask panel from the header, whether or not a model writes answers', async () => {
+    for (const askLevel of ['find', 'answer'] as const) {
+      const flags = useFeatureFlagStore()
+      flags.loaded = true
+      flags.askVisible = true
+      flags.askLevel = askLevel
+
+      const wrapper = await render()
+      const ask = wrapper.get('[data-e2e="ask-tab"]')
+      const workspace = () => wrapper.findComponent({ name: 'AnalysisWorkspace' })
+      expect(ask.text()).toBe('Demander')
+      expect(ask.attributes('aria-expanded')).toBe('false')
+      expect(workspace().props('askOpen')).toBe(false)
+
+      await ask.trigger('click')
+      expect(ask.attributes('aria-expanded')).toBe('true')
+      expect(workspace().props('askOpen')).toBe(true)
+
+      // The panel closes itself through the model.
+      workspace().vm.$emit('update:askOpen', false)
+      await flushPromises()
+      expect(ask.attributes('aria-expanded')).toBe('false')
+      wrapper.unmount()
+    }
+  })
+
+  it('counts the questions asked on the Ask button', async () => {
+    const flags = useFeatureFlagStore()
+    flags.loaded = true
+    flags.askVisible = true
+    flags.askLevel = 'answer'
+    const wrapper = await render()
+    expect(wrapper.find('.detail-ask-count').exists()).toBe(false)
+
+    const ask = useAskStore()
+    ask.turns = [{ id: 't1' }, { id: 't2' }] as never
+    await flushPromises()
+    expect(wrapper.get('.detail-ask-count').text()).toBe('2')
+    wrapper.unmount()
+  })
+
+  it('has no Ask button when Ask is hidden, or when the backend cannot answer at all', async () => {
+    const flags = useFeatureFlagStore()
+    flags.loaded = true
+    flags.askVisible = false
+    flags.askLevel = 'answer'
+    const hidden = await render()
+    expect(hidden.find('[data-e2e="ask-tab"]').exists()).toBe(false)
+    hidden.unmount()
+
+    flags.askVisible = true
+    flags.askLevel = 'off'
+    const off = await render()
+    expect(off.find('[data-e2e="ask-tab"]').exists()).toBe(false)
+    off.unmount()
   })
 })

@@ -1,106 +1,172 @@
 <template>
   <section class="analysis-detail">
-    <div v-if="loading" class="state">{{ t('analyses.loading') }}</div>
-    <div v-else-if="error || !analysis" class="state state--error">{{ t('analyses.failed') }}</div>
+    <div v-if="loading" class="ui-empty">{{ t('analyses.loading') }}</div>
+    <div v-else-if="error || !analysis" class="ui-empty state--error">
+      {{ t('analyses.failed') }}
+    </div>
     <template v-else>
-      <header class="detail-header">
-        <RouterLink :to="{ name: ROUTES.ANALYSIS_LIBRARY }" class="back-link">
-          ← {{ t('analyses.title') }}
-        </RouterLink>
-        <div>
-          <p class="eyebrow">{{ analysis.status }}</p>
-          <h1>{{ analysis.documentFilename || analysis.documentId }}</h1>
-          <p class="meta">{{ analysis.id }} · {{ formatDate(analysis.createdAt) }}</p>
+      <header class="detail-header ui-page-header">
+        <div class="ui-page-header__main">
+          <div class="ui-eyebrow">
+            <RouterLink :to="{ name: ROUTES.DOCS_LIBRARY }" data-e2e="analysis-back-to-library">
+              {{ t('docs.title') }}
+            </RouterLink>
+            <span class="eyebrow-sep" aria-hidden="true">/</span>
+            <span class="ui-chip ui-chip--label" :class="STATUS_CHIP[analysis.status]">{{
+              analysis.status
+            }}</span>
+            <template v-if="previewPages.length">
+              <span class="eyebrow-sep" aria-hidden="true">·</span>
+              <span>{{ blockCount }}</span>
+            </template>
+            <!-- The way to the document is navigation: it sits with the trail,
+                 the row of buttons keeps the actions on the analysis. -->
+            <span class="eyebrow-sep" aria-hidden="true">·</span>
+            <RouterLink
+              :to="{ name: ROUTES.DOC_WORKSPACE, params: { id: analysis.documentId } }"
+              class="eyebrow-link"
+              data-e2e="analysis-open-document"
+            >
+              {{ t('analyses.openDocument') }}
+            </RouterLink>
+          </div>
+          <h1 class="ui-title" :title="analysis.documentFilename || analysis.documentId">
+            {{ analysis.documentFilename || analysis.documentId }}
+          </h1>
         </div>
         <div class="detail-actions">
-          <RouterLink
-            :to="{ name: ROUTES.DOC_WORKSPACE, params: { id: analysis.documentId } }"
-            class="open-document-link"
-            data-e2e="analysis-open-document"
-          >
-            {{ t('analyses.openDocument') }}
-          </RouterLink>
+          <!-- Docling's confidence in what it read: the way into its panel. -->
+          <ConfidenceChip
+            v-if="confidence"
+            :confidence="confidence"
+            :open="confidenceOpen"
+            @toggle="confidenceOpen = !confidenceOpen"
+          />
+          <!-- How many pages were checked against the PDF (#459). -->
+          <PageReviewProgress />
           <button
-            class="analysis-editor-toggle"
-            v-if="!editMode && editorEnabled"
+            v-if="askAvailable"
+            class="ui-btn"
+            :class="{ 'detail-ask--open': askOpen }"
             type="button"
-            data-e2e="analysis-edit-toggle"
-            :disabled="!analysis.hasDocumentJson"
-            @click="editMode = true"
+            data-e2e="ask-tab"
+            :aria-expanded="askOpen"
+            @click="askOpen = !askOpen"
           >
-            {{ t('workspace.editAnalysis') }}
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
+            </svg>
+            {{ t('ask.title') }}
+            <span v-if="askThread.turns.length" class="detail-ask-count">{{
+              askThread.turns.length
+            }}</span>
           </button>
-          <button
-            class="analysis-editor-toggle"
-            v-else-if="editMode && editorEnabled"
-            type="button"
-            data-e2e="analysis-inspect-toggle"
-            @click="closeEditor"
+          <!-- An analysis that can be edited is editable from the start: the
+               status, undo, history and save sit here, with no mode to enter. -->
+          <AnalysisEditorToolbar
+            v-if="editing"
+            :history-open="historyOpen"
+            @toggle-history="historyOpen = !historyOpen"
           >
-            {{ t('workspace.inspectAnalysis') }}
-          </button>
+            <DownloadDropdown
+              :doc-id="analysis.documentId"
+              :analysis-id="analysis.id"
+              :edited="true"
+            />
+          </AnalysisEditorToolbar>
           <DownloadDropdown
+            v-else
             :doc-id="analysis.documentId"
             :analysis-id="analysis.id"
-            :edited="editMode && editorEnabled"
+            :edited="false"
           />
         </div>
       </header>
-      <AnalysisEditor
-        v-if="editMode && editorEnabled"
-        :document-id="analysis.documentId"
-        :analysis-id="analysis.id"
-        :preview-pages="previewPages"
-      />
-      <DocParseTab
-        v-else
-        :doc-id="analysis.documentId"
+      <AnalysisWorkspace
+        v-model:ask-open="askOpen"
+        v-model:history-open="historyOpen"
+        v-model:confidence-open="confidenceOpen"
         :analysis="analysis"
+        :editing="editing"
         :focus-ref="focusRef"
         :page="page"
+        :loading="contentLoading"
       />
     </template>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis'
 import { fetchDocumentPages } from '../features/document'
-import type { Analysis, AnalysisSummary, Page } from '../shared/types'
+import type { Analysis, AnalysisStatus, AnalysisSummary, Page } from '../shared/types'
 import { useI18n } from '../shared/i18n'
+import { PageReviewProgress } from '@/features/page-review'
 import { ROUTES } from '../shared/routing/names'
-import DocParseTab from './DocParseTab.vue'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
 import {
-  AnalysisEditor,
+  AnalysisEditorToolbar,
+  AnalysisWorkspace,
   parseAnalysisPages,
-  useAnalysisEditorStore,
 } from '../features/analysis-editor'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
+import { useAskStore } from '../features/ask'
+import { ConfidenceChip, parseConfidence } from '../features/confidence'
+
+// One chip tone per lifecycle state, as in the analysis library.
+const STATUS_CHIP: Readonly<Record<AnalysisStatus, string>> = {
+  PENDING: 'ui-chip--warning',
+  RUNNING: 'ui-chip--info',
+  COMPLETED: 'ui-chip--success',
+  FAILED: 'ui-chip--error',
+}
 
 const props = defineProps<{ id: string; focusRef?: string; page?: number }>()
 const { t } = useI18n()
 const analysis = ref<Analysis | null>(null)
 const loading = ref(true)
+/** Only the frame (page sizes) is on screen: the content is still downloading. */
+const contentLoading = ref(true)
 const error = ref(false)
-const editMode = ref(false)
-const editorStore = useAnalysisEditorStore()
+const askThread = useAskStore()
 const featureFlags = useFeatureFlagStore()
-const editorEnabled = computed(() => featureFlags.isEnabled('analysisEditor'))
+/**
+ * There is no edit mode to enter: an analysis that can be edited (the editor
+ * is on, the analysis is complete and kept its Docling document) is editable
+ * as soon as it is on screen. Any other is shown read only.
+ */
+const editing = computed(
+  () =>
+    featureFlags.isEnabled('analysisEditor') &&
+    analysis.value?.status === 'COMPLETED' &&
+    Boolean(analysis.value.hasDocumentJson),
+)
+/** Ask is shown, and the backend can at least say where the document speaks of a question. */
+const askAvailable = computed(() => featureFlags.isEnabled('askPanel'))
+/** The history drawer; the toolbar's History button toggles it. */
+const historyOpen = ref(false)
+/** The Ask panel; the header's Ask button toggles it. */
+const askOpen = ref(false)
+/** The confidence panel; the header's chip toggles it. Absent without scores. */
+const confidenceOpen = ref(false)
+const confidence = computed(() => parseConfidence(analysis.value?.confidenceJson))
 const previewPages = computed<Page[]>(() => parseAnalysisPages(analysis.value))
-
-function closeEditor(): void {
-  if (editorStore.hasUnsavedChanges && !window.confirm(t('analysisEditor.leaveConfirm'))) return
-  editMode.value = false
-}
-
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(value),
-  )
-}
+const blockCount = computed(() => {
+  const n = previewPages.value.reduce((sum, page) => sum + page.elements.length, 0)
+  return n === 1 ? t('analysisEditor.blocksOne') : t('analysisEditor.blocksMany', { n })
+})
 
 /** Frame-only analysis built from the light summary and page sizes, shown
  * while the full payload is still downloading. */
@@ -149,10 +215,7 @@ onMounted(async () => {
   analysis.value = await loadFullAnalysis(props.id)
   error.value = analysis.value === null
   loading.value = false
-})
-
-watch(editorEnabled, (enabled) => {
-  if (!enabled) editMode.value = false
+  contentLoading.value = false
 })
 </script>
 
@@ -163,87 +226,44 @@ watch(editorEnabled, (enabled) => {
   flex-direction: column;
   overflow: hidden;
 }
-.detail-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 20px;
-  flex-shrink: 0;
-  padding: 18px 24px 14px;
-  border-bottom: 1px solid var(--border);
+.eyebrow-sep {
+  color: var(--text-faint);
 }
-.back-link {
-  display: inline-block;
-  margin-bottom: 14px;
-  color: var(--accent);
-  font-size: 12px;
-  text-decoration: none;
+/* The title gives way first, so the actions stay on their row when they grow
+ * (a history count, a longer status) instead of dropping under the title. */
+.detail-header .ui-page-header__main {
+  flex-basis: 280px;
 }
-.eyebrow {
-  color: var(--accent);
-  font:
-    500 11px 'IBM Plex Mono',
-    monospace;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+.ui-eyebrow .eyebrow-link {
+  color: var(--accent-text);
 }
-h1 {
-  margin-top: 3px;
-  font-size: 20px;
-}
-.meta {
-  margin-top: 3px;
-  color: var(--text-muted);
-  font:
-    11px 'IBM Plex Mono',
-    monospace;
+.ui-eyebrow .eyebrow-link:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
 }
 .detail-actions {
-  margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
 }
-.open-document-link {
-  padding: 4px 10px;
-  font-size: 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  text-decoration: none;
-  transition: all var(--transition);
+.detail-ask--open {
+  border-color: var(--border-light);
+  background: var(--bg-elevated);
 }
-.open-document-link:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.analysis-editor-toggle {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  font-size: 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all var(--transition);
-}
-.analysis-editor-toggle:hover:not(:disabled) {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.analysis-editor-toggle:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-.analysis-detail :deep(.parse-tab) {
-  min-height: 0;
-  flex: 1;
-}
-.state {
-  padding: 56px 24px;
-  color: var(--text-secondary);
+.detail-ask-count {
+  min-width: 18px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-muted);
+  color: var(--accent-text);
+  font:
+    600 11px/16px var(--font-mono),
+    monospace;
+  text-align: center;
 }
 .state--error {
   color: var(--error);

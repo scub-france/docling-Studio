@@ -50,8 +50,10 @@ Feature: UI — Pipeline configuration options
     * waitFor('[data-e2e=config-select]')
     * select('[data-e2e=config-select]', 'fast')
 
-    # Switch to Verify mode and back
-    * click('[data-e2e~=verify-btn]')
+    # Verify mode opens only once an analysis exists: run one, which lands on
+    # Verify, then come back to Configure
+    * click('[data-e2e=run-btn]')
+    * call read('classpath:common/helpers/ui-wait-analysis.feature')
     * waitFor('[data-e2e~=verify-btn].active')
     * click('[data-e2e~=configure-btn]')
     * waitFor('[data-e2e=config-select]')

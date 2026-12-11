@@ -1,24 +1,31 @@
 <template>
   <div class="ingest-panel" data-e2e="ingest-panel">
     <!-- Unavailable state -->
-    <div v-if="!ingestionStore.available" class="ingest-empty">
-      <svg class="empty-icon" viewBox="0 0 20 20" fill="currentColor">
-        <path
-          fill-rule="evenodd"
-          d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
-          clip-rule="evenodd"
-        />
-      </svg>
-      <p class="empty-text">{{ t('ingestion.unavailable') }}</p>
+    <div v-if="!ingestionStore.available" class="ui-empty ingest-empty">
+      <span class="ui-empty__icon" aria-hidden="true">
+        <svg
+          class="empty-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7.5v5M12 16h.01" />
+        </svg>
+      </span>
+      <p>{{ t('ingestion.unavailable') }}</p>
     </div>
 
     <!-- Ready to ingest -->
     <template v-else>
       <!-- Summary -->
-      <div class="ingest-summary">
+      <div class="ui-card ingest-summary">
         <div class="summary-row">
           <span class="summary-label">{{ t('ingestion.document') }}</span>
-          <span class="summary-value">{{ documentName }}</span>
+          <span class="summary-value" :title="documentName">{{ documentName }}</span>
         </div>
         <div class="summary-row">
           <span class="summary-label">{{ t('ingestion.chunkCount') }}</span>
@@ -70,31 +77,50 @@
       </div>
 
       <!-- Error -->
-      <div v-if="ingestionStore.error" class="ingest-error">
+      <div v-if="ingestionStore.error" class="ingest-banner ingest-error" role="alert">
         {{ ingestionStore.error }}
       </div>
 
       <!-- Success -->
-      <div v-if="ingestionStore.currentStep === 'done'" class="ingest-success">
-        <svg class="success-icon" viewBox="0 0 20 20" fill="currentColor">
-          <path
-            fill-rule="evenodd"
-            d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-            clip-rule="evenodd"
-          />
+      <div v-if="ingestionStore.currentStep === 'done'" class="ingest-banner ingest-success">
+        <svg
+          class="success-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <path d="m8.5 12 2.5 2.5 4.5-5" />
         </svg>
         <span>{{ t('ingestion.successMessage') }}</span>
       </div>
 
-      <!-- Action -->
+      <!-- Action: the one orange button of the Ingest screen -->
       <button
-        class="ingest-btn"
+        type="button"
+        class="ui-btn ui-btn--primary ingest-btn"
         data-e2e="ingest-btn"
         :disabled="ingestionStore.ingesting || !analysisId"
         @click="runIngestion"
       >
-        <div v-if="ingestionStore.ingesting" class="spinner-sm" />
-        <UploadIcon v-else class="btn-icon" />
+        <span v-if="ingestionStore.ingesting" class="spinner-inline" aria-hidden="true" />
+        <svg
+          v-else
+          class="btn-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
+        </svg>
         {{ ingestionStore.ingesting ? t('ingestion.ingesting') : t('ingestion.ingest') }}
       </button>
     </template>
@@ -104,7 +130,6 @@
 <script setup lang="ts">
 import { useIngestionStore } from '../store'
 import { useI18n } from '../../../shared/i18n'
-import { UploadIcon } from '@/shared/ui/icons'
 
 const props = defineProps<{
   analysisId: string | null
@@ -123,45 +148,28 @@ async function runIngestion() {
 
 <style scoped>
 .ingest-panel {
-  padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
   height: 100%;
+  padding: 20px;
 }
 
 .ingest-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 40px 20px;
   flex: 1;
+  justify-content: center;
 }
 
 .empty-icon {
-  width: 32px;
-  height: 32px;
-  color: var(--text-muted);
-  opacity: 0.5;
-}
-
-.empty-text {
-  font-size: 14px;
-  color: var(--text-muted);
-  text-align: center;
+  width: 20px;
+  height: 20px;
 }
 
 /* Summary */
 .ingest-summary {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 16px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  padding: 4px 14px;
 }
 
 .summary-row {
@@ -169,36 +177,41 @@ async function runIngestion() {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 40px;
+}
+
+.summary-row + .summary-row {
+  border-top: 1px solid var(--border);
 }
 
 .summary-label {
-  font-size: 12px;
   color: var(--text-muted);
+  font-size: 12px;
   font-weight: 500;
 }
 
 .summary-value {
-  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text);
+  font-size: 13px;
   font-weight: 500;
   text-align: right;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
 }
 
 .summary-mono {
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 
-/* Stepper */
+/* Stepper: state words in mono, the running step breathes. */
 .ingestion-stepper {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0;
-  padding: 12px 0;
+  padding: 8px 0;
 }
 
 .step {
@@ -209,31 +222,32 @@ async function runIngestion() {
 }
 
 .step-dot {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--border);
-  transition: all 0.3s ease;
+  background: var(--border-light);
+  transition: background-color 200ms var(--ease-out);
 }
 
 .step.active .step-dot {
   background: var(--accent);
-  box-shadow: 0 0 6px var(--accent);
-  animation: pulse-dot 1s ease-in-out infinite;
+  animation: step-breathe 1.6s ease-in-out infinite;
 }
 
 .step.done .step-dot {
   background: var(--success);
+  animation: none;
 }
 
 .step-label {
-  font-size: 12px;
   color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
   font-weight: 500;
 }
 
 .step.active .step-label {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .step.done .step-label {
@@ -241,95 +255,77 @@ async function runIngestion() {
 }
 
 .step-line {
-  width: 40px;
-  height: 2px;
-  background: var(--border);
-  transition: background 0.3s ease;
+  width: 32px;
+  height: 1px;
+  background: var(--border-light);
+  transition: background-color 200ms var(--ease-out);
 }
 
 .step-line.done {
   background: var(--success);
 }
 
-@keyframes pulse-dot {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
+@keyframes step-breathe {
   50% {
     transform: scale(1.3);
     opacity: 0.7;
   }
 }
 
-/* Error */
-.ingest-error {
-  padding: 10px 14px;
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  border-radius: var(--radius-sm);
-  color: var(--error);
-  font-size: 13px;
-}
-
-/* Success */
-.ingest-success {
+/* Banners: the status tint, its colour as text. */
+.ingest-banner {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px;
-  background: rgba(34, 197, 94, 0.1);
-  border: 1px solid rgba(34, 197, 94, 0.3);
-  border-radius: var(--radius-sm);
-  color: var(--success);
+  padding: 10px 12px;
+  border-radius: var(--radius);
   font-size: 13px;
+  line-height: 1.5;
+}
+
+.ingest-error {
+  background: var(--error-muted);
+  color: var(--error);
+}
+
+.ingest-success {
+  background: var(--success-muted);
+  color: var(--success);
   font-weight: 500;
 }
 
 .success-icon {
-  width: 18px;
-  height: 18px;
   flex-shrink: 0;
-}
-
-/* Action button */
-.ingest-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 10px 20px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--on-accent);
-  background: var(--success);
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: all var(--transition);
-}
-
-.ingest-btn:hover:not(:disabled) {
-  filter: brightness(1.1);
-}
-
-.ingest-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.ingest-btn .btn-icon {
   width: 16px;
   height: 16px;
 }
 
-.spinner-sm {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: var(--on-accent);
+.ingest-btn {
+  width: 100%;
+}
+
+.btn-icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* Spinner in the button's own ink. */
+.spinner-inline {
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
   border-radius: 50%;
   animation: spin 0.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-dot,
+  .step-line {
+    transition: none;
+  }
+  .step.active .step-dot {
+    animation: none;
+  }
 }
 </style>

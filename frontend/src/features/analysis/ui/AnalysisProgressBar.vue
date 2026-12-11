@@ -2,17 +2,16 @@
   <div class="analysis-progress" data-e2e="analysis-progress">
     <div
       v-if="progress.kind === 'pages'"
-      class="progress-track"
+      class="ui-progress progress-track"
       role="progressbar"
       aria-valuemin="0"
       aria-valuemax="100"
       :aria-valuenow="progress.percent"
       :aria-label="label"
-    >
-      <div class="progress-fill" :style="{ width: `${progress.percent}%` }" />
-    </div>
-    <span v-else class="progress-spinner" aria-hidden="true" />
-    <span class="progress-label">{{ label }}</span>
+      :style="{ '--value': progress.percent }"
+    />
+    <span v-else class="ui-spinner progress-spinner" aria-hidden="true" />
+    <span class="ui-mono">{{ label }}</span>
   </div>
 </template>
 
@@ -52,38 +51,20 @@ const label = computed(() => {
 .analysis-progress {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 20px;
+  gap: 12px;
+  min-height: 34px;
+  padding: 0 20px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
   color: var(--text-secondary);
-  font-size: 12px;
 }
 
+/* The shared slim bar, at a fixed width. */
 .progress-track {
   flex: 0 0 160px;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--border);
-}
-
-.progress-fill {
-  height: 100%;
-  background: var(--accent);
-  transition: width 0.4s ease;
 }
 
 .progress-spinner {
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--border-light);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-.progress-label {
-  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px;
 }
 </style>

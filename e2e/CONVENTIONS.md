@@ -32,7 +32,7 @@ Each project has its own classpath, so each has its own `common/helpers/`. The `
 * waitForAny('[data-e2e=result-tabs]', '[data-e2e=result-error]')
 
 # GOOD: waits for any other condition. The expression must return true.
-* waitUntil("document.querySelector('[data-e2e=parse-show-all]').disabled")
+* waitUntil("document.querySelector('[data-e2e=analysis-editor-save]').disabled")
 ```
 
 By default a wait tries 60 times, 2 seconds apart (`configure retry` in `karate-config.js`). In API tests, poll with `retry until`, placed before `method`:
@@ -47,12 +47,12 @@ When method GET
 
 ```gherkin
 # BAD: arbitrary wait, flaky on a slow CI runner
-* driver.inputFile('input[type=file]', filePath)
+* driver.inputFile('[data-e2e=upload-zone] input[type=file]', 'classpath:common/data/generated/small.pdf')
 * delay(2000)
 * waitFor('[data-e2e=doc-item]')
 
 # GOOD: wait for the actual result
-* driver.inputFile('input[type=file]', filePath)
+* driver.inputFile('[data-e2e=upload-zone] input[type=file]', 'classpath:common/data/generated/small.pdf')
 * waitFor('[data-e2e=doc-item]')
 ```
 
@@ -170,7 +170,9 @@ Never `waitFor()` an element that might not appear, such as a spinner that shows
 | `@critical` | A few core UI journeys | `ci.yml` on pushes to `main` and to `release/*`, through `UIRunner#testCritical`, and `release-gate.yml` on pull requests to `main`, through `UIRunner#testAll` with `@regression` |
 | `@ui` | Every UI feature | No CI job. Run them by hand with `UIRunner#testLocal`. |
 | `@reasoning-off` | UI scenarios that expect Ask to be off (the default) | Nothing selects it. It records the assumption. |
-| `@demo` | `demo/ask-demo.feature`, a video script | `DemoRunner` only |
+| `@env=sample-off` | API and UI scenarios that need a backend started with `SAMPLE_DOCUMENT_ENABLED=false` | No CI job. Karate skips them unless you pass `-Dkarate.env=sample-off`. Run them against that backend, naming the feature in `-Dkarate.options`. |
+| `@demo` | `demo/ask-demo.feature`, a video script of the Ask of 0.7 (its hooks are gone since #462: to be rewritten before the next take) | `DemoRunner` only |
+| `@env=ask-find`, `@env=ask-stub` | `analyses/ask.feature`: Ask without a model, and with the test model (`ASK_CHAT_MODEL=stub`) | Run by hand with `-Dkarate.env=ask-find` or `-Dkarate.env=ask-stub`, against a backend started that way, with `ASK_MODE=visible` and `ASK_RANKER=lexical` |
 | `@ignore` | Helpers | Never on their own: Karate skips them, and features call them. |
 
 Tag every UI feature `@ui`. Add `@critical` only to a core journey, since it runs on every pull request to `main` and every push to `main` or `release/*`. A feature can carry it on one scenario only, as `analyses/analysis-editor.feature` does.
@@ -222,6 +224,7 @@ Commands are in [api/README.md](api/README.md) and [ui/README.md](ui/README.md).
 | `match x > 0` fails with "no step-definition" | Use `assert x > 0` for numeric comparisons. |
 | `if (...) call read(...)` fails with a JS error | Use `karate.call()` inside `if`. |
 | `input()` on `input[type=file]` crashes | Use `driver.inputFile()`. |
+| `driver.inputFile()` runs but nothing is uploaded | Give it the `classpath:` path as is. It resolves the path itself: an already absolute path gets the feature folder glued in front and points at no file. |
 | `waitFor()` on a spinner times out on fast operations | Wait for the result instead, or use `optional()`. |
 | Nav links break when the language changes | Select with `data-e2e`, not text. |
 | Tests break when a CSS class is renamed | Select with `[data-e2e=...]`, never `.class-name`. |

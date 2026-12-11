@@ -1,22 +1,30 @@
 <template>
   <div class="reasoning-config" data-e2e="reasoning-config-section">
-    <div v-if="store.loadError" class="config-error" data-e2e="reasoning-config-load-error">
+    <div v-if="store.loadError" class="notice error" data-e2e="reasoning-config-load-error">
       {{ store.loadError }}
     </div>
 
     <template v-else-if="store.view">
-      <div v-if="store.view.readOnly" class="readonly-banner" data-e2e="reasoning-config-readonly">
+      <div v-if="store.view.readOnly" class="notice" data-e2e="reasoning-config-readonly">
         {{ t('settings.reasoning.readOnly') }}
       </div>
 
+      <p class="intro" data-e2e="reasoning-config-intro">{{ t('settings.reasoning.intro') }}</p>
+
       <div class="setting-group">
-        <label class="setting-label">
+        <span id="reasoning-enabled-label" class="ui-label setting-label">
           {{ t('settings.reasoning.enabled') }}
-          <span v-if="store.view.sources.enabled === 'db'" class="source-badge">db</span>
-        </label>
-        <div class="setting-toggle">
+          <span
+            v-if="store.view.sources.enabled === 'db'"
+            class="ui-chip ui-chip--label ui-chip--accent"
+            >db</span
+          >
+        </span>
+        <div class="ui-segmented segmented" role="group" aria-labelledby="reasoning-enabled-label">
           <button
+            type="button"
             :class="{ active: store.form.enabled }"
+            :aria-pressed="store.form.enabled"
             :disabled="store.view.readOnly"
             data-e2e="reasoning-config-enabled"
             @click="store.form.enabled = true"
@@ -24,7 +32,9 @@
             {{ t('settings.reasoning.enabledOn') }}
           </button>
           <button
+            type="button"
             :class="{ active: !store.form.enabled }"
+            :aria-pressed="!store.form.enabled"
             :disabled="store.view.readOnly"
             data-e2e="reasoning-config-disabled"
             @click="store.form.enabled = false"
@@ -35,21 +45,27 @@
       </div>
 
       <div class="setting-group">
-        <label class="setting-label">
+        <label for="reasoning-host" class="ui-label setting-label">
           {{ t('settings.reasoning.host') }}
-          <span v-if="store.view.sources.ollamaHost === 'db'" class="source-badge">db</span>
+          <span
+            v-if="store.view.sources.ollamaHost === 'db'"
+            class="ui-chip ui-chip--label ui-chip--accent"
+            >db</span
+          >
         </label>
         <div class="host-row">
           <input
+            id="reasoning-host"
             v-model="store.form.ollamaHost"
-            class="setting-input"
+            class="ui-input mono-field"
             type="text"
             :disabled="store.view.readOnly"
             data-e2e="reasoning-config-host"
             spellcheck="false"
           />
           <button
-            class="action-btn"
+            type="button"
+            class="ui-btn"
             :disabled="store.view.readOnly || store.testing || !store.form.ollamaHost.trim()"
             data-e2e="reasoning-config-test"
             @click="store.testConnection()"
@@ -76,14 +92,19 @@
       </div>
 
       <div class="setting-group">
-        <label class="setting-label">
+        <label for="reasoning-model" class="ui-label setting-label">
           {{ t('settings.reasoning.model') }}
-          <span v-if="store.view.sources.modelId === 'db'" class="source-badge">db</span>
+          <span
+            v-if="store.view.sources.modelId === 'db'"
+            class="ui-chip ui-chip--label ui-chip--accent"
+            >db</span
+          >
         </label>
         <select
           v-if="modelOptions.length"
+          id="reasoning-model"
           v-model="store.form.modelId"
-          class="setting-input"
+          class="ui-select mono-field"
           :disabled="store.view.readOnly"
           data-e2e="reasoning-config-model"
         >
@@ -91,8 +112,9 @@
         </select>
         <input
           v-else
+          id="reasoning-model"
           v-model="store.form.modelId"
-          class="setting-input"
+          class="ui-input mono-field"
           type="text"
           :disabled="store.view.readOnly"
           data-e2e="reasoning-config-model"
@@ -101,13 +123,18 @@
       </div>
 
       <div class="setting-group">
-        <label class="setting-label">
+        <label for="reasoning-max-iterations" class="ui-label setting-label">
           {{ t('settings.reasoning.maxIterations') }}
-          <span v-if="store.view.sources.maxIterations === 'db'" class="source-badge">db</span>
+          <span
+            v-if="store.view.sources.maxIterations === 'db'"
+            class="ui-chip ui-chip--label ui-chip--accent"
+            >db</span
+          >
         </label>
         <input
+          id="reasoning-max-iterations"
           v-model.number="store.form.maxIterations"
-          class="setting-input iterations-input"
+          class="ui-input mono-field iterations-input"
           type="number"
           :min="MAX_ITERATIONS_MIN"
           :max="MAX_ITERATIONS_MAX"
@@ -116,13 +143,16 @@
         />
       </div>
 
-      <div v-if="store.saveError" class="config-error" data-e2e="reasoning-config-save-error">
+      <div v-if="store.saveError" class="notice error" data-e2e="reasoning-config-save-error">
         {{ store.saveError }}
       </div>
 
+      <!-- Save stays a default button: the MCP budgets below own the one
+           orange action of the settings screen. -->
       <div class="actions-row">
         <button
-          class="action-btn primary"
+          type="button"
+          class="ui-btn"
           :disabled="store.view.readOnly || store.saving || !store.dirty"
           data-e2e="reasoning-config-save"
           @click="store.save()"
@@ -130,7 +160,8 @@
           {{ store.saving ? t('settings.reasoning.saving') : t('settings.reasoning.save') }}
         </button>
         <button
-          class="action-btn"
+          type="button"
+          class="ui-btn ui-btn--ghost"
           :disabled="store.view.readOnly || store.saving"
           data-e2e="reasoning-config-reset"
           @click="store.reset()"
@@ -140,7 +171,7 @@
       </div>
 
       <div class="diagnostics" data-e2e="reasoning-config-diagnostics">
-        <div class="setting-label">{{ t('settings.reasoning.diagnostics') }}</div>
+        <h3 class="ui-section-title">{{ t('settings.reasoning.diagnostics') }}</h3>
         <div class="diag-row">
           <span class="diag-dot" :class="{ on: store.view.diagnostics.available }" />
           {{
@@ -150,9 +181,10 @@
           }}
         </div>
         <div class="diag-line">
-          {{ t('settings.reasoning.provider') }}: {{ store.view.providerType }}
+          {{ t('settings.reasoning.provider') }}:
+          <span class="ui-mono">{{ store.view.providerType }}</span>
         </div>
-        <div class="diag-line provenance">{{ store.view.diagnostics.provenance }}</div>
+        <div class="diag-line provenance ui-mono">{{ store.view.diagnostics.provenance }}</div>
       </div>
     </template>
   </div>
@@ -186,90 +218,29 @@ onMounted(() => {
 .reasoning-config {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 16px;
+  gap: 18px;
+  padding: 16px 20px 20px;
 }
 
 .setting-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 
 .setting-label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  gap: 8px;
 }
 
-.source-badge {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--accent);
-  background: var(--accent-muted);
-  border-radius: var(--radius-sm);
-  padding: 1px 6px;
-  font-family: 'IBM Plex Mono', monospace;
-}
-
-.setting-toggle {
-  display: inline-flex;
-  gap: 2px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 3px;
-  width: fit-content;
-}
-
-.setting-toggle button {
-  padding: 6px 16px;
+/* Hosts, model ids and counts are machine-written. */
+.mono-field {
+  font-family: var(--font-mono);
   font-size: 13px;
-  font-weight: 500;
-  color: var(--text-muted);
-  background: transparent;
-  border: none;
-  border-radius: calc(var(--radius-sm) - 2px);
-  cursor: pointer;
-  transition: all 200ms ease;
 }
 
-.setting-toggle button:hover:not(:disabled) {
-  color: var(--text-secondary);
-  background: var(--bg-hover);
-}
-
-.setting-toggle button.active {
-  background: var(--accent-muted);
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.setting-toggle button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.setting-input {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 10px 14px;
-  color: var(--text);
-  font-size: 13px;
-  font-family: 'IBM Plex Mono', monospace;
-  width: 100%;
-}
-
-.setting-input:disabled {
-  opacity: 0.5;
+.mono-field:disabled {
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
@@ -280,36 +251,20 @@ onMounted(() => {
 .host-row {
   display: flex;
   gap: 8px;
-  align-items: stretch;
 }
 
-.action-btn {
-  padding: 8px 14px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 200ms ease;
+/* The shared segmented control; wider options and a disabled state. */
+.segmented {
+  width: fit-content;
 }
 
-.action-btn:hover:not(:disabled) {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-muted);
+.segmented > button {
+  min-width: 84px;
 }
 
-.action-btn.primary {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
-.action-btn:disabled {
-  cursor: not-allowed;
+.segmented > button:disabled {
   opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .actions-row {
@@ -318,7 +273,8 @@ onMounted(() => {
 }
 
 .test-result {
-  font-size: 12px;
+  margin-top: 6px;
+  font-size: 13px;
 }
 
 .test-result.ok {
@@ -331,20 +287,30 @@ onMounted(() => {
 
 .test-error {
   color: var(--text-muted);
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 
-.readonly-banner,
-.config-error {
-  font-size: 12px;
+/* What this section drives, said once above its fields. */
+.intro {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.notice {
   padding: 8px 12px;
-  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--bg-elevated);
   color: var(--text-secondary);
+  font-size: 13px;
 }
 
-.config-error {
+.notice.error {
+  border-color: transparent;
+  background: var(--error-muted);
   color: var(--error);
 }
 
@@ -352,22 +318,24 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
 
 .diag-row {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
   color: var(--text);
+  font-size: 13px;
 }
 
 .diag-dot {
-  width: 8px;
-  height: 8px;
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--error);
-  flex-shrink: 0;
 }
 
 .diag-dot.on {
@@ -375,12 +343,11 @@ onMounted(() => {
 }
 
 .diag-line {
-  font-size: 12px;
   color: var(--text-muted);
+  font-size: 12px;
 }
 
 .provenance {
-  font-family: 'IBM Plex Mono', monospace;
   word-break: break-all;
 }
 </style>

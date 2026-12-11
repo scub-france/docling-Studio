@@ -2,9 +2,8 @@
 
 Shared by the parse loader and the three use-case services, so they live
 below all of them rather than inside whichever one happened to need them
-first. Each carries the HTTP status a router would map it to — the same
-convention `ReasoningService` established — and the MCP adapter turns the
-whole family into a tool error.
+first. Each carries the HTTP status a router would map it to, and the MCP
+adapter turns the whole family into a tool error.
 """
 
 from __future__ import annotations

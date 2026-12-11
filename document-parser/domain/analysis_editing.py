@@ -22,6 +22,7 @@ CommandType = Literal[
     "moveElement",
     "deleteElement",
     "deleteElements",
+    "editTable",
     "setCommandActive",
 ]
 
@@ -83,6 +84,32 @@ class EditorProvenance:
 
 
 @dataclass(frozen=True)
+class EditorTableCell:
+    """One cell of a table, as the editor shows it (#461). Rows and columns
+    count from 0; a merged cell spans several."""
+
+    row: int
+    col: int
+    row_span: int
+    col_span: int
+    text: str
+    column_header: bool
+    row_header: bool
+    # `(left, top, right, bottom)` on the page of the table, top-left origin;
+    # None when Docling has no box for the cell.
+    bbox: tuple[float, float, float, float] | None
+
+
+@dataclass(frozen=True)
+class EditorTable:
+    """The grid of a table element: its size and its cells in reading order."""
+
+    row_count: int
+    col_count: int
+    cells: tuple[EditorTableCell, ...]
+
+
+@dataclass(frozen=True)
 class EditorElement:
     id: str
     self_ref: str
@@ -95,6 +122,8 @@ class EditorElement:
     editable: bool = False
     supported_operations: tuple[CommandType, ...] = ()
     non_editable_reason: str | None = None
+    # The grid of a table element (#461); None for every other element.
+    table: EditorTable | None = None
 
 
 @dataclass(frozen=True)

@@ -129,11 +129,10 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install deps
-        # The `local` and `reasoning` groups are what the published `local`
-        # image installs (Dockerfile, WITH_REASONING=true in release.yml):
-        # audit them too, not only the base dependencies.
+        # The `local` group is what the published `local` image installs
+        # (Dockerfile): audit it too, not only the base dependencies.
         run: |
-          cd document-parser && uv sync --frozen --group local --group reasoning && uv pip install --python .venv/bin/python pip-audit
+          cd document-parser && uv sync --frozen --group local && uv pip install --python .venv/bin/python pip-audit
           cd ../frontend && npm ci
 
       - name: Python audit
@@ -214,7 +213,7 @@ jobs:
       - uses: actions/checkout@v4.3.1
 
       - name: Free disk space
-        # The `local` image (docling, torch, reasoning stack) plus its
+        # The `local` image (docling, torch) plus its
         # gzipped tarball do not fit in the runner's default free space.
         if: matrix.target == 'local'
         run: |
@@ -241,7 +240,7 @@ jobs:
           load: true
           tags: docling-studio:${{ matrix.target }}
           # Same arguments as release.yml, so the gate builds and scans the
-          # `local` image users pull (reasoning stack included), amd64 only.
+          # `local` image users pull, amd64 only.
           # One exception: BAKE_MODELS stays false. Baking only adds model
           # checkpoints (no package for Trivy), and it would make the gate
           # depend on HuggingFace Hub, whose rate limits broke it before
@@ -249,7 +248,6 @@ jobs:
           build-args: |
             APP_VERSION=${{ steps.version.outputs.value }}
             BAKE_MODELS=false
-            WITH_REASONING=${{ matrix.target == 'local' && 'true' || 'false' }}
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
 
@@ -781,8 +779,7 @@ jobs:
           TESTS="${{ needs.unit-tests.result }}"
           DEP="${{ needs.dep-audit.result }}"
           # docker-build and image-scan are matrices over remote and local: a
-          # failed leg, the local image with the reasoning stack included,
-          # makes the whole job `failure`.
+          # failed leg makes the whole job `failure`.
           BUILD="${{ needs.docker-build.result }}"
           SMOKE="${{ needs.docker-smoke.result }}"
           SCAN="${{ needs.image-scan.result }}"
@@ -839,10 +836,10 @@ jobs:
           |-------|--------|----------|
           | Lint & type-check | $(status_icon "$LINT") | Yes |
           | Unit tests | $(status_icon "$TESTS") | Yes |
-          | Dependency audit (incl. local + reasoning groups) | $(status_icon "$DEP") | npm CRITICAL only |
-          | Docker build (remote, local + reasoning) | $(status_icon "$BUILD") | Yes |
+          | Dependency audit (incl. the local group) | $(status_icon "$DEP") | npm CRITICAL only |
+          | Docker build (remote, local) | $(status_icon "$BUILD") | Yes |
           | Docker smoke test (health + nginx headers) | $(status_icon "$SMOKE") | Yes |
-          | Image security scan (remote, local + reasoning) | $(status_icon "$SCAN") | Yes (CRITICAL) |
+          | Image security scan (remote, local) | $(status_icon "$SCAN") | Yes (CRITICAL) |
           | Image size check | $(status_icon "$SIZE") | No |
           | E2E API (full scope) | $(status_icon "$E2E_API") | Yes |
           | E2E UI (@critical, @regression) | $(status_icon "$E2E_UI") | Yes |

@@ -23,7 +23,7 @@ describe('resolveSurface', () => {
 
   it('redirects rag routes to studio when rag off and studio on', () => {
     expect(resolveSurface(ROUTES.DOCS_LIBRARY, { studio: true, rag: false })).toBe(ROUTES.STUDIO)
-    expect(resolveSurface(ROUTES.RUNS, { studio: true, rag: false })).toBe(ROUTES.STUDIO)
+    expect(resolveSurface(ROUTES.DOCS_NEW, { studio: true, rag: false })).toBe(ROUTES.STUDIO)
   })
 
   it('falls back to home when both surfaces are off', () => {
@@ -33,7 +33,15 @@ describe('resolveSurface', () => {
   })
 
   it('leaves surface-neutral routes untouched', () => {
-    expect(resolveSurface(ROUTES.HOME, { studio: false, rag: true })).toBeNull()
     expect(resolveSurface(ROUTES.SETTINGS, { studio: false, rag: true })).toBeNull()
+    expect(resolveSurface(ROUTES.ANALYSIS_DETAIL, { studio: false, rag: true })).toBeNull()
+    expect(resolveSurface(ROUTES.ANALYSIS_DETAIL, { studio: true, rag: false })).toBeNull()
+  })
+
+  it('keeps the home page on every surface, with no redirect loop', () => {
+    expect(resolveSurface(ROUTES.HOME, { studio: false, rag: true })).toBeNull()
+    expect(resolveSurface(ROUTES.HOME, { studio: true, rag: true })).toBeNull()
+    expect(resolveSurface(ROUTES.HOME, { studio: true, rag: false })).toBeNull()
+    expect(resolveSurface(ROUTES.HOME, { studio: false, rag: false })).toBeNull()
   })
 })

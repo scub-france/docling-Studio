@@ -1,54 +1,46 @@
 <template>
   <div class="library-page">
+    <header class="ui-page-header">
+      <div class="ui-page-header__main">
+        <div class="ui-eyebrow">
+          <span>{{ t('library.eyebrow') }}</span>
+          <template v-if="docStore.documents.length">
+            <span class="eyebrow-sep" aria-hidden="true">·</span>
+            <span>{{ docStore.documents.length }}</span>
+          </template>
+        </div>
+        <h1 class="ui-title">{{ t('docs.title') }}</h1>
+      </div>
+      <!-- Filter bar (#212) -->
+      <label v-if="docStore.documents.length" class="ui-search filter-field">
+        <span class="ui-sr-only">{{ t('docs.filterSearch') }}</span>
+        <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="6" />
+          <path d="m16 16 4 4" />
+        </svg>
+        <input v-model="searchInput" type="search" :placeholder="t('docs.filterSearch')" />
+      </label>
+      <RouterLink :to="{ name: ROUTES.DOCS_NEW }" class="ui-btn ui-btn--primary">
+        <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        {{ t('docs.import') }}
+      </RouterLink>
+    </header>
+
     <!-- Flash: redirected here because all workspace modes are disabled (#210) -->
     <div v-if="showFlashAllModesDisabled" class="flash flash--warning" role="alert">
       {{ t('flags.allModesDisabled') }}
     </div>
 
-    <!-- Page header -->
-    <div class="library-header">
-      <h1 class="library-title">{{ t('docs.title') }}</h1>
-      <RouterLink :to="{ name: ROUTES.DOCS_NEW }" class="btn-primary">
-        {{ t('docs.import') }}
-      </RouterLink>
-    </div>
-
-    <!-- Filter bar (#212) -->
     <div class="content-wrapper">
-      <label v-if="docStore.documents.length" class="filter-field">
-        <span>{{ t('docs.filterSearch') }}</span>
-        <input v-model="searchInput" type="search" :placeholder="t('docs.filterSearch')" />
-      </label>
-
       <!-- Loading skeleton -->
       <div v-if="docStore.loading" class="loading-state">
-        <div class="spinner" />
+        <span class="ui-spinner spinner" />
       </div>
 
       <!-- Table (#211) -->
       <template v-else-if="docStore.documents.length">
-        <!-- Batch analysis (#354) -->
-        <div v-if="selected.size" class="bulk-bar" data-e2e="docs-bulk-bar">
-          <span class="bulk-count">{{ t('docs.selectedCount', { n: selected.size }) }}</span>
-          <button
-            type="button"
-            class="btn-primary"
-            :disabled="launching"
-            data-e2e="docs-analyze-selected"
-            @click="analyzeSelected"
-          >
-            {{ launching ? t('docs.analyzeStarting') : t('docs.analyzeSelected') }}
-          </button>
-          <button
-            type="button"
-            class="btn-secondary"
-            :disabled="launching"
-            data-e2e="docs-clear-selection"
-            @click="clearSelection"
-          >
-            {{ t('docs.clearSelection') }}
-          </button>
-        </div>
         <div
           v-if="launchFailures.length"
           class="flash flash--error"
@@ -63,7 +55,7 @@
           </ul>
         </div>
 
-        <div class="table-wrapper">
+        <div class="table-card ui-card">
           <table class="doc-table" data-e2e="docs-table">
             <thead>
               <tr>
@@ -74,147 +66,303 @@
                     :checked="selection === 'all'"
                     :indeterminate="selection === 'some'"
                     :aria-label="t('docs.selectAll')"
+                    :disabled="deleting"
                     data-e2e="docs-select-all"
                     @change="onToggleListed"
                   />
                 </th>
+                <th class="col-toggle">
+                  <span class="ui-sr-only">{{ t('library.versions') }}</span>
+                </th>
                 <th>{{ t('docs.colName') }}</th>
+                <th class="col-analysis">{{ t('library.colAnalysis') }}</th>
+                <th class="col-verified">{{ t('library.colVerified') }}</th>
                 <th class="col-updated">{{ t('docs.colUpdated') }}</th>
-                <th class="col-download">
-                  <span class="sr-only">{{ t('docs.download') }}</span>
+                <th class="col-actions">
+                  <span class="ui-sr-only">{{ t('docs.download') }}</span>
                 </th>
               </tr>
             </thead>
             <tbody>
-              <tr
-                v-for="doc in filteredDocs"
-                :key="doc.id"
-                class="doc-row"
-                data-e2e="doc-row"
-                :data-doc-id="doc.id"
-                @click="openDoc(doc.id)"
-              >
-                <td class="col-select" @click.stop>
-                  <input
-                    type="checkbox"
-                    class="select-box"
-                    :checked="selected.has(doc.id)"
-                    :aria-label="t('docs.selectRow', { name: doc.filename })"
-                    data-e2e="doc-select"
-                    @change="onToggleOne(doc.id)"
-                  />
-                </td>
-                <td class="col-name">
-                  <DocumentIcon class="doc-icon" />
-                  <span class="doc-filename" :title="doc.filename">{{ doc.filename }}</span>
-                </td>
-                <td class="col-updated">
-                  <span class="updated-time">{{ formatUpdated(doc) }}</span>
-                </td>
-                <td class="col-download" @click.stop>
-                  <div class="row-actions">
-                    <button
-                      class="icon-button"
-                      type="button"
-                      :title="t('docs.openVisualization')"
-                      :aria-label="t('docs.openVisualization')"
-                      @click="openDoc(doc.id)"
-                    >
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
-                        <circle cx="12" cy="12" r="2.5" />
-                      </svg>
-                    </button>
-                    <DownloadDropdown :doc-id="doc.id" icon-only pdf-only />
-                    <button
-                      class="icon-button"
-                      type="button"
-                      :disabled="analysisStore.running"
-                      :title="t('newAnalysis.title')"
-                      :aria-label="t('newAnalysis.title')"
-                      @click="startAnalysis(doc.id)"
-                    >
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <circle cx="11" cy="11" r="6" />
-                        <path d="m16 16 5 5" />
-                      </svg>
-                    </button>
-                    <AnalysisImportButton
-                      icon-only
-                      :document-id="doc.id"
-                      @imported="onAnalysisImported"
+              <template v-for="doc in filteredDocs" :key="doc.id">
+                <tr
+                  class="doc-row"
+                  :class="{
+                    'doc-row--selected': selected.has(doc.id),
+                    'doc-row--open': expanded.has(doc.id),
+                  }"
+                  data-e2e="doc-row"
+                  :data-doc-id="doc.id"
+                  @click="openDoc(doc)"
+                >
+                  <td class="col-select" @click.stop>
+                    <input
+                      type="checkbox"
+                      class="select-box"
+                      :checked="selected.has(doc.id)"
+                      :aria-label="t('docs.selectRow', { name: doc.filename })"
+                      :disabled="deleting"
+                      data-e2e="doc-select"
+                      @change="onToggleOne(doc.id)"
                     />
+                  </td>
+                  <td class="col-toggle" @click.stop>
                     <button
-                      class="icon-button"
                       type="button"
-                      :title="t('docs.delete')"
-                      :aria-label="t('docs.delete')"
-                      @click="deleteDoc(doc.id, doc.filename)"
+                      class="versions-toggle ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                      :aria-expanded="expanded.has(doc.id)"
+                      :aria-label="t('library.versionsOf', { name: doc.filename })"
+                      :title="t('library.versions')"
+                      data-e2e="doc-versions-toggle"
+                      @click="toggleVersions(doc.id)"
                     >
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
-                      </svg>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
                     </button>
-                  </div>
-                </td>
-              </tr>
+                  </td>
+                  <td class="col-name">
+                    <div class="name-cell">
+                      <svg class="doc-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                        <path d="M14 3v5h5" />
+                      </svg>
+                      <!-- The name is the link: the row opens what it leads to. -->
+                      <RouterLink
+                        :to="targetOf(doc)"
+                        class="doc-filename"
+                        :title="doc.filename"
+                        data-e2e="doc-open"
+                        @click.stop
+                      >
+                        {{ doc.filename }}
+                      </RouterLink>
+                      <span
+                        v-if="doc.isSample"
+                        class="ui-chip ui-chip--label ui-chip--info"
+                        data-e2e="doc-sample-chip"
+                      >
+                        {{ t('sample.chip') }}
+                      </span>
+                      <span v-if="doc.pageCount" class="ui-mono doc-pages">
+                        {{ t('library.pages', { n: doc.pageCount }) }}
+                      </span>
+                    </div>
+                  </td>
+                  <td class="col-analysis">
+                    <div class="analysis-cell">
+                      <AnalysisStatusChip
+                        v-if="latestOf(doc.id)"
+                        :analysis="latestOf(doc.id)!"
+                        hook="doc-analysis-status"
+                      />
+                      <!-- Said only once known: a list whose analyses could not be
+                           read must not call every document "not analysed". -->
+                      <span
+                        v-else-if="library.overview.has(doc.id)"
+                        class="ui-chip ui-chip--label"
+                        data-e2e="doc-analysis-status"
+                        data-status="NONE"
+                      >
+                        {{ t('library.status.NONE') }}
+                      </span>
+                      <span
+                        v-if="countOf(doc.id) > 1"
+                        class="ui-mono analysis-count"
+                        data-e2e="doc-analysis-count"
+                      >
+                        {{ t('library.analysisCount', { n: countOf(doc.id) }) }}
+                      </span>
+                    </div>
+                  </td>
+                  <td class="col-verified">
+                    <span
+                      v-if="verifiedOf(doc)"
+                      class="verified"
+                      :class="{ 'verified--complete': verifiedOf(doc)!.complete }"
+                      data-e2e="doc-verified"
+                      :data-verified="verifiedOf(doc)!.verified"
+                      :data-total="verifiedOf(doc)!.total"
+                    >
+                      <span
+                        class="ui-progress verified-bar"
+                        :style="{ '--value': verifiedOf(doc)!.percent }"
+                        aria-hidden="true"
+                      />
+                      <span class="ui-mono"
+                        >{{ verifiedOf(doc)!.verified }} / {{ verifiedOf(doc)!.total }}</span
+                      >
+                    </span>
+                  </td>
+                  <td class="col-updated">
+                    <span class="updated-time">{{ formatUpdated(doc) }}</span>
+                  </td>
+                  <td class="col-actions" @click.stop>
+                    <div class="row-actions">
+                      <DownloadDropdown :doc-id="doc.id" icon-only pdf-only />
+                      <button
+                        class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                        type="button"
+                        :disabled="analysisStore.running || deleting"
+                        :title="t('newAnalysis.title')"
+                        :aria-label="t('newAnalysis.title')"
+                        data-e2e="doc-analyze"
+                        @click="startAnalysis(doc.id)"
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <circle cx="11" cy="11" r="6" />
+                          <path d="m16 16 5 5" />
+                        </svg>
+                      </button>
+                      <AnalysisImportButton
+                        icon-only
+                        :document-id="doc.id"
+                        @imported="onAnalysisImported"
+                      />
+                      <button
+                        class="icon-button ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
+                        type="button"
+                        :disabled="deleting"
+                        :title="t('docs.delete')"
+                        :aria-label="t('docs.delete')"
+                        data-e2e="doc-delete-row"
+                        @click="deleteDoc(doc.id, doc.filename)"
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
+                        </svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                <!-- The analyses of the document: its versions (#460). -->
+                <tr v-if="expanded.has(doc.id)" class="versions-row">
+                  <td colspan="7">
+                    <DocumentVersions
+                      :document-id="doc.id"
+                      :analyses="library.versions.get(doc.id) ?? null"
+                      :current-analysis-id="library.overview.get(doc.id)?.currentAnalysisId ?? null"
+                      :failed="library.versionsFailed.has(doc.id)"
+                      :busy="changing"
+                      @make-active="(analysisId) => makeActive(doc.id, analysisId)"
+                      @delete="(analysisId) => deleteVersion(doc.id, analysisId)"
+                    />
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </table>
 
           <!-- Filtered empty state -->
-          <div v-if="!filteredDocs.length" class="empty-state empty-state--filtered">
-            <p class="empty-title">{{ t('docs.emptyFiltered') }}</p>
-            <button class="btn-secondary" @click="clearFilters">{{ t('docs.filterClear') }}</button>
+          <div v-if="!filteredDocs.length" class="ui-empty">
+            <p class="ui-empty__title">{{ t('docs.emptyFiltered') }}</p>
+            <button type="button" class="ui-btn" @click="clearFilters">
+              {{ t('docs.filterClear') }}
+            </button>
           </div>
         </div>
       </template>
+
+      <!-- Empty corpus state: the sample document (#458) beside the way in. -->
+      <div
+        v-if="!docStore.loading && !docStore.documents.length"
+        class="empty-state"
+        :class="{ 'empty-state--offer': sampleOffer.offered.value }"
+        data-e2e="docs-empty"
+      >
+        <SampleDocumentCard
+          v-if="sampleOffer.offered.value"
+          class="empty-sample"
+          @opened="onSampleOpened"
+          @dismiss="sampleOffer.dismiss"
+        />
+        <div class="ui-empty empty-import" :class="{ 'ui-well': sampleOffer.offered.value }">
+          <span class="ui-empty__icon empty-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+              <path d="M14 3v5h5" />
+            </svg>
+          </span>
+          <p class="ui-empty__title">{{ t('docs.emptyTitle') }}</p>
+          <p>{{ t('docs.emptySubtitle') }}</p>
+          <RouterLink :to="{ name: ROUTES.DOCS_NEW }" class="ui-btn" data-e2e="docs-empty-import">
+            {{ t('docs.emptyAction') }}
+          </RouterLink>
+        </div>
+      </div>
     </div>
 
-    <!-- Empty corpus state -->
-    <div
-      v-if="!docStore.loading && !docStore.documents.length"
-      class="empty-state"
-      data-e2e="docs-empty"
-    >
-      <svg
-        class="empty-icon"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1"
+    <!-- Batch analysis (#354) and deletion: floats over the list while rows are selected. -->
+    <Transition name="bulk">
+      <div
+        v-if="selected.size"
+        class="bulk-bar ui-glass"
+        role="region"
+        :aria-label="t('docs.selectedCount', { n: selected.size })"
+        data-e2e="docs-bulk-bar"
       >
-        <path
-          d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"
-        />
-      </svg>
-      <p class="empty-title">{{ t('docs.emptyTitle') }}</p>
-      <p class="empty-subtitle">{{ t('docs.emptySubtitle') }}</p>
-      <RouterLink :to="{ name: ROUTES.DOCS_NEW }" class="btn-primary">
-        {{ t('docs.emptyAction') }}
-      </RouterLink>
-    </div>
+        <span class="bulk-count">{{ t('docs.selectedCount', { n: selected.size }) }}</span>
+        <span class="ui-glass__sep" aria-hidden="true" />
+        <button
+          type="button"
+          class="ui-glass__btn"
+          :disabled="launching || deleting"
+          data-e2e="docs-clear-selection"
+          @click="clearSelection"
+        >
+          {{ t('docs.clearSelection') }}
+        </button>
+        <button
+          type="button"
+          class="ui-glass__btn bulk-delete"
+          :disabled="launching || deleting"
+          data-e2e="docs-delete-selected"
+          @click="deleteSelected"
+        >
+          {{ deleting ? t('docs.deleting') : t('docs.deleteSelected') }}
+        </button>
+        <button
+          type="button"
+          class="ui-glass__btn bulk-go"
+          :disabled="launching || deleting"
+          data-e2e="docs-analyze-selected"
+          @click="analyzeSelected"
+        >
+          {{ launching ? t('docs.analyzeStarting') : t('docs.analyzeSelected') }}
+        </button>
+      </div>
+    </Transition>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
 import { useDocumentStore } from '../features/document/store'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
+import SampleDocumentCard from '../features/document/ui/SampleDocumentCard.vue'
+import { useSampleOffer } from '../features/document/sampleOffer'
 import { AnalysisImportButton } from '../features/analysis'
 import { fetchDocumentAnalysisSummaries } from '../features/analysis/api'
+import {
+  AnalysisStatusChip,
+  DocumentVersions,
+  getOpenTarget,
+  getVerifiedProgress,
+  useLibraryStore,
+  type VerifiedProgress,
+} from '../features/library'
 import { useAnalysisStore } from '../features/analysis/store'
 import type { BatchLaunch } from '../features/analysis/store'
 import { keepListed, getSelectionState, toggleListed, toggleOne } from './DocsLibraryPage.logic'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
-import type { Document } from '../shared/types'
+import type { AnalysisSummary, Document, OpenedSample } from '../shared/types'
 import { formatRelativeTime } from '../shared/format'
 import { appLocale } from '../shared/appConfig'
-import { DocumentIcon } from '@/shared/ui/icons'
 
 const docStore = useDocumentStore()
+const library = useLibraryStore()
+const sampleOffer = useSampleOffer()
 const analysisStore = useAnalysisStore()
 const route = useRoute()
 const router = useRouter()
@@ -295,8 +443,8 @@ function findFilename(id: string): string {
   return docStore.documents.find((doc) => doc.id === id)?.filename ?? id
 }
 
-// Start one analysis per selected document, then follow them in the Analysis
-// library. When some cannot start, stay here: those documents stay selected.
+// Start one analysis per selected document and follow them here, on their
+// rows. Those that cannot start stay selected.
 async function analyzeSelected(): Promise<void> {
   launching.value = true
   launchFailures.value = []
@@ -304,11 +452,9 @@ async function analyzeSelected(): Promise<void> {
     const ids = listedIds.value.filter((id) => selected.value.has(id))
     const launch = await analysisStore.runBatch(ids)
     selected.value = new Set(launch.failed.map((failure) => failure.documentId))
-    if (launch.failed.length) {
-      launchFailures.value = launch.failed
-      return
-    }
-    router.push({ name: ROUTES.ANALYSIS_LIBRARY })
+    launchFailures.value = launch.failed
+    await library.load()
+    library.follow()
   } finally {
     launching.value = false
   }
@@ -321,8 +467,68 @@ function formatUpdated(doc: Document): string {
   return formatRelativeTime(doc.createdAt, appLocale.value)
 }
 
-function openDoc(id: string): void {
-  router.push({ name: ROUTES.DOC_WORKSPACE, params: { id } })
+// ---------------------------------------------------------------------------
+// The analyses of each document (#460)
+// ---------------------------------------------------------------------------
+function latestOf(documentId: string): AnalysisSummary | null {
+  return library.overview.get(documentId)?.latestAnalysis ?? null
+}
+
+function countOf(documentId: string): number {
+  return library.overview.get(documentId)?.analysisCount ?? 0
+}
+
+function verifiedOf(doc: Document): VerifiedProgress | null {
+  return getVerifiedProgress(doc.pageCount, library.overview.get(doc.id))
+}
+
+function targetOf(doc: Document): RouteLocationRaw {
+  return getOpenTarget(doc.id, library.overview.get(doc.id))
+}
+
+function openDoc(doc: Document): void {
+  router.push(targetOf(doc))
+}
+
+const expanded = ref<Set<string>>(new Set())
+/** A version is being made active or deleted. */
+const changing = ref(false)
+
+function toggleVersions(documentId: string): void {
+  const next = new Set(expanded.value)
+  if (next.has(documentId)) {
+    next.delete(documentId)
+    library.forgetVersions(documentId)
+  } else {
+    next.add(documentId)
+    void library.loadVersions(documentId)
+  }
+  expanded.value = next
+}
+
+async function makeActive(documentId: string, analysisId: string): Promise<void> {
+  changing.value = true
+  try {
+    await library.makeActive(documentId, analysisId)
+  } catch (error) {
+    console.error('Failed to make the analysis active', error)
+    window.alert(t('library.makeActiveFailed'))
+  } finally {
+    changing.value = false
+  }
+}
+
+async function deleteVersion(documentId: string, analysisId: string): Promise<void> {
+  if (!window.confirm(t('analyses.deleteConfirm'))) return
+  changing.value = true
+  try {
+    await library.removeVersion(documentId, analysisId)
+  } catch (error) {
+    console.error('Failed to delete the analysis', error)
+    window.alert(t('library.deleteFailed'))
+  } finally {
+    changing.value = false
+  }
 }
 
 async function startAnalysis(documentId: string): Promise<void> {
@@ -332,6 +538,11 @@ async function startAnalysis(documentId: string): Promise<void> {
 
 function onAnalysisImported(analysisId: string): void {
   router.push({ name: ROUTES.ANALYSIS_DETAIL, params: { id: analysisId } })
+}
+
+// The sample (#458) is created with its analysis: open that, not a conversion.
+function onSampleOpened(sample: OpenedSample): void {
+  router.push({ name: ROUTES.ANALYSIS_DETAIL, params: { id: sample.analysisId } })
 }
 
 async function deleteDoc(id: string, filename: string): Promise<void> {
@@ -347,130 +558,128 @@ async function deleteDoc(id: string, filename: string): Promise<void> {
   if (!window.confirm(t('docs.deleteConfirm', { n: 1, name: filename, analyses: analysisCount })))
     return
   await docStore.remove(id)
+  expanded.value = new Set([...expanded.value].filter((docId) => docId !== id))
+  await library.load()
+}
+
+// Delete the selected documents, one confirmation for all. Those that could
+// not be deleted stay listed and selected.
+const deleting = ref(false)
+
+async function deleteSelected(): Promise<void> {
+  const ids = listedIds.value.filter((id) => selected.value.has(id))
+  if (!ids.length) return
+
+  let analyses = 0
+  try {
+    for (const id of ids) {
+      const known = library.overview.get(id)
+      analyses += known ? known.analysisCount : (await fetchDocumentAnalysisSummaries(id)).length
+    }
+  } catch (error) {
+    console.error('Failed to load analyses before document deletion', error)
+    window.alert(t('docs.deleteAnalysisLookupFailed'))
+    return
+  }
+  if (!window.confirm(t('docs.deleteConfirm', { n: ids.length, analyses }))) return
+
+  deleting.value = true
+  try {
+    for (const id of ids) await docStore.remove(id)
+    const left = ids.filter((id) => docStore.documents.some((doc) => doc.id === id))
+    const gone = new Set(ids.filter((id) => !left.includes(id)))
+    selected.value = new Set(left)
+    expanded.value = new Set([...expanded.value].filter((id) => !gone.has(id)))
+    for (const id of gone) library.forgetVersions(id)
+    if (left.length) window.alert(t('docs.deleteSelectedFailed', { n: left.length }))
+    await library.load()
+  } finally {
+    deleting.value = false
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Lifecycle
 // ---------------------------------------------------------------------------
-onMounted(() => {
-  docStore.load()
+onMounted(async () => {
+  await Promise.all([docStore.load(), library.load()])
+  // An analysis left running, here or from another page, is followed to its end.
+  library.follow()
 })
+onBeforeUnmount(() => library.stopFollowing())
 </script>
 
 <style scoped>
 .library-page {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  overflow: hidden;
   position: relative;
-}
-
-.library-header {
-  padding: 32px clamp(20px, 5vw, 72px) 24px;
-}
-.library-title {
-  font-size: 28px;
-}
-
-/* Header */
-.library-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 20px 24px 16px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
+  height: 100%;
+  flex-direction: column;
+  overflow: hidden;
 }
 
-.library-title {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text);
+.eyebrow-sep {
+  color: var(--text-faint);
 }
 
-/* Flash */
+/* Filter bar (#212): a search field beside the call to action. */
+.filter-field {
+  width: min(260px, 100%);
+}
+
+.filter-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.btn-icon {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* Banners */
 .flash {
-  margin: 12px 24px 0;
-  padding: 10px 14px;
-  border-radius: var(--radius-sm);
-  font-size: 13px;
   flex-shrink: 0;
+  margin: 16px clamp(20px, 4vw, 48px) 0;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  font-size: 13px;
 }
 
 .flash--warning {
-  color: #92400e;
-  background: #fef3c7;
-  border: 1px solid #fde68a;
+  background: var(--warning-muted);
+  color: var(--warning);
 }
 
-/* Batch analysis (#354) */
 .content-wrapper .flash {
-  margin: 0 0 12px;
+  margin: 0 0 14px;
 }
+
 .flash--error {
+  background: var(--error-muted);
   color: var(--error);
-  border: 1px solid var(--error);
 }
+
 .flash--error ul {
   margin: 6px 0 0;
   padding-left: 18px;
 }
-.bulk-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: var(--accent-muted);
-}
-.bulk-count {
-  margin-right: auto;
-  color: var(--text);
-  font-size: 13px;
-}
-.col-select {
-  width: 36px;
-}
-.select-box {
-  cursor: pointer;
-  accent-color: var(--accent);
-}
 
-.filter-field {
-  display: grid;
-  gap: 7px;
-  max-width: 420px;
-  margin: 0 0 20px;
-  color: var(--text-muted);
-  font:
-    500 11px 'IBM Plex Mono',
-    monospace;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-.filter-field input {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--text);
-  font: 14px inherit;
-  text-transform: none;
-  letter-spacing: normal;
-  outline: none;
-}
-.filter-field input:focus {
-  border-color: var(--accent);
-}
+/* The bottom padding keeps the last rows clear of the floating bulk bar. */
 .content-wrapper {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px clamp(20px, 5vw, 72px) 24px;
+  padding: 24px clamp(20px, 4vw, 48px) 96px;
 }
 
 /* Loading */
@@ -481,210 +690,357 @@ onMounted(() => {
 }
 
 .spinner {
-  width: 28px;
-  height: 28px;
-  border: 2px solid var(--border-light);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+  font-size: 26px;
 }
 
-/* Table */
-.table-wrapper {
+/* Table (#211) */
+.table-card {
   overflow-x: auto;
 }
 
+/* Fixed columns: a long file name is cut in its own cell and never pushes
+ * the other columns out of view. */
 .doc-table {
   width: 100%;
+  min-width: 800px;
   border-collapse: collapse;
-  font-size: 13px;
-}
-
-.doc-table thead {
-  position: sticky;
-  top: 0;
-  background: var(--bg);
-  z-index: 1;
+  font-size: 14px;
+  table-layout: fixed;
 }
 
 .doc-table th {
-  padding: 10px 12px;
-  text-align: left;
+  height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-muted);
+  letter-spacing: 0.1em;
+  text-align: left;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+}
+
+.doc-table td {
+  height: 48px;
+  padding: 0 12px;
+  vertical-align: middle;
+}
+
+.doc-row {
   border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background-color var(--transition);
 }
 
-.col-updated {
-  width: 130px;
-  white-space: nowrap;
+.doc-row:last-child {
+  border-bottom: 0;
 }
 
-.col-download {
-  width: 96px;
-  text-align: center !important;
+.doc-row:hover {
+  background: var(--bg-elevated);
 }
-.row-actions {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
+
+.doc-row--selected,
+.doc-row--selected:hover {
+  background: var(--accent-muted);
 }
-.icon-button {
-  width: 32px;
-  height: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
+
+.col-select {
+  width: 44px;
+  padding-right: 0 !important;
+  padding-left: 16px !important;
+}
+
+.select-box {
+  display: block;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
   cursor: pointer;
 }
-.icon-button:hover {
-  color: var(--accent);
+
+.select-box:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
-.icon-button svg {
-  width: 19px;
-  height: 19px;
+
+.name-cell {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.doc-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
   fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
+  stroke: var(--text-muted);
+  stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.doc-row {
-  cursor: pointer;
-  transition: background var(--transition);
+.doc-filename {
+  overflow: hidden;
+  border-radius: 4px;
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-filename:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.doc-pages {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* The chevron that unfolds the analyses of a document: its versions (#460). */
+.col-toggle {
+  width: 30px;
+  padding-right: 0 !important;
+  padding-left: 4px !important;
+}
+
+.versions-toggle {
+  color: var(--text-muted);
+}
+
+.versions-toggle svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 180ms var(--ease-out);
+}
+
+.versions-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+/* An unfolded document and its versions read as one block. */
+.doc-row--open {
+  border-bottom-color: transparent;
+}
+
+.versions-row td {
+  height: auto;
+  padding: 0;
+}
+
+.versions-row {
   border-bottom: 1px solid var(--border);
 }
 
-.doc-row:hover {
-  background: var(--bg-hover);
+.col-analysis {
+  width: 236px;
+  white-space: nowrap;
 }
 
-.doc-table td {
-  padding: 12px 12px;
-  vertical-align: middle;
-}
-
-.col-name {
+/* A running analysis shows its progress: the count gives way first, and
+ * nothing runs over the next column. */
+.analysis-cell {
   display: flex;
+  overflow: hidden;
+  align-items: center;
+  gap: 10px;
+}
+
+.analysis-count {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+/* How far the active analysis is verified (#459): a thin bar and the count. */
+.col-verified {
+  width: 120px;
+  white-space: nowrap;
+}
+
+.verified {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
-.doc-icon {
-  width: 14px;
-  height: 14px;
-  color: var(--accent);
-  flex-shrink: 0;
+.verified-bar {
+  width: 40px;
 }
 
-.doc-filename {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.verified--complete {
+  color: var(--success);
+}
+
+.verified--complete .verified-bar::after {
+  background: var(--success);
+}
+
+.col-updated {
+  width: 138px;
   white-space: nowrap;
-  font-weight: 500;
-  color: var(--text);
 }
 
 .updated-time {
   color: var(--text-muted);
+  font-family: var(--font-mono);
   font-size: 12px;
-  font-family: 'IBM Plex Mono', monospace;
 }
 
-/* Empty states */
-.empty-state {
-  display: flex;
-  flex-direction: column;
+.col-actions {
+  width: 148px;
+  padding-right: 10px !important;
+  text-align: right !important;
+}
+
+.row-actions {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 80px 24px;
-  text-align: center;
+  justify-content: flex-end;
+  gap: 2px;
 }
 
-.empty-icon {
-  width: 48px;
-  height: 48px;
+/* Row actions stay calm, muted until the row is under the pointer. */
+.icon-button,
+.row-actions :deep(.download-btn--icon),
+.row-actions :deep(.analysis-import-button) {
   color: var(--text-muted);
 }
 
-.empty-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.empty-subtitle {
-  font-size: 13px;
+.doc-row:hover .icon-button,
+.doc-row:hover .row-actions :deep(.download-btn--icon),
+.doc-row:hover .row-actions :deep(.analysis-import-button) {
   color: var(--text-secondary);
 }
 
-.empty-state--filtered {
-  padding: 40px 24px;
-}
-
-/* Buttons */
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--on-accent);
-  background: var(--accent);
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  text-decoration: none;
-  transition: background var(--transition);
-}
-
-.btn-primary:hover {
-  background: var(--accent-hover);
-}
-
-.btn-primary:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.btn-secondary {
-  padding: 7px 14px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: all var(--transition);
-}
-
-.btn-secondary:hover {
-  background: var(--bg-hover);
+.icon-button:hover:not(:disabled),
+.row-actions :deep(.download-btn--icon:hover:not(:disabled)),
+.row-actions :deep(.analysis-import-button:hover:not(:disabled)) {
   color: var(--text);
 }
 
-.sr-only {
+.icon-button svg,
+.row-actions :deep(.analysis-import-button svg) {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Empty corpus: alone, the way in sits in the middle of the page; with the
+   sample document (#458) the two share a row, the sample first. */
+.empty-state--offer {
+  display: flex;
+  max-width: 980px;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 20px;
+  margin: 16px auto 0;
+}
+
+.empty-sample {
+  flex: 3 1 480px;
+}
+
+.empty-state--offer .empty-import {
+  flex: 2 1 280px;
+  justify-content: center;
+  padding: 24px;
+}
+
+.empty-badge svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Batch analysis (#354): the floating bar and its one bright action. */
+.bulk-bar {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+  bottom: 22px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 5px 5px 14px;
+  border-radius: var(--radius-lg);
+  transform: translateX(-50%);
+}
+
+.bulk-count {
+  color: var(--glass-text);
+  font-family: var(--font-mono);
+  font-size: 12px;
   white-space: nowrap;
-  border: 0;
+}
+
+.bulk-go,
+.bulk-go:hover:not(:disabled) {
+  background: var(--glass-on);
+  color: var(--glass-on-text);
+  font-weight: 600;
+}
+
+.bulk-go:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.bulk-delete:hover:not(:disabled),
+.bulk-delete:focus-visible {
+  background: var(--error);
+  color: #fff;
+}
+
+.bulk-go:disabled {
+  background: var(--glass-hover);
+  color: var(--glass-text);
+}
+
+.bulk-enter-active,
+.bulk-leave-active {
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+
+.bulk-enter-from,
+.bulk-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-row,
+  .versions-toggle svg {
+    transition: none;
+  }
+  .bulk-enter-active,
+  .bulk-leave-active {
+    transition: none;
+  }
 }
 </style>

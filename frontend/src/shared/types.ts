@@ -49,6 +49,24 @@ export interface Document {
   /** The analysis every document feature reads by default: its active selection.
    * Only on `GET /api/documents/{id}`; null when the document has none. */
   currentAnalysisId?: string | null
+  /** The sample document shipped with the application (#458). */
+  isSample?: boolean
+}
+
+/** The sample document as the empty library offers it (#458). */
+export interface SampleDocument {
+  filename: string
+  title: string
+  pageCount: number
+  tableCount: number
+  pictureCount: number
+  /** The document it became once opened, null until then. */
+  documentId: string | null
+}
+
+export interface OpenedSample {
+  documentId: string
+  analysisId: string
 }
 
 export interface PipelineOptions {
@@ -75,6 +93,8 @@ export interface Analysis {
   contentHtml: string | null
   pagesJson: string | null
   chunksJson: string | null
+  /** Docling's confidence scores as JSON; absent or null when the analysis has none. */
+  confidenceJson?: string | null
   hasDocumentJson: boolean
   errorMessage: string | null
   progressCurrent: number | null
@@ -97,7 +117,35 @@ export type AnalysisSummary = Pick<
   | 'startedAt'
   | 'completedAt'
   | 'createdAt'
->
+> & {
+  /** Pages verified and unchanged since (#459). Missing on an older backend. */
+  verifiedPageCount?: number
+}
+
+/** The analyses of one document, as its row in the library sums them up (#460). */
+export interface DocumentAnalysisOverview {
+  documentId: string
+  /** The analysis the document opens on; null when it has none. */
+  currentAnalysisId: string | null
+  analysisCount: number
+  /** The most recent analysis, whatever its status; null when it has none. */
+  latestAnalysis: AnalysisSummary | null
+  /** Pages of the current analysis verified and unchanged since (#459). */
+  verifiedPageCount: number
+}
+
+/** A page marked verified (#459): still as verified, or changed by a saved edit since. */
+export type PageReviewStatus = 'verified' | 'modified'
+
+/** Where the verification of an analysis stands, as the API answers it (#459). */
+export interface PageReviewState {
+  analysisId: string
+  pageCount: number
+  /** Pages verified and unchanged since. */
+  verifiedCount: number
+  /** The verified pages only. */
+  pages: { pageNumber: number; verifiedAt: string; modifiedSince: boolean }[]
+}
 
 export interface ChunkingOptions {
   chunker_type?: 'hybrid' | 'hierarchical'
@@ -171,7 +219,7 @@ export type Theme = 'dark' | 'light'
 // E4/E5 — Doc workspace tree + chunks (#216–#222)
 // ---------------------------------------------------------------------------
 
-/** Node in the parsed document tree returned by GET /api/documents/:id/tree */
+/** One node of a document's outline: an element and what is nested under it. */
 export interface DocTreeNode {
   ref: string
   type: string

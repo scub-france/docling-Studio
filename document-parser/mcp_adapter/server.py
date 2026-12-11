@@ -25,12 +25,12 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, ToolAnnotations
 
+from domain.untrusted import UNTRUSTED_NOTE
 from mcp_adapter.apps import build_apps_extension
 from mcp_adapter.prompts import register_prompts
 from mcp_adapter.results import to_compact_result
 from mcp_adapter.tool_errors import ToolErrors, parse_anchor
 from mcp_adapter.wire import (
-    UNTRUSTED_NOTE,
     DocumentSearchResult,
     ExcerptResult,
     OutlineResult,

@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
 from domain.chunk_serialization import dump_chunk_results
+from domain.confidence import confidence_payload
 from domain.exceptions import InvalidLifecycleTransitionError
 from domain.models import AnalysisJob, AnalysisOutput, AnalysisStatus
 from domain.ports import PageBatchMerger
@@ -477,6 +478,9 @@ class AnalysisService:
     ) -> None:
         """Serialize results, optionally chunk, mark job completed, update page count."""
         pages_json = json.dumps([asdict(p) for p in result.pages])
+        confidence_json = (
+            json.dumps(confidence_payload(result.confidence)) if result.confidence else None
+        )
         chunks_json = await self._chunk_result(analysis_id, result, chunking_options)
 
         # Re-read the job so we don't lose progress_current/progress_total
@@ -491,6 +495,7 @@ class AnalysisService:
                 pages_json=pages_json,
                 document_json=result.document_json,
                 chunks_json=chunks_json,
+                confidence_json=confidence_json,
             )
         )
 

@@ -153,6 +153,7 @@ def test_load_answers_the_full_typed_editor_shape(client):
             "deleteElements",
         ],
         "nonEditableReason": None,
+        "table": None,
     }
     assert by_id["analysis-1:#/texts/0"]["headingLevel"] == 1
     assert by_id["analysis-1:#/texts/0"]["supportedOperations"] == [

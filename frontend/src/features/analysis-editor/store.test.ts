@@ -50,8 +50,8 @@ describe('analysis editor selection state', () => {
       model: { baseAnalysisId: 'analysis-1', elements: [element('a'), element('b')] },
       readingOrder: ['a', 'b'],
     } as never
-    store.toggleMergeSelection('b')
-    store.toggleMergeSelection('a')
+    // Picked in the other order: the merge still follows the reading order.
+    store.mergeSelection = ['b', 'a']
 
     store.mergeSelected()
 
@@ -88,7 +88,7 @@ describe('analysis editor selection state', () => {
     const store = useAnalysisEditorStore()
     store.documentId = 'doc-1'
     store.baseAnalysisId = 'analysis-1'
-    store.saved = { appliedThroughSequence: 3 } as never
+    store.saved = { appliedThroughSequence: 3, model: { elements: [] }, readingOrder: [] } as never
 
     store.moveElement('moved', 'target', 'after')
 
@@ -100,6 +100,113 @@ describe('analysis editor selection state', () => {
     })
     store.discard()
     expect(values.has('analysis-editor-pending:doc-1:analysis-1')).toBe(false)
+  })
+
+  describe('table corrections', () => {
+    const TABLE_ID = 'analysis-1:#/tables/0'
+    const saved = {
+      appliedThroughSequence: 0,
+      model: { elements: [] },
+      readingOrder: [],
+      result: { pagesJson: '[]' },
+    }
+    function tableStore() {
+      const store = useAnalysisEditorStore()
+      store.documentId = 'doc-1'
+      store.saved = saved as never
+      return store
+    }
+    // In braces: a function returned from `beforeEach` is run as its cleanup,
+    // and `mockReset()` returns the mock.
+    beforeEach(() => {
+      vi.mocked(previewAnalysisEdits).mockReset()
+    })
+
+    it('queues a correction and previews it at once', async () => {
+      vi.mocked(previewAnalysisEdits).mockResolvedValue(saved as never)
+      const store = tableStore()
+
+      await store.queueTableEdit(TABLE_ID, { operation: 'insertRow', row: 2 })
+
+      expect(store.pendingCommands).toEqual([
+        { type: 'editTable', elementId: TABLE_ID, operation: 'insertRow', row: 2 },
+      ])
+      expect(previewAnalysisEdits).toHaveBeenCalledTimes(1)
+      expect(store.tableEditError).toBeNull()
+    })
+
+    it('takes back a correction the table refuses, keeps the others, and says why', async () => {
+      vi.mocked(previewAnalysisEdits).mockResolvedValue(saved as never)
+      const store = tableStore()
+      await store.queueTableEdit(TABLE_ID, { operation: 'setCellText', row: 0, col: 0, text: 'a' })
+
+      vi.mocked(previewAnalysisEdits).mockRejectedValueOnce(
+        new Error('400: A row cannot be inserted at position 9'),
+      )
+      await store.queueTableEdit(TABLE_ID, { operation: 'insertRow', row: 8 })
+
+      // The refused row is gone; the cell text typed before it is still pending.
+      expect(store.pendingCommands).toEqual([
+        {
+          type: 'editTable',
+          elementId: TABLE_ID,
+          operation: 'setCellText',
+          row: 0,
+          col: 0,
+          text: 'a',
+        },
+      ])
+      expect(store.tableEditError).toBe('A row cannot be inserted at position 9')
+      // The refusal is not left as a preview error blocking the editor.
+      expect(store.previewError).toBeNull()
+      // The next correction that applies clears the message.
+      await store.queueTableEdit(TABLE_ID, { operation: 'insertRow', row: 1 })
+      expect(store.tableEditError).toBeNull()
+      expect(store.pendingCommands).toHaveLength(2)
+    })
+
+    it('keeps a correction when the preview fails for another reason than a refusal', async () => {
+      vi.mocked(previewAnalysisEdits).mockRejectedValue(new Error('Failed to fetch'))
+      const store = tableStore()
+
+      await store.queueTableEdit(TABLE_ID, { operation: 'deleteRow', row: 0 })
+
+      // The network is not the table saying no: what was asked is not thrown away.
+      expect(store.pendingCommands).toHaveLength(1)
+      expect(store.tableEditError).toBeNull()
+      expect(store.previewError).toBe('Failed to fetch')
+    })
+  })
+
+  it('shows a move at once, then takes the order the server replays', async () => {
+    const element = (id: string) => ({ id, children: [], supportedOperations: ['moveElement'] })
+    const saved = {
+      appliedThroughSequence: 0,
+      model: { elements: ['a', 'b', 'c'].map(element) },
+      readingOrder: ['a', 'b', 'c'],
+    }
+    let answer: (value: unknown) => void = () => {}
+    vi.mocked(previewAnalysisEdits).mockClear()
+    vi.mocked(previewAnalysisEdits).mockReturnValue(
+      new Promise((resolve) => (answer = resolve)) as never,
+    )
+    const store = useAnalysisEditorStore()
+    store.documentId = 'doc-1'
+    store.saved = saved as never
+
+    store.moveElement('c', 'a', 'before')
+    // No round trip, no debounce: the order is the one asked for, and the preview is on its way.
+    expect(store.readingOrder).toEqual(['c', 'a', 'b'])
+    expect(previewAnalysisEdits).toHaveBeenCalledTimes(1)
+
+    // A second move builds on the first.
+    store.moveElement('b', 'c', 'before')
+    expect(store.readingOrder).toEqual(['b', 'c', 'a'])
+
+    answer({ ...saved, readingOrder: ['b', 'c', 'a'] })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(store.readingOrder).toEqual(['b', 'c', 'a'])
   })
 
   it('offers recovery only when the saved sequence still matches', async () => {
@@ -172,7 +279,7 @@ describe('analysis editor selection state', () => {
     const store = useAnalysisEditorStore()
     store.documentId = 'doc-1'
     store.baseAnalysisId = 'analysis-1'
-    store.saved = { appliedThroughSequence: 3 } as never
+    store.saved = { appliedThroughSequence: 3, model: { elements: [] }, readingOrder: [] } as never
     store.moveElement('moved', 'target', 'after')
     vi.mocked(saveAnalysisEdits).mockRejectedValue(new Error('409: The editor stream changed'))
 
@@ -189,7 +296,7 @@ describe('analysis editor selection state', () => {
     const store = useAnalysisEditorStore()
     store.documentId = 'doc-1'
     store.baseAnalysisId = 'analysis-1'
-    store.saved = { appliedThroughSequence: 3 } as never
+    store.saved = { appliedThroughSequence: 3, model: { elements: [] }, readingOrder: [] } as never
     store.moveElement('moved', 'target', 'after')
     vi.mocked(saveAnalysisEdits).mockRejectedValue(new Error('422: Too many commands'))
 

@@ -1,20 +1,24 @@
 <template>
   <div class="image-gallery">
-    <div v-if="images.length === 0" class="gallery-empty">
+    <div v-if="images.length === 0" class="ui-empty gallery-empty">
       {{ t('results.noImages') }}
     </div>
     <div v-else class="gallery-grid">
-      <div v-for="(img, idx) in images" :key="idx" class="gallery-card">
+      <div v-for="(img, idx) in images" :key="idx" class="ui-card gallery-card">
         <div class="card-header">
-          <span class="card-type">Picture</span>
-          <span class="card-page">{{ t('results.page') }} {{ img.page }}</span>
+          <!-- Same dot colour as the picture boxes on the page overlay. -->
+          <span class="ui-chip ui-chip--label card-type">
+            <span class="ui-chip__dot" :style="{ background: ELEMENT_COLORS.picture }" />
+            Picture
+          </span>
+          <span class="ui-mono card-page">{{ t('results.page') }} {{ img.page }}</span>
         </div>
         <div class="card-content" v-if="img.content">
           {{ img.content.substring(0, 100) }}
         </div>
-        <div class="card-bbox">
-          <span class="bbox-label">bbox:</span>
-          <span class="bbox-value">{{ img.bbox.map((v) => Math.round(v)).join(', ') }}</span>
+        <div class="ui-mono card-bbox">
+          <span class="bbox-label">bbox</span>
+          <span>{{ img.bbox.map((v) => Math.round(v)).join(', ') }}</span>
         </div>
       </div>
     </div>
@@ -25,6 +29,7 @@
 import { computed } from 'vue'
 import { useI18n } from '../../../shared/i18n'
 import type { Page, PageElement } from '../../../shared/types'
+import { ELEMENT_COLORS } from '@/shared/elementColors'
 
 const { t } = useI18n()
 
@@ -52,60 +57,45 @@ const images = computed(() => {
 }
 
 .gallery-empty {
-  text-align: center;
-  color: var(--text-muted);
-  padding: 40px;
-  font-size: 14px;
+  padding: 40px 16px;
 }
 
 .gallery-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
 }
 
 .gallery-card {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 12px 14px;
 }
 
 .card-header {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .card-type {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--success);
-  text-transform: uppercase;
+  color: var(--text-secondary);
 }
 
-.card-page {
-  font-size: 11px;
+.card-page,
+.card-bbox {
   color: var(--text-muted);
-  font-family: 'IBM Plex Mono', monospace;
 }
 
 .card-content {
-  font-size: 13px;
   color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-.card-bbox {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .bbox-label {
-  margin-right: 4px;
+  margin-right: 6px;
 }
 </style>

@@ -1,4 +1,4 @@
-import type { Document, DocTreeNode, Page } from '../../shared/types'
+import type { DocTreeNode, Document, OpenedSample, Page, SampleDocument } from '../../shared/types'
 import { apiFetch } from '@/shared/api/http'
 import { analysisIdQuery } from '@/shared/api/query'
 
@@ -24,6 +24,19 @@ export function deleteDocument(id: string): Promise<unknown> {
   return apiFetch(`/api/documents/${id}`, { method: 'DELETE' })
 }
 
+/** A small image of the sample document's first page (#458). */
+export const SAMPLE_THUMBNAIL_URL = '/api/sample-document/thumbnail'
+
+export function fetchSampleDocument(): Promise<SampleDocument> {
+  return apiFetch<SampleDocument>('/api/sample-document')
+}
+
+/** Create the sample document and its analysis, or get the ones that exist.
+ * Runs no conversion. */
+export function openSampleDocument(): Promise<OpenedSample> {
+  return apiFetch<OpenedSample>('/api/sample-document', { method: 'POST' })
+}
+
 /** Rasterisation density of `/preview`. Also the basis the stacked preview
  * uses to reserve a page's box before its image decodes (#336). */
 export const PREVIEW_DPI = 150
@@ -46,9 +59,9 @@ export async function fetchDocumentPages(id: string): Promise<Page[]> {
   }))
 }
 
-export type ExportFormat = 'pdf' | 'md' | 'json'
+export type ExportFormat = 'pdf' | 'md' | 'json' | 'doclang'
 
-/** Markdown / JSON use the saved editor result when `edited` is true. */
+/** Markdown / JSON / DocLang use the saved editor result when `edited` is true. */
 export function getExportUrl(
   id: string,
   format: ExportFormat,
@@ -85,6 +98,7 @@ export async function downloadExport(
   }
 }
 
+/** The document's outline: its elements nested under their headings, in reading order. */
 export function fetchDocumentTree(id: string, analysisId?: string): Promise<DocTreeNode[]> {
   const query = analysisIdQuery(analysisId)
   return apiFetch<DocTreeNode[]>(`/api/documents/${id}/tree${query}`)

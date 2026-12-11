@@ -16,6 +16,7 @@ from domain.ports import CurrentAnalysisReader
 from services.analysis_edit_service import AnalysisEditService
 from services.analysis_service import AnalysisService
 from services.app_config_service import AppConfigService
+from services.ask_service import AskService
 from services.chunk_push_service import ChunkPushService
 from services.chunk_service import ChunkService
 from services.document_service import DocumentService
@@ -23,9 +24,11 @@ from services.document_tree_service import DocumentTreeService
 from services.export_service import ExportService
 from services.graph_service import GraphService
 from services.ingestion_service import IngestionService
+from services.library_service import LibraryService
 from services.mcp_config_service import McpConfigService
+from services.page_review_service import PageReviewService
 from services.preview_service import PreviewService
-from services.reasoning_service import ReasoningService
+from services.sample_document_service import SampleDocumentService
 from services.store_service import StoreService
 from services.version_service import VersionService
 
@@ -76,6 +79,30 @@ def get_analysis_edit_service(state: AppStateDep) -> AnalysisEditService:
 
 
 AnalysisEditServiceDep = Annotated[AnalysisEditService, Depends(get_analysis_edit_service)]
+
+
+def get_library_service(state: AppStateDep) -> LibraryService:
+    return require(state.library_service, detail="Library service not available")
+
+
+LibraryServiceDep = Annotated[LibraryService, Depends(get_library_service)]
+
+
+def get_page_review_service(state: AppStateDep) -> PageReviewService:
+    return require(state.page_review_service, detail="Page review service not available")
+
+
+PageReviewServiceDep = Annotated[PageReviewService, Depends(get_page_review_service)]
+
+
+def get_sample_document_service(state: AppStateDep) -> SampleDocumentService:
+    """Switched off, the sample has no route at all."""
+    if not state.sample_document_enabled:
+        raise HTTPException(status_code=404, detail="Sample document is disabled")
+    return require(state.sample_document_service, detail="Sample document not available")
+
+
+SampleDocumentServiceDep = Annotated[SampleDocumentService, Depends(get_sample_document_service)]
 
 
 def get_store_service(state: AppStateDep) -> StoreService:
@@ -137,11 +164,11 @@ def get_export_service(state: AppStateDep) -> ExportService:
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 
 
-def get_reasoning_service(state: AppStateDep) -> ReasoningService:
-    return require(state.reasoning_service, detail="ReasoningService not wired", status_code=500)
+def get_ask_service(state: AppStateDep) -> AskService:
+    return require(state.ask_service, detail="Ask service not available")
 
 
-ReasoningServiceDep = Annotated[ReasoningService, Depends(get_reasoning_service)]
+AskServiceDep = Annotated[AskService, Depends(get_ask_service)]
 
 
 def get_app_config_service(state: AppStateDep) -> AppConfigService:

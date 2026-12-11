@@ -3,6 +3,10 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
 
   # ⚠️ THIS IS NOT A TEST. It asserts almost nothing.
   #
+  # OUT OF DATE since #462: it walks through the Ask of 0.7 (the reasoning
+  # timeline, `trace-*` hooks), which the new Ask replaced. Rewrite it against
+  # the hooks of analyses/ask.feature before recording again.
+  #
   # It drives the browser through the 8 shots of docs/demo/303-ask-demo-script.md
   # so a screen recording can be captured deterministically, and writes a timing
   # log the audio pipeline uses to place the voiceover.
@@ -27,7 +31,9 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
   #   -DdemoDocId=<uuid>           → a document with a COMPLETED analysis AND
   #                                  section headers (a paper, not small.pdf —
   #                                  no headers means docling-agent returns the
-  #                                  whole doc, iterations=[], empty timeline)
+  #                                  whole doc, iterations=[], empty timeline).
+  #                                  The walkthrough opens its latest COMPLETED
+  #                                  analysis, on /analyses/:id: the read view.
   #
   # Run:
   #   mvn test -f e2e/ui/pom.xml -Dtest=DemoRunner#demo \
@@ -51,6 +57,16 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
     Given path '/api/documents', docId
     When method GET
     Then status 200
+
+    # The read view lives on /analyses/:id: open the latest COMPLETED analysis.
+    Given path '/api/analyses/summaries'
+    And param documentId = docId
+    When method GET
+    Then status 200
+    * def done = karate.filter(response, function(a){ return a.status == 'COMPLETED' })
+    * if (karate.sizeOf(done) == 0) karate.fail('the document has no COMPLETED analysis — see the header')
+    * def latestOf = function(list){ var best = null; for (var i = 0; i < list.length; i++) { if (!best || list[i].createdAt > best.createdAt) best = list[i] } return best }
+    * def analysisId = latestOf(done).id
 
     # ── Timing log ──────────────────────────────────────────────────────────
     # Absolute epoch per shot. record.sh captures the epoch at which ffmpeg's
@@ -79,49 +95,54 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
     * def elapsedSince = function(t0){ return now() - t0 }
 
     # ── SHOT 1 — intro, then open on the parsed document ────────────────────
-    # THREE holds on the SAME still picture: 0a welcomes, 0b says what Studio is
-    # for, 1 reads the tree. Nothing moves for any of them — ~40s of static
-    # opening, the same dead-picture problem that got shots 5 and 6 merged.
-    # docs/demo/303-ask-demo-script.md shot 1 says "slowly scroll the tree once"
-    # and this feature never did; doing it under the intro is the fix, and is
-    # why the marks are split — assemble.py can place a scroll between them.
-    * driver uiBaseUrl + '/docs/' + docId
+    # THREE holds: 0a welcomes and 0b says what Studio is for, over the first
+    # page; 1 reads the structure, over the Overview (every page small, each
+    # block tinted by type, the headings under each page). The marks are split
+    # so the picture moves under the intro instead of a ~40s still opening.
+    * driver uiBaseUrl + '/analyses/' + analysisId
     * waitFor('[data-e2e=parse-tab]')
-    * waitFor('[data-e2e=tree-rail]')
-    * waitFor('[data-e2e=preview-with-overlay]')
+    * waitFor('[data-e2e=analysis-editor-page]')
+    * waitFor('[data-e2e^=analysis-editor-block-]')
     * mark(0)
     * delay(pace['0a'])
     * delay(pace['0b'])
     * mark(1)
+    * click('[data-e2e=analysis-view-overview]')
+    * waitFor('[data-e2e=analysis-view-overview][aria-pressed=true]')
     * delay(pace['1'])
 
     # ── SHOT 2 — structure is addressable ───────────────────────────────────
-    # Tree → PDF. The reverse leg (click a bbox → tree reveals) is NOT here:
-    # the overlay is a <canvas>, so bboxes have no DOM node to target. Set
-    # -DdemoBboxPoint=x,y (viewport coords, found from a dry-run screenshot at
-    # the fixed window geometry) to include that beat; omitted, it's skipped.
+    # Text → page: in Side by side, a row of what Docling read selects its
+    # block on the page, joined by an amber band, and the info bar says what
+    # and where it is. Then page → text: in Page view, a click on another
+    # block selects it (each block is a button, no canvas coordinates needed).
+    # waitUntil(js), not retry().until(...) — `until` is not a method on
+    # Karate's Driver in 1.4 or 1.5 (checked with javap against
+    # karate-core-1.5.0.jar), so that form dies on a GraalJS TypeError.
     * mark(2)
-    * def rows = locateAll('[data-e2e=tree-rail] .tree-node-row')
+    * click('[data-e2e=analysis-view-twin]')
+    * waitFor('[data-e2e^=analysis-editor-twin-row-] button')
+    * def rows = locateAll('[data-e2e^=analysis-editor-twin-row-] button')
     * assert karate.sizeOf(rows) > 0
-    * click('[data-e2e=tree-rail] .tree-node-row')
-    # waitUntil(js), not retry().until(...) — `until` is not a method on Karate's
-    # Driver in 1.4 or 1.5 (checked with javap against karate-core-1.5.0.jar), so
-    # that form dies on a GraalJS TypeError. Several features under documents/
-    # still carry it; see the note in scripts/demo/README.md.
-    * waitUntil("!document.querySelector('[data-e2e=element-properties-empty]')")
-    * waitFor('[data-e2e=element-properties]')
+    * rows[0].click()
+    * waitFor('[data-e2e=analysis-editor-block-bar]')
     * delay(pace['2a'])
 
-    * def bboxPoint = karate.properties['demoBboxPoint']
-    * if (bboxPoint) karate.call('@clickBbox', { point: bboxPoint })
-    * if (!bboxPoint) karate.log('demoBboxPoint unset — canvas-click beat skipped')
+    * click('[data-e2e=analysis-view-page]')
+    * waitFor('[data-e2e=analysis-view-page][aria-pressed=true]')
+    * def blocks = locateAll('[data-e2e=analysis-editor-page] [data-e2e^=analysis-editor-block-]')
+    * def other = karate.sizeOf(blocks) > 1 ? 1 : 0
+    * blocks[other].click()
+    * waitFor('[data-e2e=analysis-editor-block-bar]')
     * delay(pace['2b'])
 
     # ── SHOT 3 — reveal the Ask panel ───────────────────────────────────────
-    # The Ask tab is NOT the default (props is). Clicking it is what makes the
-    # trace dock appear and the preview shrink — that layout shift is the shot.
+    # Ask is closed by default. The header button opens the drawer beside the
+    # page and the trace strip under it — that layout shift is the shot.
     * mark(3)
+    * click('[data-e2e=analysis-editor-clear-selection]')
     * click('[data-e2e=ask-tab]')
+    * waitFor('[data-e2e=ask-tab][aria-expanded=true]')
     * waitFor('[data-e2e=ask-panel]')
     * waitFor('[data-e2e=trace-panel]')
     * delay(pace['3'])
@@ -161,7 +182,7 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
     # ── SHOT 5 — the trace, read by clicking through it ─────────────────────
     # The original script's shots 5 and 6 are merged. Explaining the loop over a
     # frozen timeline was 43s of dead picture; now every explanatory clip lands
-    # on a click that makes the page jump, the tree open and Properties fill.
+    # on a click that makes the page jump to what the step read, outlined.
     * mark(5)
     * def rowCount = karate.sizeOf(locateAll('[data-e2e=trace-row]'))
     * assert rowCount > 0
@@ -176,13 +197,8 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
     * delay(pace['5a'])
 
     # First step — the page jumps to what it read first. Clicking a row calls
-    # focusElement(citations[0]) → PDF highlight + tree reveal.
-    #
-    # NOT Properties: `ElementProperties` and `ConversationPanel` are v-if'd on
-    # the same `rightTab` in the same 360px column (DocParseTab.vue:107-140), so
-    # with Ask open, [data-e2e=element-properties] is not in the DOM at all.
-    # Waiting on it here burned 120s and failed the run. The visible surfaces
-    # during this shot are the PDF preview and the tree — two, not three.
+    # focusElement(citations[0]): the read view outlines every block the step
+    # read and scrolls to the first one.
     * mark(51)
     * locateAll('[data-e2e=trace-row]')[0].click()
     * delay(pace['5b'])
@@ -197,8 +213,9 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
     * delay(pace['5c'])
 
     # Re-click the same row: focusTick bumps, so it re-scrolls even though it's
-    # already focused (deliberate — see document/store.ts). That's the beat that
-    # proves the link is live rather than a one-shot.
+    # already focused (deliberate — see document/store.ts). Scroll away first so
+    # the jump shows: that's the beat that proves the link is live.
+    * click('[data-e2e=page-next]')
     * mark(53)
     * locateAll('[data-e2e=trace-row]')[lastIdx].click()
     * delay(pace['5d'])
@@ -232,9 +249,11 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
     * delay(pace['7c'])
 
     # ── SHOT 8 — close ──────────────────────────────────────────────────────
+    # The header button closes the drawer: back to the plain read view.
     * mark(8)
-    * click('[data-e2e=props-tab]')
-    * waitFor('[data-e2e=element-properties]')
+    * click('[data-e2e=ask-tab]')
+    * waitFor('[data-e2e=ask-tab][aria-expanded=false]')
+    * waitUntil("!document.querySelector('[data-e2e=ask-panel]')")
     * delay(pace['8'])
     * mark(99)
 
@@ -242,13 +261,3 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
     * def report = { marks: '#(marks)', traceRowsQ1: '#(rowCount)', traceRowsQ2: '#(rows2)', degradedTiming: '#(degraded)' }
     * karate.write(report, 'demo-timing.json')
     * karate.log('timing log →', 'target/demo-timing.json')
-
-  @clickBbox @ignore
-  Scenario: clickBbox
-    # Canvas overlay → no DOM node per bbox. Coordinates only.
-    # point is "x,y" in viewport pixels at the fixed demo window geometry.
-    * def xy = point.split(',')
-    * def x = parseInt(xy[0])
-    * def y = parseInt(xy[1])
-    * driver.mouse(x, y).click()
-    * waitFor('[data-e2e=element-properties]')

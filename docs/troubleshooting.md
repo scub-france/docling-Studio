@@ -1,18 +1,28 @@
 # Troubleshooting
 
-## The Ask tab does not show up
+## The Ask button does not show up
 
-The Ask tab is only on result pages (**Analyses**, then a row), in the right panel.
+The **Ask** button is only on result pages (**Documents**, then a row), in the header. It opens Ask in a panel on the right.
 
-Ask is hidden unless the backend runs with `ASK_MODE=visible`. Hidden, there is no Ask tab and no **Settings** › **Reasoning** either.
+Ask is hidden unless the backend runs with `ASK_MODE=visible`. Hidden, there is no Ask button and no section for its model in **Settings** either.
 
-If it is still missing, open **Settings** › **Reasoning**:
+## Ask finds sections but writes no answer
 
-- **Status** is **Disabled**: set it to **Enabled** and click **Save**.
-- **Diagnostics** says **Reasoning unavailable** while Status is enabled: the reasoning packages are not in the image. Use `latest-local`, or build with `WITH_REASONING=true`. The `-remote` images never have them.
-- `LLM_PROVIDER_TYPE` set to anything but `ollama` also turns Ask off.
+No model is set: Ask then stops at the sections. Open **Settings**, the section about the model of Ask:
 
-The environment variables only give the starting values. After a **Save** in Settings, all four reasoning values come from the database, and changing `REASONING_ENABLED` has no effect until you click **Reset to environment**.
+- **Status** is **Disabled**: set it to **Enabled**, give the Ollama URL and a model, and click **Save**.
+- `LLM_PROVIDER_TYPE` set to anything but `ollama` also keeps the model off.
+
+The environment variables only give the starting values. After a **Save** in Settings, the values come from the database, and changing `REASONING_ENABLED` has no effect until you click **Reset to environment**.
+
+## Ask opens the wrong sections
+
+- The model that ranks sections is an English one. On a document in another language, unfold **Sections** in the answer and use **Also read** on the right one, or select a block of the right section before asking.
+- The log line `Section ranker … could not be loaded; ranking by words instead` means the ranking model is missing (no `torch`, or no access to `huggingface.co` on the first question). Ask then ranks by the words the question shares with each section, which misses synonyms.
+
+## The answer takes a long time to start
+
+A reasoning model (`qwen3`, `deepseek-r1`…) thinks before it writes, and Studio waits for the end of the thinking. A model that does not reason, such as `granite4.1:3b`, starts within seconds.
 
 ## Ask fails, or Test connection says "Host unreachable"
 

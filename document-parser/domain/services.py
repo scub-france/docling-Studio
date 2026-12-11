@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from domain.confidence import merge_confidence
 from domain.value_objects import ConversionResult, PageDetail
 
 # Regex to extract <body> content from Docling's well-formed HTML output.
@@ -54,6 +55,7 @@ def merge_results(results: list[ConversionResult]) -> ConversionResult:
         pages=all_pages,
         skipped_items=total_skipped,
         document_json=None,
+        confidence=merge_confidence([r.confidence for r in results]),
     )
 
 

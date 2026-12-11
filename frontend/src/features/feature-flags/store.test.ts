@@ -114,76 +114,88 @@ describe('useFeatureFlagStore', () => {
     expect(store.isEnabled('ingestion')).toBe(false)
   })
 
-  it('enables reasoning when reasoningAvailable is true', async () => {
+  it('offers Ask at the level the backend says', async () => {
+    for (const askLevel of ['find', 'answer'] as const) {
+      setActivePinia(createPinia())
+      mockApiFetch.mockResolvedValue({
+        status: 'ok',
+        engine: 'local',
+        askMode: 'visible',
+        askLevel,
+      })
+      const store = useFeatureFlagStore()
+      await store.load()
+      expect(store.askLevel).toBe(askLevel)
+      expect(store.isEnabled('askPanel')).toBe(true)
+    }
+  })
+
+  it('offers no Ask panel when the backend can do nothing, though Ask is shown', async () => {
     mockApiFetch.mockResolvedValue({
       status: 'ok',
       engine: 'local',
+      askMode: 'visible',
+      askLevel: 'off',
+      // An older field cannot bring Ask back.
       reasoningAvailable: true,
     })
     const store = useFeatureFlagStore()
     await store.load()
-    expect(store.reasoningAvailable).toBe(true)
-    expect(store.isEnabled('reasoning')).toBe(true)
+    expect(store.askLevel).toBe('off')
+    expect(store.isEnabled('askPanel')).toBe(false)
+    // Its section in Settings stays reachable: that is where a model is set.
+    expect(store.isEnabled('ask')).toBe(true)
   })
 
-  it('disables reasoning when reasoningAvailable is false', async () => {
+  it('finds sections without a model: the level does not wait for reasoningAvailable', async () => {
     mockApiFetch.mockResolvedValue({
       status: 'ok',
       engine: 'local',
+      askMode: 'visible',
+      askLevel: 'find',
       reasoningAvailable: false,
     })
     const store = useFeatureFlagStore()
     await store.load()
-    expect(store.reasoningAvailable).toBe(false)
-    expect(store.isEnabled('reasoning')).toBe(false)
+    expect(store.askLevel).toBe('find')
+    expect(store.isEnabled('askPanel')).toBe(true)
   })
 
-  it('defaults reasoningAvailable to false when missing', async () => {
+  it('reads the level of an older backend from reasoningAvailable', async () => {
+    mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local', reasoningAvailable: true })
+    const wired = useFeatureFlagStore()
+    await wired.load()
+    expect(wired.reasoningAvailable).toBe(true)
+    expect(wired.askLevel).toBe('answer')
+    expect(wired.isEnabled('askPanel')).toBe(true)
+
+    setActivePinia(createPinia())
+    mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local', reasoningAvailable: false })
+    const bare = useFeatureFlagStore()
+    await bare.load()
+    expect(bare.askLevel).toBe('off')
+    expect(bare.isEnabled('askPanel')).toBe(false)
+
+    setActivePinia(createPinia())
     mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local' })
-    const store = useFeatureFlagStore()
-    await store.load()
-    expect(store.reasoningAvailable).toBe(false)
-    expect(store.isEnabled('reasoning')).toBe(false)
+    const silent = useFeatureFlagStore()
+    await silent.load()
+    expect(silent.reasoningAvailable).toBe(false)
+    expect(silent.askLevel).toBe('off')
   })
 
-  it('hides Ask when askMode is hidden, even with the runner wired', async () => {
+  it('hides Ask when askMode is hidden, whatever the level', async () => {
     mockApiFetch.mockResolvedValue({
       status: 'ok',
       engine: 'local',
-      reasoningAvailable: true,
+      askLevel: 'answer',
       askMode: 'hidden',
     })
     const store = useFeatureFlagStore()
     await store.load()
     expect(store.askVisible).toBe(false)
     expect(store.isEnabled('ask')).toBe(false)
-    expect(store.isEnabled('reasoning')).toBe(false)
-  })
-
-  it('shows Ask when askMode is visible', async () => {
-    mockApiFetch.mockResolvedValue({
-      status: 'ok',
-      engine: 'local',
-      reasoningAvailable: true,
-      askMode: 'visible',
-    })
-    const store = useFeatureFlagStore()
-    await store.load()
-    expect(store.isEnabled('ask')).toBe(true)
-    expect(store.isEnabled('reasoning')).toBe(true)
-  })
-
-  it('keeps Settings › Reasoning reachable when visible but the runner is off', async () => {
-    mockApiFetch.mockResolvedValue({
-      status: 'ok',
-      engine: 'local',
-      reasoningAvailable: false,
-      askMode: 'visible',
-    })
-    const store = useFeatureFlagStore()
-    await store.load()
-    expect(store.isEnabled('ask')).toBe(true)
-    expect(store.isEnabled('reasoning')).toBe(false)
+    expect(store.isEnabled('askPanel')).toBe(false)
   })
 
   it('reads a missing askMode as visible, as an older backend behaved', async () => {
@@ -199,20 +211,31 @@ describe('useFeatureFlagStore', () => {
     expect(store.isEnabled('ask')).toBe(false)
   })
 
-  it('reload re-fetches health and updates reasoningAvailable (#317)', async () => {
-    mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local', reasoningAvailable: false })
+  it('keeps the Ask panel away until health has loaded', () => {
+    const store = useFeatureFlagStore()
+    expect(store.isEnabled('askPanel')).toBe(false)
+    expect(store.askLevel).toBe('off')
+  })
+
+  it('reload re-fetches health and follows the Ask level (#317)', async () => {
+    mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local', askLevel: 'find' })
     const store = useFeatureFlagStore()
     await store.load()
-    expect(store.isEnabled('reasoning')).toBe(false)
+    expect(store.askLevel).toBe('find')
 
-    // A runtime-config write flipped the backend flag — reload must not be
+    // A runtime-config write connected a model: reload must not be
     // memoized away like load() is.
-    mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local', reasoningAvailable: true })
+    mockApiFetch.mockResolvedValue({
+      status: 'ok',
+      engine: 'local',
+      askLevel: 'answer',
+      reasoningAvailable: true,
+    })
     await store.reload()
 
     expect(mockApiFetch).toHaveBeenCalledTimes(2)
     expect(store.reasoningAvailable).toBe(true)
-    expect(store.isEnabled('reasoning')).toBe(true)
+    expect(store.askLevel).toBe('answer')
   })
 
   it('handles health endpoint failure gracefully', async () => {
@@ -275,6 +298,17 @@ describe('useFeatureFlagStore', () => {
     await store.load()
     expect(store.isEnabled('inspectMode')).toBe(false)
     expect(store.isEnabled('linkedMode')).toBe(true)
+  })
+
+  it('offers the sample document only when the backend says it ships one', async () => {
+    mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local' })
+    const store = useFeatureFlagStore()
+    await store.load()
+    expect(store.isEnabled('sampleDocument')).toBe(false)
+
+    mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local', sampleDocumentEnabled: true })
+    await store.reload()
+    expect(store.isEnabled('sampleDocument')).toBe(true)
   })
 
   it('exposes the independent analysis editor flag from /api/health', async () => {

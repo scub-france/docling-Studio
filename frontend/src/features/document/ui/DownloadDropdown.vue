@@ -3,7 +3,11 @@
     <button
       ref="buttonRef"
       type="button"
-      :class="['download-btn', buttonClass, { 'download-btn--icon': iconOnly }]"
+      :class="[
+        'download-btn ui-btn',
+        iconOnly ? 'download-btn--icon ui-btn--ghost ui-btn--icon ui-btn--sm' : '',
+        buttonClass,
+      ]"
       :title="t('docs.download')"
       :aria-expanded="open ? 'true' : 'false'"
       aria-haspopup="menu"
@@ -18,12 +22,17 @@
       <svg v-if="iconOnly" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14" />
       </svg>
-      <span v-else>{{ t('docs.download') }}</span>
+      <template v-else>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14" />
+        </svg>
+        <span>{{ t('docs.download') }}</span>
+      </template>
     </button>
     <div
       v-if="open"
       :id="menuId"
-      class="dropdown-menu"
+      class="ui-menu dropdown-menu ui-pop"
       :class="`dropdown-menu--${direction}`"
       role="menu"
       :aria-label="t('docs.download')"
@@ -38,7 +47,7 @@
         :key="option.format"
         :ref="(el) => setMenuItemRef(el, index)"
         type="button"
-        class="dropdown-item"
+        class="ui-menu__item dropdown-item"
         role="menuitem"
         @click="downloadFormat(option.format)"
       >
@@ -58,7 +67,7 @@ import { downloadExport, type ExportFormat } from '../api'
 const props = withDefaults(
   defineProps<{
     docId: string
-    /** Export this analysis's Markdown / JSON instead of the latest one. */
+    /** Export this analysis's Markdown / JSON / DocLang instead of the latest one. */
     analysisId?: string
     /** Download the saved editor projection for this analysis. */
     edited?: boolean
@@ -83,6 +92,7 @@ const allDownloadOptions: Array<{ format: ExportFormat; labelKey: string }> = [
   { format: 'pdf', labelKey: 'docs.downloadPdf' },
   { format: 'md', labelKey: 'docs.downloadMarkdown' },
   { format: 'json', labelKey: 'docs.downloadJson' },
+  { format: 'doclang', labelKey: 'docs.downloadDoclang' },
 ]
 const downloadOptions = props.pdfOnly ? allDownloadOptions.slice(0, 1) : allDownloadOptions
 
@@ -128,7 +138,8 @@ function focusPreviousItem() {
 }
 
 function alertDownloadFailure(status: number, format: ExportFormat) {
-  if (status === 404 && format === 'json') {
+  // DocLang is built from the stored Docling JSON: same missing-JSON advice.
+  if (status === 404 && (format === 'json' || format === 'doclang')) {
     window.alert(t('docs.downloadJsonUnavailable'))
   } else {
     window.alert(t('docs.downloadFailed', { format: t(formatLabelKey(format)) }))
@@ -176,7 +187,10 @@ async function downloadFormat(format: ExportFormat) {
 
     const downloadUrl = window.URL.createObjectURL(download.blob)
 
-    const filename = resolveFilename(download.contentDisposition, `${props.docId}.${format}`)
+    const filename = resolveFilename(
+      download.contentDisposition,
+      `${props.docId}.${fallbackExtension(format)}`,
+    )
 
     clickDownloadLink(downloadUrl, filename)
     close()
@@ -195,7 +209,14 @@ function formatLabelKey(format: ExportFormat): string {
       return 'docs.downloadMarkdown'
     case 'json':
       return 'docs.downloadJson'
+    case 'doclang':
+      return 'docs.downloadDoclang'
   }
+}
+
+/** The server names the file; this is only used when it does not. */
+function fallbackExtension(format: ExportFormat): string {
+  return format === 'doclang' ? 'dclg.xml' : format
 }
 
 function onClickOutside(event: MouseEvent) {
@@ -219,38 +240,10 @@ onUnmounted(() => {
   display: inline-block;
 }
 
-.download-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  font-size: 12px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: all var(--transition);
-}
-
-.download-btn--icon {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-}
-.download-btn--icon:hover {
-  color: var(--accent);
-  background: transparent;
-}
-.download-btn--icon svg {
-  width: 17px;
-  height: 17px;
+.download-btn svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
@@ -258,52 +251,44 @@ onUnmounted(() => {
   stroke-linejoin: round;
 }
 
-.download-btn:hover {
-  color: var(--accent);
-  border-color: var(--accent);
+.download-btn[aria-expanded='true'] {
+  background: var(--bg-elevated);
+}
+
+/* In a table row: a calm ghost icon, like the row's other actions. */
+.download-btn--icon {
+  color: var(--text-muted);
+}
+
+.download-btn--icon:hover:not(:disabled),
+.download-btn--icon[aria-expanded='true'] {
+  color: var(--text);
+}
+
+.download-btn--icon svg {
+  width: 16px;
+  height: 16px;
 }
 
 .dropdown-menu {
   position: absolute;
-  right: 0;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: var(--shadow-lg);
-  min-width: 140px;
   z-index: 50;
+  right: 0;
   display: flex;
   flex-direction: column;
-  padding: 4px 0;
 }
 
 .dropdown-menu--down {
   top: 100%;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 .dropdown-menu--up {
   bottom: 100%;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
-.dropdown-item {
-  width: 100%;
-  padding: 6px 12px;
-  font-size: 12px;
-  text-align: left;
-  color: var(--text);
-  background: transparent;
-  border: 0;
-  transition: background var(--transition);
-  display: block;
-  cursor: pointer;
-}
-
-.dropdown-item:hover,
 .dropdown-item:focus-visible {
-  background: var(--bg-hover);
-  color: var(--accent);
-  outline: none;
+  box-shadow: var(--focus-ring);
 }
 </style>

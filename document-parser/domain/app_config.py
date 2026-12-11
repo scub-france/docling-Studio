@@ -1,6 +1,8 @@
 """Runtime application configuration — domain model (#317).
 
-Value objects and validation for the runtime-configurable reasoning knobs.
+Value objects and validation for the runtime-configurable knobs of the model
+that writes Ask's answers (#462). They keep the name they had when Ask ran an
+agent, "reasoning": the saved settings and the routes are unchanged.
 The precedence rule (SQLite overrides over env bootstrap defaults) lives in
 `services/app_config_service.py`; this module only defines the shapes and the
 write-path validation. Reads are tolerant by design — a corrupt persisted value
@@ -16,9 +18,10 @@ from urllib.parse import urlparse
 
 ConfigSource = Literal["env", "db"]
 
-# Bounds for the RAG loop iteration cap — the settings bootstrap and the API
-# write path both validate against these (infra/api import them, never the
-# reverse).
+# Bounds for `max_iterations` — the settings bootstrap and the API write path
+# both validate against these (infra/api import them, never the reverse). The
+# value is kept for the settings saved under it; Ask no longer reads it (its
+# rounds are bounded by the MCP `max_rounds`).
 MAX_ITERATIONS_MIN = 1
 MAX_ITERATIONS_MAX = 20
 
@@ -29,7 +32,7 @@ MODEL_ID_MAX_LEN = 200
 
 @dataclass(frozen=True)
 class ReasoningConfig:
-    """The runtime-configurable reasoning knobs."""
+    """Whether a model writes Ask's answers, and which: the host and the model."""
 
     enabled: bool
     ollama_host: str
@@ -39,10 +42,11 @@ class ReasoningConfig:
 
 @dataclass(frozen=True)
 class ReasoningDiagnostics:
-    """Read-only reasoning-stack diagnostics surfaced by the admin panel.
+    """Read-only diagnostics of Ask surfaced by the admin panel.
 
-    `provenance` carries the resolved docling-agent version + import path (or
-    the not-importable reason) so boot failures are diagnosable from the UI.
+    `provenance` says what ranks the sections. `deps_present` is kept for the
+    panel and always true: nothing optional is left to install. `available`:
+    a model is wired to write the answers.
     """
 
     deps_present: bool

@@ -19,16 +19,20 @@ describe('router', () => {
       { path: '/docs', name: ROUTES.DOCS_LIBRARY },
       { path: '/docs/new', name: ROUTES.DOCS_NEW },
       { path: '/docs/abc', name: ROUTES.DOC_WORKSPACE },
-      { path: '/analyses', name: ROUTES.ANALYSIS_LIBRARY },
       { path: '/analyses/abc', name: ROUTES.ANALYSIS_DETAIL },
-      { path: '/runs', name: ROUTES.RUNS },
-      { path: '/runs/run-42', name: ROUTES.RUN_DETAIL },
     ]
     for (const c of cases) {
       const resolved = router.resolve(c.path)
       expect(resolved.name, `route ${c.path}`).toBe(c.name)
       expect(resolved.matched.length, `route ${c.path} has a component`).toBeGreaterThan(0)
     }
+  })
+
+  it('sends the old list of analyses to the documents library (#460)', async () => {
+    const router = buildRouter()
+    await router.push('/analyses')
+    expect(router.currentRoute.value.name).toBe(ROUTES.DOCS_LIBRARY)
+    expect(router.currentRoute.value.path).toBe('/docs')
   })
 
   it('keeps legacy routes functional', () => {
@@ -84,5 +88,12 @@ describe('router', () => {
     const router = buildRouter()
     const resolved = router.resolve('/nope/this/does/not/exist')
     expect(resolved.matched[0]?.redirect).toBeDefined()
+  })
+
+  it('sends the retired /runs pages to the catch-all', () => {
+    const router = buildRouter()
+    for (const path of ['/runs', '/runs/run-42']) {
+      expect(router.resolve(path).name, path).toBe(ROUTES.NOT_FOUND)
+    }
   })
 })

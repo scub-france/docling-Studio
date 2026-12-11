@@ -1,6 +1,7 @@
 """Runtime application config service (#317) — env bootstrap, SQLite override.
 
-Owns the precedence rule for the reasoning runtime config: persisted
+Owns the precedence rule for the runtime config of the model that writes Ask's
+answers, still stored under the name it had as "reasoning": persisted
 `app_settings` rows (namespace `reasoning`) override the env-derived bootstrap
 defaults. Reads are tolerant — an unparseable row falls back to env and keeps
 `source: env` — writes are strict (`domain.app_config.validate_reasoning_config`).
@@ -8,7 +9,7 @@ defaults. Reads are tolerant — an unparseable row falls back to env and keeps
 The service must not import `infra/` (architecture test). Everything
 infra-flavored is constructor-injected by the bootstrap: the env defaults as a
 domain VO, the Ollama probe behind the `LLMHostProbe` port, the hot rebuild of
-`app.state.reasoning_runner` / `reasoning_service` as the `apply_config`
+Ask and of the chat model that writes its answers (#462) as the `apply_config`
 callback, and the diagnostics snapshot as a callable — same binding pattern as
 `StoreBackendResolver.graph_writer_factory` (#audit-01).
 """

@@ -87,11 +87,14 @@ OpenSearch and Neo4j serve ingestion, which is deprecated and goes away in 0.8.0
 
 ## Enable Ask
 
-Ask answers questions about a document with a local model. It is hidden by default: start the backend with `ASK_MODE=visible` to show it. It also needs three things:
+Ask answers questions about a document, on your machine. It is hidden by default: start the backend with `ASK_MODE=visible` to show it.
 
-1. **The reasoning packages.** They are in `latest-local`. When you build the image yourself, add `WITH_REASONING=true`.
-2. **[Ollama](https://ollama.com)** running on your machine, with a model downloaded: `ollama pull gpt-oss:20b`.
-3. **Reasoning switched on**, with an Ollama URL the container can reach.
+It works at two levels:
+
+- **Without a model**, Ask finds the sections that speak of the question and shows them on the page. Nothing else to install: this is what you get with `ASK_MODE=visible` alone.
+- **With a local model**, it also writes an answer, each fact with its exact words highlighted on the page. This needs [Ollama](https://ollama.com) running on your machine with a model downloaded, for example `ollama pull granite4.1:3b`, and the model switched on in Studio.
+
+The sections are ranked by a small model, [`ibm-granite/granite-embedding-reranker-english-r2`](https://huggingface.co/ibm-granite/granite-embedding-reranker-english-r2) (about 600 MB), downloaded from Hugging Face on the first question. It runs in the `local` image; the `remote` image has no `torch` and ranks by the words of the question instead. `ASK_RANKER` chooses: see [Configuration](configuration.md).
 
 Inside a container, `localhost` is the container itself. Use `http://host.docker.internal:11434` to reach Ollama on your machine. That works as is with Docker Desktop (macOS, Windows). On Linux, two more steps:
 
@@ -101,18 +104,18 @@ Inside a container, `localhost` is the container itself. Use `http://host.docker
 With the Docker image, set everything at start:
 
 ```bash
-docker run -p 3000:3000 -e ASK_MODE=visible -e REASONING_ENABLED=true -e OLLAMA_HOST=http://host.docker.internal:11434 -e REASONING_MODEL_ID=gpt-oss:20b ghcr.io/scub-france/docling-studio:latest-local
+docker run -p 3000:3000 -e ASK_MODE=visible -e REASONING_ENABLED=true -e OLLAMA_HOST=http://host.docker.internal:11434 -e REASONING_MODEL_ID=granite4.1:3b ghcr.io/scub-france/docling-studio:latest-local
 ```
 
-With Docker Compose, build with the packages:
+With Docker Compose:
 
 ```bash
-WITH_REASONING=true docker compose up --build
+ASK_MODE=visible docker compose up --build
 ```
 
-The compose files do not pass the reasoning variables to the backend yet, so finish in the app:
+The compose files do not pass the model variables to the backend, so set the model in the app:
 
-1. Open **Settings**, section **Reasoning** (**Paramètres**, **Raisonnement** in the French interface).
+1. Open **Settings**, the section about the model of Ask.
 2. Set **Ollama URL** to `http://host.docker.internal:11434` and click **Test connection**.
 3. Pick the **Default model**, set **Status** to **Enabled**, and click **Save**.
 

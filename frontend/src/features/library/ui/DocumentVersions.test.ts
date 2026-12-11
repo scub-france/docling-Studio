@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from 'vitest'
+import { mount, RouterLinkStub } from '@vue/test-utils'
+
+import type { AnalysisStatus, AnalysisSummary } from '@/shared/types'
+import DocumentVersions from './DocumentVersions.vue'
+
+function analysis(
+  id: string,
+  status: AnalysisStatus = 'COMPLETED',
+  extra: Partial<AnalysisSummary> = {},
+): AnalysisSummary {
+  return {
+    id,
+    documentId: 'd1',
+    documentFilename: 'a.pdf',
+    status,
+    errorMessage: null,
+    progressCurrent: null,
+    progressTotal: null,
+    startedAt: null,
+    completedAt: null,
+    createdAt: '2026-12-01T10:00:00Z',
+    ...extra,
+  }
+}
+
+function mountVersions(props: Record<string, unknown>) {
+  return mount(DocumentVersions, {
+    props: { documentId: 'd1', analyses: null, currentAnalysisId: null, ...props },
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  })
+}
+
+const hook = (name: string) => `[data-e2e="${name}"]`
+
+describe('DocumentVersions', () => {
+  it('waits while the analyses load', () => {
+    const wrapper = mountVersions({ analyses: null })
+
+    expect(wrapper.find('[role="status"]').exists()).toBe(true)
+    expect(wrapper.findAll(hook('doc-version'))).toHaveLength(0)
+  })
+
+  it('says when they could not be loaded', () => {
+    const wrapper = mountVersions({ analyses: null, failed: true })
+
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+  })
+
+  it('says when the document was never analysed', () => {
+    const wrapper = mountVersions({ analyses: [] })
+
+    expect(wrapper.find(hook('doc-versions-empty')).exists()).toBe(true)
+  })
+
+  it('lists the analyses as given, each a link to itself, the active one marked', () => {
+    const wrapper = mountVersions({
+      analyses: [analysis('new'), analysis('old')],
+      currentAnalysisId: 'old',
+    })
+
+    const rows = wrapper.findAll(hook('doc-version'))
+    expect(rows.map((row) => row.attributes('data-analysis-id'))).toEqual(['new', 'old'])
+    expect(rows.map((row) => row.attributes('data-active'))).toEqual(['false', 'true'])
+    expect(rows[1].find(hook('doc-version-active')).exists()).toBe(true)
+    expect(rows[0].find(hook('doc-version-active')).exists()).toBe(false)
+    const links = wrapper.findAllComponents(RouterLinkStub)
+    expect(links.map((link) => link.props('to').params.id)).toEqual(['new', 'old'])
+  })
+
+  it('offers to make active a completed analysis that is not, and only that', () => {
+    const wrapper = mountVersions({
+      analyses: [
+        analysis('failed', 'FAILED', { errorMessage: 'boom' }),
+        analysis('running', 'RUNNING'),
+        analysis('done'),
+        analysis('active'),
+      ],
+      currentAnalysisId: 'active',
+    })
+
+    const offers = wrapper
+      .findAll(hook('doc-version'))
+      .filter((row) => row.find(hook('doc-version-make-active')).exists())
+      .map((row) => row.attributes('data-analysis-id'))
+    expect(offers).toEqual(['done'])
+    // A failed run says why.
+    expect(wrapper.text()).toContain('boom')
+    expect(
+      wrapper.findAll(hook('doc-version-status')).map((chip) => chip.attributes('data-status')),
+    ).toEqual(['FAILED', 'RUNNING', 'COMPLETED', 'COMPLETED'])
+  })
+
+  it('asks to make an analysis active, and to delete one', async () => {
+    const wrapper = mountVersions({
+      analyses: [analysis('new'), analysis('old')],
+      currentAnalysisId: 'new',
+    })
+    const old = wrapper.findAll(hook('doc-version'))[1]
+
+    await old.get(hook('doc-version-make-active')).trigger('click')
+    await old.get(hook('doc-version-delete')).trigger('click')
+
+    expect(wrapper.emitted('make-active')).toEqual([['old']])
+    expect(wrapper.emitted('delete')).toEqual([['old']])
+  })
+
+  it('holds its buttons while a change is written', () => {
+    const wrapper = mountVersions({
+      analyses: [analysis('new'), analysis('old')],
+      currentAnalysisId: 'new',
+      busy: true,
+    })
+
+    expect(wrapper.get(hook('doc-version-make-active')).attributes('disabled')).toBeDefined()
+    wrapper
+      .findAll(hook('doc-version-delete'))
+      .forEach((button) => expect(button.attributes('disabled')).toBeDefined())
+  })
+
+  it('shows the verified pages of an analysis that has some', () => {
+    const wrapper = mountVersions({
+      analyses: [analysis('a', 'COMPLETED', { verifiedPageCount: 7 }), analysis('b')],
+    })
+    const [first, second] = wrapper.findAll(hook('doc-version'))
+
+    expect(first.find('.version-verified').text()).toContain('7')
+    expect(second.find('.version-verified').exists()).toBe(false)
+  })
+})

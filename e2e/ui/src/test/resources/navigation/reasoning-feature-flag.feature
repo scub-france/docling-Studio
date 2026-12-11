@@ -6,9 +6,8 @@ Feature: UI — Reasoning feature flag
   # (REASONING_ENABLED unset → false), so `reasoningAvailable` from
   # /api/health is false and the sidebar entry must not render.
   #
-  # When REASONING_ENABLED=true on the backend with docling-agent installed,
-  # this scenario will fail — flip the assertion or drop the @reasoning-off
-  # tag in CI accordingly.
+  # The sidebar has had no Reasoning entry since the Ask of #462 lives in the
+  # analysis page: these two scenarios keep watch that none comes back.
 
   @reasoning-off
   Scenario: Sidebar does not show Reasoning when the runner isn't wired
@@ -16,8 +15,8 @@ Feature: UI — Reasoning feature flag
     * waitFor('[data-e2e=sidebar]')
 
     # The other nav items must still render
-    * waitFor('[data-e2e=nav-studio]')
-    * waitFor('[data-e2e=nav-documents]')
+    * waitFor('[data-e2e=nav-docs]')
+    * waitFor('[data-e2e=nav-settings]')
 
     # nav-reasoning must NOT be present (v-if="reasoningEnabled" gates it on
     # `reasoningAvailable` in the health response)

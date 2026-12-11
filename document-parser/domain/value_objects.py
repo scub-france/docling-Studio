@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from domain.confidence import DocumentConfidence
+
 # US Letter page dimensions (points) — fallback when page size is unknown
 DEFAULT_PAGE_WIDTH: float = 612.0
 DEFAULT_PAGE_HEIGHT: float = 792.0
@@ -105,6 +107,18 @@ class ConversionOptions:
 
 
 @dataclass(frozen=True)
+class SampleDescription:
+    """The sample document shipped with the application (#458), as offered
+    before it is opened."""
+
+    filename: str
+    title: str
+    page_count: int
+    table_count: int
+    picture_count: int
+
+
+@dataclass(frozen=True)
 class ConversionResult:
     page_count: int
     content_markdown: str
@@ -112,6 +126,8 @@ class ConversionResult:
     pages: list[PageDetail]
     skipped_items: int = 0
     document_json: str | None = None
+    # Docling's confidence scores, when the engine returned any (#confidence).
+    confidence: DocumentConfidence | None = None
 
 
 @dataclass(frozen=True)
@@ -206,105 +222,6 @@ class ChunkPushPage:
     total: int
     limit: int
     offset: int
-
-
-# --- Reasoning (live docling-agent runner) -----------------------------------
-
-
-@dataclass(frozen=True)
-class ReasoningIteration:
-    """One step of the reasoning loop — section the agent visited and what
-    it concluded. Mirrors the upstream docling-agent `RAGIteration` shape so
-    serialization stays 1:1 with externally-produced traces."""
-
-    iteration: int
-    section_ref: str
-    reason: str
-    section_text_length: int
-    can_answer: bool
-    response: str
-    duration_ms: int = 0  # 0 when upstream didn't capture per-iteration timing
-
-
-@dataclass(frozen=True)
-class ReasoningResult:
-    """Full output of a reasoning run: final answer, the path the agent
-    walked through the document, and whether the loop converged."""
-
-    answer: str
-    iterations: list[ReasoningIteration]
-    converged: bool
-    duration_ms: int = 0  # agent-side LLM time for the run; 0 if unknown
-    model_id: str = ""  # model self-description; "" if unknown
-
-
-class ReasoningStepKind(StrEnum):
-    """Kind tag for a projected reasoning step — mirrors the frontend's TS
-    union 1:1 (`features/reasoning/types.ts`).
-
-    docling-agent's chunkless RAG loop only emits READ steps today; the other
-    kinds are reserved so future agent phases (planning, reranking, explicit
-    verify/answer) extend the wire contract without breaking consumers.
-    """
-
-    PLAN = "plan"
-    RETRIEVE = "retrieve"
-    RERANK = "rerank"
-    READ = "read"
-    VERIFY = "verify"
-    ANSWER = "answer"
-    MAP = "map"
-
-
-@dataclass(frozen=True)
-class ReasoningStepPayload:
-    """The raw iteration fields a projected step carries alongside its
-    presentation-level title/summary — what the debugger drawer expands.
-
-    Modelled explicitly rather than kept as a free-form dict so the shape is
-    typed end to end (#306 review): the API DTO mirrors it field by field and
-    Pydantic owns the snake_case → camelCase aliasing, instead of the builder
-    hand-constructing wire-cased keys.
-    """
-
-    iteration: int
-    section_ref: str
-    reason: str
-    section_text_length: int
-    can_answer: bool
-    response: str
-    duration_ms: int = 0
-
-
-@dataclass(frozen=True)
-class ReasoningStep:
-    """Debugger-facing projection of one reasoning step — what the trace
-    timeline renders as a row. Built from a `ReasoningIteration` by the pure
-    `domain.trace_builder` projection.
-    """
-
-    id: str  # "s1", "s2", …
-    kind: ReasoningStepKind
-    title: str  # the LLM's stated reason, truncated to <=96 chars
-    summary: str  # answer attempt, or "Insufficient — …" when it moved on
-    payload: ReasoningStepPayload
-    duration_ms: int = 0
-    token_count: int = 0  # reserved until mellea exposes usage stats
-    citations: list[str] = field(default_factory=list)  # docling self_refs
-
-
-@dataclass(frozen=True)
-class ReasoningTrace:
-    """The full projected trace the API serves — answer + ordered steps +
-    run-level timing/usage/model metadata."""
-
-    answer: str
-    converged: bool
-    steps: list[ReasoningStep]
-    total_duration_ms: int
-    tokens_in: int = 0
-    tokens_out: int = 0
-    model_id: str = ""
 
 
 # ---------------------------------------------------------------------------

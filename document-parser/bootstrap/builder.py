@@ -7,8 +7,8 @@ builder owns that sequence instead and hands back a single typed container
 (`api.state.AppState`).
 
 It outlives boot on purpose: it keeps the published container so runtime
-rewiring — #317's reasoning hot-rebuild — is a `dataclasses.replace` plus one
-atomic rebind, rather than a scatter of `app.state.x = y` writes.
+rewiring — Ask rebuilt when its model or its budgets change — is a
+`dataclasses.replace` plus one atomic rebind, rather than a scatter of `app.state.x = y` writes.
 
 This package is the only place allowed to reach across every layer (infra +
 persistence + services + domain); the architecture tests scope their rules to
@@ -18,7 +18,8 @@ the layer packages, and a composition root is by definition outside them.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, replace
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from api.state import AppState
@@ -26,6 +27,7 @@ from bootstrap.factories import (
     Repositories,
     build_analysis_service,
     build_backend_resolver,
+    build_chat_model,
     build_chunker,
     build_document_file_store,
     build_document_service,
@@ -34,23 +36,27 @@ from bootstrap.factories import (
     build_env_reasoning_config,
     build_ingestion_service,
     build_parse_loader,
-    build_reasoning_runner,
+    build_section_ranker,
     check_store_secret_key,
+    describe_section_ranker,
     init_neo4j,
 )
 from bootstrap.mcp_mount import describe_mcp_server
 from domain.app_config import ReasoningConfig, ReasoningDiagnostics
-from infra.docling_agent_reasoning import describe_deps_provenance, has_usable_deps
 from infra.docling_analysis_engine import DoclingAnalysisEngine
+from infra.docling_doclang import DoclingDocLangSerializer
 from infra.docling_tree import DoclingTreeReader
 from infra.llm.ollama_probe import OllamaProbe
 from infra.page_raster import PdfPageRasterizer
+from infra.page_text import PdfPageTextReader
 from infra.pdf_inspector import PdfiumInspector
 from infra.preview_cache import PreviewCache
+from infra.sample_document_source import BundledSampleDocument
 from infra.settings import settings
 from persistence.analysis_edit_repo import SqliteAnalysisEditRepository
 from persistence.analysis_repo import SqliteAnalysisRepository
 from persistence.app_settings_repo import SqliteAppSettingsRepository
+from persistence.ask_thread_repo import SqliteAskThreadRepository
 from persistence.chunk_push_repo import SqliteChunkPushRepository
 from persistence.chunk_repo import SqliteChunkRepository
 from persistence.database import configure_database, init_db
@@ -58,18 +64,24 @@ from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
 from persistence.document_repo import SqliteDocumentRepository
 from persistence.document_store_link_repo import SqliteDocumentStoreLinkRepository
 from persistence.document_version_repo import SqliteDocumentVersionRepository
+from persistence.page_review_repo import SqlitePageReviewRepository
 from persistence.store_repo import SqliteStoreRepository
 from services.analysis_edit_service import AnalysisEditService
 from services.app_config_service import AppConfigService
+from services.ask_document import AskDocumentLoader
+from services.ask_service import AskConfig, AskService
 from services.chunk_push_service import ChunkPushService
 from services.chunk_service import ChunkService
 from services.current_analysis import CurrentAnalysisResolver
 from services.document_tree_service import DocumentTreeService
 from services.export_service import ExportService
 from services.graph_service import GraphService
+from services.library_service import LibraryService
 from services.mcp_config_service import McpConfigService
+from services.navigation_config import NavigationConfig
+from services.page_review_service import PageReviewService
 from services.preview_service import PreviewService
-from services.reasoning_service import ReasoningService
+from services.sample_document_service import SampleDocumentService
 from services.store_service import StoreService
 from services.version_service import VersionService
 
@@ -78,6 +90,7 @@ if TYPE_CHECKING:
 
     from bootstrap.mcp_mount import MountedMcpServer
     from domain.mcp_config import McpRuntimeConfig, McpServerStatus
+    from domain.ports import ChatModel, PageTextReader, SectionRanker
     from services.analysis_service import AnalysisService
     from services.document_service import DocumentService
     from services.ingestion_service import IngestionService
@@ -89,7 +102,7 @@ class AppStateBuilder:
     """Builds — and then owns — the application's typed state container.
 
     `build()` runs the boot sequence once. Afterwards the builder stays alive
-    behind the runtime-config service so a reasoning rebuild can publish a new
+    behind the runtime-config services so a rebuild of Ask can publish a new
     container through `_update()`.
     """
 
@@ -101,7 +114,12 @@ class AppStateBuilder:
     ) -> None:
         self._publish = publish
         self._mcp_server = mcp_server
-        self._state = AppState(analysis_editor_enabled=settings.analysis_editor_enabled)
+        self._state = AppState(
+            analysis_editor_enabled=settings.analysis_editor_enabled,
+            sample_document_enabled=settings.sample_document_enabled,
+        )
+        # What Ask is rebuilt from; set by `_wire_ask`.
+        self._ask: _AskParts | None = None
 
     @property
     def state(self) -> AppState:
@@ -132,7 +150,15 @@ class AppStateBuilder:
             preview_service=files.preview_service,
             analysis_service=core.analysis_service,
             analysis_edit_service=core.analysis_edit_service,
+            page_review_service=core.page_review_service,
+            library_service=core.library_service,
             export_service=files.export_service,
+            sample_document_service=SampleDocumentService(
+                source=BundledSampleDocument(),
+                documents=files.document_service,
+                analyses=core.analysis_service,
+                current_analysis=current_analysis,
+            ),
             store_service=stores.store_service,
             chunk_service=core.chunk_service,
             chunk_push_service=stores.chunk_push_service,
@@ -141,7 +167,7 @@ class AppStateBuilder:
             version_service=core.version_service,
             ingestion_service=ingestion_service,
         )
-        await self._wire_reasoning(current_analysis)
+        await self._wire_ask(repos, core.analysis_edit_service)
         await self._wire_mcp(repos.document_repo, repos.analysis_repo, current_analysis)
         logger.info("Docling Studio backend ready (engine=%s)", settings.conversion_engine)
         return self._state
@@ -162,25 +188,36 @@ class AppStateBuilder:
         logger.info("Neo4j ready (uri=%s)", settings.neo4j_uri)
         return Neo4jGraphWriter(driver), Neo4jGraphReader(driver)
 
-    async def _wire_reasoning(self, current_analysis) -> None:
-        """Reasoning runtime config (#317) + reasoning service (#303).
+    async def _wire_ask(self, repos: Repositories, edit_service: AnalysisEditService) -> None:
+        """Ask (#462), and the runtime config of the model that writes its
+        answers (#317).
 
         Env vars are bootstrap defaults; `app_settings` rows override them and
-        writes rebuild the runner + service in place, with no restart. Services
-        may not import infra, so the infra bindings (runner build, Ollama probe,
-        diagnostics) are injected from here.
+        a write rebuilds the chat model and the service in place, with no
+        restart. The ranker, the indexed documents and the thread repository
+        are built once and survive every rebuild. Services may not import
+        infra, so the infra bindings (chat model, Ollama probe, diagnostics)
+        are injected from here.
         """
+        self._ask = _AskParts(
+            ranker=build_section_ranker(),
+            # One ranking at a time, on a thread of its own: a cross-encoder
+            # over a long outline must not hold the threads everything else
+            # (the database, the page reads) is run on.
+            rank_executor=ThreadPoolExecutor(max_workers=1, thread_name_prefix="ask-ranker"),
+            documents=AskDocumentLoader(
+                analysis_repo=repos.analysis_repo,
+                document_repo=repos.document_repo,
+                results=edit_service,
+                tree_reader=DoclingTreeReader(),
+            ),
+            threads=SqliteAskThreadRepository(),
+            page_text=PdfPageTextReader(),
+        )
 
         def apply_config(config: ReasoningConfig) -> None:
-            runner = build_reasoning_runner(config)
-            self._update(
-                reasoning_runner=runner,
-                reasoning_service=ReasoningService(
-                    runner=runner,
-                    current_analysis=current_analysis,
-                    default_model_id=config.model_id,
-                ),
-            )
+            self._ask = replace(self._ask, chat=build_chat_model(config))
+            self._publish_ask()
 
         self._update(
             app_config_service=AppConfigService(
@@ -190,30 +227,54 @@ class AppStateBuilder:
                 read_only=settings.deployment_mode == "huggingface",
                 probe=OllamaProbe(),
                 apply_config=apply_config,
-                diagnostics_provider=self._read_reasoning_diagnostics,
+                diagnostics_provider=self._read_ask_diagnostics,
             )
         )
         # Applies persisted overrides on top of the env defaults — this is what
-        # actually builds the runner and the ReasoningService.
+        # actually builds the chat model and the first AskService.
         await self._state.app_config_service.apply_effective()
 
-    def _read_reasoning_diagnostics(self) -> ReasoningDiagnostics:
-        """What the admin panel shows about the reasoning runner now in place."""
-        runner = self._state.reasoning_runner
+    def _publish_ask(self) -> None:
+        """A new AskService from the parts as they are now: one rebind."""
+        parts = self._ask
+        self._update(
+            ask_service=AskService(
+                documents=parts.documents,
+                threads=parts.threads,
+                ranker=parts.ranker,
+                chat=parts.chat,
+                page_text=parts.page_text,
+                rank_executor=parts.rank_executor,
+                config=AskConfig(
+                    sections_per_round=settings.ask_sections_per_round,
+                    max_reads=parts.budgets.max_rounds,
+                    read_tokens=min(
+                        parts.budgets.default_read_tokens, parts.budgets.max_read_tokens
+                    ),
+                ),
+            )
+        )
+
+    def _read_ask_diagnostics(self) -> ReasoningDiagnostics:
+        """What the admin panel shows about Ask as it is wired now."""
+        service = self._state.ask_service
+        ranker = self._ask.ranker if self._ask else None
         return ReasoningDiagnostics(
-            deps_present=has_usable_deps(),
-            provenance=describe_deps_provenance(),
-            available=runner is not None and runner.is_available,
+            # Nothing optional is left to install: the answers go through httpx.
+            deps_present=True,
+            provenance=describe_section_ranker(ranker),
+            available=service is not None and service.level == "answer",
         )
 
     async def _wire_mcp(self, document_repo, analysis_repo, current_analysis) -> None:
         """MCP runtime config (#364) + the document-agent services it budgets.
 
-        Same shape as `_wire_reasoning`: env vars are bootstrap defaults,
+        Same shape as `_wire_ask`: env vars are bootstrap defaults,
         `app_settings` rows override them, and a write rebuilds the services in
         place. The MCP tools resolve `document_tools` on every call, so the
         next call runs on the new budgets. The parse index is built once, here,
-        and survives every rebuild.
+        and survives every rebuild. Ask reads with the same budgets, so it is
+        rebuilt with them.
         """
         parses = build_parse_loader(document_repo, analysis_repo, current_analysis)
         mounted = self._mcp_server
@@ -225,6 +286,8 @@ class AppStateBuilder:
                 document_tools=build_document_tools(parses, config),
                 mcp_serving=config.enabled,
             )
+            self._ask = replace(self._ask, budgets=NavigationConfig.from_runtime(config))
+            self._publish_ask()
 
         async def get_server_status() -> McpServerStatus:
             return await describe_mcp_server(mounted)
@@ -246,6 +309,20 @@ class AppStateBuilder:
 # ----------------------------------------------------------------------
 # Boot steps, in dependency order
 # ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _AskParts:
+    """What an AskService is built from. The first five are built once; the
+    chat model follows the model settings, the budgets the MCP ones."""
+
+    ranker: SectionRanker | None
+    rank_executor: ThreadPoolExecutor
+    documents: AskDocumentLoader
+    threads: SqliteAskThreadRepository
+    page_text: PageTextReader
+    chat: ChatModel | None = None
+    budgets: NavigationConfig = field(default_factory=NavigationConfig)
 
 
 def _build_repositories() -> Repositories:
@@ -274,6 +351,8 @@ class _AnalysisServices:
 
     analysis_service: AnalysisService
     analysis_edit_service: AnalysisEditService
+    page_review_service: PageReviewService
+    library_service: LibraryService
     chunk_service: ChunkService
     version_service: VersionService
 
@@ -287,6 +366,22 @@ def _build_analysis_services(
         graph_writer,
     )
     analysis_edit_service = _build_analysis_edit_service(repos, current_analysis, graph_writer)
+    # Verified pages (#459) read the edited result, and hear of every saved edit.
+    review_repo = SqlitePageReviewRepository()
+    page_review_service = PageReviewService(
+        analysis_repo=repos.analysis_repo,
+        review_repo=review_repo,
+        results=analysis_edit_service,
+    )
+    analysis_edit_service.set_result_listener(page_review_service)
+    library_service = LibraryService(
+        document_repo=repos.document_repo,
+        analysis_repo=repos.analysis_repo,
+        current_analysis=current_analysis,
+        review_repo=review_repo,
+        results=analysis_edit_service,
+        graph_writer=graph_writer,
+    )
     # Doc-centric chunks (#256).
     chunk_service = ChunkService(
         chunk_repo=repos.chunk_repo,
@@ -303,6 +398,8 @@ def _build_analysis_services(
     return _AnalysisServices(
         analysis_service=analysis_service,
         analysis_edit_service=analysis_edit_service,
+        page_review_service=page_review_service,
+        library_service=library_service,
         chunk_service=chunk_service,
         version_service=version_service,
     )
@@ -364,6 +461,7 @@ def _build_file_services(
             analysis_repo=repos.analysis_repo,
             active_result_service=active_result_service,
             file_store=file_store,
+            doclang_serializer=DoclingDocLangSerializer(),
         ),
     )
 

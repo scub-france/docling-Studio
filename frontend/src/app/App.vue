@@ -2,42 +2,74 @@
   <div class="app-layout">
     <header class="topbar">
       <button
-        class="burger-btn"
+        type="button"
+        class="ui-btn ui-btn--ghost ui-btn--icon"
         data-e2e="burger-btn"
-        @click="sidebarOpen = !sidebarOpen"
+        :aria-label="sidebarOpen ? t('nav.collapse') : t('nav.expand')"
+        :aria-expanded="sidebarOpen"
         :title="sidebarOpen ? t('nav.collapse') : t('nav.expand')"
+        @click="sidebarOpen = !sidebarOpen"
       >
-        <svg viewBox="0 0 20 20" fill="currentColor" class="burger-icon">
-          <path
-            fill-rule="evenodd"
-            d="M3 5a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM3 10a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM3 15a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z"
-            clip-rule="evenodd"
-          />
+        <svg class="topbar-icon" v-bind="STROKE_ICON">
+          <path d="M4 6h16M4 12h16M4 18h16" />
         </svg>
       </button>
-      <div class="topbar-logo" data-e2e="topbar-logo">
-        <img src="/logo.png" alt="Docling Studio" class="topbar-logo-icon" />
+      <RouterLink :to="{ name: ROUTES.HOME }" class="topbar-logo" data-e2e="topbar-logo">
+        <img src="/logo.png" alt="" class="topbar-logo-icon" />
         <span class="topbar-logo-text">Docling Studio</span>
-      </div>
+      </RouterLink>
       <div v-if="isDev" class="dev-route-indicator" data-e2e="dev-route-indicator">
         <span class="dev-route-indicator-tag">DEV</span>
         {{ getRouteLabel(route) }}
       </div>
       <div class="topbar-spacer" />
+      <button
+        type="button"
+        class="ui-btn ui-btn--ghost ui-btn--icon"
+        data-e2e="theme-toggle"
+        :aria-label="themeToggleLabel"
+        :title="themeToggleLabel"
+        @click="toggleTheme"
+      >
+        <!-- The icon shows where the click leads: a moon in the light theme. -->
+        <svg v-if="settings.theme === 'light'" class="topbar-icon" v-bind="STROKE_ICON">
+          <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
+        </svg>
+        <svg v-else class="topbar-icon" v-bind="STROKE_ICON">
+          <circle cx="12" cy="12" r="4" />
+          <path
+            d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
+          />
+        </svg>
+      </button>
     </header>
 
     <div v-if="showDisclaimer" class="disclaimer-banner" role="alert">
       {{ t('disclaimer.banner').replace('{n}', String(flagStore.maxFileSizeMb || 50)) }}
-      <button class="disclaimer-close" @click="dismissDisclaimer" aria-label="Close">
-        &times;
+      <button
+        type="button"
+        class="disclaimer-close"
+        :aria-label="t('disclaimer.close')"
+        :title="t('disclaimer.close')"
+        @click="dismissDisclaimer"
+      >
+        <svg width="14" height="14" v-bind="STROKE_ICON">
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
       </button>
     </div>
 
     <div class="app-body">
       <AppSidebar :open="sidebarOpen" />
       <main class="main">
-        <AppBreadcrumb :crumbs="breadcrumbStore.crumbs" />
-        <RouterView />
+        <!-- A short fade between screens. No key on the page: a change of
+             params alone (another analysis, another document) keeps reusing
+             the mounted page as before, so only a change of screen fades. -->
+        <RouterView v-slot="{ Component }">
+          <Transition name="page" mode="out-in">
+            <component :is="Component" />
+          </Transition>
+        </RouterView>
       </main>
     </div>
   </div>
@@ -45,19 +77,28 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { RouterView, useRoute } from 'vue-router'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { AppSidebar } from '@/shared/ui'
-import AppBreadcrumb from '../shared/breadcrumb/AppBreadcrumb.vue'
-import { useBreadcrumbStore } from '../shared/breadcrumb/store'
 import { useSettingsStore } from '../features/settings/store'
 import { useFeatureFlag } from '../features/feature-flags'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useI18n } from '../shared/i18n'
+import { ROUTES } from '../shared/routing/names'
 import { getRouteLabel } from '../shared/routing/routeLabel'
 
-useSettingsStore()
+/** Attributes of the decorative stroke icons of the shell. */
+const STROKE_ICON = {
+  'aria-hidden': true,
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  'stroke-width': 1.8,
+  'stroke-linecap': 'round',
+  'stroke-linejoin': 'round',
+} as const
+
+const settings = useSettingsStore()
 const flagStore = useFeatureFlagStore()
-const breadcrumbStore = useBreadcrumbStore()
 const { t } = useI18n()
 const route = useRoute()
 const isDev = import.meta.env.DEV
@@ -67,80 +108,166 @@ const disclaimerEnabled = useFeatureFlag('disclaimer')
 const disclaimerDismissed = ref(false)
 const showDisclaimer = computed(() => disclaimerEnabled.value && !disclaimerDismissed.value)
 
+const themeToggleLabel = computed(() =>
+  settings.theme === 'light' ? t('nav.themeToDark') : t('nav.themeToLight'),
+)
+
+function toggleTheme() {
+  settings.setTheme(settings.theme === 'light' ? 'dark' : 'light')
+}
+
 function dismissDisclaimer() {
   disclaimerDismissed.value = true
 }
 </script>
 
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@300;400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@300;400;500;600&display=swap');
+@import './ui.css';
 
 :root {
-  /* Dark mode palette - MistralAI Studio inspired */
-  --bg: #0a0a0b;
-  --bg-surface: #111113;
-  --bg-elevated: #1a1a1d;
-  --bg-hover: #222226;
+  /* Dark theme. The light theme, below, is the default one. */
+  --bg: #09090b;
+  --bg-surface: #131316;
+  --bg-elevated: #1c1c20;
+  --bg-hover: #26262b;
+  /* The stage behind a document page, and the dots drawn on it. */
+  --bg-canvas: #0c0c0e;
+  --canvas-dot: rgba(255, 255, 255, 0.07);
 
   --accent: #f97316;
   --accent-hover: #fb923c;
-  --accent-muted: rgba(249, 115, 22, 0.15);
+  --accent-muted: rgba(249, 115, 22, 0.16);
+  /* The accent as a text colour: readable on the surfaces of the theme. */
+  --accent-text: #fb923c;
 
   --text: #ececef;
   --text-secondary: #a1a1aa;
-  --text-muted: #63636e;
+  --text-muted: #8b8b94;
+  --text-faint: #52525b;
 
-  --border: #27272a;
+  --border: #26262b;
   --border-light: #3f3f46;
 
-  --success: #22c55e;
-  --error: #ef4444;
-  --warning: #eab308;
-  --warning-muted: rgba(234, 179, 8, 0.1);
-  --info: #3b82f6;
+  --success: #4ade80;
+  --success-muted: rgba(74, 222, 128, 0.14);
+  --error: #f87171;
+  --error-muted: rgba(248, 113, 113, 0.14);
+  --warning: #fbbf24;
+  --warning-muted: rgba(251, 191, 36, 0.14);
+  --info: #60a5fa;
+  --info-muted: rgba(96, 165, 250, 0.14);
 
-  /* Ink on filled surfaces, the same in both themes: white on the accent /
-     status buttons, near-black on bright fills (amber banner, canvas badges). */
+  /* Ink on filled surfaces, the same in both themes: near-black on the
+     orange primary button and on bright fills (amber banner, canvas badges),
+     white on the status fills. */
   --on-accent: #ffffff;
+  --on-primary: #1a0f05;
   --on-bright: #18181b;
   --banner-bg: #f59e0b;
 
   /* Overlay mark, the same in both themes: a hovered/selected or edited
-     chunk and its boxes on the page. */
+     element and its boxes on the page, and the reading line. */
   --chunk-highlight: #f59e0b;
+  --highlight-muted: rgba(245, 158, 11, 0.12);
+  --highlight-ring: rgba(245, 158, 11, 0.2);
+  --highlight-text: #fbbf24;
 
-  --shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.15);
+  /* Floating bars (block bar, view dock): dark glass in both themes. */
+  --glass-bg: rgba(39, 39, 42, 0.86);
+  --glass-text: #fafafa;
+  --glass-muted: #a1a1aa;
+  --glass-faint: #63636b;
+  --glass-border: rgba(255, 255, 255, 0.11);
+  --glass-sep: rgba(255, 255, 255, 0.14);
+  --glass-hover: rgba(255, 255, 255, 0.13);
+  --glass-on: #ffffff;
+  --glass-on-text: #18181b;
+  --glass-danger: #fca5a5;
+  --glass-blur: blur(14px) saturate(1.6);
+  --glass-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 18px 44px -10px rgba(0, 0, 0, 0.75),
+    0 3px 8px rgba(0, 0, 0, 0.4);
 
-  --radius: 8px;
-  --radius-sm: 6px;
-  --radius-lg: 12px;
+  /* Behind a dialog. */
+  --veil: rgba(0, 0, 0, 0.6);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 6px 18px -6px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 18px 44px -12px rgba(0, 0, 0, 0.75), 0 3px 8px rgba(0, 0, 0, 0.4);
+  --shadow-page: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 28px 60px -20px rgba(0, 0, 0, 0.85);
+  --shadow-primary:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 8px 18px -8px rgba(249, 115, 22, 0.7);
+  --focus-ring: 0 0 0 3px rgba(249, 115, 22, 0.35);
+
+  --radius-sm: 7px;
+  --radius: 9px;
+  --radius-lg: 13px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
+
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
 
   --sidebar-width: 240px;
-  --topbar-height: 48px;
+  --topbar-height: 52px;
   --transition: 150ms ease;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
 }
 
 html.light {
   --bg: #fafafa;
   --bg-surface: #ffffff;
   --bg-elevated: #f4f4f5;
-  --bg-hover: #e4e4e7;
+  --bg-hover: #ececee;
+  --bg-canvas: #f4f4f5;
+  --canvas-dot: rgba(24, 24, 27, 0.09);
 
   --accent: #f97316;
   --accent-hover: #ea580c;
-  --accent-muted: rgba(249, 115, 22, 0.1);
+  --accent-muted: rgba(249, 115, 22, 0.11);
+  --accent-text: #c2410c;
 
   --text: #18181b;
   --text-secondary: #52525b;
-  --text-muted: #a1a1aa;
+  --text-muted: #6b6b73;
+  --text-faint: #a1a1aa;
 
   --border: #e4e4e7;
   --border-light: #d4d4d8;
 
-  --success: #16a34a;
-  --error: #dc2626;
-  --warning: #ca8a04;
-  --info: #2563eb;
+  --success: #15803d;
+  --success-muted: rgba(21, 128, 61, 0.11);
+  --error: #b91c1c;
+  --error-muted: rgba(185, 28, 28, 0.09);
+  --warning: #a16207;
+  --warning-muted: rgba(202, 138, 4, 0.13);
+  --info: #1d4ed8;
+  --info-muted: rgba(37, 99, 235, 0.1);
+
+  --highlight-muted: rgba(245, 158, 11, 0.14);
+  --highlight-ring: rgba(245, 158, 11, 0.2);
+  --highlight-text: #92400e;
+
+  --glass-bg: rgba(24, 24, 27, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --glass-faint: #5f5f67;
+  --glass-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 14px 34px -10px rgba(0, 0, 0, 0.42),
+    0 3px 8px rgba(0, 0, 0, 0.18);
+
+  --veil: rgba(24, 24, 27, 0.42);
+
+  --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.06);
+  --shadow-md: 0 6px 18px -6px rgba(24, 24, 27, 0.14), 0 1px 2px rgba(24, 24, 27, 0.05);
+  --shadow-lg: 0 18px 40px -14px rgba(24, 24, 27, 0.24), 0 3px 8px rgba(24, 24, 27, 0.08);
+  --shadow-page:
+    0 0 0 1px rgba(24, 24, 27, 0.07), 0 2px 4px rgba(24, 24, 27, 0.04),
+    0 28px 56px -20px rgba(24, 24, 27, 0.22);
+  --shadow-primary:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38), 0 1px 2px rgba(154, 52, 18, 0.45),
+    0 8px 18px -8px rgba(249, 115, 22, 0.75);
+  --focus-ring: 0 0 0 3px rgba(249, 115, 22, 0.28);
 }
 
 * {
@@ -150,11 +277,9 @@ html.light {
 }
 
 body {
-  font-family:
-    'Inter',
-    -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  letter-spacing: -0.003em;
   background: var(--bg);
   color: var(--text);
   line-height: 1.5;
@@ -170,112 +295,119 @@ body {
 }
 
 .disclaimer-banner {
+  position: relative;
+  flex-shrink: 0;
+  padding: 7px 44px 7px 16px;
   background: var(--banner-bg);
   color: var(--on-bright);
   font-size: 13px;
   font-weight: 500;
   text-align: center;
-  padding: 8px 40px 8px 16px;
-  position: relative;
-  flex-shrink: 0;
 }
 
 .disclaimer-close {
   position: absolute;
-  right: 12px;
   top: 50%;
-  transform: translateY(-50%);
-  background: none;
-  border: none;
-  color: var(--on-bright);
-  font-size: 18px;
-  cursor: pointer;
-  padding: 0 4px;
-  line-height: 1;
-  opacity: 0.7;
-}
-
-.disclaimer-close:hover {
-  opacity: 1;
-}
-
-.topbar {
-  height: var(--topbar-height);
-  min-height: var(--topbar-height);
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 0 16px;
-}
-.dev-route-indicator {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-right: 12px;
-  padding: 4px 8px 4px 4px;
-  border: 1px solid var(--warning);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  font:
-    10px 'IBM Plex Mono',
-    monospace;
-  letter-spacing: 0.04em;
-}
-/* Dark text on the amber fill, like the disclaimer banner: `--warning` as a
-   text colour is too faint on the light theme's white topbar. */
-.dev-route-indicator-tag {
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: var(--warning);
-  color: var(--on-bright);
-  font-weight: 500;
-}
-
-.burger-btn {
-  width: 36px;
-  height: 36px;
+  right: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: none;
-  border: 1px solid transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: all var(--transition);
+  width: 26px;
+  height: 26px;
   padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--on-bright);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: background-color var(--transition);
 }
 
-.burger-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-  border-color: var(--border);
+/* Ink-tinted hover: the banner is a bright fill in both themes. */
+.disclaimer-close:hover {
+  background: color-mix(in srgb, var(--on-bright) 12%, transparent);
 }
 
-.burger-icon {
-  width: 18px;
-  height: 18px;
+.disclaimer-close:focus-visible {
+  outline: 2px solid var(--on-bright);
+  outline-offset: 1px;
+}
+
+.topbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: var(--topbar-height);
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+
+.topbar-icon {
+  width: 17px;
+  height: 17px;
 }
 
 .topbar-logo {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
+  height: 34px;
+  padding: 0 8px 0 4px;
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+  transition: background-color var(--transition);
+}
+
+.topbar-logo:hover {
+  background: var(--bg-hover);
+}
+
+.topbar-logo:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .topbar-logo-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
   object-fit: contain;
 }
 
 .topbar-logo-text {
-  font-weight: 600;
   font-size: 14px;
-  color: var(--text);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+
+/* Dev builds only: which route is on screen. */
+.dev-route-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 9px 0 3px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+/* Dark ink on the amber fill, like the disclaimer banner: `--warning` as a
+   text colour is too faint on the light theme's white topbar. */
+.dev-route-indicator-tag {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--banner-bg);
+  color: var(--on-bright);
+  font-weight: 600;
+  letter-spacing: 0.06em;
 }
 
 .topbar-spacer {
@@ -283,17 +415,40 @@ body {
 }
 
 .app-body {
-  flex: 1;
   display: flex;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
 }
 
 .main {
-  flex: 1;
-  overflow: hidden;
   display: flex;
+  flex: 1;
   flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
   background: var(--bg);
+}
+
+/* Route change: the leaving screen fades out, the next one fades in. Opacity
+   only: a transform would become the containing block of the fixed
+   overlays (dialogs, drawers) a page opens. The screen keeps filling the
+   column while it fades. */
+.page-enter-active,
+.page-leave-active {
+  transition: opacity 140ms var(--ease-out);
+}
+
+.page-enter-from,
+.page-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter-active,
+  .page-leave-active {
+    transition: none;
+  }
 }
 
 /* Shared by every spinner. Declared here, unscoped, because a scoped
@@ -305,19 +460,32 @@ body {
   }
 }
 
-/* Scrollbar styling */
+/* Thin scrollbars that stay out of the way: a hairline-coloured thumb that
+   darkens under the pointer. Firefox only reads the standard properties;
+   they stay behind its own test because Chrome drops the ::-webkit-scrollbar
+   styling below as soon as they are set. */
+@supports (-moz-appearance: none) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-light) transparent;
+  }
+}
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--border-light);
-  border-radius: 3px;
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--border-light) padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-muted);
+  background: var(--text-faint) padding-box;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 </style>

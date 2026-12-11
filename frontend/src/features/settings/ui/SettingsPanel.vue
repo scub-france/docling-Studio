@@ -3,18 +3,18 @@
     <div class="settings-toolbar">
       <button
         type="button"
-        class="toggle-all"
+        class="ui-btn ui-btn--ghost ui-btn--sm"
         data-e2e="settings-toggle-all"
         @click="accordion.toggleAll()"
       >
         <svg
           aria-hidden="true"
-          width="15"
-          height="15"
+          width="14"
+          height="14"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          stroke-width="2"
+          stroke-width="1.8"
           stroke-linecap="round"
           stroke-linejoin="round"
         >
@@ -27,15 +27,8 @@
 
     <AccordionSection id="general" :title="t('settings.general')" :summary="generalSummary">
       <AccordionRow :label="t('settings.theme')">
-        <div class="segmented">
-          <button
-            type="button"
-            :class="{ active: store.theme === 'dark' }"
-            :aria-pressed="store.theme === 'dark'"
-            @click="store.setTheme('dark')"
-          >
-            {{ t('settings.themeDark') }}
-          </button>
+        <!-- Light first: it is the default look. -->
+        <div class="ui-segmented segmented" role="group" :aria-label="t('settings.theme')">
           <button
             type="button"
             :class="{ active: store.theme === 'light' }"
@@ -44,10 +37,18 @@
           >
             {{ t('settings.themeLight') }}
           </button>
+          <button
+            type="button"
+            :class="{ active: store.theme === 'dark' }"
+            :aria-pressed="store.theme === 'dark'"
+            @click="store.setTheme('dark')"
+          >
+            {{ t('settings.themeDark') }}
+          </button>
         </div>
       </AccordionRow>
       <AccordionRow :label="t('settings.language')">
-        <div class="segmented">
+        <div class="ui-segmented segmented" role="group" :aria-label="t('settings.language')">
           <button
             type="button"
             :class="{ active: store.locale === 'fr' }"
@@ -69,7 +70,7 @@
         </div>
       </AccordionRow>
       <AccordionRow :label="t('settings.version')">
-        <span class="mono-value">{{ version }}</span>
+        <span class="version ui-mono">{{ version }}</span>
       </AccordionRow>
       <AccordionRow :label="t('settings.about')">
         <a
@@ -85,7 +86,7 @@
 
     <AccordionSection id="ask" :title="t('settings.ask.title')">
       <template #status>
-        <span class="pill">{{
+        <span class="ui-chip">{{
           askShown ? t('settings.ask.shown') : t('settings.ask.hidden')
         }}</span>
       </template>
@@ -151,72 +152,24 @@ const generalSummary = computed(() =>
 .settings-toolbar {
   display: flex;
   justify-content: flex-end;
+  margin-bottom: -4px;
 }
 
-.toggle-all {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 14px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius);
-  cursor: pointer;
+/* The shared segmented control, with options of an even width. */
+.segmented > button {
+  min-width: 84px;
 }
 
-.toggle-all:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
-.segmented {
-  height: 36px;
-  box-sizing: border-box;
-  display: inline-flex;
-  gap: 2px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 3px;
-}
-
-.segmented button {
-  min-width: 88px;
-  height: 28px;
-  padding: 0 12px;
-  font-size: 13px;
-  font-weight: 500;
+.version {
   color: var(--text-secondary);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: all 200ms ease;
-}
-
-.segmented button:hover {
-  background: var(--bg-hover);
-}
-
-.segmented button.active {
-  background: var(--accent-muted);
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.mono-value {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 13px;
-  color: var(--text-secondary);
+  font-size: 12px;
 }
 
 .about-link {
+  border-radius: 4px;
+  color: var(--accent-text);
   font-size: 13px;
-  color: var(--accent);
+  font-weight: 500;
   text-decoration: none;
 }
 
@@ -224,17 +177,8 @@ const generalSummary = computed(() =>
   text-decoration: underline;
 }
 
-.pill {
-  height: 22px;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 10px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-light);
-  border-radius: 999px;
+.about-link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 </style>

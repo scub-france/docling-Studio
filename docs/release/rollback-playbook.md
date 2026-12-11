@@ -9,7 +9,9 @@
 | The new version changed the database | Hotfix, or roll back with the database backup |
 | Security hole in the new version | Roll back, and hotfix in parallel |
 
-There are no database migrations. The schema is created at first start and never altered afterwards, so an older version can fail on a database written by a newer one.
+From 0.7.4 to 0.7.5 the database changes: new tables and columns are added at first start, and a table correction saved in 0.7.5 is an edit 0.7.4 cannot replay (it then fails to open, export or index that document). Roll back from 0.7.5 with the backup taken before the upgrade, never with the upgraded file.
+
+Apart from that, there are no database migrations. The schema is created at first start and never altered afterwards, so an older version can fail on a database written by a newer one.
 
 ## Docker image
 

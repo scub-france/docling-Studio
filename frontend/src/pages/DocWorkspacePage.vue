@@ -1,16 +1,21 @@
 <template>
   <div class="workspace-page">
     <!-- Loading doc -->
-    <div v-if="loadingDoc" class="workspace-loading">
-      <span class="spinner" />
+    <div v-if="loadingDoc" class="workspace-state ui-canvas">
+      <span class="ui-spinner spinner" />
     </div>
 
     <!-- Doc error -->
-    <div v-else-if="docError" class="workspace-error">
-      <p>{{ docError }}</p>
-      <RouterLink :to="{ name: ROUTES.DOCS_LIBRARY }" class="back-link">
-        ← {{ t('workspace.backToLibrary') }}
-      </RouterLink>
+    <div v-else-if="docError" class="workspace-state ui-canvas">
+      <div class="ui-empty">
+        <p class="workspace-error" role="alert">{{ docError }}</p>
+        <RouterLink :to="{ name: ROUTES.DOCS_LIBRARY }" class="ui-btn">
+          <svg class="back-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19 12H5m0 0 6-6m-6 6 6 6" />
+          </svg>
+          {{ t('workspace.backToLibrary') }}
+        </RouterLink>
+      </div>
     </div>
 
     <template v-else-if="doc">
@@ -46,10 +51,10 @@
           :show-labels="false"
           @update:current-page="(p) => (currentPage = p)"
         />
-        <p v-else-if="pagesFailed" class="viewer-state viewer-state--error">
-          {{ t('workspace.previewUnavailable') }}
-        </p>
-        <div v-else class="viewer-state"><span class="spinner" /></div>
+        <div v-else-if="pagesFailed" class="viewer-state ui-canvas">
+          <p class="ui-empty workspace-error">{{ t('workspace.previewUnavailable') }}</p>
+        </div>
+        <div v-else class="viewer-state ui-canvas"><span class="ui-spinner spinner" /></div>
       </div>
     </template>
   </div>
@@ -62,9 +67,6 @@ import type { Document, Page } from '../shared/types'
 import { deleteDocument, fetchDocument, fetchDocumentPages } from '../features/document/api'
 import { useAnalysisStore } from '../features/analysis/store'
 import { DocumentActionsMenu } from '../features/document'
-import { useCrumbs } from '../shared/breadcrumb/store'
-import { truncate } from '../shared/breadcrumb/text'
-import type { Crumb } from '../shared/breadcrumb/types'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import AnalysisProgressBar from '../features/analysis/ui/AnalysisProgressBar.vue'
@@ -124,16 +126,6 @@ watch(
     }
   },
 )
-
-const crumbs = computed<Crumb[]>(() => [
-  { kind: 'link', label: t('breadcrumb.studio'), to: { name: ROUTES.HOME } },
-  {
-    kind: 'link',
-    label: doc.value ? truncate(doc.value.filename, 40) : truncate(props.id, 40),
-    to: { name: ROUTES.DOC_WORKSPACE, params: { id: props.id } },
-  },
-])
-useCrumbs(crumbs)
 
 // #344 — the analysis running on this document, whose progress shows under the header.
 const runningAnalysis = computed(() => {
@@ -196,68 +188,38 @@ watch(
   overflow: hidden;
 }
 
-.workspace-loading,
-.workspace-error {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  gap: 12px;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.workspace-error {
-  color: var(--error);
-}
-
-.back-link {
-  font-size: 13px;
-  color: var(--text-secondary);
-  text-decoration: none;
-}
-
-.back-link:hover {
-  color: var(--text);
-}
-
-.viewer-content {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 12px 16px;
-}
-
+/* Loading and error sit on the same stage as the document, so nothing jumps
+   when the pages arrive. */
+.workspace-state,
 .viewer-state {
   display: flex;
   flex: 1;
+  min-height: 0;
   align-items: center;
   justify-content: center;
-  margin: 0;
-  color: var(--text-muted);
+}
+
+.workspace-error {
+  color: var(--error);
   font-size: 13px;
 }
 
-.viewer-state--error {
-  color: var(--error);
+.back-icon {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.analyze-btn {
-  padding: 7px 12px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  background: var(--accent-muted);
-  color: var(--accent);
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.analyze-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
+.viewer-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .analyze-error {
@@ -271,11 +233,6 @@ watch(
 }
 
 .spinner {
-  width: 28px;
-  height: 28px;
-  border: 2px solid var(--border-light);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+  font-size: 26px;
 }
 </style>

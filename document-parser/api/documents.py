@@ -44,6 +44,7 @@ def _to_response(
         lifecycle_state_at=(str(doc.lifecycle_state_at) if doc.lifecycle_state_at else None),
         store_links=store_links,
         current_analysis_id=current_analysis_id,
+        is_sample=doc.is_sample,
     )
 
 
@@ -114,7 +115,7 @@ async def export_document(
     analysis_id: str | None = Query(
         default=None,
         alias="analysisId",
-        description="Analysis to export for md/json (defaults to the active selection)",
+        description="Analysis to export for md/json/doclang (defaults to the active selection)",
     ),
     edited: bool = Query(False, description="Export the saved analysis editor result"),
 ) -> Response:

@@ -9,13 +9,12 @@ dependency.
 
 Fields are `X | None` because state is legitimately partial: the container is
 absent before wiring (tests that mount one router), and some subsystems are
-genuinely optional at runtime (`ingestion_service` without `EMBEDDING_URL`,
-`reasoning_runner` when reasoning is off). `api.deps` narrows each one and
+genuinely optional at runtime (`ingestion_service` without `EMBEDDING_URL`). `api.deps` narrows each one and
 raises the endpoint's documented status when it is missing, so routers keep
 receiving non-optional services.
 
-The container is immutable on purpose: runtime rewiring (#317's hot reasoning
-rebuild) publishes a *new* container via `dataclasses.replace`, a single atomic
+The container is immutable on purpose: runtime rewiring (the rebuild of Ask
+when its model changes, #317) publishes a *new* container via `dataclasses.replace`, a single atomic
 rebind. In-flight requests keep the container they resolved and finish on it.
 """
 
@@ -27,10 +26,11 @@ from typing import TYPE_CHECKING
 from fastapi import HTTPException, Request
 
 if TYPE_CHECKING:
-    from domain.ports import CurrentAnalysisReader, ReasoningRunner
+    from domain.ports import CurrentAnalysisReader
     from services.analysis_edit_service import AnalysisEditService
     from services.analysis_service import AnalysisService
     from services.app_config_service import AppConfigService
+    from services.ask_service import AskService
     from services.chunk_push_service import ChunkPushService
     from services.chunk_service import ChunkService
     from services.document_service import DocumentService
@@ -39,9 +39,11 @@ if TYPE_CHECKING:
     from services.export_service import ExportService
     from services.graph_service import GraphService
     from services.ingestion_service import IngestionService
+    from services.library_service import LibraryService
     from services.mcp_config_service import McpConfigService
+    from services.page_review_service import PageReviewService
     from services.preview_service import PreviewService
-    from services.reasoning_service import ReasoningService
+    from services.sample_document_service import SampleDocumentService
     from services.store_service import StoreService
     from services.version_service import VersionService
 
@@ -66,6 +68,13 @@ class AppState:
     # Static rollout flag for the analysis editor, copied from Settings at boot.
     analysis_editor_enabled: bool = True
     export_service: ExportService | None = None
+    # The documents list's view of each document's analyses (#460).
+    library_service: LibraryService | None = None
+    # Verified pages of an analysis (#459).
+    page_review_service: PageReviewService | None = None
+    # The sample document (#458): its service, and the flag that offers it.
+    sample_document_service: SampleDocumentService | None = None
+    sample_document_enabled: bool = True
     store_service: StoreService | None = None
     chunk_service: ChunkService | None = None
     chunk_push_service: ChunkPushService | None = None
@@ -76,17 +85,15 @@ class AppState:
     # Document navigation (map / read / cite / show) — consumed by the MCP
     # adapter, and by the HTTP layer the day it grows an outline route.
     document_tools: DocumentTools | None = None
-    reasoning_service: ReasoningService | None = None
+    # Ask (#462): rebuilt in place when the model or the reading budgets
+    # change in Settings.
+    ask_service: AskService | None = None
     app_config_service: AppConfigService | None = None
     # MCP runtime config (#364) — owns the `document_tools` rebuild.
     mcp_config_service: McpConfigService | None = None
     # Whether the mounted `/mcp` answers. Turned off in Settings, it answers
     # 503; True until the MCP config is wired, so boot order changes nothing.
     mcp_serving: bool = True
-
-    # Reasoning runner — read by `/api/health` and swapped by the runtime
-    # config service (#317); kept beside the service it backs.
-    reasoning_runner: ReasoningRunner | None = None
 
 
 def get_app_state(request: Request) -> AppState:

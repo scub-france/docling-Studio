@@ -7,44 +7,66 @@
     :aria-label="t('graph.nodeDetails')"
   >
     <header class="nd-header">
-      <span class="nd-kind-chip" :style="{ background: kindColor }">{{ kindLabel }}</span>
-      <button class="nd-close" :aria-label="t('graph.close')" @click="$emit('close')">✕</button>
+      <!-- The node colour sits on the dot, as in the graph legend. -->
+      <span class="ui-chip ui-chip--label nd-kind-chip">
+        <span class="ui-chip__dot" :style="{ background: kindColor }" />
+        {{ kindLabel }}
+      </span>
+      <button
+        type="button"
+        class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+        :aria-label="t('graph.close')"
+        :title="t('graph.close')"
+        @click="$emit('close')"
+      >
+        <svg
+          class="nd-close-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M6 6l12 12M18 6 6 18" />
+        </svg>
+      </button>
     </header>
 
     <dl class="nd-fields">
       <template v-if="selfRef">
         <dt>self_ref</dt>
-        <dd class="nd-mono">{{ selfRef }}</dd>
+        <dd class="ui-mono">{{ selfRef }}</dd>
       </template>
 
       <template v-if="doclingLabel">
         <dt>docling_label</dt>
-        <dd class="nd-mono">{{ doclingLabel }}</dd>
+        <dd class="ui-mono">{{ doclingLabel }}</dd>
       </template>
 
       <template v-if="level != null">
         <dt>level</dt>
-        <dd class="nd-mono">{{ level }}</dd>
+        <dd class="ui-mono">{{ level }}</dd>
       </template>
 
       <template v-if="pageNo != null">
         <dt>{{ t('graph.page') }}</dt>
-        <dd class="nd-mono">p.{{ pageNo }}</dd>
+        <dd class="ui-mono">p.{{ pageNo }}</dd>
       </template>
 
       <template v-if="chunkIndex != null">
         <dt>chunk index</dt>
-        <dd class="nd-mono">#{{ chunkIndex }}</dd>
+        <dd class="ui-mono">#{{ chunkIndex }}</dd>
       </template>
     </dl>
 
     <section v-if="text" class="nd-text-block">
-      <h4 class="nd-section-title">{{ t('graph.text') }}</h4>
+      <h4 class="ui-section-title">{{ t('graph.text') }}</h4>
       <p class="nd-text">{{ text }}</p>
     </section>
 
     <section v-if="provs.length > 0" class="nd-provs-block">
-      <h4 class="nd-section-title">
+      <h4 class="ui-section-title">
         {{ t('graph.provenances').replace('{n}', String(provs.length)) }}
       </h4>
       <ul class="nd-provs">
@@ -60,7 +82,7 @@
     </section>
 
     <section v-if="contents && contents.length > 0" class="nd-contents-block">
-      <h4 class="nd-section-title">
+      <h4 class="ui-section-title">
         {{ t('graph.contains').replace('{n}', String(contents.length)) }}
       </h4>
       <ul class="nd-contents">
@@ -71,11 +93,8 @@
             :data-e2e="`node-details-child-${child.id}`"
             @click="$emit('navigate', child)"
           >
-            <span
-              class="nd-child-chip"
-              :style="{ background: graphNodeColor(child) }"
-              :title="child.label ?? child.group"
-            >
+            <span class="ui-chip ui-chip--label nd-child-chip" :title="child.label ?? child.group">
+              <span class="ui-chip__dot" :style="{ background: graphNodeColor(child) }" />
               {{ getKindLabel(child) }}
             </span>
             <span class="nd-child-text">{{ formatPreviewText(child) }}</span>
@@ -170,14 +189,14 @@ function formatPreviewText(n: GraphNode): string {
 .nd-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   width: 320px;
   flex: 0 0 320px;
-  padding: 14px 16px;
-  background: var(--bg);
-  border-left: 1px solid var(--border);
-  overflow-y: auto;
   height: 100%;
+  padding: 14px 16px;
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+  background: var(--bg-surface);
 }
 
 .nd-header {
@@ -187,114 +206,79 @@ function formatPreviewText(n: GraphNode): string {
 }
 
 .nd-kind-chip {
-  display: inline-block;
-  padding: 3px 10px;
-  border-radius: 10px;
-  color: #f8fafc;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-}
-
-.nd-close {
-  background: transparent;
-  border: 0;
-  color: var(--text-muted);
-  font-size: 16px;
-  cursor: pointer;
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-}
-
-.nd-close:hover {
-  background: var(--border-light);
   color: var(--text);
 }
 
+.nd-close-icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* Field names are the graph's own keys (self_ref, docling_label): mono. */
 .nd-fields {
   display: grid;
   grid-template-columns: 100px 1fr;
-  gap: 6px 10px;
+  gap: 7px 10px;
   margin: 0;
   font-size: 12px;
 }
 
 .nd-fields dt {
-  color: var(--text-muted);
-  font-weight: 500;
-  text-transform: uppercase;
-  font-size: 10px;
-  letter-spacing: 0.4px;
   align-self: center;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
 }
 
 .nd-fields dd {
   margin: 0;
+  min-width: 0;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
-.nd-mono {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
-}
-
-.nd-section-title {
-  margin: 0 0 6px;
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
-}
-
-.nd-text-block {
+.nd-text-block,
+.nd-provs-block,
+.nd-contents-block {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-light);
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
 
 .nd-text {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
   color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
   white-space: pre-wrap;
 }
 
-.nd-provs-block {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-light);
-}
-
 .nd-provs {
-  list-style: none;
-  padding: 0;
-  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .nd-prov {
   display: grid;
   grid-template-columns: 40px 1fr auto;
-  gap: 6px;
   align-items: baseline;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
-  padding: 4px 6px;
-  background: var(--border-light);
+  gap: 6px;
+  padding: 5px 8px;
   border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  font-family: var(--font-mono);
+  font-size: 11px;
 }
 
 .nd-prov-page {
-  font-weight: 700;
   color: var(--text);
+  font-weight: 600;
 }
 
 .nd-prov-bbox {
@@ -303,72 +287,66 @@ function formatPreviewText(n: GraphNode): string {
 
 .nd-prov-origin {
   color: var(--text-muted);
-  font-size: 9px;
   text-transform: lowercase;
 }
 
-.nd-contents-block {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-light);
-}
-
 .nd-contents {
-  list-style: none;
-  padding: 0;
-  margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   /* Cap the list height so a section with hundreds of paragraphs doesn't
    * blow the panel out. Scroll internally above that. */
   max-height: 340px;
+  margin: 0;
+  padding: 0;
   overflow-y: auto;
+  list-style: none;
 }
 
 .nd-child {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   width: 100%;
-  text-align: left;
-  background: transparent;
-  border: 1px solid transparent;
+  padding: 6px 8px;
+  border: 0;
   border-radius: var(--radius-sm);
-  padding: 5px 8px;
-  cursor: pointer;
-  font: inherit;
+  background: transparent;
   color: inherit;
-  transition: all var(--transition);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition);
 }
 
 .nd-child:hover {
-  background: var(--border-light);
-  border-color: var(--border);
+  background: var(--bg-elevated);
+}
+
+.nd-child:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .nd-child-chip {
   flex: 0 0 auto;
-  display: inline-block;
-  padding: 1px 7px;
-  border-radius: 8px;
-  color: #f8fafc;
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
 }
 
 .nd-child-text {
   flex: 1 1 auto;
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text);
   font-size: 12px;
   line-height: 1.4;
-  color: var(--text);
-  overflow: hidden;
   text-overflow: ellipsis;
-  display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nd-child {
+    transition: none;
+  }
 }
 </style>

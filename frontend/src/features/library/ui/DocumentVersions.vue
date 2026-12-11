@@ -1,0 +1,219 @@
+<template>
+  <div class="versions" data-e2e="doc-versions" :data-doc-id="documentId">
+    <p v-if="failed" class="versions-note" role="alert">{{ t('library.versionsFailed') }}</p>
+    <p v-else-if="!analyses" class="versions-note" role="status">
+      <span class="ui-spinner" aria-hidden="true" />
+      {{ t('library.versionsLoading') }}
+    </p>
+    <p v-else-if="!analyses.length" class="versions-note" data-e2e="doc-versions-empty">
+      {{ t('library.versionsEmpty') }}
+    </p>
+    <ul v-else class="version-list">
+      <li
+        v-for="analysis in analyses"
+        :key="analysis.id"
+        class="version"
+        :class="{ 'version--active': analysis.id === currentAnalysisId }"
+        data-e2e="doc-version"
+        :data-analysis-id="analysis.id"
+        :data-active="analysis.id === currentAnalysisId"
+      >
+        <!-- The date is the link, stretched over the row: a click anywhere opens it. -->
+        <RouterLink
+          :to="{ name: ROUTES.ANALYSIS_DETAIL, params: { id: analysis.id } }"
+          class="ui-mono version-date version-link"
+          data-e2e="doc-version-open"
+        >
+          <time :datetime="analysis.createdAt">{{ formatDate(analysis.createdAt) }}</time>
+        </RouterLink>
+        <AnalysisStatusChip :analysis="analysis" hook="doc-version-status" />
+        <span
+          v-if="analysis.id === currentAnalysisId"
+          class="ui-chip ui-chip--label ui-chip--accent"
+          data-e2e="doc-version-active"
+        >
+          {{ t('library.active') }}
+        </span>
+        <span v-if="analysis.verifiedPageCount" class="ui-mono version-verified">
+          {{ t('library.verifiedPages', { n: analysis.verifiedPageCount }) }}
+        </span>
+        <span
+          v-if="analysis.status === 'FAILED' && analysis.errorMessage"
+          class="version-error"
+          :title="analysis.errorMessage"
+        >
+          {{ analysis.errorMessage }}
+        </span>
+        <span class="version-actions">
+          <button
+            v-if="analysis.status === 'COMPLETED' && analysis.id !== currentAnalysisId"
+            type="button"
+            class="ui-btn ui-btn--sm"
+            :disabled="busy"
+            data-e2e="doc-version-make-active"
+            @click="emit('make-active', analysis.id)"
+          >
+            {{ t('library.makeActive') }}
+          </button>
+          <button
+            type="button"
+            class="ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
+            :disabled="busy"
+            :title="t('analyses.delete')"
+            :aria-label="t('analyses.delete')"
+            data-e2e="doc-version-delete"
+            @click="emit('delete', analysis.id)"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
+            </svg>
+          </button>
+        </span>
+      </li>
+    </ul>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * The analyses of one document, newest first (#460): its versions. Each
+ * opens on a click; the active one, which the document itself opens on, is
+ * marked, and another completed one can take its place.
+ */
+import { RouterLink } from 'vue-router'
+
+import { useI18n } from '@/shared/i18n'
+import { ROUTES } from '@/shared/routing/names'
+import type { AnalysisSummary } from '@/shared/types'
+import AnalysisStatusChip from './AnalysisStatusChip.vue'
+
+defineProps<{
+  documentId: string
+  /** Null while they load. */
+  analyses: readonly AnalysisSummary[] | null
+  currentAnalysisId: string | null
+  failed?: boolean
+  /** A change is being written: the buttons wait. */
+  busy?: boolean
+}>()
+const emit = defineEmits<{ 'make-active': [analysisId: string]; delete: [analysisId: string] }>()
+
+const { t } = useI18n()
+
+function formatDate(value: string): string {
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
+    new Date(value),
+  )
+}
+</script>
+
+<style scoped>
+.versions {
+  padding: 4px 12px 10px 76px;
+}
+
+.versions-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.version-list {
+  margin: 0;
+  padding: 0;
+  border-left: 2px solid var(--border);
+  list-style: none;
+}
+
+.version {
+  position: relative;
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px 0 14px;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  font-size: 12px;
+  transition: background-color var(--transition);
+}
+
+.version:hover {
+  background: var(--bg-elevated);
+}
+
+/* The active version carries the accent on the rail that joins them. */
+.version--active::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -2px;
+  width: 2px;
+  background: var(--accent);
+  content: '';
+}
+
+.version-date {
+  flex: none;
+  color: var(--text);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+/* Stretched over the row; the buttons sit above it. */
+.version-link::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.version-link:focus-visible {
+  outline: none;
+}
+
+.version-link:focus-visible::after {
+  border-radius: var(--radius);
+  box-shadow: var(--focus-ring);
+}
+
+.version-verified {
+  color: var(--success);
+  font-size: 12px;
+}
+
+.version-error {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--error);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.version-actions {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.version-actions svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .version {
+    transition: none;
+  }
+}
+</style>

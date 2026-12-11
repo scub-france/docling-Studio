@@ -4,8 +4,7 @@
  * Consumed by `BboxCanvas` and `LayersBar`. The palette mirrors the legacy `BboxOverlay`
  * mapping (Studio surface) so the same document looks consistent
  * across both surfaces. The analysis graph (`features/analysis/graphColors.ts`)
- * and the reasoning trace (`features/reasoning/kindColors.ts`) borrow their
- * hues from it rather than keeping their own copy.
+ * borrows its hues from it rather than keeping its own copy.
  *
  * The "Unknown" / fallback color is exposed separately so callers can
  * decide whether to render unknown types at all (e.g. ignore them in
