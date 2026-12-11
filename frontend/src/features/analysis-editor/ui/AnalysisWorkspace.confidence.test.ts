@@ -285,6 +285,7 @@ describe('AnalysisWorkspace, Docling confidence', () => {
     const wrapper = mountViewer({ analysis: { ...ANALYSIS, confidenceJson: null } })
     await flushPromises()
 
+    expect(wrapper.emitted('update:confidenceOpen')).toEqual([[false]])
     expect(wrapper.find(hook('confidence-panel')).exists()).toBe(false)
     expect(wrapper.findAll(hook('confidence-page-score'))).toHaveLength(0)
     wrapper.unmount()

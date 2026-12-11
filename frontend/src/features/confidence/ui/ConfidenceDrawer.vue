@@ -129,7 +129,15 @@
                 }}</span>
               </button>
             </div>
-            <p class="conf-note" :class="{ 'conf-note--plain': !uncertain.length }">
+            <!-- No block tied to a score is not "nothing under the threshold". -->
+            <p
+              v-if="!blockTotal"
+              class="conf-note conf-note--plain"
+              data-e2e="confidence-unmatched"
+            >
+              {{ t('confidence.unmatched') }}
+            </p>
+            <p v-else class="conf-note" :class="{ 'conf-note--plain': !uncertain.length }">
               {{
                 uncertain.length
                   ? t('confidence.uncertainHint', { threshold, low })

@@ -390,7 +390,7 @@ const sceneConfidence = computed<SceneConfidence | null>(() => {
   const shown = [...blockScores.value].flatMap(([key, value]) => {
     const tone = blockTone(value)
     return showAll || tone === 'low'
-      ? [[key, { label: formatConfidence(value), tone }] as const]
+      ? [[key, { value, label: formatConfidence(value), tone }] as const]
       : []
   })
   return {
@@ -414,7 +414,10 @@ const ratedBlocks = computed(() => {
     return value === undefined || !element ? [] : [{ element, score: value }]
   })
 })
-const ratedBlockCount = computed(() => ratedBlocks.value.length)
+/** Counted like the list under it: an element in two boxes is one block. */
+const ratedBlockCount = computed(
+  () => new Set(ratedBlocks.value.map(({ element }) => element.id)).size,
+)
 /** The uncertain blocks of the page in view, lowest first; an element in two boxes is listed once. */
 const uncertainBlocks = computed<UncertainBlock[]>(() => {
   const lowest = new Map<string, UncertainBlock>()
@@ -450,10 +453,15 @@ function pickFromConfidence(id: string): void {
   active.value.pick(id, false)
   void scene.value?.reveal(id)
 }
-// The panel has nothing to say about an analysis without scores.
-watch(confidence, (scores) => {
-  if (!scores) confidenceOpen.value = false
-})
+// The panel has nothing to say about an analysis without scores: asked for
+// from the start or left open, it closes, and gives the side back.
+watch(
+  confidence,
+  (scores) => {
+    if (!scores && confidenceOpen.value) confidenceOpen.value = false
+  },
+  { immediate: true },
+)
 
 // ------------------------------------------------------------ picking, and the block panel
 

@@ -129,6 +129,7 @@ const messages: Messages = {
       'Orange sous {threshold}, rouge sous {low}. Les blocs en rouge restent signalés sur la page, panneau fermé.',
     'confidence.blockHint': 'Confiance de Docling dans ce bloc : {score}',
     'confidence.uncertainNone': 'Aucun bloc sous {threshold} sur cette page.',
+    'confidence.unmatched': 'Aucun bloc de cette page n’a pu être rattaché à un score de Docling.',
     'confidence.byBlock': 'Par bloc',
     'confidence.noBlocks':
       'Le moteur de conversion n’a renvoyé que les scores par page. Le détail par bloc existe avec le moteur local.',
@@ -884,6 +885,7 @@ const messages: Messages = {
       'Amber under {threshold}, red under {low}. Red blocks stay marked on the page with the panel closed.',
     'confidence.blockHint': 'Docling’s confidence in this block: {score}',
     'confidence.uncertainNone': 'No block under {threshold} on this page.',
+    'confidence.unmatched': 'No block of this page could be tied to a score from Docling.',
     'confidence.byBlock': 'By block',
     'confidence.noBlocks':
       'The conversion engine only returned page scores. The detail by block exists with the local engine.',

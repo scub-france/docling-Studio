@@ -44,7 +44,8 @@
         >{{ flag.n }}</span
       >
       <!-- Docling's layout score of each block, in the margin beside it:
-           beside the page, never over it. -->
+           beside the page, never over it. Out of the tab order: the block is
+           the control the keyboard reaches, the mark repeats it for the pointer. -->
       <button
         v-for="mark in confidenceMarks"
         :key="`conf-${mark.key}`"
@@ -61,6 +62,7 @@
         :aria-label="mark.label"
         :aria-pressed="selected.has(mark.id)"
         :disabled="!interactive"
+        tabindex="-1"
         data-e2e="confidence-mark"
         :data-tone="mark.tone"
         :title="t('confidence.blockHint', { score: mark.score })"

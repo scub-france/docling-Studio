@@ -87,6 +87,8 @@ export interface ScenePageReviews {
  * written.
  */
 export interface SceneBlockScore {
+  /** The score itself, to tell two boxes of one element apart. */
+  value: number
   label: string
   tone: 'sure' | 'unsure' | 'low'
 }

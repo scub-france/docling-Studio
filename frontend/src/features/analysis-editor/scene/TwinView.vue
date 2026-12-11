@@ -269,7 +269,6 @@ const rows = computed(() =>
  */
 const rowScores = computed(() => {
   const scores = new Map<string, SceneBlockScore>()
-  const rank = { low: 0, unsure: 1, sure: 2 } as const
   const blocks = confidence.value?.blocks
   if (!blocks) return scores
   const pageNumber = props.page.page_number
@@ -278,7 +277,7 @@ const rowScores = computed(() => {
     const element = elementByRef.value.get(boxRef(pageNumber, index, item.self_ref))
     if (!entry || !element) return
     const known = scores.get(element.id)
-    if (!known || rank[entry.tone] < rank[known.tone]) scores.set(element.id, entry)
+    if (!known || entry.value < known.value) scores.set(element.id, entry)
   })
   return scores
 })
