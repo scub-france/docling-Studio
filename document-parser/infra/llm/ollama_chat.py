@@ -46,7 +46,23 @@ _THINKING_TOKENS = 2048
 _THINK_OPEN, _THINK_CLOSE = "<think>", "</think>"
 # Sampling temperature of every answer (see `stream`). ASK_TEMPERATURE
 # overrides it: a host that only decodes greedily refuses anything but 0.
-_TEMPERATURE = float(os.environ.get("ASK_TEMPERATURE", "0.6"))
+_DEFAULT_TEMPERATURE = 0.6
+
+
+def _read_temperature() -> float:
+    """ASK_TEMPERATURE, or the default when it is unset or not a number: a
+    mistyped value must not keep the app from starting."""
+    raw = os.environ.get("ASK_TEMPERATURE")
+    if raw is None:
+        return _DEFAULT_TEMPERATURE
+    try:
+        return float(raw)
+    except ValueError:
+        logger.warning("ASK_TEMPERATURE=%r is not a number, using %s", raw, _DEFAULT_TEMPERATURE)
+        return _DEFAULT_TEMPERATURE
+
+
+_TEMPERATURE = _read_temperature()
 
 
 class OllamaChatModel:

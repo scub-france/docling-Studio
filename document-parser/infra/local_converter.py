@@ -31,7 +31,8 @@ from domain.confidence import (
     clean_score,
     merge_confidence,
     page_from_docling_scores,
-    shift_to_document_pages,
+    report_page_offset,
+    shift_pages,
 )
 from domain.services import merge_results
 from domain.value_objects import (
@@ -152,8 +153,11 @@ def _read_confidence(result: DoclingConversionResult) -> DocumentConfidence | No
         if not page_scores:
             return None
         document_pages = [int(key) for key in result.document.pages]
-        page_scores = shift_to_document_pages(page_scores, document_pages)
-        blocks = shift_to_document_pages(_read_blocks(result), document_pages)
+        # One offset for both: the page scores cover every page, the blocks
+        # skip the pages without any, so they cannot tell where the report starts.
+        offset = report_page_offset(page_scores, document_pages)
+        page_scores = shift_pages(page_scores, offset)
+        blocks = shift_pages(_read_blocks(result), offset)
         return build_confidence(
             [
                 page_from_docling_scores(

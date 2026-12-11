@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 
 Grade = Literal["poor", "fair", "good", "excellent"]
 
@@ -126,15 +126,27 @@ def merge_confidence(parts: list[DocumentConfidence | None]) -> DocumentConfiden
     return build_confidence([page for part in parts if part is not None for page in part.pages])
 
 
-def shift_to_document_pages[T](scores: dict[int, T], document_pages: list[int]) -> dict[int, T]:
+def report_page_offset(report_pages: Iterable[int], document_pages: Iterable[int]) -> int:
     """Docling has numbered the pages of its confidence report from 0 in some
     versions and from 1 in others, while the document numbers them from 1.
-    When the report starts exactly one page before the document, shift it."""
-    if not scores or not document_pages:
+    What to add to a page number of the report to get the document's: 1 when
+    the report starts exactly one page before the document, else 0."""
+    report, document = list(report_pages), list(document_pages)
+    if not report or not document:
+        return 0
+    return 1 if min(report) == min(document) - 1 else 0
+
+
+def shift_to_document_pages[T](scores: dict[int, T], document_pages: list[int]) -> dict[int, T]:
+    """`scores` keyed by the document's page numbers (see `report_page_offset`)."""
+    return shift_pages(scores, report_page_offset(scores, document_pages))
+
+
+def shift_pages[T](scores: dict[int, T], offset: int) -> dict[int, T]:
+    """`scores` with every page number moved by `offset`."""
+    if not offset:
         return scores
-    if min(scores) == min(document_pages) - 1:
-        return {page_no + 1: value for page_no, value in scores.items()}
-    return scores
+    return {page_no + offset: value for page_no, value in scores.items()}
 
 
 def confidence_payload(confidence: DocumentConfidence) -> dict:

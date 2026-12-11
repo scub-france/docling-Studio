@@ -78,6 +78,17 @@ class TestLocalEngine:
         assert [p.page_number for p in confidence.pages] == [1, 2]
         assert len(confidence.pages[0].blocks) == 1
 
+    def test_blocks_follow_the_page_scores_when_the_first_page_has_none(self):
+        # A blank first page has scores and no block: the blocks alone would
+        # look numbered like the document and stay one page behind.
+        result = _docling_result(
+            {0: _scores(parse_score=1.0), 1: _scores(layout_score=0.9)},
+            [_page(0, []), _page(1, [_cluster(0.6)])],
+        )
+        first, second = lc_mod._read_confidence(result).pages
+        assert first.blocks == []
+        assert [block.score for block in second.blocks] == [0.6]
+
     def test_no_report_means_no_scores(self):
         assert lc_mod._read_confidence(_docling_result({}, [])) is None
         assert lc_mod._read_confidence(SimpleNamespace()) is None
