@@ -287,7 +287,7 @@
       </div>
     </div>
 
-    <!-- Batch analysis (#354): floats over the list while rows are selected. -->
+    <!-- Batch analysis (#354) and deletion: floats over the list while rows are selected. -->
     <Transition name="bulk">
       <div
         v-if="selected.size"
@@ -301,7 +301,7 @@
         <button
           type="button"
           class="ui-glass__btn"
-          :disabled="launching"
+          :disabled="launching || deleting"
           data-e2e="docs-clear-selection"
           @click="clearSelection"
         >
@@ -309,8 +309,17 @@
         </button>
         <button
           type="button"
+          class="ui-glass__btn bulk-delete"
+          :disabled="launching || deleting"
+          data-e2e="docs-delete-selected"
+          @click="deleteSelected"
+        >
+          {{ deleting ? t('docs.deleting') : t('docs.deleteSelected') }}
+        </button>
+        <button
+          type="button"
           class="ui-glass__btn bulk-go"
-          :disabled="launching"
+          :disabled="launching || deleting"
           data-e2e="docs-analyze-selected"
           @click="analyzeSelected"
         >
@@ -331,7 +340,14 @@ import SampleDocumentCard from '../features/document/ui/SampleDocumentCard.vue'
 import { useSampleOffer } from '../features/document/sampleOffer'
 import { AnalysisImportButton } from '../features/analysis'
 import { fetchDocumentAnalysisSummaries } from '../features/analysis/api'
-import { AnalysisStatusChip, DocumentVersions, useLibraryStore } from '../features/library'
+import {
+  AnalysisStatusChip,
+  DocumentVersions,
+  getOpenTarget,
+  getVerifiedProgress,
+  useLibraryStore,
+  type VerifiedProgress,
+} from '../features/library'
 import { useAnalysisStore } from '../features/analysis/store'
 import type { BatchLaunch } from '../features/analysis/store'
 import { keepListed, getSelectionState, toggleListed, toggleOne } from './DocsLibraryPage.logic'
@@ -459,32 +475,12 @@ function countOf(documentId: string): number {
   return library.overview.get(documentId)?.analysisCount ?? 0
 }
 
-/** How far the active analysis of a document is verified; null without one. */
-function verifiedOf(
-  doc: Document,
-): { verified: number; total: number; percent: number; complete: boolean } | null {
-  const entry = library.overview.get(doc.id)
-  if (!entry?.currentAnalysisId || !doc.pageCount) return null
-  const verified = Math.min(entry.verifiedPageCount, doc.pageCount)
-  return {
-    verified,
-    total: doc.pageCount,
-    percent: Math.round((verified / doc.pageCount) * 100),
-    complete: verified === doc.pageCount,
-  }
+function verifiedOf(doc: Document): VerifiedProgress | null {
+  return getVerifiedProgress(doc.pageCount, library.overview.get(doc.id))
 }
 
-/**
- * Where a document opens: on its active analysis, or on the one that is
- * running or failed when it has no other, or on the PDF itself when it was
- * never analysed, which is where an analysis starts.
- */
 function targetOf(doc: Document): RouteLocationRaw {
-  const entry = library.overview.get(doc.id)
-  const analysisId = entry?.currentAnalysisId ?? entry?.latestAnalysis?.id
-  return analysisId
-    ? { name: ROUTES.ANALYSIS_DETAIL, params: { id: analysisId } }
-    : { name: ROUTES.DOC_WORKSPACE, params: { id: doc.id } }
+  return getOpenTarget(doc.id, library.overview.get(doc.id))
 }
 
 function openDoc(doc: Document): void {
@@ -561,6 +557,42 @@ async function deleteDoc(id: string, filename: string): Promise<void> {
   await docStore.remove(id)
   expanded.value = new Set([...expanded.value].filter((docId) => docId !== id))
   await library.load()
+}
+
+// Delete the selected documents, one confirmation for all. Those that could
+// not be deleted stay listed and selected.
+const deleting = ref(false)
+
+async function deleteSelected(): Promise<void> {
+  const ids = listedIds.value.filter((id) => selected.value.has(id))
+  if (!ids.length) return
+
+  let analyses = 0
+  try {
+    for (const id of ids) {
+      const known = library.overview.get(id)
+      analyses += known ? known.analysisCount : (await fetchDocumentAnalysisSummaries(id)).length
+    }
+  } catch (error) {
+    console.error('Failed to load analyses before document deletion', error)
+    window.alert(t('docs.deleteAnalysisLookupFailed'))
+    return
+  }
+  if (!window.confirm(t('docs.deleteConfirm', { n: ids.length, analyses }))) return
+
+  deleting.value = true
+  try {
+    for (const id of ids) await docStore.remove(id)
+    const left = ids.filter((id) => docStore.documents.some((doc) => doc.id === id))
+    const gone = new Set(ids.filter((id) => !left.includes(id)))
+    selected.value = new Set(left)
+    expanded.value = new Set([...expanded.value].filter((id) => !gone.has(id)))
+    for (const id of gone) library.forgetVersions(id)
+    if (left.length) window.alert(t('docs.deleteSelectedFailed', { n: left.length }))
+    await library.load()
+  } finally {
+    deleting.value = false
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -663,10 +695,14 @@ onBeforeUnmount(() => library.stopFollowing())
   overflow-x: auto;
 }
 
+/* Fixed columns: a long file name is cut in its own cell and never pushes
+ * the other columns out of view. */
 .doc-table {
   width: 100%;
+  min-width: 760px;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 14px;
+  table-layout: fixed;
 }
 
 .doc-table th {
@@ -675,7 +711,7 @@ onBeforeUnmount(() => library.stopFollowing())
   border-bottom: 1px solid var(--border);
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.1em;
   text-align: left;
@@ -762,7 +798,7 @@ onBeforeUnmount(() => library.stopFollowing())
 .doc-pages {
   flex: none;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* The chevron that unfolds the analyses of a document: its versions (#460). */
@@ -806,7 +842,7 @@ onBeforeUnmount(() => library.stopFollowing())
 }
 
 .col-analysis {
-  width: 230px;
+  width: 204px;
   white-space: nowrap;
 }
 
@@ -818,7 +854,7 @@ onBeforeUnmount(() => library.stopFollowing())
 
 .analysis-count {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* How far the active analysis is verified (#459): a thin bar and the count. */
@@ -832,7 +868,7 @@ onBeforeUnmount(() => library.stopFollowing())
   align-items: center;
   gap: 8px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .verified-bar {
@@ -848,14 +884,14 @@ onBeforeUnmount(() => library.stopFollowing())
 }
 
 .col-updated {
-  width: 140px;
+  width: 124px;
   white-space: nowrap;
 }
 
 .updated-time {
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .col-actions {
@@ -962,6 +998,12 @@ onBeforeUnmount(() => library.stopFollowing())
 
 .bulk-go:hover:not(:disabled) {
   opacity: 0.9;
+}
+
+.bulk-delete:hover:not(:disabled),
+.bulk-delete:focus-visible {
+  background: var(--error);
+  color: #fff;
 }
 
 .bulk-go:disabled {

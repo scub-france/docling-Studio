@@ -37,7 +37,7 @@ import {
   deleteAnalysis,
   fetchDocumentAnalysisSummaries,
 } from '../features/analysis/api'
-import { fetchDocuments, fetchSampleDocument } from '../features/document/api'
+import { deleteDocument, fetchDocuments, fetchSampleDocument } from '../features/document/api'
 import { useFeatureFlagStore } from '../features/feature-flags'
 import { fetchAnalysisOverview, selectCurrentAnalysis } from '../features/library/api'
 import { ROUTES } from '../shared/routing/names'
@@ -390,6 +390,44 @@ describe('DocsLibraryPage', () => {
     await flushPromises()
 
     expect([status('d1'), status('d2')]).toEqual(['COMPLETED', 'COMPLETED'])
+    wrapper.unmount()
+  })
+
+  it('deletes the selected documents once confirmed, and keeps those that could not be', async () => {
+    const confirm = vi.fn(() => false)
+    const alert = vi.fn()
+    vi.stubGlobal('confirm', confirm)
+    vi.stubGlobal('alert', alert)
+    vi.mocked(deleteDocument).mockImplementation(async (id: string) => {
+      if (id === 'd2') throw new Error('refused')
+    })
+    const wrapper = await mountLibrary(
+      [doc('d1'), doc('d2'), doc('d3')],
+      [entry('d1', { analysisCount: 2 }), entry('d2', { analysisCount: 1 }), entry('d3')],
+    )
+    await row(wrapper, 'd1').get(hook('doc-select')).setValue(true)
+    await row(wrapper, 'd2').get(hook('doc-select')).setValue(true)
+
+    await wrapper.get(hook('docs-delete-selected')).trigger('click')
+    await flushPromises()
+    // One question for all, with what goes with them; nothing deleted on a no.
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(confirm.mock.calls[0]).toEqual([expect.stringContaining('2 document(s)')])
+    expect(confirm.mock.calls[0]).toEqual([expect.stringContaining('3 ')])
+    expect(deleteDocument).not.toHaveBeenCalled()
+
+    confirm.mockReturnValue(true)
+    await wrapper.get(hook('docs-delete-selected')).trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(deleteDocument).mock.calls.map(([id]) => id)).toEqual(['d1', 'd2'])
+    const listed = wrapper.findAll(hook('doc-row')).map((r) => r.attributes('data-doc-id'))
+    expect(listed).toEqual(['d2', 'd3'])
+    // The one that stayed is still selected, and the reader is told.
+    expect((row(wrapper, 'd2').get(hook('doc-select')).element as HTMLInputElement).checked).toBe(
+      true,
+    )
+    expect(alert).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
