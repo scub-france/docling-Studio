@@ -59,11 +59,10 @@ Feature: UI - The sample document, offered while the library is empty (#458)
     * match karate.sizeOf(locateAll('[data-e2e=doc-sample-chip]')) == 1
     * match karate.sizeOf(locateAll('[data-e2e=sample-card]')) == 0
 
-  Scenario: Opening the app lands on the library, which offers the sample
+  Scenario: Opening the app lands on the home page, which offers the sample
     * driver uiBaseUrl
-    * waitForUrl('/docs')
-    * waitFor('[data-e2e=sample-card]')
-    * click('[data-e2e=sample-open]')
+    * waitFor('[data-e2e=home-page]')
+    * click('[data-e2e=home-sample]')
     * waitForUrl('/analyses/')
     * waitFor('[data-e2e=parse-tab]')
 

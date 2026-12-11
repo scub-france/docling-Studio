@@ -2,14 +2,16 @@
 Feature: UI — Sidebar navigation
 
   # Two doors (#460): Documents (nav-docs), where each document carries its
-  # analyses, and Settings (nav-settings). The app opens on the documents
-  # library; the old list of analyses (/analyses) leads there too.
+  # analyses, and Settings (nav-settings). The app opens on the home page,
+  # one click from the documents library; the old list of analyses (/analyses) leads there too.
 
   Scenario: Navigate through the sidebar links
     * driver uiBaseUrl
 
-    # The app opens on the library.
+    # The app opens on the home page; Documents leads to the library.
     * waitFor('[data-e2e=sidebar]')
+    * waitFor('[data-e2e=home-page]')
+    * click('[data-e2e=nav-docs]')
     * waitForUrl('/docs')
 
     # Documents and Settings, and nothing else.
@@ -25,10 +27,12 @@ Feature: UI — Sidebar navigation
     * click('[data-e2e=nav-docs]')
     * waitForUrl('/docs')
 
-    # The logo leads to the library as well.
+    # The logo leads to the home page, and the home page to the library.
     * click('[data-e2e=nav-settings]')
     * waitForUrl('/settings')
     * click('[data-e2e=topbar-logo]')
+    * waitFor('[data-e2e=home-page]')
+    * click('[data-e2e=nav-docs]')
     * waitForUrl('/docs')
 
   Scenario: The old list of analyses leads to the library
