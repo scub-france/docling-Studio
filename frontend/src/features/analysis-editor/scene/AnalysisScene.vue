@@ -125,6 +125,7 @@ import { sizeTwin } from './twinGeometry'
 import {
   reviewMarkOf,
   type SceneBarProps,
+  type SceneConfidence,
   type SceneElement,
   type ScenePageReviews,
   type SceneQuote,
@@ -152,6 +153,8 @@ const props = withDefaults(
     markdown?: string | null
     /** The verified state of the pages (#459); null when there is none to show. */
     reviews?: ScenePageReviews | null
+    /** Docling's confidence scores to draw; null when the analysis has none. */
+    confidence?: SceneConfidence | null
     /** No text fields, no additive selection. */
     readonly?: boolean
     loading?: boolean
@@ -167,6 +170,7 @@ const props = withDefaults(
     quoteFocus: null,
     markdown: null,
     reviews: null,
+    confidence: null,
     readonly: false,
     loading: false,
     hasStructure: false,
@@ -188,6 +192,8 @@ const emit = defineEmits<{
   'view-table': [id: string]
   /** Verify, or unverify, a page: from its thumbnail, or from the dock for the page in view. */
   'toggle-review': [pageNumber: number]
+  /** The page in view changed: its number. */
+  'page-change': [pageNumber: number]
 }>()
 
 defineSlots<{ bar?: (props: SceneBarProps) => unknown }>()
@@ -204,6 +210,14 @@ const overview = ref<InstanceType<typeof OverviewGrid> | null>(null)
 const zoom = ref<number>(DEFAULT_ZOOM)
 /** Index of the page in view: followed from the scroll in Page, stepped in Side by side. */
 const currentPage = ref(0)
+// What sits beside the scene may follow the page in view (the confidence panel).
+watch(
+  () => props.pages[currentPage.value]?.page_number,
+  (pageNumber) => {
+    if (pageNumber !== undefined) emit('page-change', pageNumber)
+  },
+  { immediate: true },
+)
 /** The verified mark of the page in view, for the dock. */
 const currentReview = computed(() => {
   const page = props.pages[currentPage.value]
@@ -300,6 +314,7 @@ provideSceneContext({
   hoveredId,
   readingLine,
   readingFocus,
+  confidence: computed(() => props.confidence),
   showBlocks,
   interactive: computed(() => !props.loading),
   readonly: computed(() => props.readonly),

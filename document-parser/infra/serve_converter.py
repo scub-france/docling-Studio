@@ -21,6 +21,12 @@ from pathlib import Path
 import httpx
 from docling_core.types.doc.base import BoundingBox, CoordOrigin
 
+from domain.confidence import (
+    DocumentConfidence,
+    build_confidence,
+    page_from_docling_scores,
+    shift_to_document_pages,
+)
 from domain.value_objects import (
     DEFAULT_PAGE_HEIGHT,
     DEFAULT_PAGE_WIDTH,
@@ -245,6 +251,27 @@ def _parse_response(data: dict) -> ConversionResult:
         content_html=content_html,
         pages=pages,
         document_json=document_json,
+        confidence=_parse_confidence(data.get("confidence"), pages),
+    )
+
+
+def _parse_confidence(report: object, pages: list[PageDetail]) -> DocumentConfidence | None:
+    """Docling Serve's `confidence` (v1.25.0 and later): the page scores,
+    without the per-block detail the library keeps. Absent on older servers
+    and on formats other than PDF."""
+    if not isinstance(report, dict) or not isinstance(report.get("pages"), dict):
+        return None
+    page_scores: dict[int, dict] = {}
+    for key, scores in report["pages"].items():
+        try:
+            page_no = int(key)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(scores, dict):
+            page_scores[page_no] = scores
+    page_scores = shift_to_document_pages(page_scores, [p.page_number for p in pages])
+    return build_confidence(
+        [page_from_docling_scores(page_no, scores) for page_no, scores in page_scores.items()]
     )
 
 

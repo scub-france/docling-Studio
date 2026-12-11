@@ -43,6 +43,41 @@
         aria-hidden="true"
         >{{ flag.n }}</span
       >
+      <!-- Docling's layout score of each block, in the margin beside it:
+           beside the page, never over it. -->
+      <button
+        v-for="mark in confidenceMarks"
+        :key="`conf-${mark.key}`"
+        type="button"
+        class="conf-mark"
+        :class="{
+          'conf-mark--unsure': mark.tone === 'unsure',
+          'conf-mark--low': mark.tone === 'low',
+          'conf-mark--selected': selected.has(mark.id),
+          'conf-mark--thin': mark.height < 13,
+          'conf-mark--bare': bareMarks,
+        }"
+        :style="{ top: `${mark.top}px`, height: `${mark.height}px` }"
+        :aria-label="mark.label"
+        :aria-pressed="selected.has(mark.id)"
+        :disabled="!interactive"
+        data-e2e="confidence-mark"
+        :data-tone="mark.tone"
+        :title="t('confidence.blockHint', { score: mark.score })"
+        @click="pick(mark.id, false, 'page')"
+        @mouseenter="hover(mark.id)"
+        @focus="hover(mark.id)"
+        @blur="hover(null)"
+      >
+        <span>{{ mark.score }}</span>
+        <i aria-hidden="true" />
+      </button>
+      <span
+        v-if="mode === 'map' && pageTone && pageTone !== 'ok'"
+        class="conf-band"
+        :class="`conf-band--${pageTone}`"
+        aria-hidden="true"
+      />
       <span
         v-for="(veil, index) in veils"
         :key="`veil-${index}`"
@@ -63,6 +98,8 @@
           'block--cited': cited.has(block.id),
           'block--shown': showBlocks && mode === 'page',
           'block--near': isNear(block.id) && !selected.has(block.id),
+          'block--unsure': blockTones.get(block.key) === 'unsure',
+          'block--low': blockTones.get(block.key) === 'low',
         }"
         :style="{
           ...rectStyle(block.rect),
@@ -118,6 +155,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import type { Page, Rect } from '../../../shared/types'
+import { useI18n } from '../../../shared/i18n'
 import { PageRaster } from '../../document'
 import { BLOCK_PAD, inflateRect, toPixelRect } from '../editorView'
 import { citedElements, flagsOnPage, strokesOnPage } from './quoteMarks'
@@ -132,6 +170,11 @@ const props = defineProps<{
   box: { width: number; height: number; scale: number }
   live: boolean
   mode: 'page' | 'map'
+  /**
+   * The margin has no room for numbers (Side by side): the confidence marks
+   * keep their rail, and the scores are written elsewhere.
+   */
+  bareMarks?: boolean
 }>()
 
 const {
@@ -152,12 +195,14 @@ const {
   readingLine,
   readingFocus,
   showBlocks,
+  confidence,
   interactive,
   describe,
   pick,
   hover,
   rasterError,
 } = useSceneContext()
+const { t } = useI18n()
 
 /** The raster fades in once drawn, instead of popping onto the white page. */
 const rasterReady = ref(false)
@@ -175,6 +220,7 @@ const blocks = computed(() =>
     return [
       {
         key: `${ref}-${index}`,
+        index,
         id: element.id,
         ref,
         element,
@@ -234,6 +280,35 @@ function rankShown(id: string): boolean {
   if (props.mode !== 'page' || numbered.value.has(id)) return false
   return readingFocus.value?.id === id || isNear(id)
 }
+
+// ------------------------------------------------------------ confidence
+
+/** The score of each block of the page, for the margin of Page view. */
+const confidenceMarks = computed(() => {
+  const scores = confidence.value?.blocks
+  if (props.mode !== 'page' || !scores) return []
+  return blocks.value.flatMap((block) => {
+    const entry = scores.get(`${props.page.page_number}:${block.index}`)
+    if (!entry) return []
+    return [
+      {
+        key: block.key,
+        id: block.id,
+        top: block.rect.y,
+        height: block.rect.h,
+        score: entry.label,
+        tone: entry.tone,
+        label: `${block.label} · ${entry.label}`,
+      },
+    ]
+  })
+})
+/** Blocks Docling was less sure of: outlined with dashes, in the colour of their mark. */
+const blockTones = computed(
+  () => new Map(confidenceMarks.value.map((mark) => [mark.key, mark.tone] as const)),
+)
+/** How the page's own score is drawn on its thumbnail. */
+const pageTone = computed(() => confidence.value?.pages.get(props.page.page_number)?.tone ?? null)
 
 // ------------------------------------------------------------ quotes
 
@@ -316,7 +391,7 @@ watch(
   border-radius: var(--radius-pill);
   background: #18181b;
   color: #fafafa;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
 }
@@ -372,7 +447,7 @@ watch(
   box-shadow: 0 1px 2px rgba(24, 24, 27, 0.18);
   color: #92400e;
   font:
-    600 10px/15px var(--font-mono),
+    600 11px/15px var(--font-mono),
     monospace;
   text-align: center;
   pointer-events: none;
@@ -434,10 +509,105 @@ watch(
   box-shadow: -1px 1px 2px rgba(24, 24, 27, 0.18);
   color: var(--pen-ink);
   font:
-    700 11px/1 var(--font-mono),
+    700 12px/1 var(--font-mono),
     monospace;
   pointer-events: none;
   animation: flag-in 320ms 120ms var(--ease-out) backwards;
+}
+/* The layout score of a block, in the margin: a rail as tall as the block and
+ * its score. Sure blocks stay quiet; a less sure one is dashed in amber, a
+ * low one in red, here and
+ * around the block. */
+.conf-mark {
+  position: absolute;
+  right: 100%;
+  display: flex;
+  min-height: 6px;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0 10px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font:
+    12px/1 var(--font-mono),
+    monospace;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: conf-mark-in 360ms var(--ease-out) backwards;
+}
+.conf-mark:disabled {
+  cursor: default;
+}
+.conf-mark:focus-visible {
+  outline: none;
+}
+.conf-mark span {
+  align-self: center;
+}
+.conf-mark i {
+  display: block;
+  width: 4px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--border-light);
+}
+/* A sliver of a block has no room for its number: the rail alone. */
+.conf-mark--thin:not(.conf-mark--unsure, .conf-mark--low) span,
+.conf-mark--bare span {
+  display: none;
+}
+.conf-mark:hover,
+.conf-mark:focus-visible {
+  color: var(--text);
+}
+.conf-mark--unsure,
+.conf-mark--low {
+  --conf-tone: #b45309;
+  color: var(--conf-tone);
+  font-weight: 600;
+}
+.conf-mark--low {
+  --conf-tone: #dc2626;
+}
+.conf-mark--unsure i,
+.conf-mark--low i {
+  width: 6px;
+  background: repeating-linear-gradient(0deg, var(--conf-tone) 0 4px, transparent 4px 7px);
+}
+.conf-mark--selected i {
+  background: var(--conf-tone, var(--accent));
+}
+.block--unsure,
+.block--low {
+  outline: 1.5px dashed #b45309;
+  outline-offset: 3px;
+}
+.block--low {
+  outline: 2px dashed #dc2626;
+}
+/* On a thumbnail, a page that reads less well wears a band along its foot. */
+.conf-band {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 5px;
+  pointer-events: none;
+}
+.conf-band--fair {
+  background: repeating-linear-gradient(135deg, #52525b 0 1.5px, #e4e4e7 1.5px 4px);
+}
+.conf-band--poor {
+  background: var(--error);
+}
+@keyframes conf-mark-in {
+  from {
+    transform: translateX(6px);
+    opacity: 0;
+  }
 }
 /* Selected: a fine amber ring and a soft halo, no handles. */
 .block--selected {
@@ -527,7 +697,8 @@ watch(
   .edit-dot,
   .block-rank,
   .quote-stroke,
-  .quote-flag {
+  .quote-flag,
+  .conf-mark {
     animation: none;
   }
 }

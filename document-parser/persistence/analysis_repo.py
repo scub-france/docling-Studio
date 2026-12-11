@@ -27,6 +27,7 @@ def _row_to_job(row) -> AnalysisJob:
         pages_json=row["pages_json"] if "pages_json" in keys else None,
         document_json=row["document_json"] if "document_json" in keys else None,
         chunks_json=row["chunks_json"] if "chunks_json" in keys else None,
+        confidence_json=row["confidence_json"] if "confidence_json" in keys else None,
         error_message=row["error_message"],
         progress_current=row["progress_current"] if "progress_current" in keys else None,
         progress_total=row["progress_total"] if "progress_total" in keys else None,
@@ -330,7 +331,7 @@ async def _write_job_state(db, job: AnalysisJob) -> None:
         """UPDATE analysis_jobs
            SET status = ?, content_markdown = ?, content_html = ?,
                pages_json = ?, document_json = ?, chunks_json = ?,
-               error_message = ?, progress_current = ?, progress_total = ?,
+               confidence_json = ?, error_message = ?, progress_current = ?, progress_total = ?,
                started_at = ?, completed_at = ?
            WHERE id = ?""",
         (
@@ -340,6 +341,7 @@ async def _write_job_state(db, job: AnalysisJob) -> None:
             job.pages_json,
             job.document_json,
             job.chunks_json,
+            job.confidence_json,
             job.error_message,
             job.progress_current,
             job.progress_total,

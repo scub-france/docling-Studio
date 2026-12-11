@@ -18,13 +18,30 @@
             <template v-if="previewPages.length">
               <span class="eyebrow-sep" aria-hidden="true">·</span>
               <span>{{ blockCount }}</span>
-              <span class="eyebrow-sep" aria-hidden="true">·</span>
-              <span>{{ pageCount }}</span>
             </template>
+            <!-- The way to the document is navigation: it sits with the trail,
+                 the row of buttons keeps the actions on the analysis. -->
+            <span class="eyebrow-sep" aria-hidden="true">·</span>
+            <RouterLink
+              :to="{ name: ROUTES.DOC_WORKSPACE, params: { id: analysis.documentId } }"
+              class="eyebrow-link"
+              data-e2e="analysis-open-document"
+            >
+              {{ t('analyses.openDocument') }}
+            </RouterLink>
           </div>
-          <h1 class="ui-title">{{ analysis.documentFilename || analysis.documentId }}</h1>
+          <h1 class="ui-title" :title="analysis.documentFilename || analysis.documentId">
+            {{ analysis.documentFilename || analysis.documentId }}
+          </h1>
         </div>
         <div class="detail-actions">
+          <!-- Docling's confidence in what it read: the way into its panel. -->
+          <ConfidenceChip
+            v-if="confidence"
+            :confidence="confidence"
+            :open="confidenceOpen"
+            @toggle="confidenceOpen = !confidenceOpen"
+          />
           <!-- How many pages were checked against the PDF (#459). -->
           <PageReviewProgress />
           <button
@@ -54,13 +71,6 @@
               askThread.turns.length
             }}</span>
           </button>
-          <RouterLink
-            :to="{ name: ROUTES.DOC_WORKSPACE, params: { id: analysis.documentId } }"
-            class="ui-btn"
-            data-e2e="analysis-open-document"
-          >
-            {{ t('analyses.openDocument') }}
-          </RouterLink>
           <!-- An analysis that can be edited is editable from the start: the
                status, undo, history and save sit here, with no mode to enter. -->
           <AnalysisEditorToolbar
@@ -85,6 +95,7 @@
       <AnalysisWorkspace
         v-model:ask-open="askOpen"
         v-model:history-open="historyOpen"
+        v-model:confidence-open="confidenceOpen"
         :analysis="analysis"
         :editing="editing"
         :focus-ref="focusRef"
@@ -112,6 +123,7 @@ import {
 } from '../features/analysis-editor'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useAskStore } from '../features/ask'
+import { ConfidenceChip, parseConfidence } from '../features/confidence'
 
 // One chip tone per lifecycle state, as in the analysis library.
 const STATUS_CHIP: Readonly<Record<AnalysisStatus, string>> = {
@@ -147,11 +159,10 @@ const askAvailable = computed(() => featureFlags.isEnabled('askPanel'))
 const historyOpen = ref(false)
 /** The Ask panel; the header's Ask button toggles it. */
 const askOpen = ref(false)
+/** The confidence panel; the header's chip toggles it. Absent without scores. */
+const confidenceOpen = ref(false)
+const confidence = computed(() => parseConfidence(analysis.value?.confidenceJson))
 const previewPages = computed<Page[]>(() => parseAnalysisPages(analysis.value))
-const pageCount = computed(() => {
-  const n = previewPages.value.length
-  return n === 1 ? t('analysisEditor.pagesOne') : t('analysisEditor.pagesMany', { n })
-})
 const blockCount = computed(() => {
   const n = previewPages.value.reduce((sum, page) => sum + page.elements.length, 0)
   return n === 1 ? t('analysisEditor.blocksOne') : t('analysisEditor.blocksMany', { n })
@@ -221,7 +232,14 @@ onMounted(async () => {
 /* The title gives way first, so the actions stay on their row when they grow
  * (a history count, a longer status) instead of dropping under the title. */
 .detail-header .ui-page-header__main {
-  flex-basis: 160px;
+  flex-basis: 280px;
+}
+.ui-eyebrow .eyebrow-link {
+  color: var(--accent-text);
+}
+.ui-eyebrow .eyebrow-link:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
 }
 .detail-actions {
   display: flex;
@@ -243,7 +261,7 @@ onMounted(async () => {
   background: var(--accent-muted);
   color: var(--accent-text);
   font:
-    600 10px/16px var(--font-mono),
+    600 11px/16px var(--font-mono),
     monospace;
   text-align: center;
 }

@@ -1,7 +1,7 @@
 import { inject, provide, type ComputedRef, type InjectionKey, type Ref } from 'vue'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { SceneBox } from './sceneModel'
-import type { SceneElement, SceneQuote, SceneVeil } from './types'
+import type { SceneConfidence, SceneElement, SceneQuote, SceneVeil } from './types'
 
 /**
  * What every part of the scene reads and does: the pages draw their blocks
@@ -37,6 +37,8 @@ export interface SceneContext {
    * after it. Their blocks light up with their rank, on whichever page they are.
    */
   readingFocus: ComputedRef<{ id: string; before: string | null; after: string | null } | null>
+  /** Docling's confidence scores to draw; null when the analysis has none. */
+  confidence: ComputedRef<SceneConfidence | null>
   /** Every block is outlined, tinted by its type, not only the picked ones. */
   showBlocks: Ref<boolean>
   /** Off while the scene loads: the pages show, their blocks do not react. */

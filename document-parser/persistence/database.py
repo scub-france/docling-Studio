@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS analysis_jobs (
     pages_json        TEXT,
     document_json     TEXT,
     chunks_json       TEXT,
+    confidence_json   TEXT,
     progress_current  INTEGER,
     progress_total    INTEGER,
     error_message     TEXT,
@@ -365,7 +366,7 @@ async def init_db() -> None:
     async with aiosqlite.connect(DB_PATH) as db:
         await db.executescript(_SCHEMA)
         await _upgrade_from_0_7_3(db)
-        await _add_missing_columns(db, _ADDED_COLUMNS_0_8_0)
+        await _add_missing_columns(db, _ADDED_COLUMNS_0_7_5)
         await _add_missing_columns(db, _ADDED_COLUMNS_ASK)
         await _rebuild_edit_commands_for_new_types(db)
         await _seed_default_store(db)
@@ -382,14 +383,17 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("document_versions", "chunks_source_result_hash", "TEXT"),
 )
 
-# Columns 0.8.0 added to tables that already existed in 0.7.4.
-_ADDED_COLUMNS_0_8_0: tuple[tuple[str, str, str], ...] = (
+# Columns 0.7.5 added to tables that already existed in 0.7.4.
+_ADDED_COLUMNS_0_7_5: tuple[tuple[str, str, str], ...] = (
     # The sample document shipped with the application (#458).
     ("documents", "is_sample", "INTEGER NOT NULL DEFAULT 0"),
+    # Docling's confidence scores of an analysis. Analyses made before stay
+    # NULL: the scores only exist at conversion time.
+    ("analysis_jobs", "confidence_json", "TEXT"),
 )
 
 # Columns added to the tables of Ask (#462) after they were first created: a
-# database made by an earlier build of 0.8.0 has the tables without them.
+# database made by an earlier build of 0.7.5 has the tables without them.
 _ADDED_COLUMNS_ASK: tuple[tuple[str, str, str], ...] = (
     ("ask_messages", "unreadable_sections", "INTEGER NOT NULL DEFAULT 0"),
 )

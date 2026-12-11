@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from domain.confidence import DocumentConfidence
+
 # US Letter page dimensions (points) — fallback when page size is unknown
 DEFAULT_PAGE_WIDTH: float = 612.0
 DEFAULT_PAGE_HEIGHT: float = 792.0
@@ -124,6 +126,8 @@ class ConversionResult:
     pages: list[PageDetail]
     skipped_items: int = 0
     document_json: str | None = None
+    # Docling's confidence scores, when the engine returned any (#confidence).
+    confidence: DocumentConfidence | None = None
 
 
 @dataclass(frozen=True)

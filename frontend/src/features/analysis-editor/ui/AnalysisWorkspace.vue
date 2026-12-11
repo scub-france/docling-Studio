@@ -62,6 +62,8 @@
           :loading="sceneLoading"
           :readonly="!draftReady"
           :reviews="reviews"
+          :confidence="sceneConfidence"
+          @page-change="(pageNumber) => (pageInView = pageNumber)"
           @toggle-review="(pageNumber) => pageReviews.toggle(pageNumber)"
           @pick="pick"
           @clear="active.clear"
@@ -138,6 +140,22 @@
         />
       </Transition>
       <Transition name="panel">
+        <ConfidenceDrawer
+          v-if="confidenceOpen && confidence && !readState"
+          :confidence="confidence"
+          :level="view === 'overview' ? 'document' : 'page'"
+          :page-number="pageInView"
+          :has-blocks="blocksRated"
+          :uncertain="uncertainBlocks"
+          :block-total="ratedBlockCount"
+          :selected-ids="active.selectedIds"
+          :verified-pages="verifiedPages"
+          @open-page="openPageFromConfidence"
+          @pick-block="pickFromConfidence"
+          @close="confidenceOpen = false"
+        />
+      </Transition>
+      <Transition name="panel">
         <HistoryDrawer
           v-if="editing && historyOpen"
           :history="store.history"
@@ -167,7 +185,7 @@
  * edited (`editing` false) stays on the read feed. Around the scene: the structure on the left in both
  * modes; on the right, one drawer at a time: the block panel in both modes
  * (it opens when a block is picked in Page view), the Ask panel, the
- * history when editing.
+ * confidence panel, the history when editing.
  *
  * While the draft loads (and if it fails to), the scene keeps the read feed,
  * and stays usable: what is selected then is selected in the draft when it
@@ -180,12 +198,26 @@ import type { Analysis } from '../../../shared/types'
 import { useI18n } from '../../../shared/i18n'
 import { STORAGE_KEYS } from '../../../shared/storage/keys'
 import { TableModal } from '../../document'
+import { appLocale } from '@/shared/appConfig'
 import { AskPanel, useAskStore } from '@/features/ask'
+import {
+  ConfidenceDrawer,
+  UNCERTAIN_BELOW,
+  blockKey,
+  blockTone,
+  formatScore,
+  hasBlockScores,
+  matchBlockScores,
+  parseConfidence,
+  toneOf,
+  type UncertainBlock,
+} from '@/features/confidence'
 import { usePageReviewStore } from '@/features/page-review'
 import { collectPendingPages } from '../editorView'
 import AnalysisScene from '../scene/AnalysisScene.vue'
-import { indexBoxes, orderWithBoxes } from '../scene/sceneModel'
-import type { ScenePageReviews, SceneView } from '../scene/types'
+import { useElementLabels } from '../scene/elementLabels'
+import { boxRef, indexBoxes, orderWithBoxes, overviewTint } from '../scene/sceneModel'
+import type { SceneConfidence, ScenePageReviews, SceneView } from '../scene/types'
 import { useAnalysisEditorStore } from '../store'
 import BlockBar from './BlockBar.vue'
 import BlockDrawer, { type PanelElement } from './BlockDrawer.vue'
@@ -216,13 +248,15 @@ const props = withDefaults(
 const askOpen = defineModel<boolean>('askOpen', { default: false })
 /** The history drawer, shared with the header toolbar's History button. */
 const historyOpen = defineModel<boolean>('historyOpen', { default: false })
+/** The confidence panel, shared with the header's confidence chip. */
+const confidenceOpen = defineModel<boolean>('confidenceOpen', { default: false })
 const { t } = useI18n()
 const store = useAnalysisEditorStore()
 const scene = ref<SceneHandle | null>(null)
 const view = ref<SceneView>('page')
 const structureOpen = ref(readStructureOpen())
 
-const panel = useBlockPanel({ askOpen, historyOpen })
+const panel = useBlockPanel({ askOpen, historyOpen, confidenceOpen })
 
 /** The table open at full size, whichever feed it comes from. */
 const tableId = ref<string | null>(null)
@@ -300,12 +334,22 @@ const reviews = computed<ScenePageReviews | null>(() =>
     : null,
 )
 
-// One drawer on the right at a time: Ask and the history take turns too.
+// One drawer on the right at a time: Ask, the history and the confidence
+// panel take turns too.
 watch(askOpen, (open) => {
-  if (open) historyOpen.value = false
+  if (!open) return
+  historyOpen.value = false
+  confidenceOpen.value = false
 })
 watch(historyOpen, (open) => {
-  if (open) askOpen.value = false
+  if (!open) return
+  askOpen.value = false
+  confidenceOpen.value = false
+})
+watch(confidenceOpen, (open) => {
+  if (!open) return
+  askOpen.value = false
+  historyOpen.value = false
 })
 
 /** The draft's element of each ref: the deep links speak in refs. */
@@ -324,6 +368,92 @@ const sceneLoading = computed(() => props.loading)
 const loadError = computed(() => (props.editing && !store.loading ? store.error : null))
 /** Running, failed or empty: said in place of the scene, in read mode only. */
 const readState = computed(() => (props.editing ? null : state.value))
+
+// ------------------------------------------------------------ Docling's confidence
+
+const { typeLabel, excerpt } = useElementLabels()
+const confidence = computed(() => parseConfidence(props.analysis.confidenceJson))
+/** The engine gave the score of each block (the local one does, Docling Serve does not). */
+const blocksRated = computed(() => hasBlockScores(confidence.value))
+/** The page in view, as the scene says it. */
+const pageInView = ref<number | null>(null)
+/** The layout score of each page item of what the scene shows, tied by its box. */
+const blockScores = computed(() => matchBlockScores(active.value.pages, confidence.value))
+const formatConfidence = (value: number): string => formatScore(value, appLocale.value)
+const sceneConfidence = computed<SceneConfidence | null>(() => {
+  const scores = confidence.value
+  if (!scores) return null
+  // Every block score comes with the panel, wherever a page is shown at full
+  // size: they are its detail. The low ones show at all times: they are what
+  // the reader should not miss.
+  const showAll = confidenceOpen.value && view.value !== 'overview'
+  const shown = [...blockScores.value].flatMap(([key, value]) => {
+    const tone = blockTone(value)
+    return showAll || tone === 'low'
+      ? [[key, { label: formatConfidence(value), tone }] as const]
+      : []
+  })
+  return {
+    pages: new Map(
+      scores.pages.map((page) => [
+        page.pageNumber,
+        { label: formatConfidence(page.mean), tone: toneOf(page.grade) },
+      ]),
+    ),
+    blocks: shown.length ? new Map(shown) : null,
+  }
+})
+/** The rated items of the page in view, each with its element. */
+const ratedBlocks = computed(() => {
+  const page = active.value.pages.find((candidate) => candidate.page_number === pageInView.value)
+  if (!page) return []
+  const byRef = new Map(active.value.elements.map((element) => [element.selfRef, element]))
+  return page.elements.flatMap((item, index) => {
+    const value = blockScores.value.get(blockKey(page.page_number, index))
+    const element = byRef.get(boxRef(page.page_number, index, item.self_ref))
+    return value === undefined || !element ? [] : [{ element, score: value }]
+  })
+})
+const ratedBlockCount = computed(() => ratedBlocks.value.length)
+/** The uncertain blocks of the page in view, lowest first; an element in two boxes is listed once. */
+const uncertainBlocks = computed<UncertainBlock[]>(() => {
+  const lowest = new Map<string, UncertainBlock>()
+  for (const { element, score: value } of ratedBlocks.value) {
+    if (value >= UNCERTAIN_BELOW || (lowest.get(element.id)?.score ?? 1) <= value) continue
+    lowest.set(element.id, {
+      id: element.id,
+      title: typeLabel(element),
+      detail: excerpt(element.text, 60),
+      tint: overviewTint(element.type),
+      score: value,
+      tone: blockTone(value),
+    })
+  }
+  return [...lowest.values()].sort((a, b) => a.score - b.score)
+})
+const verifiedPages = computed(
+  () =>
+    new Set(
+      [...(reviews.value?.statuses ?? [])]
+        .filter(([, status]) => status === 'verified')
+        .map(([pageNumber]) => pageNumber),
+    ),
+)
+/** From the panel: a page to look at opens in Page view, where its blocks are rated. */
+async function openPageFromConfidence(pageNumber: number): Promise<void> {
+  view.value = 'page'
+  await nextTick()
+  scene.value?.showPage(pageNumber)
+}
+/** From the panel: an uncertain block is selected and brought into view; the panel stays. */
+function pickFromConfidence(id: string): void {
+  active.value.pick(id, false)
+  void scene.value?.reveal(id)
+}
+// The panel has nothing to say about an analysis without scores.
+watch(confidence, (scores) => {
+  if (!scores) confidenceOpen.value = false
+})
 
 // ------------------------------------------------------------ picking, and the block panel
 

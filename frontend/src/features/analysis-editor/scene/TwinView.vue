@@ -33,7 +33,7 @@
           data-e2e="analysis-twin-page-scroller"
           @scroll.passive="onScroll"
         >
-          <ScenePage :page="page" :box="box" :live="true" mode="page" />
+          <ScenePage :page="page" :box="box" :live="true" mode="page" bare-marks />
         </div>
         <svg class="twin-gutter" aria-hidden="true" :width="TWIN_GUTTER" :height="bodyHeight">
           <template v-if="!showMarkdown">
@@ -110,6 +110,7 @@
                   :heading="row.heading"
                   @edit="(text) => editText(row.id, text)"
                 />
+                <TwinScore v-if="rowScores.get(row.id)" :score="rowScores.get(row.id)!" open />
               </div>
               <button
                 v-else
@@ -132,6 +133,12 @@
                   }"
                   >{{ row.text || typeLabel(row.element) }}</span
                 >
+                <!-- Docling's layout score of the block, as in the margin of Page view. -->
+                <TwinScore
+                  v-if="rowScores.get(row.id)"
+                  :score="rowScores.get(row.id)!"
+                  :open="selected.has(row.id)"
+                />
               </button>
               <button
                 v-if="row.table"
@@ -186,10 +193,12 @@ import { computeRevealScroll, isHeadingType, toPixelRect } from '../editorView'
 import { useElementLabels } from './elementLabels'
 import ScenePage from './ScenePage.vue'
 import TwinField from './TwinField.vue'
+import TwinScore from './TwinScore.vue'
 import { revealIn } from './revealIn'
 import { useSceneContext } from './sceneContext'
-import { rowTag, textSlug } from './sceneModel'
+import { boxRef, rowTag, textSlug } from './sceneModel'
 import { buildRibbons, TWIN_GUTTER, type RibbonLink } from './twinGeometry'
+import type { SceneBlockScore } from './types'
 
 /** Docling labels drawn as tables. */
 const TABLE_TYPES = ['table', 'document_index']
@@ -211,7 +220,9 @@ const { t } = useI18n()
 const { typeLabel } = useElementLabels()
 const {
   elementById,
+  elementByRef,
   boxesByRef,
+  confidence,
   selected,
   changed,
   highlighted,
@@ -251,6 +262,26 @@ const rows = computed(() =>
     ]
   }),
 )
+
+/**
+ * Docling's layout score of the blocks of the page, by element: each row says
+ * the score of its block. An element in two boxes keeps its lowest score.
+ */
+const rowScores = computed(() => {
+  const scores = new Map<string, SceneBlockScore>()
+  const rank = { low: 0, unsure: 1, sure: 2 } as const
+  const blocks = confidence.value?.blocks
+  if (!blocks) return scores
+  const pageNumber = props.page.page_number
+  props.page.elements.forEach((item, index) => {
+    const entry = blocks.get(`${pageNumber}:${index}`)
+    const element = elementByRef.value.get(boxRef(pageNumber, index, item.self_ref))
+    if (!entry || !element) return
+    const known = scores.get(element.id)
+    if (!known || rank[entry.tone] < rank[known.tone]) scores.set(element.id, entry)
+  })
+  return scores
+})
 
 /** The one selected row that turns into a text field, in edit mode. */
 const fieldId = computed(() => {
@@ -694,7 +725,7 @@ defineExpose({
   flex: none;
   color: var(--text-muted);
   font:
-    600 10px/21px var(--font-mono),
+    600 11px/21px var(--font-mono),
     monospace;
 }
 .twin-row--heading .twin-tag {
@@ -704,7 +735,7 @@ defineExpose({
 .twin-row-text {
   min-width: 0;
   flex: 1;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 21px;
   overflow-wrap: anywhere;
 }
@@ -756,7 +787,7 @@ defineExpose({
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font:
-    12.5px/1.65 var(--font-mono),
+    13px/1.65 var(--font-mono),
     monospace;
   animation: ui-pop 180ms var(--ease-out);
 }

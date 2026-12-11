@@ -169,6 +169,9 @@ class AnalysisResponse(_CamelModel):
     content_html: str | None = None
     pages_json: str | None = None
     chunks_json: str | None = None
+    # Docling's confidence scores as JSON, None when the analysis has none
+    # (made before they were kept, or the engine returned none).
+    confidence_json: str | None = None
     has_document_json: bool = False
     error_message: str | None = None
     progress_current: int | None = None

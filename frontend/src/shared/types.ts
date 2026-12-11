@@ -93,6 +93,8 @@ export interface Analysis {
   contentHtml: string | null
   pagesJson: string | null
   chunksJson: string | null
+  /** Docling's confidence scores as JSON; absent or null when the analysis has none. */
+  confidenceJson?: string | null
   hasDocumentJson: boolean
   errorMessage: string | null
   progressCurrent: number | null

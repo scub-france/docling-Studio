@@ -355,6 +355,9 @@ class AnalysisEditService:
             content_html=projection.content_html,
             pages_json=projection.pages_json,
             document_json=projection.document_json,
+            # The scores are those of the conversion: edits do not change them,
+            # and an edited block simply no longer matches its block score.
+            confidence_json=base.confidence_json,
             document_filename=document.filename,
             completed_at=datetime.now(UTC),
             created_at=base.created_at,

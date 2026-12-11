@@ -80,6 +80,28 @@ export interface ScenePageReviews {
   busy: ReadonlySet<number>
 }
 
+/**
+ * Docling's confidence scores, as the scene draws them: the score of a page
+ * under its thumbnail, and, where a page is shown at full size, the score of
+ * each block: in the margin beside it in Page view, on its row in Side by side. The scene does not compute anything: the labels arrive
+ * written.
+ */
+export interface SceneBlockScore {
+  label: string
+  tone: 'sure' | 'unsure' | 'low'
+}
+
+export interface SceneConfidence {
+  /** The rated pages, by page number. */
+  pages: ReadonlyMap<number, { label: string; tone: 'ok' | 'fair' | 'poor' }>
+  /**
+   * The scores of the page items to show, by `"<page_number>:<index>"`, each
+   * with how sure Docling was: `low` in red, `unsure` in amber, `sure` quiet.
+   * Null when there is none to show.
+   */
+  blocks: ReadonlyMap<string, SceneBlockScore> | null
+}
+
 /** What a page shows: its mark, or `todo` when it has none. */
 export type PageReviewMark = PageReviewStatus | 'todo'
 

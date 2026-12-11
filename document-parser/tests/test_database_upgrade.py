@@ -6,8 +6,15 @@ import sqlite3
 
 import pytest
 
-from domain.models import Document, DocumentVersion, DocumentVersionKind
+from domain.models import (
+    AnalysisJob,
+    AnalysisOutput,
+    Document,
+    DocumentVersion,
+    DocumentVersionKind,
+)
 from persistence import database
+from persistence.analysis_repo import SqliteAnalysisRepository
 from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
 from persistence.document_repo import SqliteDocumentRepository
 from persistence.document_version_repo import SqliteDocumentVersionRepository
@@ -123,6 +130,29 @@ async def test_upgrade_adds_the_document_version_columns_and_keeps_old_rows(db_p
         )
     )
     assert (await versions.find_by_id("v-new")).chunks_source_result_hash == "a" * 64
+
+
+@pytest.mark.asyncio
+async def test_upgrade_adds_the_confidence_column_and_old_analyses_have_no_scores(db_path):
+    assert "confidence_json" not in _columns(db_path, "analysis_jobs")
+
+    await database.init_db()
+
+    assert "confidence_json" in _columns(db_path, "analysis_jobs")
+    analyses = SqliteAnalysisRepository()
+    jobs = await analyses.find_all()
+    assert jobs
+    assert all(job.confidence_json is None for job in jobs)
+
+    # A new conversion on the upgraded database keeps its scores.
+    job = AnalysisJob(document_id=jobs[0].document_id)
+    await analyses.insert(job)
+    job.mark_running()
+    job.mark_completed(
+        AnalysisOutput(markdown="", html="", pages_json="[]", confidence_json='{"mean": 0.9}')
+    )
+    await analyses.update_status(job)
+    assert (await analyses.find_by_id(job.id)).confidence_json == '{"mean": 0.9}'
 
 
 @pytest.mark.asyncio

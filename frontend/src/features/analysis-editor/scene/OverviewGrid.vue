@@ -38,6 +38,15 @@
           mode="map"
           @click="(event: MouseEvent) => openFromThumb(event, index)"
         />
+        <span
+          v-if="confidence?.pages.get(page.page_number)"
+          class="thumb-conf"
+          :class="`thumb-conf--${confidence.pages.get(page.page_number)?.tone}`"
+          :title="t('confidence.title')"
+          data-e2e="confidence-page-score"
+        >
+          <i aria-hidden="true" />{{ confidence.pages.get(page.page_number)?.label }}
+        </span>
         <ul v-if="headings.get(page.page_number)?.length" class="thumb-heads">
           <li v-for="heading in headings.get(page.page_number)" :key="heading.id">
             <button type="button" class="thumb-head" @click="emit('open-element', heading.id)">
@@ -97,7 +106,7 @@ const LIVE_MARGIN = '900px 0px'
 
 const { t } = useI18n()
 const { typeLabel, excerpt } = useElementLabels()
-const { boxesByRef, elementByRef } = useSceneContext()
+const { boxesByRef, elementByRef, confidence } = useSceneContext()
 
 const scroller = ref<HTMLElement | null>(null)
 const headings = computed(() => headingsByPage(props.elements, boxesByRef.value))
@@ -244,6 +253,43 @@ defineExpose({
 }
 .thumb[data-review='modified'] .thumb-page {
   outline-color: var(--warning);
+}
+/* Docling's score of the page: quiet when it reads well, marked when it does not. */
+.thumb-conf {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: 6px;
+  color: var(--text-muted);
+  font:
+    12px/1 var(--font-mono),
+    monospace;
+}
+.thumb-conf i {
+  display: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.thumb-conf--fair,
+.thumb-conf--poor {
+  color: var(--text);
+  font-weight: 600;
+}
+.thumb-conf--fair i {
+  display: block;
+  background: repeating-linear-gradient(
+    135deg,
+    var(--text-secondary) 0 1.5px,
+    var(--border) 1.5px 4px
+  );
+}
+.thumb-conf--poor {
+  color: var(--error);
+}
+.thumb-conf--poor i {
+  display: block;
+  background: var(--error);
 }
 .thumb-heads {
   display: flex;
