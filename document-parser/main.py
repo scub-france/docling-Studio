@@ -23,6 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from api.analyses import router as analyses_router
 from api.analysis_edits import router as analysis_edits_router
+from api.ask import retired_router as reasoning_retired_router
 from api.ask import router as ask_router
 from api.config import router as config_router
 from api.document_chunks import router as document_chunks_router
@@ -139,6 +140,7 @@ app.include_router(document_versions_router)
 app.include_router(graph_router)
 # Ask (#462): a question about an analysis, answered as a stream.
 app.include_router(ask_router)
+app.include_router(reasoning_retired_router)
 # Runtime config (#317, #364) — admin panel read/write over the knobs of the
 # model that writes Ask's answers, and the MCP ones.
 app.include_router(config_router)

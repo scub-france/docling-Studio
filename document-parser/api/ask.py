@@ -60,6 +60,19 @@ if TYPE_CHECKING:
     from domain.ask import AskEvent
 
 router = APIRouter(prefix="/api/analyses", tags=["ask"])
+# Where the reasoning agent answered until 0.7.4. Kept as an address that says
+# what replaced it, so a client written for 0.7.4 reads more than "not found".
+retired_router = APIRouter(tags=["ask"])
+REASONING_RETIRED = (
+    "The reasoning agent was removed in 0.7.5. Ask replaces it: "
+    "POST /api/analyses/{analysis_id}/ask."
+)
+
+
+@retired_router.post("/api/documents/{document_id}/reasoning", status_code=410, deprecated=True)
+async def reasoning_retired(document_id: str) -> None:
+    raise HTTPException(status_code=410, detail=REASONING_RETIRED)
+
 
 # Most specific first.
 _STATUS: tuple[tuple[type[AskError], int], ...] = (

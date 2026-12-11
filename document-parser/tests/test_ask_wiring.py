@@ -29,6 +29,8 @@ async def _boot(tmp_path, monkeypatch, **changes) -> tuple[AppStateBuilder, list
         "db_path": str(tmp_path / "boot.db"),
         "upload_dir": str(tmp_path / "uploads"),
         "deployment_mode": "self-hosted",
+        # The local converter imports docling, which the plain test job does not install.
+        "conversion_engine": "remote",
         "neo4j_uri": "",
         "opensearch_url": "",
         "embedding_url": "",
@@ -189,8 +191,9 @@ async def test_the_ranker_keeps_its_own_thread_through_every_rebuild(tmp_path, m
 
 async def test_the_window_asked_of_the_model_follows_the_budgets(tmp_path, monkeypatch):
     builder, _ = await _boot(tmp_path, monkeypatch)
-    # Three sections of 1,200 tokens: the 8k a small model is run with.
-    assert builder.state.ask_service.config.context_tokens == 8192
+    # Three sections of 1,200 tokens, with room for text denser than the estimate.
+    assert builder.state.ask_service.config.context_tokens == size_context(3, 1200)
+    assert 8192 < builder.state.ask_service.config.context_tokens < 12000
 
     wide, _ = await _boot(tmp_path, monkeypatch, ask_sections_per_round=8)
 

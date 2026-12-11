@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import re
 import threading
 import uuid
@@ -1084,17 +1085,21 @@ async def test_a_quote_is_looked_for_off_the_event_loop(wired, monkeypatch):
 
 
 def test_the_window_asked_for_follows_what_a_round_can_send():
-    from services.ask_prompt import PROMPT_OVERHEAD_TOKENS
+    from services.ask_prompt import PROMPT_MARGIN, PROMPT_OVERHEAD_TOKENS
 
+    tiny = AskConfig(sections_per_round=1, read_tokens=400)
     small = AskConfig()
-    large = AskConfig(sections_per_round=5, read_tokens=4000)
+    large = AskConfig(sections_per_round=3, read_tokens=4000)
     huge = AskConfig(sections_per_round=10, read_tokens=4000)
 
-    # Three sections of 1,200 tokens fit the 8k a small model is run with.
-    assert small.context_tokens == 8192
-    assert small.round_tokens >= 3 * 1200
-    assert large.context_tokens == 5 * 4000 + PROMPT_OVERHEAD_TOKENS + ANSWER_MAX_TOKENS
-    assert large.round_tokens == 5 * 4000
+    # Never under the 8k a small model is run with.
+    assert tiny.context_tokens == 8192
+    # A round is sized with room for text denser than the estimate counts.
+    assert small.context_tokens == (
+        math.ceil((3 * 1200 + PROMPT_OVERHEAD_TOKENS) * PROMPT_MARGIN) + ANSWER_MAX_TOKENS
+    )
+    assert small.round_tokens == 3 * 1200
+    assert large.round_tokens == 3 * 4000
     assert huge.context_tokens == 32768
     assert huge.round_tokens < 10 * 4000
 

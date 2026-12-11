@@ -10,7 +10,15 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from api.ask import HEARTBEAT, encode_event, get_heartbeat_seconds, keep_alive, router
+from api.ask import (
+    HEARTBEAT,
+    REASONING_RETIRED,
+    encode_event,
+    get_heartbeat_seconds,
+    keep_alive,
+    retired_router,
+    router,
+)
 from api.state import AppState, get_app_state
 from domain.ask import AskCitation, AskMark, ChatModelError, CitationEvent, ErrorEvent
 from domain.models import AnalysisStatus
@@ -521,3 +529,13 @@ def test_a_turn_waiting_for_its_model_keeps_the_connection_alive(tmp_path, monke
 
 def test_the_default_silence_before_a_comment_is_fifteen_seconds():
     assert get_heartbeat_seconds() == 15.0
+
+
+def test_the_address_of_the_reasoning_agent_says_what_replaced_it():
+    app = FastAPI()
+    app.include_router(retired_router)
+
+    response = TestClient(app).post("/api/documents/doc-1/reasoning", json={"query": "why?"})
+
+    assert response.status_code == 410
+    assert response.json() == {"detail": REASONING_RETIRED}

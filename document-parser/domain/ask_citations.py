@@ -15,6 +15,7 @@ Pure: the page's characters come in through a callable.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from domain.anchors import normalise_quote
@@ -86,12 +87,15 @@ def locate_cited(
     if not claimed:
         return element, None, False
     found = locate_quote(index, element.ref, element, claimed)
+    if len(claimed) < MIN_SEARCH_CHARS:
+        # A few characters are inside many longer words and numbers ("20" in
+        # "2023"): they count only where they stand on their own.
+        held = found if found is not None else element
+        return held, None, _stands_alone(held.text, claimed)
     if found is not None:
         return found, None, True
     if _holds_loosely(element.text, claimed):
         return element, None, True
-    if len(claimed) < MIN_SEARCH_CHARS:
-        return element, None, False
     for position, section in enumerate(sections):
         anchor = resolve(index, section.ref)
         found = locate_quote(index, section.ref, anchor, claimed) if anchor else None
@@ -100,15 +104,26 @@ def locate_cited(
     return element, None, False
 
 
+def _loosen(value: str) -> str:
+    return " ".join(value.replace("|", " ").casefold().split())
+
+
+def _stands_alone(text: str, claimed: str) -> bool:
+    """Whether a short quote is in `text` as whole words or a whole number:
+    not a piece of a longer word, nor of a longer number ("1" in "1.5")."""
+    needle = _loosen(claimed.rstrip(_TRAILING))
+    if not needle:
+        return False
+    whole = rf"(?<!\w)(?<!\d[.,]){re.escape(needle)}(?!\w)(?![.,]\d)"
+    return re.search(whole, _loosen(normalise_quote(text))) is not None
+
+
 def _holds_loosely(text: str, claimed: str) -> bool:
     """The quote, but for what a model changes without meaning to: case, the
     bars of a table row, a full stop or an ellipsis it added at the end."""
 
-    def loosen(value: str) -> str:
-        return " ".join(value.replace("|", " ").casefold().split())
-
-    needle = loosen(claimed.rstrip(_TRAILING))
-    return bool(needle) and needle in loosen(normalise_quote(text))
+    needle = _loosen(claimed.rstrip(_TRAILING))
+    return bool(needle) and needle in _loosen(normalise_quote(text))
 
 
 def find_marks(

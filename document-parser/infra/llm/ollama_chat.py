@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from contextlib import aclosing
 from typing import TYPE_CHECKING, Any
 
@@ -43,6 +44,9 @@ _CONTEXT_TOKENS = 8192
 # counts against the same limit as its answer, and must not use it up.
 _THINKING_TOKENS = 2048
 _THINK_OPEN, _THINK_CLOSE = "<think>", "</think>"
+# Sampling temperature of every answer (see `stream`). ASK_TEMPERATURE
+# overrides it: a host that only decodes greedily refuses anything but 0.
+_TEMPERATURE = float(os.environ.get("ASK_TEMPERATURE", "0.6"))
 
 
 class OllamaChatModel:
@@ -99,9 +103,12 @@ class OllamaChatModel:
             "messages": [{"role": m.role, "content": m.content} for m in messages],
             "stream": True,
             "options": {
-                # An answer from excerpts, not a creation: the same question
-                # on the same text should read the same.
-                "temperature": 0,
+                # Not 0: at temperature 0 a reasoning model can loop for good on
+                # an odd passage (Inkling 2 Mini repeated one line over a
+                # mis-extracted "§" until it ran out of tokens). A little
+                # randomness lets it out; the same question may read a little
+                # differently from one ask to the next.
+                "temperature": _TEMPERATURE,
                 "num_ctx": (context_tokens or _CONTEXT_TOKENS) + room,
                 # A model that never stops is stopped by its host.
                 "num_predict": ANSWER_MAX_TOKENS + room,

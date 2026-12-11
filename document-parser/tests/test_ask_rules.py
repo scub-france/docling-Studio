@@ -783,3 +783,25 @@ def test_the_sections_asked_for_go_first_among_those_not_opened():
     # What was read stays read; a section out of the queue is not added.
     assert move_up([5, 2, 9, 4], 2, [5, 1, 4]) == [5, 2, 4, 9]
     assert move_up([5, 2, 9], 2, []) == [5, 2, 9]
+
+
+@pytest.mark.parametrize(
+    ("text", "quote", "held"),
+    [
+        ("Revenue grew 12 % in 2023.", "12 %", True),
+        ("Revenue grew 12 % in 2023.", "2023", True),
+        ("Revenue grew 12 % in 2023.", "2023.", True),
+        ("Revenue grew 12 % in 2023.", "20", False),
+        ("Revenue grew 12 % in 2023.", "1", False),
+        ("The file is 1.5 GB.", "1", False),
+        ("The file is 1.5 GB.", "5 GB", False),
+        ("The file is 1.5 GB.", "1.5 GB", True),
+        ("| Size | 42 |", "42", True),
+        ("Covered: Yes", "yes", True),
+        ("Yesterday it rained.", "yes", False),
+    ],
+)
+def test_a_short_quote_is_held_only_where_it_stands_alone(text, quote, held):
+    from domain.ask_citations import _stands_alone
+
+    assert _stands_alone(text, quote) is held

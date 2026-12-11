@@ -365,7 +365,7 @@ async def test_the_reply_is_read_piece_by_piece_from_the_recorded_stream():
             {"role": "user", "content": "Question: why?"},
         ],
         "stream": True,
-        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": ANSWER_MAX_TOKENS},
+        "options": {"temperature": 0.6, "num_ctx": 8192, "num_predict": ANSWER_MAX_TOKENS},
         "think": False,
     }
 
