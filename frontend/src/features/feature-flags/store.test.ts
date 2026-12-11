@@ -132,17 +132,17 @@ describe('useFeatureFlagStore', () => {
 
   it('knows when the answers are written outside the machine (#464)', async () => {
     const health = { status: 'ok', engine: 'local', askMode: 'visible', askLevel: 'answer' }
-    mockApiFetch.mockResolvedValue({ ...health, askRemote: true })
+    mockApiFetch.mockResolvedValue({ ...health, askRemote: 'Anthropic' })
     const store = useFeatureFlagStore()
     await store.load()
-    expect(store.askRemote).toBe(true)
+    expect(store.askRemote).toBe('Anthropic')
 
     // An older backend says nothing: its model is local.
     setActivePinia(createPinia())
     mockApiFetch.mockResolvedValue(health)
     const older = useFeatureFlagStore()
     await older.load()
-    expect(older.askRemote).toBe(false)
+    expect(older.askRemote).toBeNull()
   })
 
   it('offers no Ask panel when the backend can do nothing, though Ask is shown', async () => {

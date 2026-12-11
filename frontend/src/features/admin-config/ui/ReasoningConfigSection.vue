@@ -44,7 +44,7 @@
         </div>
       </div>
 
-      <!-- Who writes the answers: a model on this machine, or Claude. -->
+      <!-- Who writes the answers: one connector each, the chosen one unfolded. -->
       <div class="setting-group">
         <span id="reasoning-provider-label" class="ui-label setting-label">
           {{ t('settings.reasoning.providerChoice') }}
@@ -54,226 +54,128 @@
             >db</span
           >
         </span>
-        <div class="ui-segmented segmented" role="group" aria-labelledby="reasoning-provider-label">
-          <button
-            type="button"
-            :class="{ active: store.form.provider === 'ollama' }"
-            :aria-pressed="store.form.provider === 'ollama'"
+        <div class="connectors" role="group" aria-labelledby="reasoning-provider-label">
+          <ProviderConnector
+            v-for="connector in connectors"
+            :key="connector.id"
+            :provider="connector.id"
+            :name="connector.name"
+            :description="connector.description"
+            :status="connector.status"
+            :open="store.form.provider === connector.id"
             :disabled="store.view.readOnly"
-            data-e2e="reasoning-config-provider-ollama"
-            @click="store.form.provider = 'ollama'"
+            @choose="store.form.provider = connector.id"
           >
-            {{ t('settings.reasoning.providerOllama') }}
-          </button>
-          <button
-            type="button"
-            :class="{ active: store.form.provider === 'anthropic' }"
-            :aria-pressed="store.form.provider === 'anthropic'"
-            :disabled="store.view.readOnly"
-            data-e2e="reasoning-config-provider-anthropic"
-            @click="store.form.provider = 'anthropic'"
-          >
-            {{ t('settings.reasoning.providerAnthropic') }}
-          </button>
+            <template v-if="connector.id === 'ollama'">
+              <div class="setting-group">
+                <label for="reasoning-host" class="ui-label setting-label">
+                  {{ t('settings.reasoning.host') }}
+                  <span
+                    v-if="store.view.sources.ollamaHost === 'db'"
+                    class="ui-chip ui-chip--label ui-chip--accent"
+                    >db</span
+                  >
+                </label>
+                <div class="host-row">
+                  <input
+                    id="reasoning-host"
+                    v-model="store.form.ollamaHost"
+                    class="ui-input mono-field"
+                    type="text"
+                    :disabled="store.view.readOnly"
+                    data-e2e="reasoning-config-host"
+                    spellcheck="false"
+                  />
+                  <button
+                    type="button"
+                    class="ui-btn"
+                    :disabled="
+                      store.view.readOnly || store.testing || !store.form.ollamaHost.trim()
+                    "
+                    data-e2e="reasoning-config-test"
+                    @click="store.testConnection()"
+                  >
+                    {{
+                      store.testing ? t('settings.reasoning.testing') : t('settings.reasoning.test')
+                    }}
+                  </button>
+                </div>
+                <div
+                  v-if="store.testResult"
+                  class="test-result"
+                  :class="store.testResult.reachable ? 'ok' : 'fail'"
+                  data-e2e="reasoning-config-test-result"
+                >
+                  <template v-if="store.testResult.reachable">
+                    {{ t('settings.reasoning.testOk', { n: store.testResult.models.length }) }}
+                  </template>
+                  <template v-else>
+                    {{ t('settings.reasoning.testFail') }}
+                    <span v-if="store.testResult.error" class="test-error">
+                      — {{ store.testResult.error }}</span
+                    >
+                  </template>
+                </div>
+              </div>
+
+              <div class="setting-group">
+                <label for="reasoning-model" class="ui-label setting-label">
+                  {{ t('settings.reasoning.model') }}
+                  <span
+                    v-if="store.view.sources.modelId === 'db'"
+                    class="ui-chip ui-chip--label ui-chip--accent"
+                    >db</span
+                  >
+                </label>
+                <select
+                  v-if="modelOptions.length"
+                  id="reasoning-model"
+                  v-model="store.form.modelId"
+                  class="ui-select mono-field"
+                  :disabled="store.view.readOnly"
+                  data-e2e="reasoning-config-model"
+                >
+                  <option v-for="model in modelOptions" :key="model" :value="model">
+                    {{ model }}
+                  </option>
+                </select>
+                <input
+                  v-else
+                  id="reasoning-model"
+                  v-model="store.form.modelId"
+                  class="ui-input mono-field"
+                  type="text"
+                  :disabled="store.view.readOnly"
+                  data-e2e="reasoning-config-model"
+                  spellcheck="false"
+                />
+              </div>
+
+              <div class="setting-group">
+                <label for="reasoning-max-iterations" class="ui-label setting-label">
+                  {{ t('settings.reasoning.maxIterations') }}
+                  <span
+                    v-if="store.view.sources.maxIterations === 'db'"
+                    class="ui-chip ui-chip--label ui-chip--accent"
+                    >db</span
+                  >
+                </label>
+                <input
+                  id="reasoning-max-iterations"
+                  v-model.number="store.form.maxIterations"
+                  class="ui-input mono-field iterations-input"
+                  type="number"
+                  :min="MAX_ITERATIONS_MIN"
+                  :max="MAX_ITERATIONS_MAX"
+                  :disabled="store.view.readOnly"
+                  data-e2e="reasoning-config-max-iterations"
+                />
+              </div>
+            </template>
+            <HostedProviderFields v-else :provider="connector.id" />
+          </ProviderConnector>
         </div>
       </div>
-
-      <template v-if="store.form.provider === 'ollama'">
-        <div class="setting-group">
-          <label for="reasoning-host" class="ui-label setting-label">
-            {{ t('settings.reasoning.host') }}
-            <span
-              v-if="store.view.sources.ollamaHost === 'db'"
-              class="ui-chip ui-chip--label ui-chip--accent"
-              >db</span
-            >
-          </label>
-          <div class="host-row">
-            <input
-              id="reasoning-host"
-              v-model="store.form.ollamaHost"
-              class="ui-input mono-field"
-              type="text"
-              :disabled="store.view.readOnly"
-              data-e2e="reasoning-config-host"
-              spellcheck="false"
-            />
-            <button
-              type="button"
-              class="ui-btn"
-              :disabled="store.view.readOnly || store.testing || !store.form.ollamaHost.trim()"
-              data-e2e="reasoning-config-test"
-              @click="store.testConnection()"
-            >
-              {{ store.testing ? t('settings.reasoning.testing') : t('settings.reasoning.test') }}
-            </button>
-          </div>
-          <div
-            v-if="store.testResult"
-            class="test-result"
-            :class="store.testResult.reachable ? 'ok' : 'fail'"
-            data-e2e="reasoning-config-test-result"
-          >
-            <template v-if="store.testResult.reachable">
-              {{ t('settings.reasoning.testOk', { n: store.testResult.models.length }) }}
-            </template>
-            <template v-else>
-              {{ t('settings.reasoning.testFail') }}
-              <span v-if="store.testResult.error" class="test-error">
-                — {{ store.testResult.error }}</span
-              >
-            </template>
-          </div>
-        </div>
-
-        <div class="setting-group">
-          <label for="reasoning-model" class="ui-label setting-label">
-            {{ t('settings.reasoning.model') }}
-            <span
-              v-if="store.view.sources.modelId === 'db'"
-              class="ui-chip ui-chip--label ui-chip--accent"
-              >db</span
-            >
-          </label>
-          <select
-            v-if="modelOptions.length"
-            id="reasoning-model"
-            v-model="store.form.modelId"
-            class="ui-select mono-field"
-            :disabled="store.view.readOnly"
-            data-e2e="reasoning-config-model"
-          >
-            <option v-for="model in modelOptions" :key="model" :value="model">{{ model }}</option>
-          </select>
-          <input
-            v-else
-            id="reasoning-model"
-            v-model="store.form.modelId"
-            class="ui-input mono-field"
-            type="text"
-            :disabled="store.view.readOnly"
-            data-e2e="reasoning-config-model"
-            spellcheck="false"
-          />
-        </div>
-
-        <div class="setting-group">
-          <label for="reasoning-max-iterations" class="ui-label setting-label">
-            {{ t('settings.reasoning.maxIterations') }}
-            <span
-              v-if="store.view.sources.maxIterations === 'db'"
-              class="ui-chip ui-chip--label ui-chip--accent"
-              >db</span
-            >
-          </label>
-          <input
-            id="reasoning-max-iterations"
-            v-model.number="store.form.maxIterations"
-            class="ui-input mono-field iterations-input"
-            type="number"
-            :min="MAX_ITERATIONS_MIN"
-            :max="MAX_ITERATIONS_MAX"
-            :disabled="store.view.readOnly"
-            data-e2e="reasoning-config-max-iterations"
-          />
-        </div>
-      </template>
-
-      <template v-else>
-        <!-- Said before the key is typed: with Claude, what Ask reads leaves the machine. -->
-        <p class="notice notice--out" data-e2e="reasoning-config-remote-notice">
-          {{ t('settings.reasoning.remoteNotice') }}
-        </p>
-
-        <div class="setting-group">
-          <label for="reasoning-anthropic-key" class="ui-label setting-label">
-            {{ t('settings.reasoning.apiKey') }}
-            <span
-              v-if="store.view.anthropicKeySource === 'db'"
-              class="ui-chip ui-chip--label ui-chip--accent"
-              >db</span
-            >
-          </label>
-          <div class="host-row">
-            <!-- Write-only: the saved key is never sent back to the page. -->
-            <input
-              id="reasoning-anthropic-key"
-              v-model="store.form.anthropicApiKey"
-              class="ui-input mono-field"
-              type="password"
-              autocomplete="new-password"
-              spellcheck="false"
-              :placeholder="keyPlaceholder"
-              :disabled="store.view.readOnly || store.form.forgetAnthropicKey"
-              data-e2e="reasoning-config-anthropic-key"
-            />
-            <button
-              type="button"
-              class="ui-btn"
-              :disabled="store.view.readOnly || store.keyTesting || !canTestKey"
-              data-e2e="reasoning-config-anthropic-test"
-              @click="store.testAnthropic()"
-            >
-              {{
-                store.keyTesting ? t('settings.reasoning.testing') : t('settings.reasoning.testKey')
-              }}
-            </button>
-          </div>
-          <p class="key-state" data-e2e="reasoning-config-anthropic-key-state">
-            {{ keyState }}
-            <button
-              v-if="store.view.anthropicKeySource === 'db' && !store.view.readOnly"
-              type="button"
-              class="key-forget"
-              data-e2e="reasoning-config-anthropic-forget"
-              @click="store.form.forgetAnthropicKey = !store.form.forgetAnthropicKey"
-            >
-              {{
-                store.form.forgetAnthropicKey
-                  ? t('settings.reasoning.keyKeep')
-                  : t('settings.reasoning.keyForget')
-              }}
-            </button>
-          </p>
-          <div
-            v-if="store.keyTestResult"
-            class="test-result"
-            :class="store.keyTestResult.reachable ? 'ok' : 'fail'"
-            data-e2e="reasoning-config-anthropic-test-result"
-          >
-            <template v-if="store.keyTestResult.reachable">
-              {{
-                t('settings.reasoning.keyTestOk', {
-                  model: store.keyTestResult.models[0] ?? store.form.anthropicModel,
-                })
-              }}
-            </template>
-            <template v-else>
-              {{ store.keyTestResult.error ?? t('settings.reasoning.keyTestFail') }}
-            </template>
-          </div>
-        </div>
-
-        <div class="setting-group">
-          <label for="reasoning-anthropic-model" class="ui-label setting-label">
-            {{ t('settings.reasoning.model') }}
-            <span
-              v-if="store.view.sources.anthropicModel === 'db'"
-              class="ui-chip ui-chip--label ui-chip--accent"
-              >db</span
-            >
-          </label>
-          <select
-            id="reasoning-anthropic-model"
-            v-model="store.form.anthropicModel"
-            class="ui-select mono-field"
-            :disabled="store.view.readOnly"
-            data-e2e="reasoning-config-anthropic-model"
-          >
-            <option v-for="model in claudeModels" :key="model" :value="model">{{ model }}</option>
-          </select>
-        </div>
-      </template>
 
       <div v-if="store.saveError" class="notice error" data-e2e="reasoning-config-save-error">
         {{ store.saveError }}
@@ -325,7 +227,9 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { useAdminConfigStore } from '../store'
-import { ANTHROPIC_MODELS, MAX_ITERATIONS_MAX, MAX_ITERATIONS_MIN } from '../types'
+import { MAX_ITERATIONS_MAX, MAX_ITERATIONS_MIN, type AskProvider } from '../types'
+import HostedProviderFields from './HostedProviderFields.vue'
+import ProviderConnector from './ProviderConnector.vue'
 import { useI18n } from '../../../shared/i18n'
 
 const store = useAdminConfigStore()
@@ -340,33 +244,44 @@ const modelOptions = computed<string[]>(() => {
   return models.includes(store.form.modelId) ? models : [store.form.modelId, ...models]
 })
 
-// The offered Claude models; a saved one outside the list stays selectable.
-const claudeModels = computed<string[]>(() => {
-  const current = store.form.anthropicModel
-  return !current || ANTHROPIC_MODELS.includes(current)
-    ? ANTHROPIC_MODELS
-    : [current, ...ANTHROPIC_MODELS]
-})
+interface Connector {
+  id: AskProvider
+  name: string
+  description: string
+  status: { label: string; tone: 'on' | 'quiet' } | null
+}
 
-/** Where the key in effect comes from, in words; the key itself is never shown. */
-const keyState = computed(() => {
-  if (store.form.forgetAnthropicKey) return t('settings.reasoning.keyForgetting')
-  const source = store.view?.anthropicKeySource
-  if (source === 'db') return t('settings.reasoning.keySaved')
-  if (source === 'env') return t('settings.reasoning.keyFromEnv')
-  return t('settings.reasoning.keyNone')
-})
-const keyPlaceholder = computed(() =>
-  store.view?.anthropicKeySource
-    ? t('settings.reasoning.keyReplace')
-    : t('settings.reasoning.keyPlaceholder'),
-)
-/** A key to check: the one typed, else the one in effect, unless it is being forgotten. */
-const canTestKey = computed(
-  () =>
-    store.form.anthropicApiKey.trim() !== '' ||
-    (Boolean(store.view?.anthropicKeySource) && !store.form.forgetAnthropicKey),
-)
+/** The state of a connector, as saved: the one in use, else what its key says. */
+function statusOf(id: AskProvider): Connector['status'] {
+  const view = store.view
+  if (!view) return null
+  if (view.provider === id && view.enabled && view.diagnostics.available)
+    return { label: t('settings.reasoning.connectorActive'), tone: 'on' }
+  if (id === 'ollama') return null
+  const source = id === 'anthropic' ? view.anthropicKeySource : view.openaiKeySource
+  return source ? { label: t('settings.reasoning.connectorKeySet'), tone: 'quiet' } : null
+}
+
+const connectors = computed<Connector[]>(() => [
+  {
+    id: 'ollama',
+    name: 'Ollama',
+    description: t('settings.reasoning.connectorLocal'),
+    status: statusOf('ollama'),
+  },
+  {
+    id: 'anthropic',
+    name: 'Claude',
+    description: t('settings.reasoning.connectorHosted', { company: 'Anthropic' }),
+    status: statusOf('anthropic'),
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI',
+    description: t('settings.reasoning.connectorHosted', { company: 'OpenAI' }),
+    status: statusOf('openai'),
+  },
+])
 
 onMounted(() => {
   void store.load()
@@ -468,39 +383,10 @@ onMounted(() => {
   font-size: 13px;
 }
 
-/* What leaves the machine: said in amber, it is a choice to make knowingly. */
-.notice--out {
-  margin: 0;
-  border-color: transparent;
-  background: var(--warning-muted);
-  color: var(--text);
-  line-height: 1.5;
-}
-
-.key-state {
+.connectors {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin: 6px 0 0;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.key-forget {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent-text);
-  cursor: pointer;
-  font: inherit;
-  text-decoration: underline;
-}
-
-.key-forget:focus-visible {
-  outline: none;
-  border-radius: 4px;
-  box-shadow: var(--focus-ring);
+  flex-direction: column;
+  gap: 8px;
 }
 
 .notice.error {

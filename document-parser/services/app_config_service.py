@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from domain.app_config import (
     ASK_PROVIDERS,
+    HOSTED_PROVIDERS,
     MAX_ITERATIONS_MAX,
     MAX_ITERATIONS_MIN,
     LLMHostProbeResult,
@@ -42,7 +43,7 @@ from services.config_overrides import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from domain.app_config import AskProvider, ConfigSource, ReasoningDiagnostics
     from domain.ports import AppSettingsRepository, LLMHostProbe, LLMKeyProbe, SecretBox
@@ -55,9 +56,18 @@ _KEY_HOST = "ollama_host"
 _KEY_MODEL = "model_id"
 _KEY_MAX_ITERATIONS = "max_iterations"
 _KEY_PROVIDER = "provider"
-_KEY_ANTHROPIC_MODEL = "anthropic_model"
-# The Anthropic key saved from Settings (#464), sealed: never the key itself.
-_KEY_ANTHROPIC_KEY = "anthropic_api_key_sealed"
+
+
+def _model_row(provider: str) -> str:
+    """The row of the model chosen for a hosted provider (#464)."""
+    return f"{provider}_model"
+
+
+def _sealed_key_row(provider: str) -> str:
+    """The row of the API key saved from Settings for a hosted provider,
+    sealed: never the key itself."""
+    return f"{provider}_api_key_sealed"
+
 
 _parse_iterations = parse_int_between(MAX_ITERATIONS_MIN, MAX_ITERATIONS_MAX)
 
@@ -86,7 +96,7 @@ class AppConfigService:
         provider_type: str,
         read_only: bool,
         probe: LLMHostProbe,
-        key_probe: LLMKeyProbe,
+        key_probes: Mapping[str, LLMKeyProbe],
         secret_box: SecretBox,
         apply_config: Callable[[ReasoningConfig], None],
         diagnostics_provider: Callable[[], ReasoningDiagnostics],
@@ -96,36 +106,37 @@ class AppConfigService:
         self._provider_type = provider_type
         self._read_only = read_only
         self._probe = probe
-        self._key_probe = key_probe
+        self._key_probes = key_probes
         self._secret_box = secret_box
         self._apply_config = apply_config
         self._diagnostics_provider = diagnostics_provider
 
     async def get_reasoning(self) -> ReasoningConfigView:
         """Effective config (db over env) + per-field sources + diagnostics."""
-        config, sources, key_source = await self._resolve()
-        return self._build_view(config, sources, key_source)
+        config, sources, key_sources = await self._resolve()
+        return self._build_view(config, sources, key_sources)
 
     async def update_reasoning(
-        self, config: ReasoningConfig, api_key: str | None = None
+        self, config: ReasoningConfig, api_keys: Mapping[str, str | None] | None = None
     ) -> ReasoningConfigView:
         """Validate, persist the full override set, rebuild the runner in place.
 
-        `api_key` is the Anthropic key as typed in Settings: None leaves the
-        saved one as it is, an empty string forgets it (the environment's, if
-        any, is in effect again), anything else replaces it. It is stored
-        sealed; `config.anthropic_api_key` is not read.
+        `api_keys` holds, by hosted provider, the key as typed in Settings:
+        absent or None leaves the saved one as it is, an empty string forgets
+        it (the environment's, if any, is in effect again), anything else
+        replaces it. Keys are stored sealed; the `*_api_key` of `config` are
+        not read.
 
         Raises:
             AppConfigReadOnlyError: writes refused on this deployment (403).
             AppConfigValidationError: invalid values (400).
         """
         self._require_writable()
+        typed = {name: (api_keys or {}).get(name) for name in HOSTED_PROVIDERS}
         errors = validate_reasoning_config(config)
-        if api_key:
-            key_error = validate_api_key(api_key)
-            if key_error is not None:
-                errors.append(key_error)
+        errors += [
+            error for key in typed.values() if key and (error := validate_api_key(key)) is not None
+        ]
         if errors:
             raise AppConfigValidationError("; ".join(errors))
         values = {
@@ -134,14 +145,15 @@ class AppConfigService:
             _KEY_MODEL: config.model_id.strip(),
             _KEY_MAX_ITERATIONS: str(config.max_iterations),
             _KEY_PROVIDER: config.provider,
-            _KEY_ANTHROPIC_MODEL: config.anthropic_model.strip(),
         }
-        if api_key:
-            values[_KEY_ANTHROPIC_KEY] = self._secret_box.seal(api_key)
-        elif api_key is None:
-            kept = (await self._repo.get_namespace(_NAMESPACE)).get(_KEY_ANTHROPIC_KEY)
-            if kept is not None:
-                values[_KEY_ANTHROPIC_KEY] = kept
+        saved = await self._repo.get_namespace(_NAMESPACE)
+        for provider, key in typed.items():
+            values[_model_row(provider)] = config.hosted_model(provider).strip()
+            row = _sealed_key_row(provider)
+            if key:
+                values[row] = self._secret_box.seal(key)
+            elif key is None and row in saved:
+                values[row] = saved[row]
         # The whole set at once: a key that was asked to be forgotten has no
         # row in `values`, and loses the one it had.
         await self._repo.replace_namespace(_NAMESPACE, values)
@@ -167,24 +179,29 @@ class AppConfigService:
             raise AppConfigValidationError(error)
         return await self._probe.probe(host)
 
-    async def test_anthropic(self, model_id: str, api_key: str | None = None) -> LLMHostProbeResult:
-        """Check a key and a model with Anthropic (#464): the key typed in
-        the panel, or, without one, the key in effect.
+    async def test_key(
+        self, provider: str, model_id: str, api_key: str | None = None
+    ) -> LLMHostProbeResult:
+        """Check a key and a model with a hosted provider (#464): the key
+        typed in the panel, or, without one, the key in effect.
 
         Refused on read-only deployments, like `test_connection`. A missing
         or refused key is a normal result, never an error.
         """
         self._require_writable()
+        probe = self._key_probes.get(provider)
+        if probe is None:
+            raise AppConfigValidationError(f"provider must be one of {HOSTED_PROVIDERS}")
         if not model_id.strip():
-            raise AppConfigValidationError("anthropic_model must not be empty")
+            raise AppConfigValidationError(f"{provider}_model must not be empty")
         if api_key:
             key_error = validate_api_key(api_key)
             if key_error is not None:
                 raise AppConfigValidationError(key_error)
-        key = api_key or (await self._resolve())[0].anthropic_api_key
+        key = api_key or (await self._resolve())[0].hosted_key(provider)
         if not key:
             return LLMHostProbeResult(reachable=False, error="No API key to check: enter one.")
-        return await self._key_probe.probe(key, model_id.strip())
+        return await probe.probe(key, model_id.strip())
 
     async def apply_effective(self) -> None:
         """Resolve and apply the effective config — called once at boot so
@@ -200,24 +217,28 @@ class AppConfigService:
         require_writable(self._read_only)
 
     async def _apply_and_view(self) -> ReasoningConfigView:
-        config, sources, key_source = await self._resolve()
+        config, sources, key_sources = await self._resolve()
         self._apply_config(config)
         logger.info(
             "Reasoning config applied: enabled=%s provider=%s host=%s model=%s "
-            "anthropic_model=%s anthropic_key=%s max_iterations=%d",
+            "hosted=%s max_iterations=%d",
             config.enabled,
             config.provider,
             config.ollama_host,
             config.model_id,
-            config.anthropic_model,
-            key_source or "none",
+            # The model of each hosted provider and where its key comes from:
+            # never the key.
+            {
+                name: (config.hosted_model(name), key_sources[name] or "no key")
+                for name in HOSTED_PROVIDERS
+            },
             config.max_iterations,
         )
-        return self._build_view(config, sources, key_source)
+        return self._build_view(config, sources, key_sources)
 
     async def _resolve(
         self,
-    ) -> tuple[ReasoningConfig, dict[str, ConfigSource], ConfigSource | None]:
+    ) -> tuple[ReasoningConfig, dict[str, ConfigSource], dict[str, ConfigSource | None]]:
         rows = await self._repo.get_namespace(_NAMESPACE)
         stored = NamespaceOverrides(_NAMESPACE, rows)
         env = self._env_defaults
@@ -226,53 +247,60 @@ class AppConfigService:
         model, model_src = stored.pick(_KEY_MODEL, env.model_id, parse_text)
         iters, iters_src = stored.pick(_KEY_MAX_ITERATIONS, env.max_iterations, _parse_iterations)
         provider, provider_src = stored.pick(_KEY_PROVIDER, env.provider, _parse_provider)
-        claude, claude_src = stored.pick(_KEY_ANTHROPIC_MODEL, env.anthropic_model, parse_text)
-        api_key, key_source = self._resolve_api_key(rows.get(_KEY_ANTHROPIC_KEY))
-        config = ReasoningConfig(
-            enabled=enabled,
-            ollama_host=host,
-            model_id=model,
-            max_iterations=iters,
-            provider=provider,
-            anthropic_model=claude,
-            anthropic_api_key=api_key,
-        )
         sources: dict[str, ConfigSource] = {
             "enabled": enabled_src,
             "ollama_host": host_src,
             "model_id": model_src,
             "max_iterations": iters_src,
             "provider": provider_src,
-            "anthropic_model": claude_src,
         }
-        return config, sources, key_source
+        hosted: dict[str, str | None] = {}
+        key_sources: dict[str, ConfigSource | None] = {}
+        for name in HOSTED_PROVIDERS:
+            row = _model_row(name)
+            hosted[row], sources[row] = stored.pick(row, env.hosted_model(name), parse_text)
+            hosted[f"{name}_api_key"], key_sources[name] = self._resolve_api_key(
+                name, rows.get(_sealed_key_row(name))
+            )
+        config = ReasoningConfig(
+            enabled=enabled,
+            ollama_host=host,
+            model_id=model,
+            max_iterations=iters,
+            provider=provider,
+            **hosted,  # type: ignore[arg-type]
+        )
+        return config, sources, key_sources
 
-    def _resolve_api_key(self, sealed: str | None) -> tuple[str | None, ConfigSource | None]:
-        """The Anthropic key in effect and where it comes from: the one saved
-        from Settings, else the environment's. A saved key that cannot be
-        opened (the sealing key changed) is ignored, and said in the log
-        without its value."""
+    def _resolve_api_key(
+        self, provider: str, sealed: str | None
+    ) -> tuple[str | None, ConfigSource | None]:
+        """The key in effect for a hosted provider and where it comes from:
+        the one saved from Settings, else the environment's. A saved key that
+        cannot be opened (the sealing key changed) is ignored, and said in
+        the log without its value."""
         if sealed is not None:
             try:
                 return self._secret_box.open(sealed), "db"
             except Exception:
                 logger.warning(
-                    "The Anthropic key saved in Settings cannot be read (the key that "
-                    "sealed it changed): enter it again."
+                    "The %s key saved in Settings cannot be read (the key that sealed "
+                    "it changed): enter it again.",
+                    provider,
                 )
-        env_key = self._env_defaults.anthropic_api_key
+        env_key = self._env_defaults.hosted_key(provider)
         return (env_key, "env") if env_key else (None, None)
 
     def _build_view(
         self,
         config: ReasoningConfig,
         sources: dict[str, ConfigSource],
-        key_source: ConfigSource | None,
+        key_sources: dict[str, ConfigSource | None],
     ) -> ReasoningConfigView:
         return ReasoningConfigView(
             config=config,
             sources=sources,
-            anthropic_key_source=key_source,
+            key_sources=key_sources,
             provider_type=self._provider_type,
             read_only=self._read_only,
             diagnostics=self._diagnostics_provider(),

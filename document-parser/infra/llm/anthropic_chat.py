@@ -56,8 +56,8 @@ class AnthropicChatModel:
         return self._model_id
 
     @property
-    def is_remote(self) -> bool:
-        return True
+    def remote_provider(self) -> str | None:
+        return "Anthropic"
 
     def _get_client(self) -> Any:
         if self._client is None:

@@ -15,7 +15,7 @@ from fastapi import APIRouter
 from api import deps  # noqa: TC001
 from api.errors import to_http_error
 from api.schemas import (
-    AnthropicProbeRequest,
+    KeyProbeRequest,
     McpConfigResponse,
     McpConfigUpdateRequest,
     ReasoningConfigResponse,
@@ -46,9 +46,11 @@ async def put_reasoning_config(
         max_iterations=body.max_iterations,
         provider=body.provider,  # type: ignore[arg-type]  # the service validates it
         anthropic_model=body.anthropic_model,
+        openai_model=body.openai_model,
     )
+    typed_keys = {"anthropic": body.anthropic_api_key, "openai": body.openai_api_key}
     try:
-        view = await service.update_reasoning(config, body.anthropic_api_key)
+        view = await service.update_reasoning(config, typed_keys)
     except AppConfigError as exc:
         # 400 (invalid values) / 403 (read-only deployment) — the service
         # carries the status hint.
@@ -76,14 +78,14 @@ async def test_reasoning_connection(
     return ReasoningProbeResponse.from_result(result)
 
 
-@router.post("/reasoning/test-anthropic", response_model=ReasoningProbeResponse)
-async def test_anthropic_key(
-    body: AnthropicProbeRequest, service: deps.AppConfigServiceDep
+@router.post("/reasoning/test-key", response_model=ReasoningProbeResponse)
+async def test_provider_key(
+    body: KeyProbeRequest, service: deps.AppConfigServiceDep
 ) -> ReasoningProbeResponse:
-    """Check an Anthropic key and model (#464). A refused key is a 200 with
-    `reachable: false`, like an unreachable host."""
+    """Check the key and the model of a hosted provider (#464). A refused key
+    is a 200 with `reachable: false`, like an unreachable host."""
     try:
-        result = await service.test_anthropic(body.model, body.api_key)
+        result = await service.test_key(body.provider, body.model, body.api_key)
     except AppConfigError as exc:
         raise to_http_error(exc) from exc
     return ReasoningProbeResponse.from_result(result)

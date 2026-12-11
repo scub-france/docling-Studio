@@ -159,10 +159,10 @@ class AskService:
         return "answer" if self._chat is not None else "find"
 
     @property
-    def remote(self) -> bool:
-        """The answers are written outside this machine: what is read for a
-        question is sent out (#464)."""
-        return self._chat is not None and self._chat.is_remote
+    def remote_provider(self) -> str | None:
+        """Who writes the answers, when it is outside this machine: what is
+        read for a question is sent to them (#464). None otherwise."""
+        return self._chat.remote_provider if self._chat is not None else None
 
     @property
     def model_id(self) -> str | None:

@@ -217,7 +217,11 @@ class TestWiring:
             model = factories.build_chat_model(config)
 
         assert isinstance(model, AnthropicChatModel)
-        assert (model.model_id, model.is_remote, model._api_key) == ("claude-x", True, _KEY)
+        assert (model.model_id, model.remote_provider, model._api_key) == (
+            "claude-x",
+            "Anthropic",
+            _KEY,
+        )
         assert "leave this machine" in caplog.text
         assert _KEY not in caplog.text
         assert _KEY not in repr(config)
@@ -240,13 +244,14 @@ class TestWiring:
     def test_the_local_model_is_not_remote(self, monkeypatch):
         self._with(monkeypatch, ask_chat_model="ollama", llm_provider_type="ollama")
 
-        assert factories.build_chat_model(_CONFIG).is_remote is False
+        assert factories.build_chat_model(_CONFIG).remote_provider is None
 
     @pytest.mark.parametrize(
         ("chat_model", "key", "expected"),
         [
             ("anthropic", _KEY, ("anthropic", "claude-x", _KEY)),
             ("ollama", "  ", ("ollama", "claude-x", None)),
+            ("openai", "", ("openai", "claude-x", None)),
         ],
     )
     def test_the_environment_seeds_the_provider_the_model_and_the_key(
@@ -277,18 +282,18 @@ class TestWiring:
 
 
 class TestHealth:
-    @pytest.mark.parametrize("remote", [True, False])
-    def test_health_says_when_what_ask_reads_is_sent_out(self, remote):
+    @pytest.mark.parametrize("remote", ["Anthropic", "OpenAI", None])
+    def test_health_says_who_what_ask_reads_is_sent_to(self, remote):
         from main import app
 
         client = TestClient(app)
-        with state_override(app, ask_service=MagicMock(level="answer", remote=remote)):
+        with state_override(app, ask_service=MagicMock(level="answer", remote_provider=remote)):
             data = client.get("/api/health").json()
 
-        assert data["askRemote"] is remote
+        assert data["askRemote"] == remote
 
     def test_health_says_nothing_is_sent_while_ask_is_off(self):
         from main import app
 
         with state_override(app, ask_service=None):
-            assert TestClient(app).get("/api/health").json()["askRemote"] is False
+            assert TestClient(app).get("/api/health").json()["askRemote"] is None

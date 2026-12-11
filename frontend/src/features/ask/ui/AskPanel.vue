@@ -93,7 +93,7 @@
       >
         <path d="M12 19V5M5 12l7-7 7 7" />
       </svg>
-      {{ t('ask.remoteNotice') }}
+      {{ t('ask.remoteNotice', { company: remote }) }}
     </p>
     <AskComposer
       ref="composer"
@@ -127,8 +127,8 @@ import AskTurnCard, { type AskAgain } from './AskTurnCard.vue'
 
 const props = defineProps<{
   level: AskLevel
-  /** A model outside the machine writes the answers: what is read is sent to it. */
-  remote?: boolean
+  /** Who writes the answers, outside the machine: what is read is sent to them. */
+  remote?: string | null
   /** The section of the block selected on the page; null when there is none. */
   scope: AskScope | null
   /** What the document holds, to offer first questions it can answer. */
@@ -154,7 +154,10 @@ const starters = computed(() => starterQuestions(props.outline, t))
 const modelLabel = computed(() => {
   if (props.level === 'find') return t('ask.model.none')
   const named = [...store.turns].reverse().find((turn) => turn.modelId)?.modelId
-  return named ?? t(props.remote ? 'ask.model.remote' : 'ask.model.local')
+  if (named) return named
+  // Anthropic's model has a name of its own.
+  if (props.remote) return props.remote === 'Anthropic' ? 'Claude' : props.remote
+  return t('ask.model.local')
 })
 
 // ------------------------------------------------------------ the scope

@@ -186,8 +186,8 @@ class ScriptedChat:
         return "scripted"
 
     @property
-    def is_remote(self) -> bool:
-        return False
+    def remote_provider(self) -> str | None:
+        return None
 
     async def stream(
         self, messages: list[ChatMessage], *, context_tokens: int | None = None

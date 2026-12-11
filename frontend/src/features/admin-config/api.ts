@@ -1,5 +1,10 @@
 import { apiFetch } from '@/shared/api/http'
-import type { ReasoningConfigUpdate, ReasoningConfigView, ReasoningProbeResult } from './types'
+import type {
+  HostedProvider,
+  ReasoningConfigUpdate,
+  ReasoningConfigView,
+  ReasoningProbeResult,
+} from './types'
 
 /**
  * Runtime reasoning config API (#317). Env vars are bootstrap defaults; the
@@ -41,13 +46,17 @@ export function testReasoningConnection(host: string): Promise<ReasoningProbeRes
 }
 
 /**
- * Check an Anthropic key and model (#464). Without `apiKey`, the key in
- * effect on the server is checked. A refused key resolves normally with
- * `reachable: false`.
+ * Check the key and the model of a hosted provider (#464). Without `apiKey`,
+ * the key in effect on the server is checked. A refused key resolves normally
+ * with `reachable: false`.
  */
-export function testAnthropicKey(model: string, apiKey?: string): Promise<ReasoningProbeResult> {
-  return apiFetch<ReasoningProbeResult>('/api/config/reasoning/test-anthropic', {
+export function testProviderKey(
+  provider: HostedProvider,
+  model: string,
+  apiKey?: string,
+): Promise<ReasoningProbeResult> {
+  return apiFetch<ReasoningProbeResult>('/api/config/reasoning/test-key', {
     method: 'POST',
-    body: JSON.stringify(apiKey ? { model, apiKey } : { model }),
+    body: JSON.stringify(apiKey ? { provider, model, apiKey } : { provider, model }),
   })
 }

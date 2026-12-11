@@ -200,11 +200,16 @@ describe('AskPanel, before the first question', () => {
   })
 
   it('says that what it reads is sent out when Claude answers (#464)', () => {
-    const wrapper = mountPanel([], { remote: true })
+    const wrapper = mountPanel([], { remote: 'Anthropic' })
     expect(wrapper.get(hook('ask-remote-notice')).text()).toContain('envoyés à Anthropic')
     expect(wrapper.get(hook('ask-panel')).text()).toContain('Claude')
     expect(wrapper.get(hook('ask-panel')).text()).not.toContain('modèle local')
     wrapper.unmount()
+
+    const openai = mountPanel([], { remote: 'OpenAI' })
+    expect(openai.get(hook('ask-remote-notice')).text()).toContain('envoyés à OpenAI')
+    expect(openai.get(hook('ask-panel')).text()).not.toContain('Claude')
+    openai.unmount()
   })
 
   it('takes no question while the document is not there', async () => {

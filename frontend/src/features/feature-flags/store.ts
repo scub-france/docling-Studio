@@ -109,8 +109,8 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   const askVisible = ref(false)
   // What Ask can do (#462). Off until health says otherwise.
   const askLevel = ref<AskLevel>('off')
-  // Whether the answers are written outside the machine (#464).
-  const askRemote = ref(false)
+  // Who the answers are written by, when it is outside the machine (#464).
+  const askRemote = ref<string | null>(null)
   // 0.6.1 — Surface master flags (#257). Defaults match production target:
   // legacy Studio off, new RAG pipeline on.
   const studioModeEnabled = ref(false)
@@ -165,7 +165,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     // A backend older than #462 has no level: it answered when its model was
     // wired, and did nothing otherwise.
     askLevel.value = data.askLevel ?? (reasoningAvailable.value ? 'answer' : 'off')
-    askRemote.value = data.askRemote ?? false
+    askRemote.value = data.askRemote ?? null
     // 0.6.1 — surface flags. Backward compat: missing studio → false
     // (production target), missing rag pipeline → true (legacy behaviour).
     studioModeEnabled.value = data.studioModeEnabled ?? false

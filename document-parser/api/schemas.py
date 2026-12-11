@@ -22,6 +22,7 @@ from pydantic import (
 from domain.analysis_editing import CommandType
 from domain.app_config import (
     DEFAULT_ANTHROPIC_MODEL,
+    DEFAULT_OPENAI_MODEL,
     MAX_ITERATIONS_MAX,
     MAX_ITERATIONS_MIN,
     AskProvider,
@@ -74,10 +75,10 @@ class HealthResponse(_CamelModel):
     # answer). Says nothing of whether the model host answers: that is found
     # out when a question is asked.
     ask_level: AskLevel = "off"
-    # True when the answers are written by a model outside this machine
-    # (Claude, #464): the passages Ask reads are sent to it, and the interface
-    # says so.
-    ask_remote: bool = False
+    # Who writes the answers when it is a model outside this machine (#464):
+    # "Anthropic" or "OpenAI". The passages Ask reads are sent to them, and
+    # the interface says so. None for a local model, or none.
+    ask_remote: str | None = None
     # Kept for older frontends: true when `ask_level` is "answer".
     reasoning_available: bool = False
     # ASK_MODE: "hidden" or "visible". Whether the UI shows Ask at all, apart
@@ -1158,19 +1159,23 @@ class ReasoningConfigSourcesResponse(_CamelModel):
     max_iterations: ConfigSource
     provider: ConfigSource
     anthropic_model: ConfigSource
+    openai_model: ConfigSource
 
 
 class ReasoningConfigResponse(_CamelModel):
     """Effective reasoning runtime config (#317)."""
 
     enabled: bool
-    # Who writes the answers (#464): "ollama" (local) or "anthropic" (Claude).
+    # Who writes the answers (#464): "ollama" (local), "anthropic" (Claude)
+    # or "openai".
     provider: AskProvider
     anthropic_model: str
-    # Where the Anthropic key in effect comes from: "db" (saved in Settings),
-    # "env" (the server's environment), or null when there is none. The key
-    # itself is never sent back.
+    openai_model: str
+    # Where the key in effect of each hosted provider comes from: "db" (saved
+    # in Settings), "env" (the server's environment), or null when it has
+    # none. The keys themselves are never sent back.
     anthropic_key_source: ConfigSource | None
+    openai_key_source: ConfigSource | None
     ollama_host: str
     model_id: str
     max_iterations: int = Field(
@@ -1190,7 +1195,9 @@ class ReasoningConfigResponse(_CamelModel):
             enabled=view.config.enabled,
             provider=view.config.provider,
             anthropic_model=view.config.anthropic_model,
-            anthropic_key_source=view.anthropic_key_source,
+            openai_model=view.config.openai_model,
+            anthropic_key_source=view.key_sources.get("anthropic"),
+            openai_key_source=view.key_sources.get("openai"),
             ollama_host=view.config.ollama_host,
             model_id=view.config.model_id,
             max_iterations=view.config.max_iterations,
@@ -1208,11 +1215,11 @@ class ReasoningConfigUpdateRequest(_CamelModel):
 
     All four knobs are required by design: the panel submits the whole form,
     sparse PATCH semantics were rejected in the design doc (§6-B). The
-    provider and the Claude model (#464) default to what a client older than
-    them means: a local model.
+    provider and the models of the hosted ones (#464) default to what a
+    client older than them means: a local model.
 
-    `anthropic_api_key` is write-only: absent or null keeps the saved key,
-    an empty string forgets it, anything else replaces it.
+    The `*_api_key` are write-only: absent or null keeps the saved key, an
+    empty string forgets it, anything else replaces it.
     """
 
     enabled: bool
@@ -1222,13 +1229,16 @@ class ReasoningConfigUpdateRequest(_CamelModel):
     provider: str = "ollama"
     anthropic_model: str = DEFAULT_ANTHROPIC_MODEL
     anthropic_api_key: str | None = Field(default=None, repr=False)
+    openai_model: str = DEFAULT_OPENAI_MODEL
+    openai_api_key: str | None = Field(default=None, repr=False)
 
 
-class AnthropicProbeRequest(_CamelModel):
-    """Body for `POST /api/config/reasoning/test-anthropic` (#464): the model
-    to check, and the key typed in the panel. Without a key, the one in
-    effect is checked."""
+class KeyProbeRequest(_CamelModel):
+    """Body for `POST /api/config/reasoning/test-key` (#464): the hosted
+    provider, the model to check, and the key typed in the panel. Without a
+    key, the one in effect is checked."""
 
+    provider: str
     model: str
     api_key: str | None = Field(default=None, repr=False)
 

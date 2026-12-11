@@ -7,9 +7,13 @@ export type ReasoningConfigField =
   | 'maxIterations'
   | 'provider'
   | 'anthropicModel'
+  | 'openaiModel'
 
-/** Who writes Ask's answers (#464): a local model, or Claude through Anthropic. */
-export type AskProvider = 'ollama' | 'anthropic'
+/** Who writes Ask's answers (#464): a local model, or a hosted one. */
+export type AskProvider = 'ollama' | 'anthropic' | 'openai'
+/** The providers called with an API key: what Ask reads is sent to them. */
+export type HostedProvider = Exclude<AskProvider, 'ollama'>
+export const HOSTED_PROVIDERS: HostedProvider[] = ['anthropic', 'openai']
 
 /** The Claude models the panel offers; a saved one outside the list stays selectable. */
 export const ANTHROPIC_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
@@ -26,12 +30,14 @@ export interface ReasoningConfigView {
   enabled: boolean
   provider: AskProvider
   anthropicModel: string
+  openaiModel: string
   /**
-   * Where the Anthropic key in effect comes from: saved here (`db`), the
-   * server's environment (`env`), or null when there is none. The key itself
-   * is never sent back.
+   * Where the key in effect of a hosted provider comes from: saved here
+   * (`db`), the server's environment (`env`), or null when it has none. The
+   * keys themselves are never sent back.
    */
   anthropicKeySource: ConfigSource | null
+  openaiKeySource: ConfigSource | null
   ollamaHost: string
   modelId: string
   maxIterations: number
@@ -49,8 +55,10 @@ export interface ReasoningConfigUpdate {
   maxIterations: number
   provider: AskProvider
   anthropicModel: string
+  openaiModel: string
   /** Write-only. Absent keeps the saved key, '' forgets it, a value replaces it. */
   anthropicApiKey?: string
+  openaiApiKey?: string
 }
 
 /** Outcome of POST `/api/config/reasoning/test` — unreachable is a value, not an error. */

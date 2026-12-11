@@ -78,7 +78,7 @@ def _service(
         provider_type="ollama",
         read_only=read_only,
         probe=probe,
-        key_probe=key_probe or FakeKeyProbe(),
+        key_probes={"anthropic": key_probe or FakeKeyProbe(), "openai": FakeKeyProbe()},
         secret_box=FakeSecretBox(),
         apply_config=applied.append,
         diagnostics_provider=lambda: DIAGNOSTICS,
@@ -100,6 +100,7 @@ class TestGetReasoning:
             "max_iterations": "env",
             "provider": "env",
             "anthropic_model": "env",
+            "openai_model": "env",
         }
         assert view.provider_type == "ollama"
         assert view.read_only is False
@@ -175,6 +176,7 @@ class TestUpdateReasoning:
             "max_iterations": "7",
             "provider": "ollama",
             "anthropic_model": "claude-opus-5-5",
+            "openai_model": "gpt-5-mini",
         }
         assert applied == [config]
         assert view.config == config

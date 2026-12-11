@@ -58,8 +58,8 @@ export function useAskMode(props: AskProps, bindings: AskBindings) {
   const available = computed(() => flags.isEnabled('askPanel'))
   const shown = computed(() => bindings.askOpen.value && available.value)
   const level = computed<AskLevel>(() => (flags.askLevel === 'answer' ? 'answer' : 'find'))
-  /** The answers are written outside the machine: the panel says so. */
-  const remote = computed(() => level.value === 'answer' && flags.askRemote)
+  /** Who the answers are written by, outside the machine: the panel names them. */
+  const remote = computed(() => (level.value === 'answer' ? flags.askRemote : null))
   watch(available, (on) => {
     if (!on) bindings.askOpen.value = false
   })

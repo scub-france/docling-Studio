@@ -30,21 +30,26 @@ HOST_MAX_LEN = 500
 MODEL_ID_MAX_LEN = 200
 API_KEY_MAX_LEN = 500
 
-# Who writes the answers (#464): a local model served by Ollama, or Claude
-# through Anthropic's API. With the second, what Ask reads leaves the machine.
-AskProvider = Literal["ollama", "anthropic"]
-ASK_PROVIDERS: tuple[AskProvider, ...] = ("ollama", "anthropic")
+# Who writes the answers (#464): a local model served by Ollama, or a hosted
+# one, Claude through Anthropic's API or a model of OpenAI's. With a hosted
+# one, what Ask reads leaves the machine.
+AskProvider = Literal["ollama", "anthropic", "openai"]
+ASK_PROVIDERS: tuple[AskProvider, ...] = ("ollama", "anthropic", "openai")
+# The providers called with an API key.
+HOSTED_PROVIDERS: tuple[AskProvider, ...] = ("anthropic", "openai")
 DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5"
+DEFAULT_OPENAI_MODEL = "gpt-5-mini"
 
 
 @dataclass(frozen=True)
 class ReasoningConfig:
     """Whether a model writes Ask's answers, and which: the provider, then
-    the host and the model of a local one, or the Claude model and its key.
+    the host and the model of a local one, or the model and the key of a
+    hosted one.
 
-    `anthropic_api_key` is the key in effect (saved in Settings, else the
-    server's environment). It is a secret: kept out of `repr`, never sent
-    back by the API, never logged.
+    An `*_api_key` is the key in effect (saved in Settings, else the server's
+    environment). It is a secret: kept out of `repr`, never sent back by the
+    API, never logged.
     """
 
     enabled: bool
@@ -54,6 +59,16 @@ class ReasoningConfig:
     provider: AskProvider = "ollama"
     anthropic_model: str = DEFAULT_ANTHROPIC_MODEL
     anthropic_api_key: str | None = field(default=None, repr=False)
+    openai_model: str = DEFAULT_OPENAI_MODEL
+    openai_api_key: str | None = field(default=None, repr=False)
+
+    def hosted_model(self, provider: str) -> str:
+        """The model set for a hosted provider."""
+        return getattr(self, f"{provider}_model")
+
+    def hosted_key(self, provider: str) -> str | None:
+        """The key in effect for a hosted provider."""
+        return getattr(self, f"{provider}_api_key")
 
 
 @dataclass(frozen=True)
@@ -80,9 +95,9 @@ class ReasoningConfigView:
 
     config: ReasoningConfig
     sources: dict[str, ConfigSource]
-    # Where the Anthropic key in effect comes from, None when there is none.
-    # The key itself is not part of the view.
-    anthropic_key_source: ConfigSource | None
+    # Where the key in effect of each hosted provider comes from, None when
+    # it has none. The keys themselves are not part of the view.
+    key_sources: dict[str, ConfigSource | None]
     provider_type: str
     read_only: bool
     diagnostics: ReasoningDiagnostics
@@ -126,10 +141,12 @@ def validate_reasoning_config(config: ReasoningConfig) -> list[str]:
     errors: list[str] = []
     if config.provider not in ASK_PROVIDERS:
         errors.append(f"provider must be one of {ASK_PROVIDERS} (got '{config.provider}')")
-    if not config.anthropic_model.strip():
-        errors.append("anthropic_model must not be empty")
-    elif len(config.anthropic_model) > MODEL_ID_MAX_LEN:
-        errors.append(f"anthropic_model must be <= {MODEL_ID_MAX_LEN} characters")
+    for provider in HOSTED_PROVIDERS:
+        model = config.hosted_model(provider)
+        if not model.strip():
+            errors.append(f"{provider}_model must not be empty")
+        elif len(model) > MODEL_ID_MAX_LEN:
+            errors.append(f"{provider}_model must be <= {MODEL_ID_MAX_LEN} characters")
     host_error = validate_host_url(config.ollama_host)
     if host_error is not None:
         errors.append(host_error)

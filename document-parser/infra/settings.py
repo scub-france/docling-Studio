@@ -12,7 +12,7 @@ from domain.mcp_config import MAX_ROUNDS_MAX as _MCP_ROUNDS_MAX
 from domain.mcp_config import MAX_ROUNDS_MIN as _MCP_ROUNDS_MIN
 
 ASK_RANKERS = ("auto", "cross-encoder", "lexical")
-ASK_CHAT_MODELS = ("ollama", "anthropic", "stub")
+ASK_CHAT_MODELS = ("ollama", "anthropic", "openai", "stub")
 ASK_SECTIONS_PER_ROUND_MAX = 10
 
 
@@ -78,12 +78,14 @@ class Settings:
     ask_ranker_model: str = "ibm-granite/granite-embedding-reranker-english-r2"
     # Sections read per round of a turn.
     ask_sections_per_round: int = 3
-    # What writes the answers: "ollama" (a local model), "anthropic" (Claude,
-    # through the key in ANTHROPIC_API_KEY: the passages read then leave the
-    # machine, #464), or "stub": a deterministic model for the test suites.
+    # What writes the answers until Settings says otherwise: "ollama" (a
+    # local model), "anthropic" (Claude) or "openai", each with its key
+    # (ANTHROPIC_API_KEY, OPENAI_API_KEY): the passages read then leave the
+    # machine (#464). Or "stub": a deterministic model for the test suites.
     ask_chat_model: str = "ollama"
-    # The Claude model, with ASK_CHAT_MODEL=anthropic.
+    # The model of each hosted provider, until Settings says otherwise.
     ask_anthropic_model: str = "claude-opus-5-5"
+    ask_openai_model: str = "gpt-5-mini"
     embedding_dimension: int = 384  # Granite Embedding 30M / all-MiniLM-L6-v2
     upload_dir: str = "./uploads"
     db_path: str = "./data/docling_studio.db"
@@ -245,6 +247,8 @@ class Settings:
             )
         if not self.ask_anthropic_model.strip():
             errors.append("ask_anthropic_model must not be empty")
+        if not self.ask_openai_model.strip():
+            errors.append("ask_openai_model must not be empty")
         if self.ask_chat_model not in ASK_CHAT_MODELS:
             errors.append(
                 f"ask_chat_model must be one of {ASK_CHAT_MODELS} (got '{self.ask_chat_model}')"
@@ -410,6 +414,8 @@ def _read_reasoning_env() -> dict[str, Any]:
         "ask_chat_model": _word("ASK_CHAT_MODEL", "ask_chat_model"),
         "ask_anthropic_model": (os.environ.get("ASK_ANTHROPIC_MODEL") or "").strip()
         or _default("ask_anthropic_model"),
+        "ask_openai_model": (os.environ.get("ASK_OPENAI_MODEL") or "").strip()
+        or _default("ask_openai_model"),
     }
 
 

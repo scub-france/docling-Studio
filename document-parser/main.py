@@ -155,6 +155,12 @@ app.include_router(mcp_router)
 _mcp = mount_mcp_server(app)
 
 
+def _ask_remote_provider(state: AppState) -> str | None:
+    """Who Ask sends what it reads to, or None when its model is local."""
+    provider = getattr(state.ask_service, "remote_provider", None)
+    return provider if isinstance(provider, str) else None
+
+
 @app.get("/api/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
     """Health check endpoint — verifies database connectivity."""
@@ -178,7 +184,7 @@ async def health() -> HealthResponse:
         paste_allowed_image_types=settings.paste_allowed_image_types,
         ingestion_available=state.ingestion_service is not None,
         ask_level=ask_level,
-        ask_remote=state.ask_service is not None and bool(state.ask_service.remote),
+        ask_remote=_ask_remote_provider(state),
         reasoning_available=ask_level == "answer",
         ask_mode=settings.ask_mode,
         # 0.6.1 — Surface flags (#257).

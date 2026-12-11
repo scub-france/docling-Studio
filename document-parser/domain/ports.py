@@ -924,9 +924,11 @@ class ChatModel(Protocol):
         ...
 
     @property
-    def is_remote(self) -> bool:
-        """Whether the model runs outside this machine: what it is given
-        to answer from is then sent out, and the interface says so (#464)."""
+    def remote_provider(self) -> str | None:
+        """Who the model is run by, when it runs outside this machine
+        ("Anthropic", "OpenAI"): what it is given to answer from is then
+        sent to them, and the interface says so (#464). None for a model on
+        this machine."""
         ...
 
     def stream(

@@ -75,7 +75,7 @@ def _make_client(
         provider_type="ollama",
         read_only=read_only,
         probe=probe,
-        key_probe=key_probe or FakeKeyProbe(),
+        key_probes={"anthropic": key_probe or FakeKeyProbe(), "openai": FakeKeyProbe()},
         secret_box=FakeSecretBox(),
         apply_config=applied.append,
         diagnostics_provider=lambda: ReasoningDiagnostics(
@@ -115,6 +115,7 @@ class TestGetConfig:
             "maxIterations": "env",
             "provider": "env",
             "anthropicModel": "env",
+            "openaiModel": "env",
         }
         assert body["providerType"] == "ollama"
         assert body["readOnly"] is False
