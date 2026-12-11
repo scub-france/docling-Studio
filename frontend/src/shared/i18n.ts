@@ -28,6 +28,9 @@ const messages: Messages = {
     'ask.clear': 'Effacer la conversation',
     'ask.model.local': 'modèle local',
     'ask.model.none': 'sans modèle',
+    'ask.model.remote': 'Claude',
+    'ask.remoteNotice':
+      'Les passages lus pour répondre, le plan du document et la conversation sont envoyés à Anthropic.',
     'ask.placeholder': 'Poser une question…',
     'ask.send': 'Envoyer la question',
     'ask.stop': 'Arrêter',
@@ -785,6 +788,9 @@ const messages: Messages = {
     'ask.clear': 'Clear the conversation',
     'ask.model.local': 'local model',
     'ask.model.none': 'no model',
+    'ask.model.remote': 'Claude',
+    'ask.remoteNotice':
+      'The passages read to answer, the outline of the document and the conversation are sent to Anthropic.',
     'ask.placeholder': 'Ask a question…',
     'ask.send': 'Send the question',
     'ask.stop': 'Stop',

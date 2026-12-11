@@ -77,6 +77,24 @@
       />
     </div>
 
+    <!-- Said where the question is typed: with a model outside the machine,
+         what Ask reads to answer leaves it. -->
+    <p v-if="remote" class="ask-remote" data-e2e="ask-remote-notice">
+      <svg
+        width="13"
+        height="13"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M12 19V5M5 12l7-7 7 7" />
+      </svg>
+      {{ t('ask.remoteNotice') }}
+    </p>
     <AskComposer
       ref="composer"
       :scope="activeScope"
@@ -109,6 +127,8 @@ import AskTurnCard, { type AskAgain } from './AskTurnCard.vue'
 
 const props = defineProps<{
   level: AskLevel
+  /** A model outside the machine writes the answers: what is read is sent to it. */
+  remote?: boolean
   /** The section of the block selected on the page; null when there is none. */
   scope: AskScope | null
   /** What the document holds, to offer first questions it can answer. */
@@ -134,7 +154,7 @@ const starters = computed(() => starterQuestions(props.outline, t))
 const modelLabel = computed(() => {
   if (props.level === 'find') return t('ask.model.none')
   const named = [...store.turns].reverse().find((turn) => turn.modelId)?.modelId
-  return named ?? t('ask.model.local')
+  return named ?? t(props.remote ? 'ask.model.remote' : 'ask.model.local')
 })
 
 // ------------------------------------------------------------ the scope
@@ -272,6 +292,20 @@ onMounted(() => composer.value?.focus())
   padding: 10px 18px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.ask-remote {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 8px 16px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ask-remote svg {
+  flex: none;
+  margin-top: 2px;
 }
 .ask-notice {
   margin: 0;

@@ -12,7 +12,7 @@ from domain.mcp_config import MAX_ROUNDS_MAX as _MCP_ROUNDS_MAX
 from domain.mcp_config import MAX_ROUNDS_MIN as _MCP_ROUNDS_MIN
 
 ASK_RANKERS = ("auto", "cross-encoder", "lexical")
-ASK_CHAT_MODELS = ("ollama", "stub")
+ASK_CHAT_MODELS = ("ollama", "anthropic", "stub")
 ASK_SECTIONS_PER_ROUND_MAX = 10
 
 
@@ -78,8 +78,12 @@ class Settings:
     ask_ranker_model: str = "ibm-granite/granite-embedding-reranker-english-r2"
     # Sections read per round of a turn.
     ask_sections_per_round: int = 3
-    # "ollama", or "stub": a deterministic model for the test suites.
+    # What writes the answers: "ollama" (a local model), "anthropic" (Claude,
+    # through the key in ANTHROPIC_API_KEY: the passages read then leave the
+    # machine, #464), or "stub": a deterministic model for the test suites.
     ask_chat_model: str = "ollama"
+    # The Claude model, with ASK_CHAT_MODEL=anthropic.
+    ask_anthropic_model: str = "claude-opus-5-5"
     embedding_dimension: int = 384  # Granite Embedding 30M / all-MiniLM-L6-v2
     upload_dir: str = "./uploads"
     db_path: str = "./data/docling_studio.db"
@@ -239,6 +243,8 @@ class Settings:
                 f"ask_sections_per_round must be between 1 and {ASK_SECTIONS_PER_ROUND_MAX} "
                 f"(got {self.ask_sections_per_round})"
             )
+        if not self.ask_anthropic_model.strip():
+            errors.append("ask_anthropic_model must not be empty")
         if self.ask_chat_model not in ASK_CHAT_MODELS:
             errors.append(
                 f"ask_chat_model must be one of {ASK_CHAT_MODELS} (got '{self.ask_chat_model}')"
@@ -402,6 +408,8 @@ def _read_reasoning_env() -> dict[str, Any]:
             os.environ.get("ASK_SECTIONS_PER_ROUND") or _default("ask_sections_per_round")
         ),
         "ask_chat_model": _word("ASK_CHAT_MODEL", "ask_chat_model"),
+        "ask_anthropic_model": (os.environ.get("ASK_ANTHROPIC_MODEL") or "").strip()
+        or _default("ask_anthropic_model"),
     }
 
 

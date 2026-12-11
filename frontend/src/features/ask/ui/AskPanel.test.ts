@@ -192,6 +192,21 @@ describe('AskPanel, before the first question', () => {
     wrapper.unmount()
   })
 
+  it('says nothing of Anthropic while the model is local', () => {
+    const wrapper = mountPanel()
+    expect(wrapper.find(hook('ask-remote-notice')).exists()).toBe(false)
+    expect(wrapper.get(hook('ask-panel')).text()).toContain('modèle local')
+    wrapper.unmount()
+  })
+
+  it('says that what it reads is sent out when Claude answers (#464)', () => {
+    const wrapper = mountPanel([], { remote: true })
+    expect(wrapper.get(hook('ask-remote-notice')).text()).toContain('envoyés à Anthropic')
+    expect(wrapper.get(hook('ask-panel')).text()).toContain('Claude')
+    expect(wrapper.get(hook('ask-panel')).text()).not.toContain('modèle local')
+    wrapper.unmount()
+  })
+
   it('takes no question while the document is not there', async () => {
     const wrapper = mountPanel([], { ready: false })
     expect(wrapper.get(hook('ask-composer-input')).attributes('disabled')).toBeDefined()

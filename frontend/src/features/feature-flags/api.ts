@@ -23,6 +23,9 @@ export interface HealthResponse {
   // Missing on a backend older than #462, which answered only when
   // `reasoningAvailable`: read from it.
   askLevel?: AskLevel
+  // True when a model outside the machine writes the answers (#464): what
+  // Ask reads is sent to it. Missing on an older backend, which had none.
+  askRemote?: boolean
   // 0.6.1 — Surface master flags (#257). Optional for backward compat:
   // studio defaults to false (production target), rag pipeline to true.
   studioModeEnabled?: boolean

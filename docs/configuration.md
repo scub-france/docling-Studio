@@ -46,7 +46,19 @@ Ask is hidden by default. `ASK_MODE=visible` shows it: the **Ask** button on an 
 | `ASK_RANKER` | `auto` | What ranks the sections. `cross-encoder`: the model named by `ASK_RANKER_MODEL`; it needs `torch`, which only the `local` image has. `lexical`: BM25 over the words of the question, no model. `auto`: the cross-encoder when `torch` is installed and the model loads, lexical otherwise, with a warning in the log. |
 | `ASK_RANKER_MODEL` | `ibm-granite/granite-embedding-reranker-english-r2` | The cross-encoder: a Hugging Face model id, or a folder holding the model. An id is downloaded from Hugging Face on the first question (about 600 MB), then kept in the Hugging Face cache of the container. Without network access, give a folder, or use `ASK_RANKER=lexical`. The default model is trained on English. |
 | `ASK_SECTIONS_PER_ROUND` | `3` | Sections read per round, from 1 to 10. When the model says they do not answer, the next ones are read, until `MCP_MAX_ROUNDS` sections were read in all (5 by default). |
-| `ASK_CHAT_MODEL` | `ollama` | `stub` replaces the model with a fixed one that quotes the first sentence it is given. For the test suites only. |
+| `ASK_CHAT_MODEL` | `ollama` | What writes the answers. `ollama`: a local model, on the host and with the model set in Settings. `anthropic`: Claude, through Anthropic's API; see below. `stub` replaces the model with a fixed one that quotes the first sentence it is given, for the test suites only. |
+| `ASK_ANTHROPIC_MODEL` | `claude-opus-5-5` | The Claude model, with `ASK_CHAT_MODEL=anthropic`. A smaller one (`claude-haiku-5-5`) costs less per question. |
+| `ANTHROPIC_API_KEY` | none | The key Claude is called with. Read from the environment of the server by Anthropic's SDK, and from nowhere else: Studio does not store it, show it or log it. |
+
+### Answering with Claude
+
+By default Ask stays on your machine. With `ASK_CHAT_MODEL=anthropic`, `REASONING_ENABLED=true` and `ANTHROPIC_API_KEY` set on the server, Claude writes the answers instead of a local model.
+
+- **What leaves the machine.** For each question: the sections Ask read (three at a time, five at most), the outline of the document, the question and the earlier turns of the conversation. They are sent to Anthropic's API. The document itself, its pages and the rest of its text are not. The panel says so under the question field, and Settings shows the provider.
+- **What stays the same.** The sections are still ranked on your machine, and the server still looks every quoted word up in the document before a source says **Verified**.
+- **The key** is an API key from the Anthropic Console, billed per use; a Claude subscription is not one. Without it, or with answers turned off in Settings, Ask finds the sections and writes nothing.
+- **Do not turn it on for a public instance**: anyone who can open it asks on your key.
+- The Ollama host and model shown in Settings are not used while Claude answers.
 
 The model that writes the answers runs in [Ollama](https://ollama.com). The three values below are starting values: **Settings** in the app can change them while the server runs. After a **Save** there, they come from the database until you click **Reset to environment**.
 

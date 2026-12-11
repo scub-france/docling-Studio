@@ -38,6 +38,7 @@ from bootstrap.factories import (
     build_parse_loader,
     build_section_ranker,
     check_store_secret_key,
+    describe_chat_provider,
     describe_section_ranker,
     init_neo4j,
 )
@@ -223,7 +224,7 @@ class AppStateBuilder:
             app_config_service=AppConfigService(
                 repo=SqliteAppSettingsRepository(),
                 env_defaults=build_env_reasoning_config(),
-                provider_type=settings.llm_provider_type,
+                provider_type=describe_chat_provider(),
                 read_only=settings.deployment_mode == "huggingface",
                 probe=OllamaProbe(),
                 apply_config=apply_config,

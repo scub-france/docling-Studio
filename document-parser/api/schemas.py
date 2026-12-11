@@ -72,6 +72,10 @@ class HealthResponse(_CamelModel):
     # answer). Says nothing of whether the model host answers: that is found
     # out when a question is asked.
     ask_level: AskLevel = "off"
+    # True when the answers are written by a model outside this machine
+    # (Claude, #464): the passages Ask reads are sent to it, and the interface
+    # says so.
+    ask_remote: bool = False
     # Kept for older frontends: true when `ask_level` is "answer".
     reasoning_available: bool = False
     # ASK_MODE: "hidden" or "visible". Whether the UI shows Ask at all, apart

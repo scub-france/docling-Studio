@@ -9,6 +9,7 @@ conditionals. Split out of a single `bootstrap.py` to hold the project's
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -137,16 +138,18 @@ def build_chat_model(config: ReasoningConfig) -> ChatModel | None:
     """The model that words Ask's answers, or None: Ask then stops at the
     sections it found (level "find").
 
-    `ASK_CHAT_MODEL=stub` is the deterministic model of the test suites. The
-    real one talks to Ollama only; the deprecated `LLM_PROVIDER_TYPE` set to
-    anything else leaves Ask without a model, as it left it off before, with
-    a logged warning.
+    `ASK_CHAT_MODEL=stub` is the deterministic model of the test suites,
+    `anthropic` is Claude (#464), and the default talks to Ollama; there the
+    deprecated `LLM_PROVIDER_TYPE` set to anything else leaves Ask without a
+    model, as it left it off before, with a logged warning.
     """
     if settings.ask_chat_model == "stub":
         logger.warning("ASK_CHAT_MODEL=stub: Ask answers with the test model, not a real one")
         return StubChatModel()
     if not config.enabled:
         return None
+    if settings.ask_chat_model == "anthropic":
+        return _build_anthropic_chat_model()
     if settings.llm_provider_type != "ollama":
         logger.warning(
             "Unsupported LLM_PROVIDER_TYPE=%s: Ask has no model to write answers. The "
@@ -155,6 +158,37 @@ def build_chat_model(config: ReasoningConfig) -> ChatModel | None:
         )
         return None
     return OllamaChatModel(config.ollama_host, config.model_id)
+
+
+def _build_anthropic_chat_model() -> ChatModel | None:
+    """Claude, when the server has a key; without one Ask finds and does not
+    answer. Only the presence of the key is looked at: the SDK reads it."""
+    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+        logger.warning(
+            "ASK_CHAT_MODEL=anthropic but ANTHROPIC_API_KEY is not set: "
+            "Ask has no model to write answers."
+        )
+        return None
+    from infra.llm.anthropic_chat import AnthropicChatModel
+
+    logger.warning(
+        "Ask answers with %s through Anthropic: the passages it reads leave this machine",
+        settings.ask_anthropic_model,
+    )
+    return AnthropicChatModel(settings.ask_anthropic_model)
+
+
+def is_ask_chat_remote() -> bool:
+    """Whether the model Ask is set to answer with runs somewhere else: what
+    it reads is then sent out, and the interface says so."""
+    return settings.ask_chat_model == "anthropic"
+
+
+def describe_chat_provider() -> str:
+    """The provider of Ask's answers, as the admin panel names it."""
+    if settings.ask_chat_model == "anthropic":
+        return f"anthropic ({settings.ask_anthropic_model})"
+    return settings.llm_provider_type
 
 
 async def check_store_secret_key() -> None:
