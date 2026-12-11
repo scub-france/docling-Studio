@@ -20,7 +20,7 @@ rebind. In-flight requests keep the container they resolved and finish on it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, Request
@@ -67,6 +67,8 @@ class AppState:
     analysis_edit_service: AnalysisEditService | None = None
     # Static rollout flag for the analysis editor, copied from Settings at boot.
     analysis_editor_enabled: bool = True
+    # The token writes to the runtime settings need (#466); None: they need none.
+    admin_token: str | None = field(default=None, repr=False)
     export_service: ExportService | None = None
     # The documents list's view of each document's analyses (#460).
     library_service: LibraryService | None = None

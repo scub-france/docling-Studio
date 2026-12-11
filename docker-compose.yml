@@ -173,6 +173,8 @@ services:
       # Host check on /api (docs/configuration.md): empty = loopback only,
       # "*" = no check. The bundled nginx forwards the browser's Host.
       API_ALLOWED_HOSTS: ${API_ALLOWED_HOSTS:-}
+      # The token Settings needs to change (#466). Empty: no token.
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       BATCH_PAGE_SIZE: ${BATCH_PAGE_SIZE:-10}
       OPENSEARCH_URL: ${OPENSEARCH_URL:-}
       EMBEDDING_URL: ${EMBEDDING_URL:-}
@@ -222,7 +224,10 @@ services:
     build:
       context: ./frontend
     ports:
-      - "3000:80"
+      # This machine only, by default (#466). STUDIO_BIND_ADDRESS=0.0.0.0
+      # opens Studio to the network: set ADMIN_TOKEN and API_ALLOWED_HOSTS
+      # too (docs/configuration.md, "Opening Studio to other machines").
+      - "${STUDIO_BIND_ADDRESS:-127.0.0.1}:3000:80"
     environment:
       NGINX_MAX_BODY_SIZE: ${NGINX_MAX_BODY_SIZE:-200M}
     depends_on:

@@ -11,7 +11,7 @@ There are three ways to run Docling Studio:
 ## Run the Docker image
 
 ```bash
-docker run -p 3000:3000 ghcr.io/scub-france/docling-studio:latest-local
+docker run -p 127.0.0.1:3000:3000 ghcr.io/scub-france/docling-studio:latest-local
 ```
 
 Open <http://localhost:3000>. The [user guide](user-guide.md) walks you through the screens.
@@ -27,7 +27,7 @@ Keep port 3000 private: the [MCP server](mcp-server.md) is on by default and has
 Without volumes, your documents and analyses are lost when the container is removed. Mount two volumes to keep them:
 
 ```bash
-docker run -p 3000:3000 -v docling-data:/app/data -v docling-uploads:/app/uploads ghcr.io/scub-france/docling-studio:latest-local
+docker run -p 127.0.0.1:3000:3000 -v docling-data:/app/data -v docling-uploads:/app/uploads ghcr.io/scub-france/docling-studio:latest-local
 ```
 
 ### Image tags
@@ -41,7 +41,7 @@ docker run -p 3000:3000 -v docling-data:/app/data -v docling-uploads:/app/upload
 To use the remote image, point it at your Docling Serve server:
 
 ```bash
-docker run -p 3000:3000 -e DOCLING_SERVE_URL=http://my-docling-serve:5001 ghcr.io/scub-france/docling-studio:latest-remote
+docker run -p 127.0.0.1:3000:3000 -e DOCLING_SERVE_URL=http://my-docling-serve:5001 ghcr.io/scub-france/docling-studio:latest-remote
 ```
 
 Add `-e DOCLING_SERVE_API_KEY=...` if the server needs a key.
@@ -104,7 +104,7 @@ Inside a container, `localhost` is the container itself. Use `http://host.docker
 With the Docker image, set everything at start:
 
 ```bash
-docker run -p 3000:3000 -e ASK_MODE=visible -e REASONING_ENABLED=true -e OLLAMA_HOST=http://host.docker.internal:11434 -e REASONING_MODEL_ID=granite4.1:3b ghcr.io/scub-france/docling-studio:latest-local
+docker run -p 127.0.0.1:3000:3000 -e ASK_MODE=visible -e REASONING_ENABLED=true -e OLLAMA_HOST=http://host.docker.internal:11434 -e REASONING_MODEL_ID=granite4.1:3b ghcr.io/scub-france/docling-studio:latest-local
 ```
 
 With Docker Compose:

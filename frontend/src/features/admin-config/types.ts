@@ -44,6 +44,8 @@ export interface ReasoningConfigView {
   sources: Record<ReasoningConfigField, ConfigSource>
   providerType: string
   readOnly: boolean
+  /** The server has an admin token this session has not brought (#466): read-only until unlocked. */
+  locked?: boolean
   diagnostics: ReasoningDiagnostics
 }
 

@@ -12,7 +12,7 @@
 
     <template v-else-if="store.view && store.server">
       <div v-if="store.view.readOnly" class="notice" data-e2e="mcp-config-readonly">
-        {{ t('settings.mcp.readOnly') }}
+        {{ store.view.locked ? t('settings.lock.notice') : t('settings.mcp.readOnly') }}
       </div>
 
       <AccordionRow data-e2e="mcp-config-status">

@@ -79,6 +79,8 @@ class HealthResponse(_CamelModel):
     # "Anthropic" or "OpenAI". The passages Ask reads are sent to them, and
     # the interface says so. None for a local model, or none.
     ask_remote: str | None = None
+    # The server has an admin token: changing Settings needs it (#466).
+    settings_protected: bool = False
     # Kept for older frontends: true when `ask_level` is "answer".
     reasoning_available: bool = False
     # ASK_MODE: "hidden" or "visible". Whether the UI shows Ask at all, apart
@@ -1186,10 +1188,15 @@ class ReasoningConfigResponse(_CamelModel):
     sources: ReasoningConfigSourcesResponse
     provider_type: str
     read_only: bool
+    # The server has an admin token and the request did not bring it (#466):
+    # the values are shown, read-only, until Settings is unlocked.
+    locked: bool = False
     diagnostics: ReasoningDiagnosticsResponse
 
     @classmethod
-    def from_view(cls, view: ReasoningConfigView) -> ReasoningConfigResponse:
+    def from_view(
+        cls, view: ReasoningConfigView, *, locked: bool = False
+    ) -> ReasoningConfigResponse:
         """Project the service's `ReasoningConfigView` onto its wire shape."""
         return cls(
             enabled=view.config.enabled,
@@ -1205,7 +1212,8 @@ class ReasoningConfigResponse(_CamelModel):
             # this model's field names — `populate_by_name` accepts them.
             sources=ReasoningConfigSourcesResponse(**view.sources),
             provider_type=view.provider_type,
-            read_only=view.read_only,
+            read_only=view.read_only or locked,
+            locked=locked,
             diagnostics=ReasoningDiagnosticsResponse(**asdict(view.diagnostics)),
         )
 
@@ -1295,17 +1303,21 @@ class McpConfigResponse(_CamelModel):
     enabled: bool
     sources: McpConfigSourcesResponse
     read_only: bool
+    # The server has an admin token and the request did not bring it (#466):
+    # the values are shown, read-only, until Settings is unlocked.
+    locked: bool = False
     defaults: McpConfigDefaultsResponse
 
     @classmethod
-    def from_view(cls, view: McpRuntimeConfigView) -> McpConfigResponse:
+    def from_view(cls, view: McpRuntimeConfigView, *, locked: bool = False) -> McpConfigResponse:
         return cls(
             max_rounds=view.config.max_rounds,
             max_read_tokens=view.config.max_read_tokens,
             studio_base_url=view.config.studio_base_url,
             enabled=view.config.enabled,
             sources=McpConfigSourcesResponse(**view.sources),
-            read_only=view.read_only,
+            read_only=view.read_only or locked,
+            locked=locked,
             defaults=McpConfigDefaultsResponse(
                 max_rounds=view.defaults.max_rounds,
                 max_read_tokens=view.defaults.max_read_tokens,

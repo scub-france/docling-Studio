@@ -27,3 +27,24 @@ class FakeKeyProbe:
     async def probe(self, api_key: str, model_id: str) -> LLMHostProbeResult:
         self.calls.append((api_key, model_id))
         return self.result
+
+
+class FakeAppSettingsRepo:
+    """The `AppSettingsRepository` of the config tests: one namespace in memory."""
+
+    def __init__(self, rows: dict[str, str] | None = None) -> None:
+        self.rows = dict(rows or {})
+
+    async def get_namespace(self, namespace: str) -> dict[str, str]:
+        return dict(self.rows)
+
+    async def set_many(self, namespace: str, values: dict[str, str]) -> None:
+        self.rows.update(values)
+
+    async def delete_namespace(self, namespace: str) -> int:
+        removed = len(self.rows)
+        self.rows.clear()
+        return removed
+
+    async def replace_namespace(self, namespace: str, values: dict[str, str]) -> None:
+        self.rows = dict(values)

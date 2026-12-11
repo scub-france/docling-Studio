@@ -11,6 +11,8 @@ export interface McpConfigView {
   enabled: boolean
   sources: Record<McpConfigField, ConfigSource>
   readOnly: boolean
+  /** The server has an admin token this session has not brought (#466): read-only until unlocked. */
+  locked?: boolean
   /** The environment's values: what each field returns to on a reset. */
   defaults: McpConfigDefaults
 }

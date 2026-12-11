@@ -27,6 +27,8 @@ export interface HealthResponse {
   // "Anthropic" or "OpenAI". What Ask reads is sent to them. Null for a local
   // model; missing on an older backend, which had only those.
   askRemote?: string | null
+  // The server has an admin token: changing Settings needs it (#466).
+  settingsProtected?: boolean
   // 0.6.1 — Surface master flags (#257). Optional for backward compat:
   // studio defaults to false (production target), rag pipeline to true.
   studioModeEnabled?: boolean

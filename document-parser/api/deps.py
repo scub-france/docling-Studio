@@ -7,9 +7,10 @@ receive a non-optional service and never touch `app.state` themselves.
 
 from __future__ import annotations
 
+import hmac
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, Header, HTTPException, Query
 
 from api.state import AppState, get_app_state, require
 from domain.ports import CurrentAnalysisReader
@@ -37,6 +38,33 @@ from services.version_service import VersionService
 AnalysisIdQuery = Annotated[str | None, Query(alias="analysisId")]
 
 AppStateDep = Annotated[AppState, Depends(get_app_state)]
+
+# Said when a write to the runtime settings lacks the admin token (#466).
+SETTINGS_LOCKED = (
+    "Settings are locked: this server has an admin token. Unlock Settings with it to change them."
+)
+
+
+def is_settings_admin(
+    state: AppStateDep,
+    admin_token: Annotated[str | None, Header(alias="X-Admin-Token")] = None,
+) -> bool:
+    """Whether the request may change the runtime settings (#466): always
+    when the server has no admin token, otherwise only with that token,
+    compared in constant time."""
+    expected = state.admin_token
+    if not expected:
+        return True
+    return admin_token is not None and hmac.compare_digest(admin_token.encode(), expected.encode())
+
+
+SettingsAdminDep = Annotated[bool, Depends(is_settings_admin)]
+
+
+def require_settings_admin(admin: SettingsAdminDep) -> None:
+    """Refuse a write to the runtime settings without the admin token (401)."""
+    if not admin:
+        raise HTTPException(status_code=401, detail=SETTINGS_LOCKED)
 
 
 def get_document_service(state: AppStateDep) -> DocumentService:

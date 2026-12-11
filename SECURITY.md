@@ -39,16 +39,17 @@ The fix is prepared in the private fork attached to the advisory, so nothing is 
 - Validate user input at the API boundary.
 - Keep dependencies up to date: in `document-parser/`, `uv pip install pip-audit` then `uv run pip-audit`; in `frontend/`, `npm audit`.
 
-## Reasoning settings and outbound requests
+## Settings, API keys and outbound requests
 
-**Settings** › **Reasoning** lets a user set the Ollama URL, test it (`POST /api/config/reasoning/test`) and save it. Ask then sends its requests to that URL. These are outbound requests chosen by the user, so:
+**Settings** decides who writes Ask's answers and where Ask sends what it reads: a local model through Ollama, or Claude or OpenAI with an API key billed per use (#464). It also sets the Ollama URL, whose **Test** makes the server call that address, and the MCP server.
 
-- On a HuggingFace deployment (`DEPLOYMENT_MODE=huggingface`), writing the settings and testing the connection are refused with `403`.
-- Before connecting, **Test connection** resolves the host and refuses link-local addresses (including the cloud metadata endpoint `169.254.169.254` and `fe80::/10`), multicast, reserved and unspecified addresses. A refused target gets no traffic at all.
-- **Save** does not run that check: it only requires an http(s) URL. Anyone who can reach the settings can point Ask at any address the server can reach.
-- Loopback and private LAN addresses are allowed on purpose: that is where Ollama usually runs.
+- **The admin token (#466).** With `ADMIN_TOKEN` set, every change to Settings and every **Test** button needs that token in the `X-Admin-Token` header; without it the API answers `401` and Settings shows the values read-only. The token is compared in constant time, never logged and never returned. Without `ADMIN_TOKEN`, whoever reaches Studio can change Settings: the compose files therefore publish the port on `127.0.0.1` by default, and the backend warns at start-up when `API_ALLOWED_HOSTS` lets other names in without a token.
+- **API keys.** A key entered in Settings is stored sealed (Fernet, with `STORE_SECRET_KEY`, or else a key file created beside the database with mode `0600`). It is never sent back to the browser nor logged; the API only says whether one is saved. Back up the key file with the database, or the saved keys cannot be read.
+- **What leaves the machine.** With a hosted model, the sections Ask read for a question, the outline of the document and the conversation are sent to that provider. The interface says so where the key is entered and under the question field.
+- On a HuggingFace deployment (`DEPLOYMENT_MODE=huggingface`), writing the settings and testing are refused with `403`.
+- Before connecting, **Test connection** resolves the Ollama host and refuses link-local addresses (including the cloud metadata endpoint `169.254.169.254` and `fe80::/10`), multicast, reserved and unspecified addresses. A refused target gets no traffic at all. **Save** does not run that check: it only requires an http(s) URL. Loopback and private LAN addresses are allowed on purpose: that is where Ollama usually runs.
 
-The app has no login. A self-hosted instance open to untrusted networks must be protected in front of it, for example by a reverse proxy with authentication.
+The rest of the app has no login: whoever reaches it can read, change and delete documents, and use Ask. A self-hosted instance open to untrusted networks must be protected in front of it, for example by a reverse proxy with authentication.
 
 ## DNS rebinding on a local install
 

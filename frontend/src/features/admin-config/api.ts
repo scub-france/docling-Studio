@@ -1,3 +1,4 @@
+import { adminHeaders } from '@/shared/api/adminToken'
 import { apiFetch } from '@/shared/api/http'
 import type {
   HostedProvider,
@@ -18,20 +19,24 @@ import type {
 
 /** Effective config + per-field source (`env`/`db`) + diagnostics. */
 export function getReasoningConfig(): Promise<ReasoningConfigView> {
-  return apiFetch<ReasoningConfigView>('/api/config/reasoning')
+  return apiFetch<ReasoningConfigView>('/api/config/reasoning', { headers: adminHeaders() })
 }
 
 /** Replace the override set (full-state PUT) and hot-rebuild the runner. */
 export function putReasoningConfig(body: ReasoningConfigUpdate): Promise<ReasoningConfigView> {
   return apiFetch<ReasoningConfigView>('/api/config/reasoning', {
     method: 'PUT',
+    headers: adminHeaders(),
     body: JSON.stringify(body),
   })
 }
 
 /** Drop the persisted overrides — environment defaults become effective again. */
 export function resetReasoningConfig(): Promise<ReasoningConfigView> {
-  return apiFetch<ReasoningConfigView>('/api/config/reasoning', { method: 'DELETE' })
+  return apiFetch<ReasoningConfigView>('/api/config/reasoning', {
+    method: 'DELETE',
+    headers: adminHeaders(),
+  })
 }
 
 /**
@@ -41,6 +46,7 @@ export function resetReasoningConfig(): Promise<ReasoningConfigView> {
 export function testReasoningConnection(host: string): Promise<ReasoningProbeResult> {
   return apiFetch<ReasoningProbeResult>('/api/config/reasoning/test', {
     method: 'POST',
+    headers: adminHeaders(),
     body: JSON.stringify({ host }),
   })
 }
@@ -57,6 +63,7 @@ export function testProviderKey(
 ): Promise<ReasoningProbeResult> {
   return apiFetch<ReasoningProbeResult>('/api/config/reasoning/test-key', {
     method: 'POST',
+    headers: adminHeaders(),
     body: JSON.stringify(apiKey ? { provider, model, apiKey } : { provider, model }),
   })
 }

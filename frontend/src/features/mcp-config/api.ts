@@ -1,3 +1,4 @@
+import { adminHeaders } from '@/shared/api/adminToken'
 import { apiFetch } from '@/shared/api/http'
 import type { McpConfigUpdate, McpConfigView, McpServerView } from './types'
 
@@ -14,20 +15,21 @@ import type { McpConfigUpdate, McpConfigView, McpServerView } from './types'
 
 /** Effective budgets + per-field source (`env`/`db`). */
 export function getMcpConfig(): Promise<McpConfigView> {
-  return apiFetch<McpConfigView>('/api/config/mcp')
+  return apiFetch<McpConfigView>('/api/config/mcp', { headers: adminHeaders() })
 }
 
 /** Replace the override set (full-state PUT); the next tool call uses it. */
 export function putMcpConfig(body: McpConfigUpdate): Promise<McpConfigView> {
   return apiFetch<McpConfigView>('/api/config/mcp', {
     method: 'PUT',
+    headers: adminHeaders(),
     body: JSON.stringify(body),
   })
 }
 
 /** Drop the persisted overrides — environment defaults become effective again. */
 export function resetMcpConfig(): Promise<McpConfigView> {
-  return apiFetch<McpConfigView>('/api/config/mcp', { method: 'DELETE' })
+  return apiFetch<McpConfigView>('/api/config/mcp', { method: 'DELETE', headers: adminHeaders() })
 }
 
 /** What the running MCP transport publishes. */
