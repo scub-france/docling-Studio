@@ -33,7 +33,7 @@
               </span>
             </button>
             <RouterLink
-              v-else-if="recent.length"
+              v-else
               :to="{ name: ROUTES.DOCS_LIBRARY }"
               class="ui-btn hero-btn"
               data-e2e="home-library"
@@ -238,11 +238,13 @@ async function loadMcp(): Promise<void> {
 onMounted(() => {
   if (!flags.ragPipelineEnabled) return
   void docStore.load()
-  void library.load()
+  // An analysis left running is followed to its end, as in the library.
+  void library.load().then(() => library.follow())
   void loadSample()
   void loadMcp()
 })
 onBeforeUnmount(() => {
+  library.stopFollowing()
   if (copiedTimer) clearTimeout(copiedTimer)
 })
 </script>

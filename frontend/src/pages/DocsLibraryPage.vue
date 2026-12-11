@@ -66,6 +66,7 @@
                     :checked="selection === 'all'"
                     :indeterminate="selection === 'some'"
                     :aria-label="t('docs.selectAll')"
+                    :disabled="deleting"
                     data-e2e="docs-select-all"
                     @change="onToggleListed"
                   />
@@ -100,6 +101,7 @@
                       class="select-box"
                       :checked="selected.has(doc.id)"
                       :aria-label="t('docs.selectRow', { name: doc.filename })"
+                      :disabled="deleting"
                       data-e2e="doc-select"
                       @change="onToggleOne(doc.id)"
                     />
@@ -199,7 +201,7 @@
                       <button
                         class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
                         type="button"
-                        :disabled="analysisStore.running"
+                        :disabled="analysisStore.running || deleting"
                         :title="t('newAnalysis.title')"
                         :aria-label="t('newAnalysis.title')"
                         data-e2e="doc-analyze"
@@ -218,6 +220,7 @@
                       <button
                         class="icon-button ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
                         type="button"
+                        :disabled="deleting"
                         :title="t('docs.delete')"
                         :aria-label="t('docs.delete')"
                         data-e2e="doc-delete-row"
@@ -699,7 +702,7 @@ onBeforeUnmount(() => library.stopFollowing())
  * the other columns out of view. */
 .doc-table {
   width: 100%;
-  min-width: 760px;
+  min-width: 800px;
   border-collapse: collapse;
   font-size: 14px;
   table-layout: fixed;
@@ -842,19 +845,25 @@ onBeforeUnmount(() => library.stopFollowing())
 }
 
 .col-analysis {
-  width: 204px;
+  width: 236px;
   white-space: nowrap;
 }
 
+/* A running analysis shows its progress: the count gives way first, and
+ * nothing runs over the next column. */
 .analysis-cell {
   display: flex;
+  overflow: hidden;
   align-items: center;
   gap: 10px;
 }
 
 .analysis-count {
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-muted);
   font-size: 12px;
+  text-overflow: ellipsis;
 }
 
 /* How far the active analysis is verified (#459): a thin bar and the count. */
@@ -884,7 +893,7 @@ onBeforeUnmount(() => library.stopFollowing())
 }
 
 .col-updated {
-  width: 124px;
+  width: 138px;
   white-space: nowrap;
 }
 
