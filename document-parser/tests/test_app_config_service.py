@@ -20,6 +20,7 @@ from services.app_config_service import (
     AppConfigService,
     AppConfigValidationError,
 )
+from tests.app_config_fakes import FakeKeyProbe, FakeSecretBox
 
 ENV = ReasoningConfig(
     enabled=False,
@@ -46,6 +47,9 @@ class _FakeRepo:
         self.rows.clear()
         return removed
 
+    async def replace_namespace(self, namespace: str, values: dict[str, str]) -> None:
+        self.rows = dict(values)
+
 
 class _FakeProbe:
     def __init__(self, result: LLMHostProbeResult | None = None) -> None:
@@ -62,16 +66,20 @@ def _service(
     rows: dict[str, str] | None = None,
     read_only: bool = False,
     probe: _FakeProbe | None = None,
+    key_probe: FakeKeyProbe | None = None,
+    env: ReasoningConfig | None = None,
 ) -> tuple[AppConfigService, _FakeRepo, list[ReasoningConfig], _FakeProbe]:
     repo = _FakeRepo(rows)
     applied: list[ReasoningConfig] = []
     probe = probe or _FakeProbe()
     service = AppConfigService(
         repo=repo,
-        env_defaults=ENV,
+        env_defaults=env or ENV,
         provider_type="ollama",
         read_only=read_only,
         probe=probe,
+        key_probes={"anthropic": key_probe or FakeKeyProbe(), "openai": FakeKeyProbe()},
+        secret_box=FakeSecretBox(),
         apply_config=applied.append,
         diagnostics_provider=lambda: DIAGNOSTICS,
     )
@@ -90,6 +98,9 @@ class TestGetReasoning:
             "ollama_host": "env",
             "model_id": "env",
             "max_iterations": "env",
+            "provider": "env",
+            "anthropic_model": "env",
+            "openai_model": "env",
         }
         assert view.provider_type == "ollama"
         assert view.read_only is False
@@ -113,7 +124,8 @@ class TestGetReasoning:
             model_id="db-model:8b",
             max_iterations=9,
         )
-        assert all(source == "db" for source in view.sources.values())
+        stored = ("enabled", "ollama_host", "model_id", "max_iterations")
+        assert all(view.sources[name] == "db" for name in stored)
 
     async def test_partial_rows_yield_mixed_sources(self):
         service, _, _, _ = _service(rows={"model_id": "db-model:8b"})
@@ -162,6 +174,9 @@ class TestUpdateReasoning:
             "ollama_host": "http://new-host:11434",
             "model_id": "new-model:8b",
             "max_iterations": "7",
+            "provider": "ollama",
+            "anthropic_model": "claude-opus-5-5",
+            "openai_model": "gpt-5-mini",
         }
         assert applied == [config]
         assert view.config == config

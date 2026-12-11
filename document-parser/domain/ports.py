@@ -716,6 +716,28 @@ class LLMHostProbe(Protocol):
     async def probe(self, host: str) -> LLMHostProbeResult: ...
 
 
+class LLMKeyProbe(Protocol):
+    """Port for checking a key and a model with a hosted provider (#464).
+
+    Like `LLMHostProbe`, it never raises: a refused key or an unknown model
+    is `LLMHostProbeResult(reachable=False, error=...)`. The error names what
+    to check, never the key.
+    """
+
+    async def probe(self, api_key: str, model_id: str) -> LLMHostProbeResult: ...
+
+
+class SecretBox(Protocol):
+    """Port for keeping a secret unreadable at rest: what is sealed is what
+    goes to the database."""
+
+    def seal(self, plaintext: str) -> str: ...
+
+    def open(self, sealed: str) -> str:
+        """The secret of `sealed`. Raises when it was not sealed by this box."""
+        ...
+
+
 @runtime_checkable
 class DocumentTreeReader(Protocol):
     """Port for walking a `DoclingDocument` JSON tree (#audit-01).
@@ -899,6 +921,14 @@ class ChatModel(Protocol):
     @property
     def model_id(self) -> str:
         """The model's name, as recorded with each answer."""
+        ...
+
+    @property
+    def remote_provider(self) -> str | None:
+        """Who the model is run by, when it runs outside this machine
+        ("Anthropic", "OpenAI"): what it is given to answer from is then
+        sent to them, and the interface says so (#464). None for a model on
+        this machine."""
         ...
 
     def stream(

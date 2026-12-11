@@ -185,6 +185,10 @@ class ScriptedChat:
     def model_id(self) -> str:
         return "scripted"
 
+    @property
+    def remote_provider(self) -> str | None:
+        return None
+
     async def stream(
         self, messages: list[ChatMessage], *, context_tokens: int | None = None
     ) -> AsyncGenerator[str, None]:

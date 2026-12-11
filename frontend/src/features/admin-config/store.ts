@@ -4,15 +4,32 @@ import {
   getReasoningConfig,
   putReasoningConfig,
   resetReasoningConfig,
+  testProviderKey,
   testReasoningConnection,
 } from './api'
-import type { ReasoningConfigView, ReasoningProbeResult } from './types'
+import {
+  HOSTED_PROVIDERS,
+  type AskProvider,
+  type HostedProvider,
+  type ReasoningConfigUpdate,
+  type ReasoningConfigView,
+  type ReasoningProbeResult,
+} from './types'
 import { useFeatureFlagStore } from '@/features/feature-flags'
+
+type ByHosted<T> = Record<HostedProvider, T>
+
+const forEachHosted = <T>(value: (provider: HostedProvider) => T): ByHosted<T> =>
+  Object.fromEntries(HOSTED_PROVIDERS.map((provider) => [provider, value(provider)])) as ByHosted<T>
 
 /**
  * Admin runtime-config store (#317). Holds the server view plus an editable
  * form copy; `save`/`reset` re-sync the `feature-flags` store afterwards so
  * the sidebar and the Ask tab follow the reasoning toggle without a reload.
+ *
+ * A hosted provider (#464) has a model and an API key. The key is write-only:
+ * `form.apiKeys` holds what is typed, is sent on save and emptied; the server
+ * never sends a key back, only where the one in effect comes from.
  */
 export const useAdminConfigStore = defineStore('admin-config', () => {
   const view = ref<ReasoningConfigView | null>(null)
@@ -21,6 +38,12 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     ollamaHost: '',
     modelId: '',
     maxIterations: 5,
+    provider: 'ollama' as AskProvider,
+    models: forEachHosted(() => ''),
+    // What is typed in each key field: sent on save, never filled from the server.
+    apiKeys: forEachHosted(() => ''),
+    // The saved key of a provider is to be forgotten on save.
+    forgetKeys: forEachHosted(() => false),
   })
   const loading = ref(false)
   const saving = ref(false)
@@ -28,14 +51,24 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
   const loadError = ref<string | null>(null)
   const saveError = ref<string | null>(null)
   const testResult = ref<ReasoningProbeResult | null>(null)
+  const keyTesting = ref<HostedProvider | null>(null)
+  const keyTestResults = reactive(forEachHosted<ReasoningProbeResult | null>(() => null))
 
   const dirty = computed(() => {
-    if (!view.value) return false
+    const saved = view.value
+    if (!saved) return false
     return (
-      form.enabled !== view.value.enabled ||
-      form.ollamaHost !== view.value.ollamaHost ||
-      form.modelId !== view.value.modelId ||
-      form.maxIterations !== view.value.maxIterations
+      form.enabled !== saved.enabled ||
+      form.ollamaHost !== saved.ollamaHost ||
+      form.modelId !== saved.modelId ||
+      form.maxIterations !== saved.maxIterations ||
+      form.provider !== saved.provider ||
+      HOSTED_PROVIDERS.some(
+        (provider) =>
+          form.models[provider] !== modelOf(saved, provider) ||
+          form.apiKeys[provider].trim() !== '' ||
+          form.forgetKeys[provider],
+      )
     )
   })
 
@@ -45,6 +78,13 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     form.ollamaHost = next.ollamaHost
     form.modelId = next.modelId
     form.maxIterations = next.maxIterations
+    form.provider = next.provider
+    for (const provider of HOSTED_PROVIDERS) {
+      form.models[provider] = modelOf(next, provider)
+      // A key is not kept in the page once it is on the server.
+      form.apiKeys[provider] = ''
+      form.forgetKeys[provider] = false
+    }
   }
 
   async function load(): Promise<void> {
@@ -59,18 +99,35 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     }
   }
 
+  /** What save says about a key: a new one, forget the saved one, or nothing. */
+  function keyUpdate(provider: HostedProvider): string | undefined {
+    const typed = form.apiKeys[provider].trim()
+    if (typed) return typed
+    return form.forgetKeys[provider] ? '' : undefined
+  }
+
+  function buildUpdate(): ReasoningConfigUpdate {
+    const update: ReasoningConfigUpdate = {
+      enabled: form.enabled,
+      ollamaHost: form.ollamaHost.trim(),
+      modelId: form.modelId.trim(),
+      maxIterations: form.maxIterations,
+      provider: form.provider,
+      anthropicModel: form.models.anthropic.trim(),
+      openaiModel: form.models.openai.trim(),
+    }
+    const anthropicKey = keyUpdate('anthropic')
+    const openaiKey = keyUpdate('openai')
+    if (anthropicKey !== undefined) update.anthropicApiKey = anthropicKey
+    if (openaiKey !== undefined) update.openaiApiKey = openaiKey
+    return update
+  }
+
   async function save(): Promise<boolean> {
     saving.value = true
     saveError.value = null
     try {
-      applyView(
-        await putReasoningConfig({
-          enabled: form.enabled,
-          ollamaHost: form.ollamaHost.trim(),
-          modelId: form.modelId.trim(),
-          maxIterations: form.maxIterations,
-        }),
-      )
+      applyView(await putReasoningConfig(buildUpdate()))
     } catch (e) {
       saveError.value = e instanceof Error ? e.message : 'Failed to save reasoning config'
       return false
@@ -112,6 +169,27 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     }
   }
 
+  /** Check the key typed for a provider, or, when the field is empty, the one in effect. */
+  async function testKey(provider: HostedProvider): Promise<void> {
+    keyTesting.value = provider
+    keyTestResults[provider] = null
+    try {
+      keyTestResults[provider] = await testProviderKey(
+        provider,
+        form.models[provider].trim(),
+        form.apiKeys[provider].trim() || undefined,
+      )
+    } catch (e) {
+      keyTestResults[provider] = {
+        reachable: false,
+        models: [],
+        error: e instanceof Error ? e.message : 'probe failed',
+      }
+    } finally {
+      keyTesting.value = null
+    }
+  }
+
   return {
     view,
     form,
@@ -122,9 +200,17 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     loadError,
     saveError,
     testResult,
+    keyTesting,
+    keyTestResults,
     load,
     save,
     reset,
     testConnection,
+    testKey,
   }
 })
+
+/** The model the server holds for a hosted provider. */
+function modelOf(view: ReasoningConfigView, provider: HostedProvider): string {
+  return provider === 'anthropic' ? view.anthropicModel : view.openaiModel
+}

@@ -9,12 +9,14 @@ conditionals. Split out of a single `bootstrap.py` to hold the project's
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from domain.app_config import ReasoningConfig
+from domain.app_config import HOSTED_PROVIDERS, ReasoningConfig
 from domain.mcp_config import McpRuntimeConfig
 from infra.llm.ollama_chat import OllamaChatModel
+from infra.llm.openai_chat import OpenAIChatModel
 from infra.llm.stub_chat import StubChatModel
 from infra.rankers.cross_encoder import CrossEncoderRanker, has_cross_encoder_deps
 from infra.rankers.fallback import FallbackRanker
@@ -91,6 +93,17 @@ def build_env_reasoning_config() -> ReasoningConfig:
         ollama_host=settings.ollama_host,
         model_id=settings.reasoning_model_id,
         max_iterations=settings.reasoning_max_iterations,
+        # ASK_CHAT_MODEL names the provider to start on; Settings can change it.
+        provider=(
+            settings.ask_chat_model  # type: ignore[arg-type]
+            if settings.ask_chat_model in HOSTED_PROVIDERS
+            else "ollama"
+        ),
+        anthropic_model=settings.ask_anthropic_model,
+        openai_model=settings.ask_openai_model,
+        # Only handed on: a key in effect is this one unless Settings saved another.
+        anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", "").strip() or None,
+        openai_api_key=os.environ.get("OPENAI_API_KEY", "").strip() or None,
     )
 
 
@@ -137,16 +150,19 @@ def build_chat_model(config: ReasoningConfig) -> ChatModel | None:
     """The model that words Ask's answers, or None: Ask then stops at the
     sections it found (level "find").
 
-    `ASK_CHAT_MODEL=stub` is the deterministic model of the test suites. The
-    real one talks to Ollama only; the deprecated `LLM_PROVIDER_TYPE` set to
-    anything else leaves Ask without a model, as it left it off before, with
-    a logged warning.
+    `ASK_CHAT_MODEL=stub` is the deterministic model of the test suites.
+    Otherwise the provider is the one of the config: a hosted one (Claude or
+    OpenAI, #464) or a local model through Ollama; there the deprecated
+    `LLM_PROVIDER_TYPE` set to anything else leaves Ask without a model, as
+    it left it off before, with a logged warning.
     """
     if settings.ask_chat_model == "stub":
         logger.warning("ASK_CHAT_MODEL=stub: Ask answers with the test model, not a real one")
         return StubChatModel()
     if not config.enabled:
         return None
+    if config.provider in HOSTED_PROVIDERS:
+        return _build_hosted_chat_model(config)
     if settings.llm_provider_type != "ollama":
         logger.warning(
             "Unsupported LLM_PROVIDER_TYPE=%s: Ask has no model to write answers. The "
@@ -155,6 +171,30 @@ def build_chat_model(config: ReasoningConfig) -> ChatModel | None:
         )
         return None
     return OllamaChatModel(config.ollama_host, config.model_id)
+
+
+def _build_hosted_chat_model(config: ReasoningConfig) -> ChatModel | None:
+    """The model of a hosted provider, when it has a key (saved in Settings,
+    or the server's); without one Ask finds and does not answer."""
+    provider = config.provider
+    model_id, api_key = config.hosted_model(provider), config.hosted_key(provider)
+    if not api_key:
+        logger.warning(
+            "Ask is set to answer through %s but has no API key: enter one in "
+            "Settings. Ask has no model to write answers.",
+            provider,
+        )
+        return None
+    logger.warning(
+        "Ask answers with %s through %s: the passages it reads leave this machine",
+        model_id,
+        provider,
+    )
+    if provider == "openai":
+        return OpenAIChatModel(model_id, api_key)
+    from infra.llm.anthropic_chat import AnthropicChatModel
+
+    return AnthropicChatModel(model_id, api_key=api_key)
 
 
 async def check_store_secret_key() -> None:

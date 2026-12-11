@@ -117,6 +117,7 @@
         <AskPanel
           v-if="askShown"
           :level="ask.level.value"
+          :remote="ask.remote.value"
           :scope="ask.scope.value"
           :outline="ask.outline.value"
           :page-count="active.pages.length"

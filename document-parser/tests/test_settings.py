@@ -280,7 +280,7 @@ class TestAsk:
         with pytest.raises(ValueError, match="ask_ranker must be one of"):
             Settings(ask_ranker="bm25")
         with pytest.raises(ValueError, match="ask_chat_model must be one of"):
-            Settings(ask_chat_model="openai")
+            Settings(ask_chat_model="mistral")
         with pytest.raises(ValueError, match="ask_ranker_model must not be empty"):
             Settings(ask_ranker_model="  ")
 

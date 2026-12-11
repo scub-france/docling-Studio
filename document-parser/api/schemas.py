@@ -21,8 +21,11 @@ from pydantic import (
 
 from domain.analysis_editing import CommandType
 from domain.app_config import (
+    DEFAULT_ANTHROPIC_MODEL,
+    DEFAULT_OPENAI_MODEL,
     MAX_ITERATIONS_MAX,
     MAX_ITERATIONS_MIN,
+    AskProvider,
     ConfigSource,
     LLMHostProbeResult,
     ReasoningConfigView,
@@ -72,6 +75,10 @@ class HealthResponse(_CamelModel):
     # answer). Says nothing of whether the model host answers: that is found
     # out when a question is asked.
     ask_level: AskLevel = "off"
+    # Who writes the answers when it is a model outside this machine (#464):
+    # "Anthropic" or "OpenAI". The passages Ask reads are sent to them, and
+    # the interface says so. None for a local model, or none.
+    ask_remote: str | None = None
     # Kept for older frontends: true when `ask_level` is "answer".
     reasoning_available: bool = False
     # ASK_MODE: "hidden" or "visible". Whether the UI shows Ask at all, apart
@@ -1150,12 +1157,25 @@ class ReasoningConfigSourcesResponse(_CamelModel):
     ollama_host: ConfigSource
     model_id: ConfigSource
     max_iterations: ConfigSource
+    provider: ConfigSource
+    anthropic_model: ConfigSource
+    openai_model: ConfigSource
 
 
 class ReasoningConfigResponse(_CamelModel):
     """Effective reasoning runtime config (#317)."""
 
     enabled: bool
+    # Who writes the answers (#464): "ollama" (local), "anthropic" (Claude)
+    # or "openai".
+    provider: AskProvider
+    anthropic_model: str
+    openai_model: str
+    # Where the key in effect of each hosted provider comes from: "db" (saved
+    # in Settings), "env" (the server's environment), or null when it has
+    # none. The keys themselves are never sent back.
+    anthropic_key_source: ConfigSource | None
+    openai_key_source: ConfigSource | None
     ollama_host: str
     model_id: str
     max_iterations: int = Field(
@@ -1173,6 +1193,11 @@ class ReasoningConfigResponse(_CamelModel):
         """Project the service's `ReasoningConfigView` onto its wire shape."""
         return cls(
             enabled=view.config.enabled,
+            provider=view.config.provider,
+            anthropic_model=view.config.anthropic_model,
+            openai_model=view.config.openai_model,
+            anthropic_key_source=view.key_sources.get("anthropic"),
+            openai_key_source=view.key_sources.get("openai"),
             ollama_host=view.config.ollama_host,
             model_id=view.config.model_id,
             max_iterations=view.config.max_iterations,
@@ -1189,13 +1214,33 @@ class ReasoningConfigUpdateRequest(_CamelModel):
     """Body for `PUT /api/config/reasoning` — full-state replace (#317).
 
     All four knobs are required by design: the panel submits the whole form,
-    sparse PATCH semantics were rejected in the design doc (§6-B).
+    sparse PATCH semantics were rejected in the design doc (§6-B). The
+    provider and the models of the hosted ones (#464) default to what a
+    client older than them means: a local model.
+
+    The `*_api_key` are write-only: absent or null keeps the saved key, an
+    empty string forgets it, anything else replaces it.
     """
 
     enabled: bool
     ollama_host: str
     model_id: str
     max_iterations: int
+    provider: str = "ollama"
+    anthropic_model: str = DEFAULT_ANTHROPIC_MODEL
+    anthropic_api_key: str | None = Field(default=None, repr=False)
+    openai_model: str = DEFAULT_OPENAI_MODEL
+    openai_api_key: str | None = Field(default=None, repr=False)
+
+
+class KeyProbeRequest(_CamelModel):
+    """Body for `POST /api/config/reasoning/test-key` (#464): the hosted
+    provider, the model to check, and the key typed in the panel. Without a
+    key, the one in effect is checked."""
+
+    provider: str
+    model: str
+    api_key: str | None = Field(default=None, repr=False)
 
 
 class ReasoningProbeRequest(_CamelModel):

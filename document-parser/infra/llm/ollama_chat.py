@@ -82,6 +82,10 @@ class OllamaChatModel:
     def model_id(self) -> str:
         return self._model_id
 
+    @property
+    def remote_provider(self) -> str | None:
+        return None
+
     async def _thinks(self) -> bool:
         """Whether the model is a reasoning one, as its host describes it.
 

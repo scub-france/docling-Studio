@@ -20,10 +20,14 @@ import logging
 from typing import TYPE_CHECKING
 
 from domain.app_config import (
+    ASK_PROVIDERS,
+    HOSTED_PROVIDERS,
     MAX_ITERATIONS_MAX,
     MAX_ITERATIONS_MIN,
+    LLMHostProbeResult,
     ReasoningConfig,
     ReasoningConfigView,
+    validate_api_key,
     validate_host_url,
     validate_reasoning_config,
 )
@@ -39,10 +43,10 @@ from services.config_overrides import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
-    from domain.app_config import ConfigSource, LLMHostProbeResult, ReasoningDiagnostics
-    from domain.ports import AppSettingsRepository, LLMHostProbe
+    from domain.app_config import AskProvider, ConfigSource, ReasoningDiagnostics
+    from domain.ports import AppSettingsRepository, LLMHostProbe, LLMKeyProbe, SecretBox
 
 logger = logging.getLogger(__name__)
 
@@ -51,8 +55,26 @@ _KEY_ENABLED = "enabled"
 _KEY_HOST = "ollama_host"
 _KEY_MODEL = "model_id"
 _KEY_MAX_ITERATIONS = "max_iterations"
+_KEY_PROVIDER = "provider"
+
+
+def _model_row(provider: str) -> str:
+    """The row of the model chosen for a hosted provider (#464)."""
+    return f"{provider}_model"
+
+
+def _sealed_key_row(provider: str) -> str:
+    """The row of the API key saved from Settings for a hosted provider,
+    sealed: never the key itself."""
+    return f"{provider}_api_key_sealed"
+
 
 _parse_iterations = parse_int_between(MAX_ITERATIONS_MIN, MAX_ITERATIONS_MAX)
+
+
+def _parse_provider(raw: str) -> AskProvider | None:
+    return raw if raw in ASK_PROVIDERS else None  # type: ignore[return-value]
+
 
 # Re-exported: the API layer and the tests import the errors from here.
 __all__ = [
@@ -74,6 +96,8 @@ class AppConfigService:
         provider_type: str,
         read_only: bool,
         probe: LLMHostProbe,
+        key_probes: Mapping[str, LLMKeyProbe],
+        secret_box: SecretBox,
         apply_config: Callable[[ReasoningConfig], None],
         diagnostics_provider: Callable[[], ReasoningDiagnostics],
     ) -> None:
@@ -82,34 +106,57 @@ class AppConfigService:
         self._provider_type = provider_type
         self._read_only = read_only
         self._probe = probe
+        self._key_probes = key_probes
+        self._secret_box = secret_box
         self._apply_config = apply_config
         self._diagnostics_provider = diagnostics_provider
 
     async def get_reasoning(self) -> ReasoningConfigView:
         """Effective config (db over env) + per-field sources + diagnostics."""
-        config, sources = await self._resolve()
-        return self._build_view(config, sources)
+        config, sources, key_sources = await self._resolve()
+        return self._build_view(config, sources, key_sources)
 
-    async def update_reasoning(self, config: ReasoningConfig) -> ReasoningConfigView:
+    async def update_reasoning(
+        self, config: ReasoningConfig, api_keys: Mapping[str, str | None] | None = None
+    ) -> ReasoningConfigView:
         """Validate, persist the full override set, rebuild the runner in place.
+
+        `api_keys` holds, by hosted provider, the key as typed in Settings:
+        absent or None leaves the saved one as it is, an empty string forgets
+        it (the environment's, if any, is in effect again), anything else
+        replaces it. Keys are stored sealed; the `*_api_key` of `config` are
+        not read.
 
         Raises:
             AppConfigReadOnlyError: writes refused on this deployment (403).
             AppConfigValidationError: invalid values (400).
         """
         self._require_writable()
+        typed = {name: (api_keys or {}).get(name) for name in HOSTED_PROVIDERS}
         errors = validate_reasoning_config(config)
+        errors += [
+            error for key in typed.values() if key and (error := validate_api_key(key)) is not None
+        ]
         if errors:
             raise AppConfigValidationError("; ".join(errors))
-        await self._repo.set_many(
-            _NAMESPACE,
-            {
-                _KEY_ENABLED: "true" if config.enabled else "false",
-                _KEY_HOST: config.ollama_host.strip(),
-                _KEY_MODEL: config.model_id.strip(),
-                _KEY_MAX_ITERATIONS: str(config.max_iterations),
-            },
-        )
+        values = {
+            _KEY_ENABLED: "true" if config.enabled else "false",
+            _KEY_HOST: config.ollama_host.strip(),
+            _KEY_MODEL: config.model_id.strip(),
+            _KEY_MAX_ITERATIONS: str(config.max_iterations),
+            _KEY_PROVIDER: config.provider,
+        }
+        saved = await self._repo.get_namespace(_NAMESPACE)
+        for provider, key in typed.items():
+            values[_model_row(provider)] = config.hosted_model(provider).strip()
+            row = _sealed_key_row(provider)
+            if key:
+                values[row] = self._secret_box.seal(key)
+            elif key is None and row in saved:
+                values[row] = saved[row]
+        # The whole set at once: a key that was asked to be forgotten has no
+        # row in `values`, and loses the one it had.
+        await self._repo.replace_namespace(_NAMESPACE, values)
         return await self._apply_and_view()
 
     async def reset_reasoning(self) -> ReasoningConfigView:
@@ -132,10 +179,34 @@ class AppConfigService:
             raise AppConfigValidationError(error)
         return await self._probe.probe(host)
 
+    async def test_key(
+        self, provider: str, model_id: str, api_key: str | None = None
+    ) -> LLMHostProbeResult:
+        """Check a key and a model with a hosted provider (#464): the key
+        typed in the panel, or, without one, the key in effect.
+
+        Refused on read-only deployments, like `test_connection`. A missing
+        or refused key is a normal result, never an error.
+        """
+        self._require_writable()
+        probe = self._key_probes.get(provider)
+        if probe is None:
+            raise AppConfigValidationError(f"provider must be one of {HOSTED_PROVIDERS}")
+        if not model_id.strip():
+            raise AppConfigValidationError(f"{provider}_model must not be empty")
+        if api_key:
+            key_error = validate_api_key(api_key)
+            if key_error is not None:
+                raise AppConfigValidationError(key_error)
+        key = api_key or (await self._resolve())[0].hosted_key(provider)
+        if not key:
+            return LLMHostProbeResult(reachable=False, error="No API key to check: enter one.")
+        return await probe.probe(key, model_id.strip())
+
     async def apply_effective(self) -> None:
         """Resolve and apply the effective config — called once at boot so
         persisted overrides take effect over the module-scope env build."""
-        config, _ = await self._resolve()
+        config, _, _ = await self._resolve()
         self._apply_config(config)
 
     # ------------------------------------------------------------------
@@ -146,41 +217,90 @@ class AppConfigService:
         require_writable(self._read_only)
 
     async def _apply_and_view(self) -> ReasoningConfigView:
-        config, sources = await self._resolve()
+        config, sources, key_sources = await self._resolve()
         self._apply_config(config)
         logger.info(
-            "Reasoning config applied: enabled=%s host=%s model=%s max_iterations=%d",
+            "Reasoning config applied: enabled=%s provider=%s host=%s model=%s "
+            "hosted=%s max_iterations=%d",
             config.enabled,
+            config.provider,
             config.ollama_host,
             config.model_id,
+            # The model of each hosted provider and where its key comes from:
+            # never the key.
+            {
+                name: (config.hosted_model(name), key_sources[name] or "no key")
+                for name in HOSTED_PROVIDERS
+            },
             config.max_iterations,
         )
-        return self._build_view(config, sources)
+        return self._build_view(config, sources, key_sources)
 
-    async def _resolve(self) -> tuple[ReasoningConfig, dict[str, ConfigSource]]:
-        stored = NamespaceOverrides(_NAMESPACE, await self._repo.get_namespace(_NAMESPACE))
+    async def _resolve(
+        self,
+    ) -> tuple[ReasoningConfig, dict[str, ConfigSource], dict[str, ConfigSource | None]]:
+        rows = await self._repo.get_namespace(_NAMESPACE)
+        stored = NamespaceOverrides(_NAMESPACE, rows)
         env = self._env_defaults
         enabled, enabled_src = stored.pick(_KEY_ENABLED, env.enabled, parse_bool)
         host, host_src = stored.pick(_KEY_HOST, env.ollama_host, parse_text)
         model, model_src = stored.pick(_KEY_MODEL, env.model_id, parse_text)
         iters, iters_src = stored.pick(_KEY_MAX_ITERATIONS, env.max_iterations, _parse_iterations)
-        config = ReasoningConfig(
-            enabled=enabled, ollama_host=host, model_id=model, max_iterations=iters
-        )
+        provider, provider_src = stored.pick(_KEY_PROVIDER, env.provider, _parse_provider)
         sources: dict[str, ConfigSource] = {
             "enabled": enabled_src,
             "ollama_host": host_src,
             "model_id": model_src,
             "max_iterations": iters_src,
+            "provider": provider_src,
         }
-        return config, sources
+        hosted: dict[str, str | None] = {}
+        key_sources: dict[str, ConfigSource | None] = {}
+        for name in HOSTED_PROVIDERS:
+            row = _model_row(name)
+            hosted[row], sources[row] = stored.pick(row, env.hosted_model(name), parse_text)
+            hosted[f"{name}_api_key"], key_sources[name] = self._resolve_api_key(
+                name, rows.get(_sealed_key_row(name))
+            )
+        config = ReasoningConfig(
+            enabled=enabled,
+            ollama_host=host,
+            model_id=model,
+            max_iterations=iters,
+            provider=provider,
+            **hosted,  # type: ignore[arg-type]
+        )
+        return config, sources, key_sources
+
+    def _resolve_api_key(
+        self, provider: str, sealed: str | None
+    ) -> tuple[str | None, ConfigSource | None]:
+        """The key in effect for a hosted provider and where it comes from:
+        the one saved from Settings, else the environment's. A saved key that
+        cannot be opened (the sealing key changed) is ignored, and said in
+        the log without its value."""
+        if sealed is not None:
+            try:
+                return self._secret_box.open(sealed), "db"
+            except Exception:
+                logger.warning(
+                    "The %s key saved in Settings cannot be read (the key that sealed "
+                    "it changed): enter it again.",
+                    provider,
+                )
+        env_key = self._env_defaults.hosted_key(provider)
+        return (env_key, "env") if env_key else (None, None)
 
     def _build_view(
-        self, config: ReasoningConfig, sources: dict[str, ConfigSource]
+        self,
+        config: ReasoningConfig,
+        sources: dict[str, ConfigSource],
+        key_sources: dict[str, ConfigSource | None],
     ) -> ReasoningConfigView:
         return ReasoningConfigView(
             config=config,
             sources=sources,
+            key_sources=key_sources,
             provider_type=self._provider_type,
             read_only=self._read_only,
             diagnostics=self._diagnostics_provider(),
