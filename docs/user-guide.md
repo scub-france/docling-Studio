@@ -110,6 +110,33 @@ If you edit a page after verifying it and save, the page reads **Modified since*
 
 The marks belong to one analysis. Another analysis of the same document starts with none.
 
+### See where Docling was unsure
+
+Docling rates each page while it converts it. On a result page, the **Confidence** chip in the header shows the score of the document, between 0 and 1, and one bar per page. Click it to open the confidence panel; click it again to close it.
+
+- In **Overview**, the panel is about the whole document: its score, a chart with one bar per page, the pages to look at first, and the three criteria Docling measures. Click a bar or a page of the list to open that page.
+- In **Page** and **Side by side**, the panel is about the page in view.
+- In **Page**, with the local engine, the score of each block is written in the margin beside it. In **Side by side**, each row carries the score of its block.
+- The block scores follow a colour code: grey from 0.80 up, amber and dashed under 0.80, red and dashed under 0.70. The blocks under 0.80 are listed in the panel; click one there, or its score, to select it.
+- A block under 0.70 stays marked in red on the page and on its row when the panel is closed, so it is not missed. The other block scores show with the panel open.
+
+| Criterion | What it says |
+|---|---|
+| Native text | Quality of the text read from the PDF itself |
+| Layout | How sure Docling is of the blocks it cut the page into |
+| OCR | How sure OCR is of the characters, on the regions that went through it |
+| Tables | Not measured by Docling today |
+
+The score of a page is the mean of the criteria measured on it, and the score of the document is the mean of its pages. Under 0.50 a score reads as poor, under 0.80 as fair, under 0.90 as good, and excellent above.
+
+The scores say where to look first. They do not say whether the text is right: a page can score high and still hold an error.
+
+Good to know:
+
+- The scores are kept for PDF analyses run from this version on. An older analysis has no chip: run the analysis again to get them.
+- Docling Serve returns the scores by page, from its version 1.25.0 on, and not by block. The margin and the list of uncertain blocks need the local engine.
+- A block you moved or reshaped in the editor no longer carries its score.
+
 ## Edit an analysis
 
 A completed result is editable as soon as it is open: there is no **Edit analysis** button. Click a block on the page and use the bar of actions that appears on it: change its heading level, edit its text in the panel that opens beside the page, move it earlier or later in the reading order (in **Side by side** you can also drag its row), or delete it. Shift-click several blocks to merge or delete them together. The dock at the bottom switches between **Overview** (every page small), **Page** and **Side by side** (a page beside what Docling read on it), and shows the **Reading line**, the numbered order in which the document is read. The preview updates as you work; click **Save** to keep the changes or **Discard changes** to abandon the draft. See [Analysis editor](analysis-editor.md#available-actions) for the controls and limits of each action.
@@ -118,7 +145,7 @@ The **Reading line** follows unsaved moves, so you can check the new order befor
 
 Use **Undo** and **Redo** for pending changes. To change a saved edit, open **History** and choose **Revert** or **Reapply**. Save or discard pending changes first. A revert that would make later edits invalid is rejected without changing the saved result.
 
-**Download** uses the saved edited Markdown or Docling JSON. Save your draft first if you want it in the download. To get back to the original result, revert the edits in **History**. The PDF download always returns the source PDF.
+**Download** uses the saved edited Markdown, Docling JSON or DocLang. Save your draft first if you want it in the download. To get back to the original result, revert the edits in **History**. The PDF download always returns the source PDF.
 
 See [Analysis editor](analysis-editor.md) for the full workflow, recovery and conflict behavior, and how saved edit history works.
 
@@ -157,10 +184,12 @@ How it behaves:
 
 | From | Formats |
 |------|---------|
-| A result page (**Analyses**, then a row) | **Download**: PDF Document, Markdown, Docling JSON |
+| A result page (**Analyses**, then a row) | **Download**: PDF Document, Markdown, Docling JSON, DocLang (XML) |
 | The **Docs** list | PDF only |
 
-On a result page, the Markdown and JSON download is the result with its saved edits.
+On a result page, the Markdown, JSON and DocLang download is the result with its saved edits.
+
+**DocLang (XML)** is the Docling JSON written as [DocLang](https://github.com/doclang-project/doclang) markup, in a `.dclg.xml` file. Pictures are placeholders, not embedded.
 
 ## Delete
 
