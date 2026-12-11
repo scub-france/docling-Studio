@@ -87,6 +87,15 @@ class DoclingDocumentImporter(Protocol):
     def deserialize(self, document: dict[str, Any]) -> ConversionResult: ...
 
 
+class DocLangSerializer(Protocol):
+    """Port for rendering a stored Docling document as DocLang XML."""
+
+    def serialize(self, document_json: str) -> str:
+        """The DocLang markup of `document_json`. Raises ValueError when the
+        document cannot be read or rendered. CPU-bound: call it off the loop."""
+        ...
+
+
 class DocumentChunker(Protocol):
     """Port for document chunking.
 

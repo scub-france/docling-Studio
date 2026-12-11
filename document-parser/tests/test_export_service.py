@@ -5,11 +5,18 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from docling_core.types.doc import DocItemLabel, DoclingDocument
 
 from domain.analysis_editing import AnalysisEditUnavailableError
 from domain.models import AnalysisJob, AnalysisStatus, Document
+from infra.docling_doclang import DoclingDocLangSerializer
 from infra.document_file_store import LocalDocumentFileStore
-from services.export_service import ExportFormat, ExportNotFoundError, ExportService
+from services.export_service import (
+    ExportFailedError,
+    ExportFormat,
+    ExportNotFoundError,
+    ExportService,
+)
 from tests.current_result_fakes import UneditedResultReader
 
 
@@ -27,7 +34,9 @@ def _analysis(
     )
 
 
-def _make_service(requested: AnalysisJob | None = None, file_store=None) -> ExportService:
+def _make_service(
+    requested: AnalysisJob | None = None, file_store=None, doclang_serializer=None
+) -> ExportService:
     """A service over one doc whose current analysis is `current`."""
     document_repo = AsyncMock()
     document_repo.find_by_id.return_value = Document(id="d1", filename="report.pdf")
@@ -42,6 +51,7 @@ def _make_service(requested: AnalysisJob | None = None, file_store=None) -> Expo
         # The real store: `has_file` checks the path it is given, whatever its
         # upload directory.
         file_store=file_store or LocalDocumentFileStore("uploads"),
+        doclang_serializer=doclang_serializer,
     )
 
 
@@ -172,3 +182,75 @@ class TestExportAnalysisSelection:
         result = await service.export("d1", ExportFormat.PDF)
 
         assert result.file_path == "/host/uploads/report.pdf"
+
+
+def _docling_json(text: str) -> str:
+    document = DoclingDocument(name="report")
+    document.add_text(label=DocItemLabel.TEXT, text=text)
+    return document.model_dump_json()
+
+
+class TestDocLangExport:
+    @pytest.mark.asyncio
+    async def test_renders_the_stored_docling_json_as_doclang(self):
+        current = _analysis("current")
+        current.document_json = _docling_json("Hello DocLang")
+        service = _make_service(doclang_serializer=DoclingDocLangSerializer())
+        _current(service).load_current_original.return_value = current
+
+        result = await service.export("d1", ExportFormat.DOCLANG)
+
+        assert result.content.startswith("<doclang")
+        assert "Hello DocLang" in result.content
+        assert result.media_type == "application/xml; charset=utf-8"
+        assert result.filename == "report.dclg.xml"
+        assert result.file_path is None
+
+    @pytest.mark.asyncio
+    async def test_edited_export_renders_the_saved_editor_result(self):
+        stored = _analysis("older")
+        edited = _analysis("older")
+        edited.document_json = _docling_json("Corrected text")
+        serializer = MagicMock()
+        serializer.serialize.return_value = "<doclang/>\n"
+        service = _make_service(requested=stored, doclang_serializer=serializer)
+        active = AsyncMock()
+        active.load_editor.return_value.job = edited
+        service._active_result_service = active
+
+        result = await service.export_edited("d1", ExportFormat.DOCLANG, "older")
+
+        assert result.content == "<doclang/>\n"
+        serializer.serialize.assert_called_once_with(edited.document_json)
+        active.load_editor.assert_awaited_once_with("d1", "older")
+
+    @pytest.mark.asyncio
+    async def test_missing_docling_json_is_not_found(self):
+        current = _analysis("current")
+        current.document_json = None
+        serializer = MagicMock()
+        service = _make_service(doclang_serializer=serializer)
+        _current(service).load_current_original.return_value = current
+
+        with pytest.raises(ExportNotFoundError, match="JSON content not available"):
+            await service.export("d1", ExportFormat.DOCLANG)
+
+        serializer.serialize.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_unreadable_document_is_a_clean_failure(self):
+        service = _make_service(doclang_serializer=DoclingDocLangSerializer())
+
+        with pytest.raises(ExportFailedError) as caught:
+            await service.export("d1", ExportFormat.DOCLANG)
+
+        # The stored JSON '{"id": "current"}' is not a Docling document.
+        assert str(caught.value) == "This analysis cannot be exported as DocLang"
+        assert caught.value.http_status == 422
+
+    @pytest.mark.asyncio
+    async def test_without_a_serializer_the_format_is_unavailable(self):
+        service = _make_service()
+
+        with pytest.raises(ExportNotFoundError, match="DocLang export is not available"):
+            await service.export("d1", ExportFormat.DOCLANG)

@@ -105,6 +105,12 @@ describe('document API', () => {
     )
   })
 
+  it('getExportUrl requests DocLang, edited included', () => {
+    expect(getExportUrl('abc', 'doclang', 'a1', true)).toBe(
+      '/api/documents/abc/export?format=doclang&analysisId=a1&edited=true',
+    )
+  })
+
   describe('downloadExport', () => {
     afterEach(() => {
       vi.unstubAllGlobals()

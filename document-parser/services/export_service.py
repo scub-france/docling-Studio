@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import PurePath
@@ -18,6 +20,7 @@ if TYPE_CHECKING:
     from domain.ports import (
         ActiveAnalysisResultReader,
         AnalysisRepository,
+        DocLangSerializer,
         DocumentFileStore,
         DocumentRepository,
     )
@@ -27,6 +30,14 @@ class ExportFormat(StrEnum):
     PDF = "pdf"
     MD = "md"
     JSON = "json"
+    DOCLANG = "doclang"
+
+
+logger = logging.getLogger(__name__)
+
+# DocLang is plain XML: `.dclg` is the doclang tool's markup suffix, and the
+# `.xml` tail lets any editor open it (docling-core names it `document.dclg.xml`).
+_EXTENSIONS = {ExportFormat.DOCLANG: "dclg.xml"}
 
 
 @dataclass(frozen=True)
@@ -47,8 +58,10 @@ class ExportService:
         active_result_service: ActiveAnalysisResultReader,
         *,
         file_store: DocumentFileStore,
+        doclang_serializer: DocLangSerializer | None = None,
     ) -> None:
         self._document_repo = document_repo
+        self._doclang_serializer = doclang_serializer
         self._analysis_repo = analysis_repo
         self._file_store = file_store
         self._active_result_service = active_result_service
@@ -59,7 +72,7 @@ class ExportService:
         format: ExportFormat,
         analysis_id: str | None = None,
     ) -> ExportResult:
-        """Export the source PDF, or the Markdown / JSON of an analysis.
+        """Export the source PDF, or the Markdown / JSON / DocLang of an analysis.
 
         `analysis_id` selects an immutable analysis, as stored; omission
         selects the document's current analysis with its saved edits. The PDF
@@ -75,7 +88,7 @@ class ExportService:
         format: ExportFormat,
         analysis_id: str | None,
     ) -> ExportResult:
-        """Export like `export`, with Markdown / JSON taken from the saved editor result."""
+        """Export like `export`, with the analysis formats taken from the saved editor result."""
         return await self._export(
             doc_id, format, lambda: self._load_edited_analysis(doc_id, analysis_id)
         )
@@ -107,10 +120,30 @@ class ExportService:
 
         if not analysis or not analysis.document_json:
             raise ExportNotFoundError("JSON content not available")
+        if format is ExportFormat.DOCLANG:
+            return await self._export_doclang(doc, analysis)
         return ExportResult(
             content=analysis.document_json,
             media_type="application/json",
             filename=_build_export_filename(doc.filename, doc_id, ExportFormat.JSON),
+        )
+
+    async def _export_doclang(self, doc: Document, analysis: AnalysisJob) -> ExportResult:
+        """DocLang of the Docling JSON the JSON export returns, so saved edits carry over."""
+        if self._doclang_serializer is None:
+            raise ExportNotFoundError("DocLang export is not available")
+        try:
+            content = await asyncio.to_thread(
+                self._doclang_serializer.serialize, analysis.document_json
+            )
+        except ValueError as exc:
+            # The cause stays in the log: the client gets a plain message.
+            logger.warning("DocLang export failed for analysis %s", analysis.id, exc_info=exc)
+            raise ExportFailedError("This analysis cannot be exported as DocLang") from exc
+        return ExportResult(
+            content=content,
+            media_type="application/xml; charset=utf-8",
+            filename=_build_export_filename(doc.filename, doc.id, ExportFormat.DOCLANG),
         )
 
     def _export_source_pdf(self, doc: Document) -> ExportResult:
@@ -160,6 +193,12 @@ class ExportNotFoundError(ServiceError):
     http_status = 404
 
 
+class ExportFailedError(ServiceError):
+    """The stored analysis could not be rendered in the requested format."""
+
+    http_status = 422
+
+
 def build_content_disposition(filename: str) -> str:
     """Match FileResponse-style UTF-8 filename handling for attachments."""
     quoted = quote(filename)
@@ -170,4 +209,4 @@ def build_content_disposition(filename: str) -> str:
 
 def _build_export_filename(source_filename: str, doc_id: str, format: ExportFormat) -> str:
     stem = PurePath(source_filename).stem if source_filename else doc_id
-    return f"{stem}.{format.value}"
+    return f"{stem}.{_EXTENSIONS.get(format, format.value)}"

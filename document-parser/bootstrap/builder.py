@@ -44,6 +44,7 @@ from bootstrap.factories import (
 from bootstrap.mcp_mount import describe_mcp_server
 from domain.app_config import ReasoningConfig, ReasoningDiagnostics
 from infra.docling_analysis_engine import DoclingAnalysisEngine
+from infra.docling_doclang import DoclingDocLangSerializer
 from infra.docling_tree import DoclingTreeReader
 from infra.llm.ollama_probe import OllamaProbe
 from infra.page_raster import PdfPageRasterizer
@@ -460,6 +461,7 @@ def _build_file_services(
             analysis_repo=repos.analysis_repo,
             active_result_service=active_result_service,
             file_store=file_store,
+            doclang_serializer=DoclingDocLangSerializer(),
         ),
     )
 

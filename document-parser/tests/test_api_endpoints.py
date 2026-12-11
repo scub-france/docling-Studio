@@ -597,6 +597,34 @@ class TestDocumentEndpoints:
         assert resp.json() == {"ok": True}
         assert resp.headers["content-disposition"] == 'attachment; filename="report.json"'
 
+    def test_export_document_doclang(self, client, mock_export_service):
+        from services.export_service import ExportFormat
+
+        mock_export_service.export.return_value.file_path = None
+        mock_export_service.export.return_value.content = '<doclang version="0.7"/>\n'
+        mock_export_service.export.return_value.media_type = "application/xml; charset=utf-8"
+        mock_export_service.export.return_value.filename = "report.dclg.xml"
+
+        resp = client.get("/api/documents/d1/export?format=doclang&analysisId=a1")
+
+        assert resp.status_code == 200
+        assert resp.text == '<doclang version="0.7"/>\n'
+        assert resp.headers["content-type"] == "application/xml; charset=utf-8"
+        assert resp.headers["content-disposition"] == 'attachment; filename="report.dclg.xml"'
+        mock_export_service.export.assert_awaited_once_with("d1", ExportFormat.DOCLANG, "a1")
+
+    def test_export_document_doclang_failure_is_422(self, client, mock_export_service):
+        from services.export_service import ExportFailedError
+
+        mock_export_service.export.side_effect = ExportFailedError(
+            "This analysis cannot be exported as DocLang"
+        )
+
+        resp = client.get("/api/documents/d1/export?format=doclang")
+
+        assert resp.status_code == 422
+        assert resp.json() == {"detail": "This analysis cannot be exported as DocLang"}
+
     @pytest.mark.parametrize(
         ("query", "analysis_id"),
         [("format=md", None), ("format=md&analysisId=a1", "a1")],

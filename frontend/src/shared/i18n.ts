@@ -152,6 +152,7 @@ const messages: Messages = {
     'docs.downloadPdf': 'Document PDF',
     'docs.downloadMarkdown': 'Markdown',
     'docs.downloadJson': 'JSON Docling',
+    'docs.downloadDoclang': 'DocLang (XML)',
     'docs.downloadFailed': 'Échec du téléchargement du format {format}.',
     'docs.downloadUnexpectedError':
       'Une erreur est survenue lors du téléchargement du format {format}.',
@@ -840,6 +841,7 @@ const messages: Messages = {
     'docs.downloadPdf': 'PDF Document',
     'docs.downloadMarkdown': 'Markdown',
     'docs.downloadJson': 'Docling JSON',
+    'docs.downloadDoclang': 'DocLang (XML)',
     'docs.downloadFailed': 'Failed to download the {format} format.',
     'docs.downloadUnexpectedError': 'An error occurred while downloading the {format} format.',
     'docs.downloadJsonUnavailable': 'Docling JSON is not available. Please reparse the document.',

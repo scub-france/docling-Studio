@@ -59,9 +59,9 @@ export async function fetchDocumentPages(id: string): Promise<Page[]> {
   }))
 }
 
-export type ExportFormat = 'pdf' | 'md' | 'json'
+export type ExportFormat = 'pdf' | 'md' | 'json' | 'doclang'
 
-/** Markdown / JSON use the saved editor result when `edited` is true. */
+/** Markdown / JSON / DocLang use the saved editor result when `edited` is true. */
 export function getExportUrl(
   id: string,
   format: ExportFormat,

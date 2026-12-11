@@ -67,7 +67,7 @@ import { downloadExport, type ExportFormat } from '../api'
 const props = withDefaults(
   defineProps<{
     docId: string
-    /** Export this analysis's Markdown / JSON instead of the latest one. */
+    /** Export this analysis's Markdown / JSON / DocLang instead of the latest one. */
     analysisId?: string
     /** Download the saved editor projection for this analysis. */
     edited?: boolean
@@ -92,6 +92,7 @@ const allDownloadOptions: Array<{ format: ExportFormat; labelKey: string }> = [
   { format: 'pdf', labelKey: 'docs.downloadPdf' },
   { format: 'md', labelKey: 'docs.downloadMarkdown' },
   { format: 'json', labelKey: 'docs.downloadJson' },
+  { format: 'doclang', labelKey: 'docs.downloadDoclang' },
 ]
 const downloadOptions = props.pdfOnly ? allDownloadOptions.slice(0, 1) : allDownloadOptions
 
@@ -137,7 +138,8 @@ function focusPreviousItem() {
 }
 
 function alertDownloadFailure(status: number, format: ExportFormat) {
-  if (status === 404 && format === 'json') {
+  // DocLang is built from the stored Docling JSON: same missing-JSON advice.
+  if (status === 404 && (format === 'json' || format === 'doclang')) {
     window.alert(t('docs.downloadJsonUnavailable'))
   } else {
     window.alert(t('docs.downloadFailed', { format: t(formatLabelKey(format)) }))
@@ -185,7 +187,10 @@ async function downloadFormat(format: ExportFormat) {
 
     const downloadUrl = window.URL.createObjectURL(download.blob)
 
-    const filename = resolveFilename(download.contentDisposition, `${props.docId}.${format}`)
+    const filename = resolveFilename(
+      download.contentDisposition,
+      `${props.docId}.${fallbackExtension(format)}`,
+    )
 
     clickDownloadLink(downloadUrl, filename)
     close()
@@ -204,7 +209,14 @@ function formatLabelKey(format: ExportFormat): string {
       return 'docs.downloadMarkdown'
     case 'json':
       return 'docs.downloadJson'
+    case 'doclang':
+      return 'docs.downloadDoclang'
   }
+}
+
+/** The server names the file; this is only used when it does not. */
+function fallbackExtension(format: ExportFormat): string {
+  return format === 'doclang' ? 'dclg.xml' : format
 }
 
 function onClickOutside(event: MouseEvent) {

@@ -81,7 +81,7 @@ Save or discard your current draft before changing saved history. If a later edi
 
 ## Download and downstream use
 
-**Download** exports the *saved* edited Markdown or Docling JSON. Save a draft before downloading if you want it included. The page shows the saved edits, not the original conversion: to see or download the analysis as Docling produced it, revert the edits in **History** (they can be reapplied), or ask the API for `GET /api/documents/{id}/export` without `edited=true`. An analysis that cannot be edited downloads as it is. PDF download always returns the source PDF.
+**Download** exports the *saved* edited Markdown, Docling JSON or DocLang. Save a draft before downloading if you want it included. The page shows the saved edits, not the original conversion: to see or download the analysis as Docling produced it, revert the edits in **History** (they can be reapplied), or ask the API for `GET /api/documents/{id}/export` without `edited=true`. An analysis that cannot be edited downloads as it is. PDF download always returns the source PDF.
 
 Each analysis has its own edit history. Starting a new conversion creates a new analysis and a new edit stream; it does not rewrite an older analysis. Document-scoped reads such as the active tree and rechunking use the active saved result. Existing chunks become stale after an edit and need explicit rechunking. **Ask** and the [MCP server](mcp-server.md) read the same analysis, the active one (or the analysis an MCP anchor pins), but they do not see editor changes: they read its original result.
 
@@ -135,7 +135,7 @@ A table element of the model carries its grid in `table`: `rowCount`, `colCount`
 
 A command that lacks what its operation needs answers `422`; one the table cannot take (a cell outside it, a merge cutting a merged cell, a split of a plain cell) answers `400` with the reason.
 
-`GET …/export?format=md` or `format=json`, with `analysisId` and `edited=true`, downloads the saved edited result. Without `edited`, the export is the original result of the analysis named by `analysisId`, or the active result, edits included, when `analysisId` is left out.
+`GET …/export?format=md`, `format=json` or `format=doclang`, with `analysisId` and `edited=true`, downloads the saved edited result. Without `edited`, the export is the original result of the analysis named by `analysisId`, or the active result, edits included, when `analysisId` is left out.
 
 Errors:
 
