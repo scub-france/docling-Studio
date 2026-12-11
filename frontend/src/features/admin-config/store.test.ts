@@ -7,7 +7,9 @@ const mockGet = vi.fn()
 const mockPut = vi.fn()
 const mockReset = vi.fn()
 const mockTest = vi.fn()
+const mockTestKey = vi.fn()
 vi.mock('./api', () => ({
+  testAnthropicKey: (...args: unknown[]) => mockTestKey(...args),
   getReasoningConfig: (...args: unknown[]) => mockGet(...args),
   putReasoningConfig: (...args: unknown[]) => mockPut(...args),
   resetReasoningConfig: (...args: unknown[]) => mockReset(...args),
@@ -19,13 +21,25 @@ vi.mock('../feature-flags/store', () => ({
   useFeatureFlagStore: () => ({ reload: mockReload }),
 }))
 
+const ENV_SOURCES: ReasoningConfigView['sources'] = {
+  enabled: 'env',
+  ollamaHost: 'env',
+  modelId: 'env',
+  maxIterations: 'env',
+  provider: 'env',
+  anthropicModel: 'env',
+}
+
 function makeView(overrides: Partial<ReasoningConfigView> = {}): ReasoningConfigView {
   return {
     enabled: false,
+    provider: 'ollama',
+    anthropicModel: 'claude-opus-5-5',
+    anthropicKeySource: null,
     ollamaHost: 'http://env-host:11434',
     modelId: 'env-model:7b',
     maxIterations: 5,
-    sources: { enabled: 'env', ollamaHost: 'env', modelId: 'env', maxIterations: 'env' },
+    sources: ENV_SOURCES,
     providerType: 'ollama',
     readOnly: false,
     diagnostics: { depsPresent: true, provenance: 'docling-agent 0.6.0 from /x', available: false },
@@ -40,6 +54,7 @@ describe('useAdminConfigStore', () => {
     mockPut.mockReset()
     mockReset.mockReset()
     mockTest.mockReset()
+    mockTestKey.mockReset()
     mockReload.mockReset()
     mockReload.mockResolvedValue(undefined)
   })
@@ -89,7 +104,7 @@ describe('useAdminConfigStore', () => {
       const saved = makeView({
         enabled: true,
         ollamaHost: 'http://new:11434',
-        sources: { enabled: 'db', ollamaHost: 'db', modelId: 'db', maxIterations: 'db' },
+        sources: { ...ENV_SOURCES, enabled: 'db', ollamaHost: 'db' },
       })
       mockPut.mockResolvedValue(saved)
       const store = useAdminConfigStore()
@@ -105,6 +120,8 @@ describe('useAdminConfigStore', () => {
         ollamaHost: 'http://new:11434',
         modelId: 'env-model:7b',
         maxIterations: 5,
+        provider: 'ollama',
+        anthropicModel: 'claude-opus-5-5',
       })
       expect(store.view?.sources.enabled).toBe('db')
       expect(mockReload).toHaveBeenCalledTimes(1)
@@ -182,6 +199,90 @@ describe('useAdminConfigStore', () => {
 
       expect(store.testResult?.reachable).toBe(false)
       expect(store.testResult?.error).toContain('http(s)')
+    })
+  })
+
+  describe('Claude as the answer model (#464)', () => {
+    const KEY = 'sk-ant-test-not-a-real-key'
+
+    it('sends the typed key once, then forgets it', async () => {
+      mockGet.mockResolvedValue(makeView())
+      mockPut.mockResolvedValue(
+        makeView({ enabled: true, provider: 'anthropic', anthropicKeySource: 'db' }),
+      )
+      const store = useAdminConfigStore()
+      await store.load()
+
+      store.form.provider = 'anthropic'
+      store.form.anthropicApiKey = `  ${KEY} `
+      expect(store.dirty).toBe(true)
+      await store.save()
+
+      expect(mockPut.mock.calls[0][0]).toMatchObject({
+        provider: 'anthropic',
+        anthropicModel: 'claude-opus-5-5',
+        anthropicApiKey: KEY,
+      })
+      // The key does not stay in the page once it is on the server.
+      expect(store.form.anthropicApiKey).toBe('')
+      expect(store.view?.anthropicKeySource).toBe('db')
+      expect(store.dirty).toBe(false)
+    })
+
+    it('leaves the saved key alone when none is typed', async () => {
+      const saved = makeView({ provider: 'anthropic', anthropicKeySource: 'db' })
+      mockGet.mockResolvedValue(saved)
+      mockPut.mockResolvedValue(saved)
+      const store = useAdminConfigStore()
+      await store.load()
+
+      store.form.anthropicModel = 'claude-haiku-5-5'
+      await store.save()
+
+      expect(mockPut.mock.calls[0][0]).not.toHaveProperty('anthropicApiKey')
+      expect(mockPut.mock.calls[0][0].anthropicModel).toBe('claude-haiku-5-5')
+    })
+
+    it('asks the server to forget the saved key', async () => {
+      const saved = makeView({ provider: 'anthropic', anthropicKeySource: 'db' })
+      mockGet.mockResolvedValue(saved)
+      mockPut.mockResolvedValue(makeView({ provider: 'anthropic' }))
+      const store = useAdminConfigStore()
+      await store.load()
+
+      store.form.forgetAnthropicKey = true
+      expect(store.dirty).toBe(true)
+      await store.save()
+
+      expect(mockPut.mock.calls[0][0].anthropicApiKey).toBe('')
+      expect(store.form.forgetAnthropicKey).toBe(false)
+    })
+
+    it('tests the typed key, or the one in effect when the field is empty', async () => {
+      mockGet.mockResolvedValue(makeView({ provider: 'anthropic', anthropicKeySource: 'env' }))
+      mockTestKey.mockResolvedValue({ reachable: true, models: ['Claude Opus 5.5'], error: null })
+      const store = useAdminConfigStore()
+      await store.load()
+
+      await store.testAnthropic()
+      expect(mockTestKey).toHaveBeenLastCalledWith('claude-opus-5-5', undefined)
+
+      store.form.anthropicApiKey = KEY
+      await store.testAnthropic()
+      expect(mockTestKey).toHaveBeenLastCalledWith('claude-opus-5-5', KEY)
+      expect(store.keyTestResult?.reachable).toBe(true)
+    })
+
+    it('turns a failed test request into a result', async () => {
+      mockGet.mockResolvedValue(makeView({ provider: 'anthropic' }))
+      mockTestKey.mockRejectedValue(new Error('403: read-only'))
+      const store = useAdminConfigStore()
+      await store.load()
+
+      await store.testAnthropic()
+
+      expect(store.keyTestResult).toEqual({ reachable: false, models: [], error: '403: read-only' })
+      expect(store.keyTesting).toBe(false)
     })
   })
 })

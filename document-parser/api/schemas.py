@@ -21,8 +21,10 @@ from pydantic import (
 
 from domain.analysis_editing import CommandType
 from domain.app_config import (
+    DEFAULT_ANTHROPIC_MODEL,
     MAX_ITERATIONS_MAX,
     MAX_ITERATIONS_MIN,
+    AskProvider,
     ConfigSource,
     LLMHostProbeResult,
     ReasoningConfigView,
@@ -1154,12 +1156,21 @@ class ReasoningConfigSourcesResponse(_CamelModel):
     ollama_host: ConfigSource
     model_id: ConfigSource
     max_iterations: ConfigSource
+    provider: ConfigSource
+    anthropic_model: ConfigSource
 
 
 class ReasoningConfigResponse(_CamelModel):
     """Effective reasoning runtime config (#317)."""
 
     enabled: bool
+    # Who writes the answers (#464): "ollama" (local) or "anthropic" (Claude).
+    provider: AskProvider
+    anthropic_model: str
+    # Where the Anthropic key in effect comes from: "db" (saved in Settings),
+    # "env" (the server's environment), or null when there is none. The key
+    # itself is never sent back.
+    anthropic_key_source: ConfigSource | None
     ollama_host: str
     model_id: str
     max_iterations: int = Field(
@@ -1177,6 +1188,9 @@ class ReasoningConfigResponse(_CamelModel):
         """Project the service's `ReasoningConfigView` onto its wire shape."""
         return cls(
             enabled=view.config.enabled,
+            provider=view.config.provider,
+            anthropic_model=view.config.anthropic_model,
+            anthropic_key_source=view.anthropic_key_source,
             ollama_host=view.config.ollama_host,
             model_id=view.config.model_id,
             max_iterations=view.config.max_iterations,
@@ -1193,13 +1207,30 @@ class ReasoningConfigUpdateRequest(_CamelModel):
     """Body for `PUT /api/config/reasoning` — full-state replace (#317).
 
     All four knobs are required by design: the panel submits the whole form,
-    sparse PATCH semantics were rejected in the design doc (§6-B).
+    sparse PATCH semantics were rejected in the design doc (§6-B). The
+    provider and the Claude model (#464) default to what a client older than
+    them means: a local model.
+
+    `anthropic_api_key` is write-only: absent or null keeps the saved key,
+    an empty string forgets it, anything else replaces it.
     """
 
     enabled: bool
     ollama_host: str
     model_id: str
     max_iterations: int
+    provider: str = "ollama"
+    anthropic_model: str = DEFAULT_ANTHROPIC_MODEL
+    anthropic_api_key: str | None = Field(default=None, repr=False)
+
+
+class AnthropicProbeRequest(_CamelModel):
+    """Body for `POST /api/config/reasoning/test-anthropic` (#464): the model
+    to check, and the key typed in the panel. Without a key, the one in
+    effect is checked."""
+
+    model: str
+    api_key: str | None = Field(default=None, repr=False)
 
 
 class ReasoningProbeRequest(_CamelModel):

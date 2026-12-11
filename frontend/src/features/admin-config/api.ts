@@ -39,3 +39,15 @@ export function testReasoningConnection(host: string): Promise<ReasoningProbeRes
     body: JSON.stringify({ host }),
   })
 }
+
+/**
+ * Check an Anthropic key and model (#464). Without `apiKey`, the key in
+ * effect on the server is checked. A refused key resolves normally with
+ * `reachable: false`.
+ */
+export function testAnthropicKey(model: string, apiKey?: string): Promise<ReasoningProbeResult> {
+  return apiFetch<ReasoningProbeResult>('/api/config/reasoning/test-anthropic', {
+    method: 'POST',
+    body: JSON.stringify(apiKey ? { model, apiKey } : { model }),
+  })
+}

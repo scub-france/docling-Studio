@@ -4,9 +4,10 @@ import {
   getReasoningConfig,
   putReasoningConfig,
   resetReasoningConfig,
+  testAnthropicKey,
   testReasoningConnection,
 } from './api'
-import type { ReasoningConfigView, ReasoningProbeResult } from './types'
+import type { AskProvider, ReasoningConfigView, ReasoningProbeResult } from './types'
 import { useFeatureFlagStore } from '@/features/feature-flags'
 
 /**
@@ -21,6 +22,12 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     ollamaHost: '',
     modelId: '',
     maxIterations: 5,
+    provider: 'ollama' as AskProvider,
+    anthropicModel: '',
+    // What is typed in the key field: sent on save, never filled from the server.
+    anthropicApiKey: '',
+    // The saved key is to be forgotten on save.
+    forgetAnthropicKey: false,
   })
   const loading = ref(false)
   const saving = ref(false)
@@ -28,6 +35,8 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
   const loadError = ref<string | null>(null)
   const saveError = ref<string | null>(null)
   const testResult = ref<ReasoningProbeResult | null>(null)
+  const keyTesting = ref(false)
+  const keyTestResult = ref<ReasoningProbeResult | null>(null)
 
   const dirty = computed(() => {
     if (!view.value) return false
@@ -35,7 +44,11 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
       form.enabled !== view.value.enabled ||
       form.ollamaHost !== view.value.ollamaHost ||
       form.modelId !== view.value.modelId ||
-      form.maxIterations !== view.value.maxIterations
+      form.maxIterations !== view.value.maxIterations ||
+      form.provider !== view.value.provider ||
+      form.anthropicModel !== view.value.anthropicModel ||
+      form.anthropicApiKey.trim() !== '' ||
+      form.forgetAnthropicKey
     )
   })
 
@@ -45,6 +58,11 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     form.ollamaHost = next.ollamaHost
     form.modelId = next.modelId
     form.maxIterations = next.maxIterations
+    form.provider = next.provider
+    form.anthropicModel = next.anthropicModel
+    // The key is not kept in the page once it is on the server.
+    form.anthropicApiKey = ''
+    form.forgetAnthropicKey = false
   }
 
   async function load(): Promise<void> {
@@ -69,6 +87,9 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
           ollamaHost: form.ollamaHost.trim(),
           modelId: form.modelId.trim(),
           maxIterations: form.maxIterations,
+          provider: form.provider,
+          anthropicModel: form.anthropicModel.trim(),
+          ...keyUpdate(),
         }),
       )
     } catch (e) {
@@ -79,6 +100,13 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     }
     await useFeatureFlagStore().reload()
     return true
+  }
+
+  /** What save says about the key: a new one, forget the saved one, or nothing. */
+  function keyUpdate(): { anthropicApiKey?: string } {
+    const typed = form.anthropicApiKey.trim()
+    if (typed) return { anthropicApiKey: typed }
+    return form.forgetAnthropicKey ? { anthropicApiKey: '' } : {}
   }
 
   async function reset(): Promise<boolean> {
@@ -112,6 +140,26 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     }
   }
 
+  /** Check the key typed in the field, or, when it is empty, the one in effect. */
+  async function testAnthropic(): Promise<void> {
+    keyTesting.value = true
+    keyTestResult.value = null
+    try {
+      keyTestResult.value = await testAnthropicKey(
+        form.anthropicModel.trim(),
+        form.anthropicApiKey.trim() || undefined,
+      )
+    } catch (e) {
+      keyTestResult.value = {
+        reachable: false,
+        models: [],
+        error: e instanceof Error ? e.message : 'probe failed',
+      }
+    } finally {
+      keyTesting.value = false
+    }
+  }
+
   return {
     view,
     form,
@@ -122,6 +170,9 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     loadError,
     saveError,
     testResult,
+    keyTesting,
+    keyTestResult,
+    testAnthropic,
     load,
     save,
     reset,

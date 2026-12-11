@@ -149,9 +149,9 @@ class TestFailures:
     @pytest.mark.parametrize(
         ("error", "said"),
         [
-            (_status_error(anthropic.AuthenticationError, 401), "Check ANTHROPIC_API_KEY"),
-            (_status_error(anthropic.PermissionDeniedError, 403), "Check ANTHROPIC_API_KEY"),
-            (_status_error(anthropic.NotFoundError, 404), "Check ASK_ANTHROPIC_MODEL"),
+            (_status_error(anthropic.AuthenticationError, 401), "Check the key in Settings"),
+            (_status_error(anthropic.PermissionDeniedError, 403), "Check the key in Settings"),
+            (_status_error(anthropic.NotFoundError, 404), "Check the model in Settings"),
             (_status_error(anthropic.RateLimitError, 429), "rate limited"),
             (_status_error(anthropic.InternalServerError, 529), "overloaded"),
             (_status_error(anthropic.BadRequestError, 400), "See the server log"),
@@ -207,44 +207,57 @@ class TestWiring:
     def _with(monkeypatch, **changes):
         monkeypatch.setattr(factories, "settings", replace(settings, **changes))
 
-    def test_claude_is_built_when_the_server_has_a_key(self, monkeypatch, caplog):
-        self._with(monkeypatch, ask_chat_model="anthropic", ask_anthropic_model="claude-x")
-        monkeypatch.setenv("ANTHROPIC_API_KEY", _KEY)
+    def test_claude_is_built_from_the_config_and_its_key(self, monkeypatch, caplog):
+        self._with(monkeypatch, ask_chat_model="ollama")
+        config = replace(
+            _CONFIG, provider="anthropic", anthropic_model="claude-x", anthropic_api_key=_KEY
+        )
 
         with caplog.at_level(logging.WARNING, logger=factories.__name__):
-            model = factories.build_chat_model(_CONFIG)
+            model = factories.build_chat_model(config)
 
         assert isinstance(model, AnthropicChatModel)
-        assert model.model_id == "claude-x"
+        assert (model.model_id, model.is_remote, model._api_key) == ("claude-x", True, _KEY)
         assert "leave this machine" in caplog.text
         assert _KEY not in caplog.text
-        assert factories.is_ask_chat_remote()
-        assert factories.describe_chat_provider() == "anthropic (claude-x)"
+        assert _KEY not in repr(config)
 
-    @pytest.mark.parametrize("key", [None, "", "   "])
-    def test_without_a_key_ask_has_no_model(self, monkeypatch, caplog, key):
-        self._with(monkeypatch, ask_chat_model="anthropic")
-        if key is None:
-            monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-        else:
-            monkeypatch.setenv("ANTHROPIC_API_KEY", key)
+    def test_without_a_key_ask_has_no_model(self, monkeypatch, caplog):
+        self._with(monkeypatch, ask_chat_model="ollama")
 
         with caplog.at_level(logging.WARNING, logger=factories.__name__):
-            assert factories.build_chat_model(_CONFIG) is None
+            model = factories.build_chat_model(replace(_CONFIG, provider="anthropic"))
 
-        assert "ANTHROPIC_API_KEY is not set" in caplog.text
+        assert model is None
+        assert "has no API key" in caplog.text
 
     def test_answers_turned_off_build_nothing(self, monkeypatch):
-        self._with(monkeypatch, ask_chat_model="anthropic")
-        monkeypatch.setenv("ANTHROPIC_API_KEY", _KEY)
+        self._with(monkeypatch, ask_chat_model="ollama")
+        config = replace(_CONFIG, enabled=False, provider="anthropic", anthropic_api_key=_KEY)
 
-        assert factories.build_chat_model(replace(_CONFIG, enabled=False)) is None
+        assert factories.build_chat_model(config) is None
 
     def test_the_local_model_is_not_remote(self, monkeypatch):
         self._with(monkeypatch, ask_chat_model="ollama", llm_provider_type="ollama")
 
-        assert not factories.is_ask_chat_remote()
-        assert factories.describe_chat_provider() == "ollama"
+        assert factories.build_chat_model(_CONFIG).is_remote is False
+
+    @pytest.mark.parametrize(
+        ("chat_model", "key", "expected"),
+        [
+            ("anthropic", _KEY, ("anthropic", "claude-x", _KEY)),
+            ("ollama", "  ", ("ollama", "claude-x", None)),
+        ],
+    )
+    def test_the_environment_seeds_the_provider_the_model_and_the_key(
+        self, monkeypatch, chat_model, key, expected
+    ):
+        self._with(monkeypatch, ask_chat_model=chat_model, ask_anthropic_model="claude-x")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", key)
+
+        seeded = factories.build_env_reasoning_config()
+
+        assert (seeded.provider, seeded.anthropic_model, seeded.anthropic_api_key) == expected
 
     def test_the_model_name_is_read_from_the_environment(self, monkeypatch):
         monkeypatch.setenv("ASK_CHAT_MODEL", "anthropic")
@@ -264,23 +277,18 @@ class TestWiring:
 
 
 class TestHealth:
-    @pytest.mark.parametrize(
-        ("chat_model", "level", "remote"),
-        [
-            ("anthropic", "answer", True),
-            # No key, or answers off: nothing is sent anywhere.
-            ("anthropic", "find", False),
-            ("ollama", "answer", False),
-        ],
-    )
-    def test_health_says_when_what_ask_reads_is_sent_out(
-        self, monkeypatch, chat_model, level, remote
-    ):
+    @pytest.mark.parametrize("remote", [True, False])
+    def test_health_says_when_what_ask_reads_is_sent_out(self, remote):
         from main import app
 
         client = TestClient(app)
-        monkeypatch.setattr(factories, "settings", replace(settings, ask_chat_model=chat_model))
-        with state_override(app, ask_service=MagicMock(level=level)):
+        with state_override(app, ask_service=MagicMock(level="answer", remote=remote)):
             data = client.get("/api/health").json()
 
         assert data["askRemote"] is remote
+
+    def test_health_says_nothing_is_sent_while_ask_is_off(self):
+        from main import app
+
+        with state_override(app, ask_service=None):
+            assert TestClient(app).get("/api/health").json()["askRemote"] is False

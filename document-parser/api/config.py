@@ -15,6 +15,7 @@ from fastapi import APIRouter
 from api import deps  # noqa: TC001
 from api.errors import to_http_error
 from api.schemas import (
+    AnthropicProbeRequest,
     McpConfigResponse,
     McpConfigUpdateRequest,
     ReasoningConfigResponse,
@@ -43,9 +44,11 @@ async def put_reasoning_config(
         ollama_host=body.ollama_host,
         model_id=body.model_id,
         max_iterations=body.max_iterations,
+        provider=body.provider,  # type: ignore[arg-type]  # the service validates it
+        anthropic_model=body.anthropic_model,
     )
     try:
-        view = await service.update_reasoning(config)
+        view = await service.update_reasoning(config, body.anthropic_api_key)
     except AppConfigError as exc:
         # 400 (invalid values) / 403 (read-only deployment) — the service
         # carries the status hint.
@@ -68,6 +71,19 @@ async def test_reasoning_connection(
 ) -> ReasoningProbeResponse:
     try:
         result = await service.test_connection(body.host)
+    except AppConfigError as exc:
+        raise to_http_error(exc) from exc
+    return ReasoningProbeResponse.from_result(result)
+
+
+@router.post("/reasoning/test-anthropic", response_model=ReasoningProbeResponse)
+async def test_anthropic_key(
+    body: AnthropicProbeRequest, service: deps.AppConfigServiceDep
+) -> ReasoningProbeResponse:
+    """Check an Anthropic key and model (#464). A refused key is a 200 with
+    `reachable: false`, like an unreachable host."""
+    try:
+        result = await service.test_anthropic(body.model, body.api_key)
     except AppConfigError as exc:
         raise to_http_error(exc) from exc
     return ReasoningProbeResponse.from_result(result)

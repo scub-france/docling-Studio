@@ -1,9 +1,9 @@
 """Anthropic chat adapter (#464): Claude as the model that words Ask's answers.
 
 Implements the `ChatModel` port over the Messages API of the official SDK,
-streamed. Chosen with `ASK_CHAT_MODEL=anthropic`; the key is the SDK's to
-find in the environment of the server (`ANTHROPIC_API_KEY`) and is never
-read, kept or logged here.
+streamed. Chosen in Settings, or with `ASK_CHAT_MODEL=anthropic`; the key is
+the one saved in Settings, else the SDK's to find in the environment of the
+server (`ANTHROPIC_API_KEY`). It is handed to the SDK and never logged.
 
 Unlike the Ollama adapter, this one sends what Ask read to a third party:
 the passages, the outline of the document and the conversation leave the
@@ -41,19 +41,27 @@ _THINKING_TOKENS = 3072
 class AnthropicChatModel:
     """`ChatModel` over Anthropic's Messages API."""
 
-    def __init__(self, model_id: str, *, client: Any | None = None) -> None:
+    def __init__(
+        self, model_id: str, *, api_key: str | None = None, client: Any | None = None
+    ) -> None:
         self._model_id = model_id
-        # Built on the first question: the SDK reads its credentials from the
-        # environment, and a test hands its own client.
+        # The key saved in Settings; without one the SDK looks in the
+        # environment of the server.
+        self._api_key = api_key
+        # Built on the first question; a test hands its own.
         self._client = client
 
     @property
     def model_id(self) -> str:
         return self._model_id
 
+    @property
+    def is_remote(self) -> bool:
+        return True
+
     def _get_client(self) -> Any:
         if self._client is None:
-            self._client = anthropic.AsyncAnthropic(timeout=_TIMEOUT)
+            self._client = anthropic.AsyncAnthropic(api_key=self._api_key, timeout=_TIMEOUT)
         return self._client
 
     async def stream(
@@ -101,12 +109,11 @@ class AnthropicChatModel:
             )
         if isinstance(exc, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
             return ChatModelError(
-                f"Anthropic refused the server's key for the model {model}. "
-                f"Check ANTHROPIC_API_KEY on the server."
+                f"Anthropic refused the API key for the model {model}. Check the key in Settings."
             )
         if isinstance(exc, anthropic.NotFoundError):
             return ChatModelError(
-                f"Anthropic does not know the model {model}. Check ASK_ANTHROPIC_MODEL."
+                f"Anthropic does not know the model {model}. Check the model in Settings."
             )
         if isinstance(exc, anthropic.RateLimitError):
             return ChatModelError(

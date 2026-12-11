@@ -39,7 +39,6 @@ from api.schemas import HealthResponse
 from api.state import AppState
 from api.stores import router as stores_router
 from bootstrap import AppStateBuilder
-from bootstrap.factories import is_ask_chat_remote
 from bootstrap.mcp_mount import mount_mcp_server
 from infra.body_limit import BodySizeLimitMiddleware
 from infra.host_guard import ApiHostGuardMiddleware, is_host_check_on, log_host_check
@@ -179,7 +178,7 @@ async def health() -> HealthResponse:
         paste_allowed_image_types=settings.paste_allowed_image_types,
         ingestion_available=state.ingestion_service is not None,
         ask_level=ask_level,
-        ask_remote=ask_level == "answer" and is_ask_chat_remote(),
+        ask_remote=state.ask_service is not None and bool(state.ask_service.remote),
         reasoning_available=ask_level == "answer",
         ask_mode=settings.ask_mode,
         # 0.6.1 — Surface flags (#257).

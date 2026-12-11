@@ -40,6 +40,10 @@ class StubChatModel:
     def model_id(self) -> str:
         return STUB_MODEL_ID
 
+    @property
+    def is_remote(self) -> bool:
+        return False
+
     async def stream(
         self, messages: list[ChatMessage], *, context_tokens: int | None = None
     ) -> AsyncGenerator[str, None]:

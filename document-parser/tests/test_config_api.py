@@ -18,6 +18,7 @@ from domain.app_config import (
     ReasoningDiagnostics,
 )
 from services.app_config_service import AppConfigService
+from tests.app_config_fakes import FakeKeyProbe, FakeSecretBox
 from tests.app_state import wire_state
 
 ENV = ReasoningConfig(
@@ -43,6 +44,9 @@ class _FakeRepo:
         self.rows.clear()
         return removed
 
+    async def replace_namespace(self, namespace: str, values: dict[str, str]) -> None:
+        self.rows = dict(values)
+
 
 class _FakeProbe:
     def __init__(self, result: LLMHostProbeResult) -> None:
@@ -59,16 +63,20 @@ def _make_client(
     rows: dict[str, str] | None = None,
     read_only: bool = False,
     probe_result: LLMHostProbeResult | None = None,
+    key_probe: FakeKeyProbe | None = None,
+    env: ReasoningConfig | None = None,
 ) -> tuple[TestClient, list[ReasoningConfig], _FakeRepo]:
     applied: list[ReasoningConfig] = []
     repo = _FakeRepo(rows)
     probe = _FakeProbe(probe_result or LLMHostProbeResult(reachable=True, models=["m:7b"]))
     service = AppConfigService(
         repo=repo,
-        env_defaults=ENV,
+        env_defaults=env or ENV,
         provider_type="ollama",
         read_only=read_only,
         probe=probe,
+        key_probe=key_probe or FakeKeyProbe(),
+        secret_box=FakeSecretBox(),
         apply_config=applied.append,
         diagnostics_provider=lambda: ReasoningDiagnostics(
             deps_present=True, provenance="docling-agent 0.6.0 from /test", available=True
@@ -105,6 +113,8 @@ class TestGetConfig:
             "ollamaHost": "env",
             "modelId": "env",
             "maxIterations": "env",
+            "provider": "env",
+            "anthropicModel": "env",
         }
         assert body["providerType"] == "ollama"
         assert body["readOnly"] is False

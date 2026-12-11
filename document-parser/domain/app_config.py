@@ -28,16 +28,32 @@ MAX_ITERATIONS_MAX = 20
 # Defensive caps on free-text fields — they end up in logs and config rows.
 HOST_MAX_LEN = 500
 MODEL_ID_MAX_LEN = 200
+API_KEY_MAX_LEN = 500
+
+# Who writes the answers (#464): a local model served by Ollama, or Claude
+# through Anthropic's API. With the second, what Ask reads leaves the machine.
+AskProvider = Literal["ollama", "anthropic"]
+ASK_PROVIDERS: tuple[AskProvider, ...] = ("ollama", "anthropic")
+DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5"
 
 
 @dataclass(frozen=True)
 class ReasoningConfig:
-    """Whether a model writes Ask's answers, and which: the host and the model."""
+    """Whether a model writes Ask's answers, and which: the provider, then
+    the host and the model of a local one, or the Claude model and its key.
+
+    `anthropic_api_key` is the key in effect (saved in Settings, else the
+    server's environment). It is a secret: kept out of `repr`, never sent
+    back by the API, never logged.
+    """
 
     enabled: bool
     ollama_host: str
     model_id: str
     max_iterations: int
+    provider: AskProvider = "ollama"
+    anthropic_model: str = DEFAULT_ANTHROPIC_MODEL
+    anthropic_api_key: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -64,6 +80,9 @@ class ReasoningConfigView:
 
     config: ReasoningConfig
     sources: dict[str, ConfigSource]
+    # Where the Anthropic key in effect comes from, None when there is none.
+    # The key itself is not part of the view.
+    anthropic_key_source: ConfigSource | None
     provider_type: str
     read_only: bool
     diagnostics: ReasoningDiagnostics
@@ -90,9 +109,27 @@ def validate_host_url(host: str) -> str | None:
     return None
 
 
+def validate_api_key(api_key: str) -> str | None:
+    """Return an error message when `api_key` cannot be a key: empty, too
+    long, or holding a space or a line break (a bad paste)."""
+    if not api_key:
+        return "The API key must not be empty"
+    if len(api_key) > API_KEY_MAX_LEN:
+        return f"The API key must be <= {API_KEY_MAX_LEN} characters"
+    if any(char.isspace() for char in api_key):
+        return "The API key must not contain spaces or line breaks"
+    return None
+
+
 def validate_reasoning_config(config: ReasoningConfig) -> list[str]:
     """Validate a write-path config. Returns human-readable errors (empty = valid)."""
     errors: list[str] = []
+    if config.provider not in ASK_PROVIDERS:
+        errors.append(f"provider must be one of {ASK_PROVIDERS} (got '{config.provider}')")
+    if not config.anthropic_model.strip():
+        errors.append("anthropic_model must not be empty")
+    elif len(config.anthropic_model) > MODEL_ID_MAX_LEN:
+        errors.append(f"anthropic_model must be <= {MODEL_ID_MAX_LEN} characters")
     host_error = validate_host_url(config.ollama_host)
     if host_error is not None:
         errors.append(host_error)

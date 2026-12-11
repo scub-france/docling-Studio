@@ -151,7 +151,7 @@ See [Analysis editor](analysis-editor.md) for the full workflow, recovery and co
 
 ## Ask a question
 
-**Ask** answers a question about the analysis on screen, and shows on the page the words it relies on. It runs on your machine, unless whoever installed Studio chose to have Claude write the answers: the panel then says, under the question field, that the passages read are sent to Anthropic (see [Answering with Claude](configuration.md#answering-with-claude)). It is hidden by default: see [Enable Ask](getting-started.md#enable-ask).
+**Ask** answers a question about the analysis on screen, and shows on the page the words it relies on. It runs on your machine, unless Claude was chosen to write the answers in **Settings → Ask**: the panel then says, under the question field, that the passages read are sent to Anthropic (see [Answering with Claude](configuration.md#answering-with-claude)). It is hidden by default: see [Enable Ask](getting-started.md#enable-ask).
 
 1. Open a document from **Documents**.
 2. Click **Ask** in the header. A panel opens on the right, with a few questions to start from.

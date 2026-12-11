@@ -38,7 +38,6 @@ from bootstrap.factories import (
     build_parse_loader,
     build_section_ranker,
     check_store_secret_key,
-    describe_chat_provider,
     describe_section_ranker,
     init_neo4j,
 )
@@ -47,12 +46,14 @@ from domain.app_config import ReasoningConfig, ReasoningDiagnostics
 from infra.docling_analysis_engine import DoclingAnalysisEngine
 from infra.docling_doclang import DoclingDocLangSerializer
 from infra.docling_tree import DoclingTreeReader
+from infra.llm.anthropic_probe import AnthropicProbe
 from infra.llm.ollama_probe import OllamaProbe
 from infra.page_raster import PdfPageRasterizer
 from infra.page_text import PdfPageTextReader
 from infra.pdf_inspector import PdfiumInspector
 from infra.preview_cache import PreviewCache
 from infra.sample_document_source import BundledSampleDocument
+from infra.secrets.app_secret_box import build_app_secret_box
 from infra.settings import settings
 from persistence.analysis_edit_repo import SqliteAnalysisEditRepository
 from persistence.analysis_repo import SqliteAnalysisRepository
@@ -224,9 +225,11 @@ class AppStateBuilder:
             app_config_service=AppConfigService(
                 repo=SqliteAppSettingsRepository(),
                 env_defaults=build_env_reasoning_config(),
-                provider_type=describe_chat_provider(),
+                provider_type=settings.llm_provider_type,
                 read_only=settings.deployment_mode == "huggingface",
                 probe=OllamaProbe(),
+                key_probe=AnthropicProbe(),
+                secret_box=build_app_secret_box(settings.db_path),
                 apply_config=apply_config,
                 diagnostics_provider=self._read_ask_diagnostics,
             )
