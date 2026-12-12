@@ -53,13 +53,10 @@ jobs:
           target: ${{ matrix.target }}
           push: true
           platforms: linux/amd64,linux/arm64
-          # `latest-local` is the ONLY published image that bakes
-          # Docling model checkpoints from HuggingFace Hub — end users
-          # pull a self-contained image with an instant first /api/convert.
-          # The `remote` variant talks to docling-serve over HTTP and has
-          # no HF dependency. All other builds (CI E2E, dev compose,
-          # operators rebuilding from source) default to BAKE_MODELS=false
-          # to keep the project HF-free outside this one sanctioned path.
+          # No published image bakes the Docling models (BAKE_MODELS keeps
+          # its `false` default): the backend never pointed Docling at the
+          # baked copy, so `latest-local` carried about 1.4 GB it never read
+          # and the first analysis downloaded the models anyway.
           # See docs/architecture/huggingface-dependency-map.md.
           # WITH_REASONING ships docling-agent + mellea inside the published
           # `local` image. Without it the reasoning stack is absent and
@@ -69,7 +66,6 @@ jobs:
           # install the packages. Only the `local` stage declares this ARG.
           build-args: |
             APP_VERSION=${{ steps.version.outputs.value }}
-            BAKE_MODELS=${{ matrix.target == 'local' && 'true' || 'false' }}
             WITH_REASONING=${{ matrix.target == 'local' && 'true' || 'false' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

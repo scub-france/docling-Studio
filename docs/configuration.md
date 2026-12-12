@@ -164,7 +164,7 @@ Used when you build the image yourself, with `docker build --build-arg` or as va
 |------|---------|--------------|
 | `CONVERSION_MODE` | `local` | Compose only. Which image to build: `local` or `remote`. |
 | `WITH_REASONING` | `false` | Installs the packages Ask needs. `local` image only. |
-| `BAKE_MODELS` | `false` | Downloads Docling's models into the image at build time. `local` image only. The backend does not point Docling at this copy yet, so the first analysis still downloads them. |
+| `BAKE_MODELS` | `false` | Downloads Docling's models into the image at build time. `local` image only. The backend does not point Docling at this copy yet, so the first analysis still downloads them; no published image turns it on. |
 | `APP_VERSION` | `dev` | Version baked into the single image (root `Dockerfile`). |
 
 Example, the single image with Ask:

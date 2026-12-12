@@ -128,18 +128,12 @@ COPY --from=deps-local /opt/venv /opt/venv
 
 USER appuser
 
-# Pre-fetch the Docling model checkpoints into the image so the very
-# first /api/convert is instant (no inline HuggingFace download with
-# the user staring at a spinner). Costs ~+1.3 GB on the image AND
-# requires HuggingFace Hub connectivity at build time — on shared CI
-# runner IP pools this hits anonymous 429 rate limits.
-#
-# Default is `false` so no build ever depends on HuggingFace Hub by
-# accident. `release.yml` flips this to `true` only when publishing
-# the `latest-local` end-user image (single sanctioned HF touch point
-# for the project — see docs/architecture/huggingface-dependency-map.md).
-# When false, docling downloads on first /api/convert; mount
-# /home/appuser/.cache/docling as a volume to persist between restarts.
+# Opt-in copy of the Docling models in /home/appuser/.cache/docling/models
+# (about 1.4 GB, downloaded from HuggingFace Hub at build time). The
+# backend does not read it yet: Docling only uses a local copy when given
+# an artifacts path (DOCLING_ARTIFACTS_PATH), which is not set, so the
+# first analysis downloads the models whatever this is. No published
+# image turns it on. See docs/architecture/huggingface-dependency-map.md.
 ARG BAKE_MODELS=false
 RUN if [ "$BAKE_MODELS" = "true" ]; then \
         mkdir -p /home/appuser/.cache/docling \

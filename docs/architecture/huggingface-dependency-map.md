@@ -1,6 +1,6 @@
 # HuggingFace Hub dependency map
 
-This page lists every place where Docling Studio downloads from `huggingface.co`, and the rule that keeps builds away from it.
+This page lists every place where Docling Studio downloads models, from `huggingface.co` and, for OCR, `modelscope.cn`, and the rule that keeps builds away from them.
 
 ## Why it matters
 
@@ -8,14 +8,11 @@ HuggingFace Hub limits anonymous downloads per IP address. GitHub-hosted runners
 
 The rule since then: a build downloads nothing from HuggingFace Hub unless it opts in.
 
-## The one allowed build-time download
+## No build downloads models
 
-On every `v*` tag, `release.yml` builds the `local` image with `BAKE_MODELS=true`. The Docling models are downloaded at that moment and stored in the published image, `ghcr.io/scub-france/docling-studio:latest-local`.
+The root `Dockerfile` has an opt-in switch, `BAKE_MODELS` (default `false`), that copies the Docling models into the `local` image. No pipeline turns it on.
 
-Two settings keep this contained:
-
-- Both Dockerfiles declare `ARG BAKE_MODELS=false`, so every other build leaves it off.
-- `release.yml` turns it on for the `local` target only.
+Until 0.7.4, `release.yml` turned it on for `latest-local`. The copy was never read (see [Use the published image](#use-the-published-image)): the image carried about 1.4 GB of models while the first analysis downloaded them again. Since then the published image is built without it.
 
 The embedding service (deprecated with ingestion, removed in 0.8.0) has its own switch, `BAKE_MODEL`, also `false` by default. No pipeline turns it on.
 
@@ -33,12 +30,12 @@ The embedding service (deprecated with ingestion, removed in 0.8.0) has its own 
 | Code | Downloads | When |
 |------|-----------|------|
 | `document-parser/infra/local_chunker.py`, `HybridChunker` | The tokenizer `sentence-transformers/all-MiniLM-L6-v2` | First hybrid chunking, with either conversion engine |
-| `document-parser/infra/local_converter.py`, the Docling pipeline | Layout, table and OCR models | First analysis (`POST /api/analyses`) with `CONVERSION_ENGINE=local`. The copy baked into the image is not read: see [Use the published image](#use-the-published-image) |
+| `document-parser/infra/local_converter.py`, the Docling pipeline | Layout and table models from `huggingface.co`, OCR models from `www.modelscope.cn` (RapidOCR), and the model of each enrichment turned on (code, formula, picture classification or description) | First analysis (`POST /api/analyses`) with `CONVERSION_ENGINE=local`, and first analysis with each enrichment |
 | `embedding-service/main.py`, `_load_model()` | The `EMBEDDING_MODEL` (default `all-MiniLM-L6-v2`) | Service start, if the model was not baked |
 
 The chunker always runs in the backend, whatever the engine (`build_chunker()` in `document-parser/bootstrap/factories.py`). Hybrid is the default chunker. So the `remote` engine still downloads the tokenizer as soon as someone uses hybrid chunking. The hierarchical chunker needs no tokenizer.
 
-Downloads are cached under `~/.cache` inside the container. Mount a volume there to keep them when the container is recreated.
+HuggingFace downloads are cached in `/home/appuser/.cache/huggingface`. Mount a volume on `/home/appuser/.cache` to keep them when the container is recreated. RapidOCR writes its models into its own package folder, inside the image, so a new container downloads them again.
 
 Ask (`POST /api/documents/{id}/reasoning`) uses no HuggingFace model. The LLM runs in Ollama, `gpt-oss:20b` by default. Ask needs the reasoning packages, which the published `-local` image has included since 0.7.1 (`WITH_REASONING=true` in `release.yml`). It is off and hidden by default. Show it with `ASK_MODE=visible`, then turn it on with `REASONING_ENABLED=true` or in **Settings**. A value saved in **Settings** wins.
 
@@ -68,7 +65,9 @@ The end-to-end jobs in `ci.yml` and `release-gate.yml` start the stack this way.
 docker pull ghcr.io/scub-france/docling-studio:latest-local
 ```
 
-This image was built with `BAKE_MODELS=true`, so a copy of the Docling models is inside it, in `/home/appuser/.cache/docling/models`. The backend does not point Docling at that copy yet (`DOCLING_ARTIFACTS_PATH` is not set, and the converter passes no `artifacts_path`), so the first analysis still downloads the layout and table models. Hybrid chunking also downloads its tokenizer on first use.
+The image holds no models: the first analysis downloads them, and hybrid chunking downloads its tokenizer on first use.
+
+Images up to 0.7.4 held a copy of the models in `/home/appuser/.cache/docling/models`, which Docling never read. Docling reads a local copy only when it is given an artifacts path (`artifacts_path` in the pipeline options, or `DOCLING_ARTIFACTS_PATH`); without one it downloads into the HuggingFace cache. Tested on the 0.7.4 image without network: the analysis fails while trying to download; with `DOCLING_ARTIFACTS_PATH` pointing at the copy it succeeds, except with picture description, whose model (`HuggingFaceTB/SmolVLM-256M-Instruct`) is not in the copy. Setting an artifacts path also turns off downloads, so a model missing from the copy makes the analysis fail even with network.
 
 ## Adding a component that needs a HuggingFace model
 

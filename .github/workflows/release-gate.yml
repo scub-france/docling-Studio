@@ -242,13 +242,8 @@ jobs:
           tags: docling-studio:${{ matrix.target }}
           # Same arguments as release.yml, so the gate builds and scans the
           # `local` image users pull (reasoning stack included), amd64 only.
-          # One exception: BAKE_MODELS stays false. Baking only adds model
-          # checkpoints (no package for Trivy), and it would make the gate
-          # depend on HuggingFace Hub, whose rate limits broke it before
-          # (docs/architecture/huggingface-dependency-map.md).
           build-args: |
             APP_VERSION=${{ steps.version.outputs.value }}
-            BAKE_MODELS=false
             WITH_REASONING=${{ matrix.target == 'local' && 'true' || 'false' }}
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}

@@ -18,7 +18,7 @@ Open <http://localhost:3000>. The [user guide](user-guide.md) walks you through 
 
 This image runs Docling inside the container, on CPU. No GPU is needed, and it works on Intel and ARM machines (Apple Silicon included). Give Docker at least 6 GB of memory; 8 GB is better.
 
-The first analysis is slower than the next ones: Docling downloads its models from HuggingFace at that moment.
+The first analysis is slower than the next ones: Docling downloads its models at that moment, from HuggingFace and, for OCR, from modelscope.cn.
 
 Keep port 3000 private: the [MCP server](mcp-server.md) is on by default and has no authentication.
 
