@@ -64,13 +64,29 @@ By default Ask stays on your machine. In **Settings → Ask**, **Answers written
 - **The model.** Each provider starts on a model of its own (Mistral `mistral-medium-latest`, Gemini `gemini-flash-latest`, OpenRouter `openrouter/auto`, Groq `openai/gpt-oss-120b`, DeepSeek `deepseek-chat`), and the field suggests a few others. Any model the account offers can be typed: **Test the key** says whether the provider has it.
 - **OpenAI-compatible.** Give the address the API answers at, the part before `/chat/completions` (`http://localhost:1234/v1` for LM Studio), and the model's name. The key is optional. The server calls that address, from where it runs: from a container, `localhost` is the container itself. The passages are sent to that address, and the panel names its host. Only whoever can change Settings can set it.
 
-The model that writes the answers runs in [Ollama](https://ollama.com). The three values below are starting values: **Settings** in the app can change them while the server runs. After a **Save** there, they come from the database until you click **Reset to environment**.
+### Answering with a local model
+
+A local model runs on the server's machine, and nothing Ask reads leaves it. Studio speaks to two runtimes:
+
+- [Ollama](https://ollama.com), at `http://localhost:11434`.
+- [Tetra](https://pjmalandrino.github.io/llvq-tetra/) (`llvq`), at `http://localhost:11435`, one port above Ollama, so both can run on one machine. It speaks Ollama's API and serves Qwen3 quantized to under 3 bits a weight: the 4B is a 1.42 GB download. Install it with `curl -fsSL https://github.com/pjmalandrino/llvq-tetra/releases/latest/download/install.sh | sh`, start it with `llvq serve`.
+
+Click the runtime's logo in **Settings → Ask**: the panel asks it at its address right away.
+
+- **It does not answer**: the panel says so, links to its download page, gives the commands that install and start it, and a **Retry** button.
+- **It answers**: the panel lists a few recommended models with their size. **Download** fetches one through the runtime, with a progress bar and **Cancel**. Once there, the model is chosen; **Use for Ask** then makes the runtime the one in use.
+
+A download fills the server's disk, so only whoever can change Settings can start one, and a read-only deployment cannot. The runtime must run where the backend can reach it: from a container, use `http://host.docker.internal:11434` (or `:11435`), and start Tetra with `LLVQ_HOST=0.0.0.0:11435 llvq serve`.
+
+The model that writes the answers runs in [Ollama](https://ollama.com) or Tetra. The values below are starting values: **Settings** in the app can change them while the server runs. After a **Save** there, they come from the database until you click **Reset to environment**.
 
 | Variable | Default | What it does |
 |----------|---------|--------------|
 | `REASONING_ENABLED` | `false` | `true`: a model writes the answers (`askLevel` is `answer`). `false`: Ask stops at the sections it found. |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama address, as seen from the backend. In a container, use `http://host.docker.internal:11434`. |
 | `REASONING_MODEL_ID` | `gpt-oss:20b` | The model. It must be pulled in Ollama. A model of 4 to 8 billion parameters is enough: it words an answer from three sections, it does not search. |
+| `TETRA_HOST` | `http://localhost:11435` | Tetra's address, as seen from the backend. |
+| `TETRA_MODEL` | `qwen3:4b` | Tetra's model. `ASK_CHAT_MODEL=tetra` starts on it. |
 | `REASONING_MAX_ITERATIONS` | `5` | No longer used: the rounds of Ask follow `MCP_MAX_ROUNDS`. Still accepted, from 1 to 20, and still shown in **Settings**. |
 | `LLM_PROVIDER_TYPE` | `ollama` | **Deprecated**, to be removed: answers are written through Ollama only. Leave it unset. Any other value leaves Ask without a model and logs a warning at start-up. **Settings** shows it read-only. |
 

@@ -4,7 +4,8 @@
  * person sees: the logo, the name, who the passages go to, where to get a
  * key and the models worth suggesting.
  *
- * Logos: Lobe Icons (MIT, github.com/lobehub/lobe-icons), inlined as files.
+ * Logos: Lobe Icons (MIT, github.com/lobehub/lobe-icons), inlined as files;
+ * Tetra's is its own site's.
  */
 import anthropicLogo from './ui/logos/anthropic.svg'
 import deepseekLogo from './ui/logos/deepseek.svg'
@@ -14,7 +15,8 @@ import mistralLogo from './ui/logos/mistral.svg'
 import ollamaLogo from './ui/logos/ollama.svg'
 import openaiLogo from './ui/logos/openai.svg'
 import openrouterLogo from './ui/logos/openrouter.svg'
-import type { AskProvider } from './types'
+import tetraLogo from './ui/logos/tetra.svg'
+import type { AskProvider, LocalProvider } from './types'
 
 export interface ProviderInfo {
   id: AskProvider
@@ -38,6 +40,15 @@ export const PROVIDERS: ProviderInfo[] = [
     id: 'ollama',
     name: 'Ollama',
     logo: ollamaLogo,
+    company: null,
+    keyVariable: null,
+    keyUrl: null,
+    models: [],
+  },
+  {
+    id: 'tetra',
+    name: 'Tetra',
+    logo: tetraLogo,
     company: null,
     keyVariable: null,
     keyUrl: null,
@@ -129,4 +140,48 @@ export function hostOf(url: string): string | null {
   } catch {
     return null
   }
+}
+
+/** A model worth downloading into a local runtime, and its size on disk. */
+export interface RecommendedModel {
+  name: string
+  sizeGb: number
+}
+
+/**
+ * How to get a local runtime running (#470), and what to download into it
+ * first. Sizes as each runtime's library gives them.
+ */
+export interface LocalRuntimeInfo {
+  downloadUrl: string
+  /** A command that installs it, where there is one for every system. */
+  installCommand: string | null
+  /** The command that starts it, once installed. */
+  startCommand: string
+  recommended: RecommendedModel[]
+}
+
+export const LOCAL_RUNTIMES: Record<LocalProvider, LocalRuntimeInfo> = {
+  ollama: {
+    downloadUrl: 'https://ollama.com/download',
+    installCommand: null,
+    startCommand: 'ollama serve',
+    recommended: [
+      { name: 'qwen3:4b', sizeGb: 2.5 },
+      { name: 'gemma3:4b', sizeGb: 3.3 },
+      { name: 'granite3.3:8b', sizeGb: 4.9 },
+    ],
+  },
+  tetra: {
+    downloadUrl: 'https://pjmalandrino.github.io/llvq-tetra/',
+    installCommand:
+      'curl -fsSL https://github.com/pjmalandrino/llvq-tetra/releases/latest/download/install.sh | sh',
+    startCommand: 'llvq serve',
+    // Qwen3 at 2.7 bits a weight: the 4B in 1.42 GB.
+    recommended: [
+      { name: 'qwen3:4b', sizeGb: 1.42 },
+      { name: 'qwen3:8b', sizeGb: 2.82 },
+      { name: 'qwen3:14b', sizeGb: 5.09 },
+    ],
+  },
 }

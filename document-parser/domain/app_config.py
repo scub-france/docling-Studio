@@ -30,12 +30,13 @@ HOST_MAX_LEN = 500
 MODEL_ID_MAX_LEN = 200
 API_KEY_MAX_LEN = 500
 
-# Who writes the answers (#464, #468): a local model served by Ollama, or a
-# hosted one. Claude goes through Anthropic's API; every other hosted provider
+# Who writes the answers (#464, #468, #470): a local model, served by Ollama
+# or by Tetra (`llvq`, which speaks Ollama's API), or a hosted one. Claude goes through Anthropic's API; every other hosted provider
 # speaks OpenAI's Chat Completions protocol, "custom" at a URL the admin types.
 # With a hosted one, what Ask reads leaves the machine.
 AskProvider = Literal[
     "ollama",
+    "tetra",
     "anthropic",
     "openai",
     "mistral",
@@ -47,6 +48,7 @@ AskProvider = Literal[
 ]
 ASK_PROVIDERS: tuple[AskProvider, ...] = (
     "ollama",
+    "tetra",
     "anthropic",
     "openai",
     "mistral",
@@ -56,8 +58,17 @@ ASK_PROVIDERS: tuple[AskProvider, ...] = (
     "deepseek",
     "custom",
 )
+# The runtimes on a machine of one's own, each at its address with its model;
+# both speak Ollama's API, so one adapter serves them.
+LOCAL_PROVIDERS: tuple[AskProvider, ...] = ("ollama", "tetra")
 # The providers called over the network, each with its model and its key.
-HOSTED_PROVIDERS: tuple[AskProvider, ...] = ASK_PROVIDERS[1:]
+HOSTED_PROVIDERS: tuple[AskProvider, ...] = tuple(
+    provider for provider in ASK_PROVIDERS if provider not in LOCAL_PROVIDERS
+)
+# Tetra listens one port above Ollama, so both can run on one machine; its
+# library pulls Qwen3 4B as `qwen3:4b`, 1.42 GB.
+DEFAULT_TETRA_HOST = "http://localhost:11435"
+DEFAULT_TETRA_MODEL = "qwen3:4b"
 # The one whose key may be absent: a server of one's own may need none.
 KEY_OPTIONAL_PROVIDERS: frozenset[str] = frozenset({"custom"})
 DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5"
@@ -108,6 +119,10 @@ class ReasoningConfig:
     hosted_keys: dict[str, str | None] = field(default_factory=dict, repr=False)
     # The address of the "custom" provider's OpenAI-compatible API.
     custom_base_url: str = ""
+    # Tetra's address and model (#470); Ollama's are `ollama_host` and
+    # `model_id`, named before there was a second local runtime.
+    tetra_host: str = DEFAULT_TETRA_HOST
+    tetra_model: str = DEFAULT_TETRA_MODEL
 
     def hosted_model(self, provider: str) -> str:
         """The model set for a hosted provider."""
@@ -116,6 +131,18 @@ class ReasoningConfig:
     def hosted_key(self, provider: str) -> str | None:
         """The key in effect for a hosted provider."""
         return self.hosted_keys.get(provider)
+
+
+@dataclass(frozen=True)
+class PullProgress:
+    """One step of a model download by a local runtime (#470), as the
+    runtime reports it: what it is doing, and how many bytes of how many when
+    it knows. `error` set means the download stopped there."""
+
+    status: str
+    total: int | None = None
+    completed: int | None = None
+    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -199,9 +226,16 @@ def validate_reasoning_config(config: ReasoningConfig) -> list[str]:
         url_error = validate_host_url(config.custom_base_url, name="custom_base_url")
         if url_error is not None:
             errors.append(url_error)
-    host_error = validate_host_url(config.ollama_host)
-    if host_error is not None:
-        errors.append(host_error)
+    for host_error in (
+        validate_host_url(config.ollama_host),
+        validate_host_url(config.tetra_host, name="tetra_host"),
+    ):
+        if host_error is not None:
+            errors.append(host_error)
+    if not config.tetra_model.strip() and config.provider == "tetra":
+        errors.append("tetra_model must not be empty")
+    elif len(config.tetra_model) > MODEL_ID_MAX_LEN:
+        errors.append(f"tetra_model must be <= {MODEL_ID_MAX_LEN} characters")
     if not config.model_id.strip():
         errors.append("model_id must not be empty")
     elif len(config.model_id) > MODEL_ID_MAX_LEN:

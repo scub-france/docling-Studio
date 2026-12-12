@@ -10,7 +10,10 @@ Zero imports from infra / persistence.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 
 from api import deps
 from api.errors import to_http_error
@@ -18,6 +21,8 @@ from api.schemas import (
     KeyProbeRequest,
     McpConfigResponse,
     McpConfigUpdateRequest,
+    ModelPullRequest,
+    ModelPullStepResponse,
     ReasoningConfigResponse,
     ReasoningConfigUpdateRequest,
     ReasoningProbeRequest,
@@ -26,6 +31,11 @@ from api.schemas import (
 from domain.app_config import DEFAULT_HOSTED_MODELS, HOSTED_PROVIDERS, ReasoningConfig
 from domain.mcp_config import McpRuntimeConfig
 from services.app_config_service import AppConfigError
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    from domain.app_config import PullProgress
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 
@@ -63,6 +73,8 @@ async def put_reasoning_config(
             **{name: model for name, model in body.models.items() if name in HOSTED_PROVIDERS},
         },
         custom_base_url=body.custom_base_url,
+        tetra_host=body.tetra_host,
+        tetra_model=body.tetra_model,
     )
     typed_keys = {name: body.api_keys.get(name) for name in HOSTED_PROVIDERS}
     try:
@@ -105,6 +117,31 @@ async def test_provider_key(
     except AppConfigError as exc:
         raise to_http_error(exc) from exc
     return ReasoningProbeResponse.from_result(result)
+
+
+@router.post("/reasoning/pull", dependencies=_ADMIN_ONLY)
+async def pull_model(
+    body: ModelPullRequest, service: deps.AppConfigServiceDep
+) -> StreamingResponse:
+    """Download a model into a local runtime, Ollama or Tetra (#470), as an
+    NDJSON stream of `ModelPullStepResponse`. A refused request is a 400 or
+    a 403 before the stream; a runtime that fails mid-way ends the stream
+    with a step carrying `error`. Closing the connection stops the download."""
+    try:
+        steps = service.pull_model(body.provider, body.host, body.model)
+    except AppConfigError as exc:
+        raise to_http_error(exc) from exc
+    # nginx buffers /api/ (the images' proxy): this one goes through as it comes.
+    return StreamingResponse(
+        _ndjson(steps),
+        media_type="application/x-ndjson",
+        headers={"X-Accel-Buffering": "no"},
+    )
+
+
+async def _ndjson(steps: AsyncIterator[PullProgress]) -> AsyncIterator[str]:
+    async for step in steps:
+        yield ModelPullStepResponse.from_progress(step).model_dump_json(by_alias=True) + "\n"
 
 
 @router.get("/mcp", response_model=McpConfigResponse)

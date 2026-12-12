@@ -6,7 +6,7 @@ Infrastructure adapters (local Docling, Docling Serve, etc.) implement these.
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
         ProjectedAnalysis,
         StoredEditCommand,
     )
-    from domain.app_config import LLMHostProbeResult
+    from domain.app_config import LLMHostProbeResult, PullProgress
     from domain.ask import AskHistoryEntry, AskMessage, ChatMessage, Ranking
     from domain.models import (
         AnalysisJob,
@@ -714,6 +714,19 @@ class LLMHostProbe(Protocol):
     """
 
     async def probe(self, host: str) -> LLMHostProbeResult: ...
+
+
+class ModelPuller(Protocol):
+    """Port for downloading a model into a local runtime (#470): Ollama, or
+    Tetra, which speaks its API.
+
+    `pull` yields the runtime's progress as it comes and never raises: a
+    runtime that does not answer, or refuses the model, ends the stream with
+    a `PullProgress` whose `error` says why. Closing the stream early stops
+    the download.
+    """
+
+    def pull(self, host: str, model: str) -> AsyncIterator[PullProgress]: ...
 
 
 class LLMKeyProbe(Protocol):

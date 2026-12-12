@@ -152,6 +152,9 @@ describe('useAdminConfigStore', () => {
         provider: 'ollama',
         models: DEFAULT_MODELS,
         customBaseUrl: '',
+        // A server older than Tetra (#470) sends no address: the defaults go back.
+        tetraHost: 'http://localhost:11435',
+        tetraModel: 'qwen3:4b',
       })
       expect(store.view?.sources.enabled).toBe('db')
       expect(mockReload).toHaveBeenCalledTimes(1)
@@ -217,8 +220,8 @@ describe('useAdminConfigStore', () => {
       await store.testConnection()
 
       expect(mockTest).toHaveBeenCalledWith('http://probe:11434')
-      expect(store.testResult?.reachable).toBe(true)
-      expect(store.testResult?.models).toEqual(['a:7b', 'b:8b'])
+      expect(store.hostTests.ollama?.reachable).toBe(true)
+      expect(store.hostTests.ollama?.models).toEqual(['a:7b', 'b:8b'])
     })
 
     it('maps a thrown probe error onto an unreachable result', async () => {
@@ -227,8 +230,8 @@ describe('useAdminConfigStore', () => {
 
       await store.testConnection()
 
-      expect(store.testResult?.reachable).toBe(false)
-      expect(store.testResult?.error).toContain('http(s)')
+      expect(store.hostTests.ollama?.reachable).toBe(false)
+      expect(store.hostTests.ollama?.error).toContain('http(s)')
     })
   })
 

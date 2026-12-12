@@ -2,15 +2,20 @@ import { defineStore } from 'pinia'
 import { computed, reactive, ref } from 'vue'
 import {
   getReasoningConfig,
+  pullModel as requestPull,
   putReasoningConfig,
   resetReasoningConfig,
   testProviderKey,
   testReasoningConnection,
 } from './api'
 import {
+  DEFAULT_TETRA_HOST,
+  DEFAULT_TETRA_MODEL,
   HOSTED_PROVIDERS,
   type AskProvider,
   type HostedProvider,
+  type LocalProvider,
+  type PullStep,
   type ReasoningConfigUpdate,
   type ReasoningConfigView,
   type ReasoningProbeResult,
@@ -31,6 +36,9 @@ const forEachHosted = <T>(value: (provider: HostedProvider) => T): ByHosted<T> =
  * has an address. The key is write-only:
  * `form.apiKeys` holds what is typed, is sent on save and emptied; the server
  * never sends a key back, only where the one in effect comes from.
+ *
+ * A local runtime (Ollama, Tetra: #470) has an address and a model; its
+ * address can be tested, and a model downloaded into it with progress.
  */
 export const useAdminConfigStore = defineStore('admin-config', () => {
   const view = ref<ReasoningConfigView | null>(null)
@@ -42,6 +50,8 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     provider: 'ollama' as AskProvider,
     models: forEachHosted(() => ''),
     customBaseUrl: '',
+    tetraHost: DEFAULT_TETRA_HOST,
+    tetraModel: DEFAULT_TETRA_MODEL,
     // What is typed in each key field: sent on save, never filled from the server.
     apiKeys: forEachHosted(() => ''),
     // The saved key of a provider is to be forgotten on save.
@@ -49,10 +59,24 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
   })
   const loading = ref(false)
   const saving = ref(false)
-  const testing = ref(false)
+  // The local runtime whose address is being tested, and the last answer of each.
+  const testing = ref<LocalProvider | null>(null)
+  const hostTests = reactive<Record<LocalProvider, ReasoningProbeResult | null>>({
+    ollama: null,
+    tetra: null,
+  })
+  // The download under way, or the last one: which runtime, which model, how far.
+  const pull = reactive({
+    provider: null as LocalProvider | null,
+    model: '',
+    running: false,
+    step: null as PullStep | null,
+    error: null as string | null,
+    done: false,
+  })
+  let pullAbort: AbortController | null = null
   const loadError = ref<string | null>(null)
   const saveError = ref<string | null>(null)
-  const testResult = ref<ReasoningProbeResult | null>(null)
   const keyTesting = ref<HostedProvider | null>(null)
   const keyTestResults = reactive(forEachHosted<ReasoningProbeResult | null>(() => null))
 
@@ -66,6 +90,8 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
       form.maxIterations !== saved.maxIterations ||
       form.provider !== saved.provider ||
       form.customBaseUrl !== saved.customBaseUrl ||
+      form.tetraHost !== (saved.tetraHost ?? DEFAULT_TETRA_HOST) ||
+      form.tetraModel !== (saved.tetraModel ?? DEFAULT_TETRA_MODEL) ||
       HOSTED_PROVIDERS.some(
         (provider) =>
           form.models[provider] !== modelOf(saved, provider) ||
@@ -83,6 +109,8 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     form.maxIterations = next.maxIterations
     form.provider = next.provider
     form.customBaseUrl = next.customBaseUrl
+    form.tetraHost = next.tetraHost ?? DEFAULT_TETRA_HOST
+    form.tetraModel = next.tetraModel ?? DEFAULT_TETRA_MODEL
     for (const provider of HOSTED_PROVIDERS) {
       form.models[provider] = modelOf(next, provider)
       // A key is not kept in the page once it is on the server.
@@ -119,6 +147,8 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
       provider: form.provider,
       models: forEachHosted((provider) => form.models[provider].trim()),
       customBaseUrl: form.customBaseUrl.trim(),
+      tetraHost: form.tetraHost.trim(),
+      tetraModel: form.tetraModel.trim(),
     }
     const apiKeys: Partial<ByHosted<string>> = {}
     for (const provider of HOSTED_PROVIDERS) {
@@ -160,20 +190,71 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     return true
   }
 
-  async function testConnection(): Promise<void> {
-    testing.value = true
-    testResult.value = null
+  /** The address typed for a local runtime. */
+  const hostFor = (provider: LocalProvider) =>
+    (provider === 'tetra' ? form.tetraHost : form.ollamaHost).trim()
+
+  /** Set the model of a local runtime in the form. */
+  function setLocalModel(provider: LocalProvider, model: string): void {
+    if (provider === 'tetra') form.tetraModel = model
+    else form.modelId = model
+  }
+
+  /** Ask a local runtime, at the address typed, whether it answers and what it has. */
+  async function testConnection(provider: LocalProvider = 'ollama'): Promise<void> {
+    testing.value = provider
+    hostTests[provider] = null
     try {
-      testResult.value = await testReasoningConnection(form.ollamaHost.trim())
+      hostTests[provider] = await testReasoningConnection(hostFor(provider))
     } catch (e) {
-      testResult.value = {
+      hostTests[provider] = {
         reachable: false,
         models: [],
         error: e instanceof Error ? e.message : 'probe failed',
       }
     } finally {
-      testing.value = false
+      testing.value = null
     }
+  }
+
+  /**
+   * Download `model` into a local runtime, following its progress. Once it is
+   * there, it becomes the runtime's model in the form, and the runtime is
+   * asked again what it has.
+   */
+  async function pullModel(provider: LocalProvider, model: string): Promise<void> {
+    if (pull.running) return
+    pullAbort = new AbortController()
+    Object.assign(pull, { provider, model, running: true, step: null, error: null, done: false })
+    try {
+      const last = await requestPull(
+        provider,
+        hostFor(provider),
+        model,
+        (step) => {
+          pull.step = step
+        },
+        pullAbort.signal,
+      )
+      if (last?.error) pull.error = last.error
+      else {
+        pull.done = true
+        setLocalModel(provider, model)
+      }
+    } catch (e) {
+      // A cancel is no error: the bar just goes.
+      if (!pullAbort.signal.aborted) pull.error = e instanceof Error ? e.message : 'download failed'
+    } finally {
+      pull.running = false
+      pullAbort = null
+    }
+    if (pull.done) await testConnection(provider)
+  }
+
+  /** Stop the download under way. */
+  function cancelPull(): void {
+    pullAbort?.abort()
+    Object.assign(pull, { provider: null, model: '', step: null, error: null, done: false })
   }
 
   /** Check the key typed for a provider, or, when the field is empty, the one in effect. */
@@ -205,15 +286,19 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     loading,
     saving,
     testing,
+    hostTests,
+    pull,
     loadError,
     saveError,
-    testResult,
     keyTesting,
     keyTestResults,
     load,
     save,
     reset,
     testConnection,
+    pullModel,
+    cancelPull,
+    setLocalModel,
     testKey,
   }
 })

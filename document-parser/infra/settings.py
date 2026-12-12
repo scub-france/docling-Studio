@@ -6,6 +6,8 @@ import os
 from dataclasses import MISSING, dataclass, field, fields
 from typing import Any
 
+from domain.app_config import DEFAULT_TETRA_HOST as _DEFAULT_TETRA_HOST
+from domain.app_config import DEFAULT_TETRA_MODEL as _DEFAULT_TETRA_MODEL
 from domain.app_config import MAX_ITERATIONS_MAX as _MAX_ITERATIONS_MAX
 from domain.app_config import MAX_ITERATIONS_MIN as _MAX_ITERATIONS_MIN
 from domain.mcp_config import MAX_ROUNDS_MAX as _MCP_ROUNDS_MAX
@@ -14,6 +16,7 @@ from domain.mcp_config import MAX_ROUNDS_MIN as _MCP_ROUNDS_MIN
 ASK_RANKERS = ("auto", "cross-encoder", "lexical")
 ASK_CHAT_MODELS = (
     "ollama",
+    "tetra",
     "anthropic",
     "openai",
     "mistral",
@@ -74,6 +77,10 @@ class Settings:
     llm_provider_type: str = "ollama"
     ollama_host: str = "http://localhost:11434"
     reasoning_model_id: str = "gpt-oss:20b"
+    # Tetra (`llvq`), the second local runtime (#470): it speaks Ollama's API
+    # one port above it. Its address and model until Settings says otherwise.
+    tetra_host: str = _DEFAULT_TETRA_HOST
+    tetra_model: str = _DEFAULT_TETRA_MODEL
     # Kept for the settings saved under it and the admin panel field (#317).
     # Ask does not read it: its rounds are bounded by `mcp_max_rounds`.
     reasoning_max_iterations: int = 5
@@ -89,8 +96,8 @@ class Settings:
     ask_ranker_model: str = "ibm-granite/granite-embedding-reranker-english-r2"
     # Sections read per round of a turn.
     ask_sections_per_round: int = 3
-    # What writes the answers until Settings says otherwise: "ollama" (a
-    # local model) or a hosted provider ("anthropic", "openai", "mistral",
+    # What writes the answers until Settings says otherwise: "ollama" or
+    # "tetra" (a local model) or a hosted provider ("anthropic", "openai", "mistral",
     # "gemini", "openrouter", "groq", "deepseek", "custom"), each with its key
     # (`<PROVIDER>_API_KEY`): the passages read then leave the machine (#464,
     # #468). Or "stub": a deterministic model for the test suites.
@@ -420,6 +427,8 @@ def _read_reasoning_env() -> dict[str, Any]:
         "llm_provider_type": _str("LLM_PROVIDER_TYPE", "llm_provider_type"),
         "ollama_host": _str("OLLAMA_HOST", "ollama_host"),
         "reasoning_model_id": _str("REASONING_MODEL_ID", "reasoning_model_id"),
+        "tetra_host": (os.environ.get("TETRA_HOST") or "").strip() or _default("tetra_host"),
+        "tetra_model": (os.environ.get("TETRA_MODEL") or "").strip() or _default("tetra_model"),
         "reasoning_max_iterations": _int("REASONING_MAX_ITERATIONS", "reasoning_max_iterations"),
         # Empty counts as unset: compose passes `${ASK_MODE:-hidden}` through.
         "ask_mode": _word("ASK_MODE", "ask_mode"),

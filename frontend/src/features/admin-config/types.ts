@@ -7,14 +7,18 @@ export type ReasoningConfigField =
   | 'maxIterations'
   | 'provider'
   | 'customBaseUrl'
+  | 'tetraHost'
+  | 'tetraModel'
 
 /**
- * Who writes Ask's answers (#464, #468): a local model, or a hosted one.
+ * Who writes Ask's answers (#464, #468, #470): a local model, through Ollama
+ * or Tetra, or a hosted one.
  * Every hosted provider but Claude speaks OpenAI's protocol; `custom` is one
  * at an address the admin types.
  */
 export type AskProvider =
   | 'ollama'
+  | 'tetra'
   | 'anthropic'
   | 'openai'
   | 'mistral'
@@ -23,8 +27,16 @@ export type AskProvider =
   | 'groq'
   | 'deepseek'
   | 'custom'
+/** The runtimes on a machine of one's own; both speak Ollama's API (#470). */
+export type LocalProvider = 'ollama' | 'tetra'
+export const LOCAL_PROVIDERS: LocalProvider[] = ['ollama', 'tetra']
+export const isLocal = (provider: AskProvider): provider is LocalProvider =>
+  provider === 'ollama' || provider === 'tetra'
+export const DEFAULT_TETRA_HOST = 'http://localhost:11435'
+export const DEFAULT_TETRA_MODEL = 'qwen3:4b'
+
 /** The providers called over the network: what Ask reads is sent to them. */
-export type HostedProvider = Exclude<AskProvider, 'ollama'>
+export type HostedProvider = Exclude<AskProvider, LocalProvider>
 export const HOSTED_PROVIDERS: HostedProvider[] = [
   'anthropic',
   'openai',
@@ -61,6 +73,9 @@ export interface ReasoningConfigView {
   customBaseUrl: string
   ollamaHost: string
   modelId: string
+  /** Tetra's address and model (#470); absent from a server older than it. */
+  tetraHost?: string
+  tetraModel?: string
   maxIterations: number
   sources: Record<ReasoningConfigField, ConfigSource>
   providerType: string
@@ -79,6 +94,8 @@ export interface ReasoningConfigUpdate {
   provider: AskProvider
   models: Partial<Record<HostedProvider, string>>
   customBaseUrl: string
+  tetraHost: string
+  tetraModel: string
   /** Write-only, by provider. Absent keeps the saved key, '' forgets it, a value replaces it. */
   apiKeys?: Partial<Record<HostedProvider, string>>
 }
@@ -87,6 +104,16 @@ export interface ReasoningConfigUpdate {
 export interface ReasoningProbeResult {
   reachable: boolean
   models: string[]
+  error: string | null
+}
+
+/** One step of a model download (#470), as the runtime reports it. */
+export interface PullStep {
+  status: string
+  /** Bytes in all and bytes done, while a file comes down. */
+  total: number | null
+  completed: number | null
+  /** Set: the download stopped there. */
   error: string | null
 }
 

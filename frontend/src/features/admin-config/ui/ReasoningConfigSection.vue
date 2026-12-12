@@ -137,88 +137,9 @@
             </span>
           </div>
         </header>
-        <template v-if="chosen.id === 'ollama'">
-          <div class="setting-group">
-            <label for="reasoning-host" class="ui-label setting-label">
-              {{ t('settings.reasoning.host') }}
-              <span
-                v-if="store.view.sources.ollamaHost === 'db'"
-                class="ui-chip ui-chip--label ui-chip--accent"
-                >db</span
-              >
-            </label>
-            <div class="host-row">
-              <input
-                id="reasoning-host"
-                v-model="store.form.ollamaHost"
-                class="ui-input mono-field"
-                type="text"
-                :disabled="store.view.readOnly"
-                data-e2e="reasoning-config-host"
-                spellcheck="false"
-              />
-              <button
-                type="button"
-                class="ui-btn"
-                :disabled="store.view.readOnly || store.testing || !store.form.ollamaHost.trim()"
-                data-e2e="reasoning-config-test"
-                @click="store.testConnection()"
-              >
-                {{ store.testing ? t('settings.reasoning.testing') : t('settings.reasoning.test') }}
-              </button>
-            </div>
-            <div
-              v-if="store.testResult"
-              class="test-result"
-              :class="store.testResult.reachable ? 'ok' : 'fail'"
-              data-e2e="reasoning-config-test-result"
-            >
-              <template v-if="store.testResult.reachable">
-                {{ t('settings.reasoning.testOk', { n: store.testResult.models.length }) }}
-              </template>
-              <template v-else>
-                {{ t('settings.reasoning.testFail') }}
-                <span v-if="store.testResult.error" class="test-error">
-                  — {{ store.testResult.error }}</span
-                >
-              </template>
-            </div>
-          </div>
-
-          <div class="setting-group">
-            <label for="reasoning-model" class="ui-label setting-label">
-              {{ t('settings.reasoning.model') }}
-              <span
-                v-if="store.view.sources.modelId === 'db'"
-                class="ui-chip ui-chip--label ui-chip--accent"
-                >db</span
-              >
-            </label>
-            <select
-              v-if="modelOptions.length"
-              id="reasoning-model"
-              v-model="store.form.modelId"
-              class="ui-select mono-field"
-              :disabled="store.view.readOnly"
-              data-e2e="reasoning-config-model"
-            >
-              <option v-for="model in modelOptions" :key="model" :value="model">
-                {{ model }}
-              </option>
-            </select>
-            <input
-              v-else
-              id="reasoning-model"
-              v-model="store.form.modelId"
-              class="ui-input mono-field"
-              type="text"
-              :disabled="store.view.readOnly"
-              data-e2e="reasoning-config-model"
-              spellcheck="false"
-            />
-          </div>
-
-          <div class="setting-group">
+        <template v-if="isLocal(chosen.id)">
+          <LocalRuntimeFields :key="chosen.id" :provider="chosen.id" />
+          <div v-if="chosen.id === 'ollama'" class="setting-group">
             <label for="reasoning-max-iterations" class="ui-label setting-label">
               {{ t('settings.reasoning.maxIterations') }}
               <span
@@ -293,23 +214,15 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { hostOf, PROVIDERS, providerInfo } from '../providers'
 import { useAdminConfigStore } from '../store'
-import { MAX_ITERATIONS_MAX, MAX_ITERATIONS_MIN, type AskProvider } from '../types'
+import { isLocal, MAX_ITERATIONS_MAX, MAX_ITERATIONS_MIN, type AskProvider } from '../types'
 import HostedProviderFields from './HostedProviderFields.vue'
+import LocalRuntimeFields from './LocalRuntimeFields.vue'
 import ProviderTile from './ProviderTile.vue'
 import { useI18n } from '../../../shared/i18n'
 
 const store = useAdminConfigStore()
 const { t } = useI18n()
 const grid = ref<HTMLElement | null>(null)
-
-// Installed models drive a select after a successful probe; the current value
-// stays selectable even when the host doesn't list it (so opening the select
-// can never silently change a saved config).
-const modelOptions = computed<string[]>(() => {
-  if (!store.testResult?.reachable || !store.testResult.models.length) return []
-  const models = store.testResult.models
-  return models.includes(store.form.modelId) ? models : [store.form.modelId, ...models]
-})
 
 const nameOf = (id: AskProvider, name: string) =>
   id === 'custom' ? t('settings.reasoning.customName') : name
@@ -331,7 +244,7 @@ const isInUse = (id: AskProvider) =>
 
 /** Why a provider cannot be used yet, from what is saved or typed; null when it can. */
 function missingFor(id: AskProvider): string | null {
-  if (id === 'ollama') return null
+  if (isLocal(id)) return null
   if (id === 'custom')
     return store.form.customBaseUrl.trim() && store.form.models.custom.trim()
       ? null
@@ -344,7 +257,7 @@ function missingFor(id: AskProvider): string | null {
 /** Said on a tile not in use whose key (or address) is saved. */
 function readyLabelOf(id: AskProvider): string | null {
   const view = store.view
-  if (!view || id === 'ollama') return null
+  if (!view || isLocal(id)) return null
   if (id === 'custom')
     return view.customBaseUrl ? t('settings.reasoning.connectorConfigured') : null
   return view.hosted?.[id]?.keySource ? t('settings.reasoning.connectorKeySet') : null
@@ -366,7 +279,11 @@ const inUse = computed(() => {
   if (!view?.enabled) return { on: false, name: '', model: '', logo: null as string | null }
   const info = providerInfo(view.provider)
   const model =
-    view.provider === 'ollama' ? view.modelId : (view.hosted?.[view.provider]?.model ?? '')
+    view.provider === 'ollama'
+      ? view.modelId
+      : view.provider === 'tetra'
+        ? (view.tetraModel ?? '')
+        : (view.hosted?.[view.provider]?.model ?? '')
   return { on: true, name: nameOf(info.id, info.name), model, logo: info.logo }
 })
 
@@ -374,7 +291,7 @@ const inUse = computed(() => {
 const chosen = computed(() => {
   const info = providerInfo(shown.value)
   let description: string
-  if (info.id === 'ollama') description = t('settings.reasoning.connectorLocal')
+  if (isLocal(info.id)) description = t('settings.reasoning.connectorLocal')
   else if (info.id === 'custom')
     description = t('settings.reasoning.connectorCustom', {
       host: hostOf(store.form.customBaseUrl) ?? t('settings.reasoning.customRecipient'),
