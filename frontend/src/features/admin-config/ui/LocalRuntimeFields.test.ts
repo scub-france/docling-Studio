@@ -141,4 +141,16 @@ describe('LocalRuntimeFields (#470)', () => {
     expect(wrapper.get(hook('reasoning-local-pull-error')).text()).toContain('disk full')
     expect(useAdminConfigStore().form.modelId).toBe('qwen3:4b')
   })
+
+  it('does not take a stream that stops early for a success', async () => {
+    mockTest.mockResolvedValue({ reachable: true, models: [], error: null })
+    mockPull.mockResolvedValue({ status: 'pulling', total: 10, completed: 3, error: null })
+    const wrapper = await mountFor('tetra')
+
+    await wrapper.get(hook('reasoning-local-pull-qwen3:8b')).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find(hook('reasoning-local-pull-error')).exists()).toBe(true)
+    expect(useAdminConfigStore().form.tetraModel).toBe('qwen3:4b')
+  })
 })

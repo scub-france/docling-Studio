@@ -244,7 +244,10 @@ const isInUse = (id: AskProvider) =>
 
 /** Why a provider cannot be used yet, from what is saved or typed; null when it can. */
 function missingFor(id: AskProvider): string | null {
-  if (isLocal(id)) return null
+  if (isLocal(id)) {
+    const model = id === 'tetra' ? store.form.tetraModel : store.form.modelId
+    return model.trim() ? null : t('settings.reasoning.useNeedsModel')
+  }
   if (id === 'custom')
     return store.form.customBaseUrl.trim() && store.form.models.custom.trim()
       ? null
@@ -308,9 +311,11 @@ const chosen = computed(() => {
 
 /** Make the shown provider the one Ask uses, with what is typed for it, and save. */
 async function useShown(): Promise<void> {
+  const before = { provider: store.form.provider, enabled: store.form.enabled }
   store.form.provider = shown.value
   store.form.enabled = true
-  await store.save()
+  // Refused (an error shows): the form goes back to what Ask uses.
+  if (!(await store.save())) Object.assign(store.form, before)
 }
 
 const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }

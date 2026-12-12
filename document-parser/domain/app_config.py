@@ -195,6 +195,11 @@ def validate_host_url(host: str, *, name: str = "ollama_host") -> str | None:
     parsed = urlparse(host)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return f"{name} must be an http(s) URL (got '{host}')"
+    try:
+        # Raises on a port that is not a number in range; the value is saved stripped.
+        _ = urlparse(host.strip()).port
+    except ValueError:
+        return f"{name} has an invalid port (got '{host}')"
     return None
 
 

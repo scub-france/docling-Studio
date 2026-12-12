@@ -69,8 +69,8 @@ export interface ReasoningConfigView {
   provider: AskProvider
   /** Absent from a server older than #468. */
   hosted?: Partial<Record<HostedProvider, HostedProviderView>>
-  /** The address of the `custom` provider's OpenAI-compatible API. */
-  customBaseUrl: string
+  /** The address of the `custom` provider's OpenAI-compatible API; absent from a server older than #468. */
+  customBaseUrl?: string
   ollamaHost: string
   modelId: string
   /** Tetra's address and model (#470); absent from a server older than it. */

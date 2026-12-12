@@ -89,7 +89,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
       form.modelId !== saved.modelId ||
       form.maxIterations !== saved.maxIterations ||
       form.provider !== saved.provider ||
-      form.customBaseUrl !== saved.customBaseUrl ||
+      form.customBaseUrl !== (saved.customBaseUrl ?? '') ||
       form.tetraHost !== (saved.tetraHost ?? DEFAULT_TETRA_HOST) ||
       form.tetraModel !== (saved.tetraModel ?? DEFAULT_TETRA_MODEL) ||
       HOSTED_PROVIDERS.some(
@@ -108,7 +108,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     form.modelId = next.modelId
     form.maxIterations = next.maxIterations
     form.provider = next.provider
-    form.customBaseUrl = next.customBaseUrl
+    form.customBaseUrl = next.customBaseUrl ?? ''
     form.tetraHost = next.tetraHost ?? DEFAULT_TETRA_HOST
     form.tetraModel = next.tetraModel ?? DEFAULT_TETRA_MODEL
     for (const provider of HOSTED_PROVIDERS) {
@@ -236,7 +236,8 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
         },
         pullAbort.signal,
       )
-      if (last?.error) pull.error = last.error
+      // Done only when the runtime says so: a stream cut short is no success.
+      if (last?.status !== 'success') pull.error = last?.error || 'the download ended early'
       else {
         pull.done = true
         setLocalModel(provider, model)

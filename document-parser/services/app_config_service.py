@@ -17,6 +17,7 @@ callback, and the diagnostics snapshot as a callable — same binding pattern as
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from domain.app_config import (
@@ -148,6 +149,9 @@ class AppConfigService:
         """
         self._require_writable()
         typed = {name: (api_keys or {}).get(name) for name in HOSTED_PROVIDERS}
+        # A provider whose model the request leaves out keeps the one in effect.
+        current = (await self._resolve())[0]
+        config = replace(config, hosted_models={**current.hosted_models, **config.hosted_models})
         errors = validate_reasoning_config(config)
         errors += [
             error for key in typed.values() if key and (error := validate_api_key(key)) is not None
@@ -252,12 +256,17 @@ class AppConfigService:
                 raise AppConfigValidationError(key_error)
         config = (await self._resolve())[0]
         url = None
+        saved_key = config.hosted_key(provider)
         if provider == "custom":
             url = (base_url or config.custom_base_url).strip()
             url_error = validate_host_url(url, name="custom_base_url")
             if url_error is not None:
                 raise AppConfigValidationError(url_error)
-        key = api_key or config.hosted_key(provider)
+            # The saved key goes only to the saved address: an address typed
+            # in the panel never receives it, so it cannot be read back there.
+            if url != config.custom_base_url.strip():
+                saved_key = None
+        key = api_key or saved_key
         if not key and provider not in KEY_OPTIONAL_PROVIDERS:
             return LLMHostProbeResult(reachable=False, error="No API key to check: enter one.")
         return await probe.probe(key, model_id.strip(), base_url=url)

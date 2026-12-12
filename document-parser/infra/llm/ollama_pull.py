@@ -87,6 +87,6 @@ class OllamaPuller:
                         yield step
                         if step.error:
                             return
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, httpx.InvalidURL) as e:
             logger.debug("Model pull failed at %s: %s", host, e)
             yield PullProgress(status="error", error=str(e) or type(e).__name__)

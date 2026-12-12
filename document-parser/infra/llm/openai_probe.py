@@ -18,6 +18,7 @@ import logging
 import httpx
 
 from domain.app_config import LLMHostProbeResult
+from infra.llm.ollama_probe import BLOCKED_TARGET_ERROR, is_resolved_target_blocked
 from infra.llm.openai_chat import OpenAIEndpoint, auth_headers, custom_endpoint, read_error
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,10 @@ class OpenAIProbe:
         self, api_key: str | None, model_id: str, *, base_url: str | None = None
     ) -> LLMHostProbeResult:
         endpoint = self._endpoint or custom_endpoint(base_url or "")
+        # An address the admin typed is screened before any request, as the
+        # Ollama probe screens its host (SSRF, MAJ-08a).
+        if self._endpoint is None and is_resolved_target_blocked(endpoint.base_url):
+            return LLMHostProbeResult(reachable=False, error=BLOCKED_TARGET_ERROR)
         name = endpoint.name
         root = endpoint.base_url.rstrip("/")
         headers = auth_headers(api_key)
@@ -57,7 +62,7 @@ class OpenAIProbe:
                 response = await client.get(f"{root}/models", headers=headers)
         except httpx.TimeoutException:
             return LLMHostProbeResult(reachable=False, error=f"{name} took too long to answer.")
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             logger.warning("%s probe for %s failed: %s", name, model_id, type(exc).__name__)
             return LLMHostProbeResult(
                 reachable=False, error=f"{name} could not be reached from the server."

@@ -140,7 +140,7 @@ class OpenAIChatModel:
         except httpx.TimeoutException as exc:
             logger.warning("%s model %s timed out", name, self._model_id)
             raise ChatModelError(f"The model {self._model_id} took too long to answer.") from exc
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             logger.warning("%s chat for %s failed: %s", name, self._model_id, type(exc).__name__)
             raise ChatModelError(
                 f"{name} could not be reached for the model {self._model_id}. "

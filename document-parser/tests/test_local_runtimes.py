@@ -285,11 +285,11 @@ class TestOllamaPuller:
         assert steps[0].error is not None
 
 
-def _client(*, read_only=False, puller=None):
+def _client(*, read_only=False, puller=None, admin_token=None):
     service, _, _ = _service(read_only=read_only, puller=puller)
     app = FastAPI()
     app.include_router(router)
-    wire_state(app, app_config_service=service)
+    wire_state(app, app_config_service=service, admin_token=admin_token)
     return TestClient(app)
 
 
@@ -333,6 +333,22 @@ class TestPullRoute:
         )
 
         assert resp.status_code == 403
+
+    def test_it_needs_the_admin_token_when_the_server_has_one(self):
+        puller = _Puller()
+        client = _client(puller=puller, admin_token="test-admin-token-0123456789")
+        body = {"provider": "ollama", "host": "http://localhost:11434", "model": "m"}
+
+        refused = client.post("/api/config/reasoning/pull", json=body)
+        allowed = client.post(
+            "/api/config/reasoning/pull",
+            json=body,
+            headers={"X-Admin-Token": "test-admin-token-0123456789"},
+        )
+
+        assert refused.status_code == 401
+        assert allowed.status_code == 200
+        assert len(puller.calls) == 1
 
     def test_the_config_carries_tetra(self):
         body = _client().get("/api/config/reasoning").json()
