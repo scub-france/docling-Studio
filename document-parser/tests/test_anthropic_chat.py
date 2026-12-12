@@ -210,7 +210,10 @@ class TestWiring:
     def test_claude_is_built_from_the_config_and_its_key(self, monkeypatch, caplog):
         self._with(monkeypatch, ask_chat_model="ollama")
         config = replace(
-            _CONFIG, provider="anthropic", anthropic_model="claude-x", anthropic_api_key=_KEY
+            _CONFIG,
+            provider="anthropic",
+            hosted_models={**_CONFIG.hosted_models, "anthropic": "claude-x"},
+            hosted_keys={"anthropic": _KEY},
         )
 
         with caplog.at_level(logging.WARNING, logger=factories.__name__):
@@ -237,7 +240,9 @@ class TestWiring:
 
     def test_answers_turned_off_build_nothing(self, monkeypatch):
         self._with(monkeypatch, ask_chat_model="ollama")
-        config = replace(_CONFIG, enabled=False, provider="anthropic", anthropic_api_key=_KEY)
+        config = replace(
+            _CONFIG, enabled=False, provider="anthropic", hosted_keys={"anthropic": _KEY}
+        )
 
         assert factories.build_chat_model(config) is None
 
@@ -262,7 +267,11 @@ class TestWiring:
 
         seeded = factories.build_env_reasoning_config()
 
-        assert (seeded.provider, seeded.anthropic_model, seeded.anthropic_api_key) == expected
+        assert (
+            seeded.provider,
+            seeded.hosted_model("anthropic"),
+            seeded.hosted_key("anthropic"),
+        ) == expected
 
     def test_the_model_name_is_read_from_the_environment(self, monkeypatch):
         monkeypatch.setenv("ASK_CHAT_MODEL", "anthropic")

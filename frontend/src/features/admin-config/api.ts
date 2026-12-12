@@ -53,17 +53,24 @@ export function testReasoningConnection(host: string): Promise<ReasoningProbeRes
 
 /**
  * Check the key and the model of a hosted provider (#464). Without `apiKey`,
- * the key in effect on the server is checked. A refused key resolves normally
- * with `reachable: false`.
+ * the key in effect on the server is checked; `baseUrl` is the address of the
+ * `custom` provider (#468), the saved one when absent. A refused key resolves
+ * normally with `reachable: false`.
  */
 export function testProviderKey(
   provider: HostedProvider,
   model: string,
   apiKey?: string,
+  baseUrl?: string,
 ): Promise<ReasoningProbeResult> {
   return apiFetch<ReasoningProbeResult>('/api/config/reasoning/test-key', {
     method: 'POST',
     headers: adminHeaders(),
-    body: JSON.stringify(apiKey ? { provider, model, apiKey } : { provider, model }),
+    body: JSON.stringify({
+      provider,
+      model,
+      ...(apiKey ? { apiKey } : {}),
+      ...(baseUrl ? { baseUrl } : {}),
+    }),
   })
 }

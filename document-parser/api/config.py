@@ -23,7 +23,7 @@ from api.schemas import (
     ReasoningProbeRequest,
     ReasoningProbeResponse,
 )
-from domain.app_config import ReasoningConfig
+from domain.app_config import DEFAULT_HOSTED_MODELS, HOSTED_PROVIDERS, ReasoningConfig
 from domain.mcp_config import McpRuntimeConfig
 from services.app_config_service import AppConfigError
 
@@ -57,10 +57,14 @@ async def put_reasoning_config(
         model_id=body.model_id,
         max_iterations=body.max_iterations,
         provider=body.provider,  # type: ignore[arg-type]  # the service validates it
-        anthropic_model=body.anthropic_model,
-        openai_model=body.openai_model,
+        # A provider the body leaves out keeps its default; an unknown id is ignored.
+        hosted_models={
+            **DEFAULT_HOSTED_MODELS,
+            **{name: model for name, model in body.models.items() if name in HOSTED_PROVIDERS},
+        },
+        custom_base_url=body.custom_base_url,
     )
-    typed_keys = {"anthropic": body.anthropic_api_key, "openai": body.openai_api_key}
+    typed_keys = {name: body.api_keys.get(name) for name in HOSTED_PROVIDERS}
     try:
         view = await service.update_reasoning(config, typed_keys)
     except AppConfigError as exc:
@@ -97,7 +101,7 @@ async def test_provider_key(
     """Check the key and the model of a hosted provider (#464). A refused key
     is a 200 with `reachable: false`, like an unreachable host."""
     try:
-        result = await service.test_key(body.provider, body.model, body.api_key)
+        result = await service.test_key(body.provider, body.model, body.api_key, body.base_url)
     except AppConfigError as exc:
         raise to_http_error(exc) from exc
     return ReasoningProbeResponse.from_result(result)

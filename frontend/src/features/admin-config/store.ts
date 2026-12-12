@@ -27,7 +27,8 @@ const forEachHosted = <T>(value: (provider: HostedProvider) => T): ByHosted<T> =
  * form copy; `save`/`reset` re-sync the `feature-flags` store afterwards so
  * the sidebar and the Ask tab follow the reasoning toggle without a reload.
  *
- * A hosted provider (#464) has a model and an API key. The key is write-only:
+ * A hosted provider (#464, #468) has a model and an API key; `custom` also
+ * has an address. The key is write-only:
  * `form.apiKeys` holds what is typed, is sent on save and emptied; the server
  * never sends a key back, only where the one in effect comes from.
  */
@@ -40,6 +41,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     maxIterations: 5,
     provider: 'ollama' as AskProvider,
     models: forEachHosted(() => ''),
+    customBaseUrl: '',
     // What is typed in each key field: sent on save, never filled from the server.
     apiKeys: forEachHosted(() => ''),
     // The saved key of a provider is to be forgotten on save.
@@ -63,6 +65,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
       form.modelId !== saved.modelId ||
       form.maxIterations !== saved.maxIterations ||
       form.provider !== saved.provider ||
+      form.customBaseUrl !== saved.customBaseUrl ||
       HOSTED_PROVIDERS.some(
         (provider) =>
           form.models[provider] !== modelOf(saved, provider) ||
@@ -79,6 +82,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     form.modelId = next.modelId
     form.maxIterations = next.maxIterations
     form.provider = next.provider
+    form.customBaseUrl = next.customBaseUrl
     for (const provider of HOSTED_PROVIDERS) {
       form.models[provider] = modelOf(next, provider)
       // A key is not kept in the page once it is on the server.
@@ -113,13 +117,16 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
       modelId: form.modelId.trim(),
       maxIterations: form.maxIterations,
       provider: form.provider,
-      anthropicModel: form.models.anthropic.trim(),
-      openaiModel: form.models.openai.trim(),
+      models: forEachHosted((provider) => form.models[provider].trim()),
+      customBaseUrl: form.customBaseUrl.trim(),
     }
-    const anthropicKey = keyUpdate('anthropic')
-    const openaiKey = keyUpdate('openai')
-    if (anthropicKey !== undefined) update.anthropicApiKey = anthropicKey
-    if (openaiKey !== undefined) update.openaiApiKey = openaiKey
+    const apiKeys: Partial<ByHosted<string>> = {}
+    for (const provider of HOSTED_PROVIDERS) {
+      const key = keyUpdate(provider)
+      if (key !== undefined) apiKeys[provider] = key
+    }
+    // Only the keys typed or forgotten: an absent key keeps the saved one.
+    if (Object.keys(apiKeys).length) update.apiKeys = apiKeys
     return update
   }
 
@@ -178,6 +185,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
         provider,
         form.models[provider].trim(),
         form.apiKeys[provider].trim() || undefined,
+        provider === 'custom' ? form.customBaseUrl.trim() || undefined : undefined,
       )
     } catch (e) {
       keyTestResults[provider] = {
@@ -212,5 +220,5 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
 
 /** The model the server holds for a hosted provider. */
 function modelOf(view: ReasoningConfigView, provider: HostedProvider): string {
-  return provider === 'anthropic' ? view.anthropicModel : view.openaiModel
+  return view.hosted?.[provider]?.model ?? ''
 }

@@ -1,24 +1,29 @@
-"""OpenAI chat adapter (#464): an OpenAI model as the one that words Ask's answers.
+"""OpenAI-compatible chat adapter (#464, #468): the model that words Ask's
+answers, run by OpenAI or by any provider that speaks its protocol.
 
 Implements the `ChatModel` port over the Chat Completions API, streamed as
 server-sent events: one `data:` line per piece of the reply, `[DONE]` at the
 end. No client library, as for Ollama: the answer is text.
 
-Chosen in Settings (or `ASK_CHAT_MODEL=openai`), with the key saved there or
-`OPENAI_API_KEY`. Like the Anthropic adapter, this one sends what Ask read to
-a third party: the passages, the outline of the document and the
-conversation leave the machine with every question.
+OpenAI, Mistral, Gemini, OpenRouter, Groq and DeepSeek differ only by their
+address, the name of the length limit and how a key is checked: an
+`OpenAIEndpoint` each. The "custom" provider is one at an address the admin
+types (LM Studio, vLLM, a company proxy).
 
-Every failure becomes a `ChatModelError` whose message names the model and
-what a reader can do. What the API answered goes to the log; the key goes
-nowhere but the request's header.
+Like the Anthropic adapter, this one sends what Ask read to a third party:
+the passages, the outline of the document and the conversation leave the
+machine with every question. Every failure becomes a `ChatModelError` whose
+message names the provider, the model and what a reader can do. What the API
+answered goes to the log; the key goes nowhere but the request's header.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -40,20 +45,55 @@ _THINKING_TOKENS = 3072
 _DONE = "[DONE]"
 
 
+@dataclass(frozen=True)
+class OpenAIEndpoint:
+    """Where an OpenAI-compatible provider answers, and its differences.
+
+    `name` is who runs the model, as the interface says it ("your passages
+    are sent to …"). `length_param` is the name of the length limit: OpenAI
+    has moved to `max_completion_tokens`, the others keep `max_tokens` and
+    some refuse the new name. `key_path` is a route that checks the key when
+    `/models` answers without one (OpenRouter's is public).
+    """
+
+    name: str
+    base_url: str
+    length_param: str = "max_tokens"
+    key_path: str | None = None
+
+
+# The providers Settings offers by name (#468), by their `AskProvider` id.
+OPENAI_ENDPOINTS: dict[str, OpenAIEndpoint] = {
+    "openai": OpenAIEndpoint("OpenAI", OPENAI_BASE_URL, "max_completion_tokens"),
+    "mistral": OpenAIEndpoint("Mistral AI", "https://api.mistral.ai/v1"),
+    "gemini": OpenAIEndpoint("Google", "https://generativelanguage.googleapis.com/v1beta/openai"),
+    "openrouter": OpenAIEndpoint("OpenRouter", "https://openrouter.ai/api/v1", key_path="/key"),
+    "groq": OpenAIEndpoint("Groq", "https://api.groq.com/openai/v1"),
+    "deepseek": OpenAIEndpoint("DeepSeek", "https://api.deepseek.com/v1"),
+}
+
+
+def custom_endpoint(base_url: str) -> OpenAIEndpoint:
+    """The "custom" provider at `base_url`, named by its host: that is
+    where the passages go."""
+    return OpenAIEndpoint(urlparse(base_url).hostname or base_url, base_url)
+
+
 class OpenAIChatModel:
-    """`ChatModel` over OpenAI's Chat Completions API."""
+    """`ChatModel` over an OpenAI-compatible Chat Completions API."""
 
     def __init__(
         self,
         model_id: str,
-        api_key: str,
+        api_key: str | None,
         *,
-        base_url: str = OPENAI_BASE_URL,
+        endpoint: OpenAIEndpoint = OPENAI_ENDPOINTS["openai"],
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._model_id = model_id
         self._api_key = api_key
-        self._base_url = base_url.rstrip("/")
+        self._endpoint = endpoint
+        self._base_url = endpoint.base_url.rstrip("/")
         self._transport = transport
 
     @property
@@ -62,7 +102,7 @@ class OpenAIChatModel:
 
     @property
     def remote_provider(self) -> str | None:
-        return "OpenAI"
+        return self._endpoint.name
 
     async def stream(
         self, messages: list[ChatMessage], *, context_tokens: int | None = None
@@ -76,9 +116,10 @@ class OpenAIChatModel:
                 {"role": m.role, "content": m.content} for m in messages if m.content.strip()
             ],
             "stream": True,
-            "max_completion_tokens": ANSWER_MAX_TOKENS + _THINKING_TOKENS,
+            self._endpoint.length_param: ANSWER_MAX_TOKENS + _THINKING_TOKENS,
         }
-        headers = {"Authorization": f"Bearer {self._api_key}"}
+        headers = auth_headers(self._api_key)
+        name = self._endpoint.name
         try:
             # Leaving the block closes the connection: when the caller stops
             # reading, the model stops writing.
@@ -97,12 +138,12 @@ class OpenAIChatModel:
                     if piece:
                         yield piece
         except httpx.TimeoutException as exc:
-            logger.warning("OpenAI model %s timed out", self._model_id)
+            logger.warning("%s model %s timed out", name, self._model_id)
             raise ChatModelError(f"The model {self._model_id} took too long to answer.") from exc
         except httpx.HTTPError as exc:
-            logger.warning("OpenAI chat for %s failed: %s", self._model_id, type(exc).__name__)
+            logger.warning("%s chat for %s failed: %s", name, self._model_id, type(exc).__name__)
             raise ChatModelError(
-                f"OpenAI could not be reached for the model {self._model_id}. "
+                f"{name} could not be reached for the model {self._model_id}. "
                 f"Check the network of the server."
             ) from exc
 
@@ -121,7 +162,9 @@ class OpenAIChatModel:
         if not isinstance(chunk, dict):
             return None
         if chunk.get("error"):
-            logger.warning("OpenAI model %s failed while answering", self._model_id)
+            logger.warning(
+                "%s model %s failed while answering", self._endpoint.name, self._model_id
+            )
             raise ChatModelError(
                 f"The model {self._model_id} failed while answering. See the server log."
             )
@@ -136,17 +179,18 @@ class OpenAIChatModel:
         return content if isinstance(content, str) else None
 
     def _refuse(self, status: int, body: bytes) -> ChatModelError:
-        """The error a reader is shown for a refused request: the model and
-        what to do, never what the API said (it goes to the log, cut short)."""
-        model = self._model_id
-        logger.warning("OpenAI answered %s for %s: %s", status, model, read_error(body))
+        """The error a reader is shown for a refused request: the provider,
+        the model and what to do, never what the API said (it goes to the
+        log, cut short)."""
+        model, name = self._model_id, self._endpoint.name
+        logger.warning("%s answered %s for %s: %s", name, status, model, read_error(body))
         if status in (401, 403):
             return ChatModelError(
-                f"OpenAI refused the API key for the model {model}. Check the key in Settings."
+                f"{name} refused the API key for the model {model}. Check the key in Settings."
             )
         if status == 404:
             return ChatModelError(
-                f"OpenAI does not know the model {model}, or this key cannot use it. "
+                f"{name} does not know the model {model}, or this key cannot use it. "
                 f"Check the model in Settings."
             )
         if status == 429:
@@ -155,14 +199,23 @@ class OpenAIChatModel:
                 f"Ask again in a moment, or check the account's billing."
             )
         if status >= 500:
-            return ChatModelError(f"OpenAI is overloaded ({model}). Ask again in a moment.")
+            return ChatModelError(f"{name} is overloaded ({model}). Ask again in a moment.")
         return ChatModelError(f"The model {model} failed while answering. See the server log.")
 
 
+def auth_headers(api_key: str | None) -> dict[str, str]:
+    """The header that carries the key; none for a server that needs none."""
+    return {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+
 def read_error(body: bytes) -> str:
-    """The message of an OpenAI error body, cut short, for the log."""
+    """The message of an OpenAI-style error body, cut short, for the log.
+    Gemini wraps it in a list."""
     try:
-        detail = json.loads(body).get("error", {}).get("message", "")
+        parsed = json.loads(body)
+        if isinstance(parsed, list) and parsed:
+            parsed = parsed[0]
+        detail = parsed.get("error", {}).get("message", "")
     except (ValueError, AttributeError):
         detail = ""
     return str(detail)[:200] or "no detail"

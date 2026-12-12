@@ -38,7 +38,7 @@ REASONING_BODY = {
     "modelId": "env-model:7b",
     "maxIterations": 5,
     "provider": "openai",
-    "openaiApiKey": KEY,
+    "apiKeys": {"openai": KEY},
 }
 MCP_BODY = {"maxRounds": 3, "maxReadTokens": 1500, "studioBaseUrl": "", "enabled": False}
 

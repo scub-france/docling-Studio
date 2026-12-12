@@ -22,7 +22,12 @@ _TIMEOUT = 10.0
 class AnthropicProbe:
     """`LLMKeyProbe` over Anthropic's Models API."""
 
-    async def probe(self, api_key: str, model_id: str) -> LLMHostProbeResult:
+    async def probe(
+        self, api_key: str | None, model_id: str, *, base_url: str | None = None
+    ) -> LLMHostProbeResult:
+        # Anthropic's address is its own: `base_url` is for "custom" (#468).
+        if not api_key:
+            return LLMHostProbeResult(reachable=False, error="No API key to check: enter one.")
         try:
             # No retry: the answer is for someone waiting on a button.
             async with anthropic.AsyncAnthropic(

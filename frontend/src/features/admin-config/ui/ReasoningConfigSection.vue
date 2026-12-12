@@ -44,7 +44,7 @@
         </div>
       </div>
 
-      <!-- Who writes the answers: one connector each, the chosen one unfolded. -->
+      <!-- Who writes the answers: a grid of providers, then what the chosen one needs. -->
       <div class="setting-group">
         <span id="reasoning-provider-label" class="ui-label setting-label">
           {{ t('settings.reasoning.providerChoice') }}
@@ -54,128 +54,151 @@
             >db</span
           >
         </span>
-        <div class="connectors" role="group" aria-labelledby="reasoning-provider-label">
-          <ProviderConnector
-            v-for="connector in connectors"
-            :key="connector.id"
-            :provider="connector.id"
-            :name="connector.name"
-            :description="connector.description"
-            :status="connector.status"
-            :open="store.form.provider === connector.id"
+        <div
+          ref="grid"
+          class="provider-grid"
+          role="radiogroup"
+          aria-labelledby="reasoning-provider-label"
+          data-e2e="reasoning-provider-grid"
+          @keydown="moveChoice"
+        >
+          <ProviderTile
+            v-for="tile in tiles"
+            :id="tile.id"
+            :key="tile.id"
+            :name="tile.name"
+            :logo="tile.logo"
+            :status="tile.status"
+            :selected="store.form.provider === tile.id"
             :disabled="store.view.readOnly"
-            @choose="store.form.provider = connector.id"
-          >
-            <template v-if="connector.id === 'ollama'">
-              <div class="setting-group">
-                <label for="reasoning-host" class="ui-label setting-label">
-                  {{ t('settings.reasoning.host') }}
-                  <span
-                    v-if="store.view.sources.ollamaHost === 'db'"
-                    class="ui-chip ui-chip--label ui-chip--accent"
-                    >db</span
-                  >
-                </label>
-                <div class="host-row">
-                  <input
-                    id="reasoning-host"
-                    v-model="store.form.ollamaHost"
-                    class="ui-input mono-field"
-                    type="text"
-                    :disabled="store.view.readOnly"
-                    data-e2e="reasoning-config-host"
-                    spellcheck="false"
-                  />
-                  <button
-                    type="button"
-                    class="ui-btn"
-                    :disabled="
-                      store.view.readOnly || store.testing || !store.form.ollamaHost.trim()
-                    "
-                    data-e2e="reasoning-config-test"
-                    @click="store.testConnection()"
-                  >
-                    {{
-                      store.testing ? t('settings.reasoning.testing') : t('settings.reasoning.test')
-                    }}
-                  </button>
-                </div>
-                <div
-                  v-if="store.testResult"
-                  class="test-result"
-                  :class="store.testResult.reachable ? 'ok' : 'fail'"
-                  data-e2e="reasoning-config-test-result"
-                >
-                  <template v-if="store.testResult.reachable">
-                    {{ t('settings.reasoning.testOk', { n: store.testResult.models.length }) }}
-                  </template>
-                  <template v-else>
-                    {{ t('settings.reasoning.testFail') }}
-                    <span v-if="store.testResult.error" class="test-error">
-                      — {{ store.testResult.error }}</span
-                    >
-                  </template>
-                </div>
-              </div>
-
-              <div class="setting-group">
-                <label for="reasoning-model" class="ui-label setting-label">
-                  {{ t('settings.reasoning.model') }}
-                  <span
-                    v-if="store.view.sources.modelId === 'db'"
-                    class="ui-chip ui-chip--label ui-chip--accent"
-                    >db</span
-                  >
-                </label>
-                <select
-                  v-if="modelOptions.length"
-                  id="reasoning-model"
-                  v-model="store.form.modelId"
-                  class="ui-select mono-field"
-                  :disabled="store.view.readOnly"
-                  data-e2e="reasoning-config-model"
-                >
-                  <option v-for="model in modelOptions" :key="model" :value="model">
-                    {{ model }}
-                  </option>
-                </select>
-                <input
-                  v-else
-                  id="reasoning-model"
-                  v-model="store.form.modelId"
-                  class="ui-input mono-field"
-                  type="text"
-                  :disabled="store.view.readOnly"
-                  data-e2e="reasoning-config-model"
-                  spellcheck="false"
-                />
-              </div>
-
-              <div class="setting-group">
-                <label for="reasoning-max-iterations" class="ui-label setting-label">
-                  {{ t('settings.reasoning.maxIterations') }}
-                  <span
-                    v-if="store.view.sources.maxIterations === 'db'"
-                    class="ui-chip ui-chip--label ui-chip--accent"
-                    >db</span
-                  >
-                </label>
-                <input
-                  id="reasoning-max-iterations"
-                  v-model.number="store.form.maxIterations"
-                  class="ui-input mono-field iterations-input"
-                  type="number"
-                  :min="MAX_ITERATIONS_MIN"
-                  :max="MAX_ITERATIONS_MAX"
-                  :disabled="store.view.readOnly"
-                  data-e2e="reasoning-config-max-iterations"
-                />
-              </div>
-            </template>
-            <HostedProviderFields v-else :provider="connector.id" />
-          </ProviderConnector>
+            @select="store.form.provider = tile.id"
+          />
         </div>
       </div>
+
+      <section
+        class="provider-panel"
+        :aria-label="chosen.name"
+        :data-e2e="`reasoning-connector-${chosen.id}`"
+      >
+        <header class="panel-head">
+          <div class="panel-title">
+            <strong>{{ chosen.name }}</strong>
+            <span>{{ chosen.description }}</span>
+          </div>
+          <span
+            v-if="chosen.status"
+            class="ui-chip"
+            :class="{ 'ui-chip--success': chosen.status.tone === 'on' }"
+          >
+            <span v-if="chosen.status.tone === 'on'" class="ui-chip__dot" aria-hidden="true" />
+            {{ chosen.status.label }}
+          </span>
+        </header>
+        <template v-if="chosen.id === 'ollama'">
+          <div class="setting-group">
+            <label for="reasoning-host" class="ui-label setting-label">
+              {{ t('settings.reasoning.host') }}
+              <span
+                v-if="store.view.sources.ollamaHost === 'db'"
+                class="ui-chip ui-chip--label ui-chip--accent"
+                >db</span
+              >
+            </label>
+            <div class="host-row">
+              <input
+                id="reasoning-host"
+                v-model="store.form.ollamaHost"
+                class="ui-input mono-field"
+                type="text"
+                :disabled="store.view.readOnly"
+                data-e2e="reasoning-config-host"
+                spellcheck="false"
+              />
+              <button
+                type="button"
+                class="ui-btn"
+                :disabled="store.view.readOnly || store.testing || !store.form.ollamaHost.trim()"
+                data-e2e="reasoning-config-test"
+                @click="store.testConnection()"
+              >
+                {{ store.testing ? t('settings.reasoning.testing') : t('settings.reasoning.test') }}
+              </button>
+            </div>
+            <div
+              v-if="store.testResult"
+              class="test-result"
+              :class="store.testResult.reachable ? 'ok' : 'fail'"
+              data-e2e="reasoning-config-test-result"
+            >
+              <template v-if="store.testResult.reachable">
+                {{ t('settings.reasoning.testOk', { n: store.testResult.models.length }) }}
+              </template>
+              <template v-else>
+                {{ t('settings.reasoning.testFail') }}
+                <span v-if="store.testResult.error" class="test-error">
+                  — {{ store.testResult.error }}</span
+                >
+              </template>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label for="reasoning-model" class="ui-label setting-label">
+              {{ t('settings.reasoning.model') }}
+              <span
+                v-if="store.view.sources.modelId === 'db'"
+                class="ui-chip ui-chip--label ui-chip--accent"
+                >db</span
+              >
+            </label>
+            <select
+              v-if="modelOptions.length"
+              id="reasoning-model"
+              v-model="store.form.modelId"
+              class="ui-select mono-field"
+              :disabled="store.view.readOnly"
+              data-e2e="reasoning-config-model"
+            >
+              <option v-for="model in modelOptions" :key="model" :value="model">
+                {{ model }}
+              </option>
+            </select>
+            <input
+              v-else
+              id="reasoning-model"
+              v-model="store.form.modelId"
+              class="ui-input mono-field"
+              type="text"
+              :disabled="store.view.readOnly"
+              data-e2e="reasoning-config-model"
+              spellcheck="false"
+            />
+          </div>
+
+          <div class="setting-group">
+            <label for="reasoning-max-iterations" class="ui-label setting-label">
+              {{ t('settings.reasoning.maxIterations') }}
+              <span
+                v-if="store.view.sources.maxIterations === 'db'"
+                class="ui-chip ui-chip--label ui-chip--accent"
+                >db</span
+              >
+            </label>
+            <input
+              id="reasoning-max-iterations"
+              v-model.number="store.form.maxIterations"
+              class="ui-input mono-field iterations-input"
+              type="number"
+              :min="MAX_ITERATIONS_MIN"
+              :max="MAX_ITERATIONS_MAX"
+              :disabled="store.view.readOnly"
+              data-e2e="reasoning-config-max-iterations"
+            />
+          </div>
+        </template>
+        <HostedProviderFields v-else :key="chosen.id" :provider="chosen.id" />
+      </section>
 
       <div v-if="store.saveError" class="notice error" data-e2e="reasoning-config-save-error">
         {{ store.saveError }}
@@ -225,15 +248,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { hostOf, PROVIDERS } from '../providers'
 import { useAdminConfigStore } from '../store'
 import { MAX_ITERATIONS_MAX, MAX_ITERATIONS_MIN, type AskProvider } from '../types'
 import HostedProviderFields from './HostedProviderFields.vue'
-import ProviderConnector from './ProviderConnector.vue'
+import ProviderTile from './ProviderTile.vue'
 import { useI18n } from '../../../shared/i18n'
 
 const store = useAdminConfigStore()
 const { t } = useI18n()
+const grid = ref<HTMLElement | null>(null)
 
 // Installed models drive a select after a successful probe; the current value
 // stays selectable even when the host doesn't list it (so opening the select
@@ -244,44 +269,64 @@ const modelOptions = computed<string[]>(() => {
   return models.includes(store.form.modelId) ? models : [store.form.modelId, ...models]
 })
 
-interface Connector {
-  id: AskProvider
-  name: string
-  description: string
-  status: { label: string; tone: 'on' | 'quiet' } | null
-}
+type Status = { label: string; tone: 'on' | 'quiet' } | null
 
-/** The state of a connector, as saved: the one in use, else what its key says. */
-function statusOf(id: AskProvider): Connector['status'] {
+/** The state of a provider, as saved: the one in use, else whether it is ready. */
+function statusOf(id: AskProvider): Status {
   const view = store.view
   if (!view) return null
   if (view.provider === id && view.enabled && view.diagnostics.available)
     return { label: t('settings.reasoning.connectorActive'), tone: 'on' }
   if (id === 'ollama') return null
-  const source = id === 'anthropic' ? view.anthropicKeySource : view.openaiKeySource
-  return source ? { label: t('settings.reasoning.connectorKeySet'), tone: 'quiet' } : null
+  if (id === 'custom')
+    return view.customBaseUrl
+      ? { label: t('settings.reasoning.connectorConfigured'), tone: 'quiet' }
+      : null
+  return view.hosted?.[id]?.keySource
+    ? { label: t('settings.reasoning.connectorKeySet'), tone: 'quiet' }
+    : null
 }
 
-const connectors = computed<Connector[]>(() => [
-  {
-    id: 'ollama',
-    name: 'Ollama',
-    description: t('settings.reasoning.connectorLocal'),
-    status: statusOf('ollama'),
-  },
-  {
-    id: 'anthropic',
-    name: 'Claude',
-    description: t('settings.reasoning.connectorHosted', { company: 'Anthropic' }),
-    status: statusOf('anthropic'),
-  },
-  {
-    id: 'openai',
-    name: 'OpenAI',
-    description: t('settings.reasoning.connectorHosted', { company: 'OpenAI' }),
-    status: statusOf('openai'),
-  },
-])
+const nameOf = (id: AskProvider, name: string) =>
+  id === 'custom' ? t('settings.reasoning.customName') : name
+
+const tiles = computed(() =>
+  PROVIDERS.map((provider) => ({
+    id: provider.id,
+    name: nameOf(provider.id, provider.name),
+    logo: provider.logo,
+    status: statusOf(provider.id),
+  })),
+)
+
+/** The provider chosen in the form, as its panel heads it. */
+const chosen = computed(() => {
+  const info = PROVIDERS.find((provider) => provider.id === store.form.provider) ?? PROVIDERS[0]
+  let description: string
+  if (info.id === 'ollama') description = t('settings.reasoning.connectorLocal')
+  else if (info.id === 'custom')
+    description = t('settings.reasoning.connectorCustom', {
+      host: hostOf(store.form.customBaseUrl) ?? t('settings.reasoning.customRecipient'),
+    })
+  else description = t('settings.reasoning.connectorHosted', { company: info.company ?? '' })
+  return { id: info.id, name: nameOf(info.id, info.name), description, status: statusOf(info.id) }
+})
+
+const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
+
+/** Arrow keys move the choice within the grid, as in any group of radios. */
+function moveChoice(event: KeyboardEvent): void {
+  if (store.view?.readOnly) return
+  const index = PROVIDERS.findIndex((provider) => provider.id === store.form.provider)
+  let next: number
+  if (event.key in STEPS) next = (index + STEPS[event.key] + PROVIDERS.length) % PROVIDERS.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = PROVIDERS.length - 1
+  else return
+  event.preventDefault()
+  store.form.provider = PROVIDERS[next].id
+  void nextTick(() => grid.value?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus())
+}
 
 onMounted(() => {
   void store.load()
@@ -383,10 +428,46 @@ onMounted(() => {
   font-size: 13px;
 }
 
-.connectors {
+.provider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+}
+
+/* What the chosen provider needs, under the grid: one place, one at a time. */
+.provider-panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--bg-surface);
+}
+
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panel-title {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.panel-title strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.panel-title span {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .notice.error {

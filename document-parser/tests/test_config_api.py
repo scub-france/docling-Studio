@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from api.config import router
 from domain.app_config import (
+    HOSTED_PROVIDERS,
     LLMHostProbeResult,
     ReasoningConfig,
     ReasoningDiagnostics,
@@ -114,8 +115,11 @@ class TestGetConfig:
             "modelId": "env",
             "maxIterations": "env",
             "provider": "env",
-            "anthropicModel": "env",
-            "openaiModel": "env",
+            "customBaseUrl": "env",
+        }
+        assert body["customBaseUrl"] == ""
+        assert {name: hosted["modelSource"] for name, hosted in body["hosted"].items()} == {
+            name: "env" for name in HOSTED_PROVIDERS
         }
         assert body["providerType"] == "ollama"
         assert body["readOnly"] is False
@@ -145,7 +149,10 @@ class TestPutConfig:
         assert body["enabled"] is True
         assert body["modelId"] == "new-model:8b"
         assert body["maxIterations"] == 7
-        assert all(source == "db" for source in body["sources"].values())
+        # The custom provider's address is empty: not saved.
+        assert all(
+            source == "db" for name, source in body["sources"].items() if name != "customBaseUrl"
+        )
         assert repo.rows["ollama_host"] == "http://new-host:11434"
         assert applied == [
             ReasoningConfig(

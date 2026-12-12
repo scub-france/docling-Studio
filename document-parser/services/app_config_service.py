@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 from domain.app_config import (
     ASK_PROVIDERS,
     HOSTED_PROVIDERS,
+    KEY_OPTIONAL_PROVIDERS,
     MAX_ITERATIONS_MAX,
     MAX_ITERATIONS_MIN,
     LLMHostProbeResult,
@@ -56,6 +57,7 @@ _KEY_HOST = "ollama_host"
 _KEY_MODEL = "model_id"
 _KEY_MAX_ITERATIONS = "max_iterations"
 _KEY_PROVIDER = "provider"
+_KEY_CUSTOM_BASE_URL = "custom_base_url"
 
 
 def _model_row(provider: str) -> str:
@@ -146,9 +148,12 @@ class AppConfigService:
             _KEY_MAX_ITERATIONS: str(config.max_iterations),
             _KEY_PROVIDER: config.provider,
         }
+        if config.custom_base_url.strip():
+            values[_KEY_CUSTOM_BASE_URL] = config.custom_base_url.strip()
         saved = await self._repo.get_namespace(_NAMESPACE)
         for provider, key in typed.items():
-            values[_model_row(provider)] = config.hosted_model(provider).strip()
+            if model := config.hosted_model(provider).strip():
+                values[_model_row(provider)] = model
             row = _sealed_key_row(provider)
             if key:
                 values[row] = self._secret_box.seal(key)
@@ -180,13 +185,20 @@ class AppConfigService:
         return await self._probe.probe(host)
 
     async def test_key(
-        self, provider: str, model_id: str, api_key: str | None = None
+        self,
+        provider: str,
+        model_id: str,
+        api_key: str | None = None,
+        base_url: str | None = None,
     ) -> LLMHostProbeResult:
         """Check a key and a model with a hosted provider (#464): the key
-        typed in the panel, or, without one, the key in effect.
+        typed in the panel, or, without one, the key in effect. The "custom"
+        provider (#468) is checked at the URL typed, else the one saved, and
+        may have no key.
 
-        Refused on read-only deployments, like `test_connection`. A missing
-        or refused key is a normal result, never an error.
+        Refused on read-only deployments, like `test_connection`: the check is
+        a server-side request. A missing or refused key is a normal result,
+        never an error.
         """
         self._require_writable()
         probe = self._key_probes.get(provider)
@@ -198,10 +210,17 @@ class AppConfigService:
             key_error = validate_api_key(api_key)
             if key_error is not None:
                 raise AppConfigValidationError(key_error)
-        key = api_key or (await self._resolve())[0].hosted_key(provider)
-        if not key:
+        config = (await self._resolve())[0]
+        url = None
+        if provider == "custom":
+            url = (base_url or config.custom_base_url).strip()
+            url_error = validate_host_url(url, name="custom_base_url")
+            if url_error is not None:
+                raise AppConfigValidationError(url_error)
+        key = api_key or config.hosted_key(provider)
+        if not key and provider not in KEY_OPTIONAL_PROVIDERS:
             return LLMHostProbeResult(reachable=False, error="No API key to check: enter one.")
-        return await probe.probe(key, model_id.strip())
+        return await probe.probe(key, model_id.strip(), base_url=url)
 
     async def apply_effective(self) -> None:
         """Resolve and apply the effective config — called once at boot so
@@ -226,12 +245,13 @@ class AppConfigService:
             config.provider,
             config.ollama_host,
             config.model_id,
-            # The model of each hosted provider and where its key comes from:
-            # never the key.
-            {
-                name: (config.hosted_model(name), key_sources[name] or "no key")
-                for name in HOSTED_PROVIDERS
-            },
+            # The hosted provider in use: its model and where its key comes
+            # from, never the key.
+            (
+                (config.hosted_model(config.provider), key_sources[config.provider] or "no key")
+                if config.provider in HOSTED_PROVIDERS
+                else None
+            ),
             config.max_iterations,
         )
         return self._build_view(config, sources, key_sources)
@@ -247,28 +267,33 @@ class AppConfigService:
         model, model_src = stored.pick(_KEY_MODEL, env.model_id, parse_text)
         iters, iters_src = stored.pick(_KEY_MAX_ITERATIONS, env.max_iterations, _parse_iterations)
         provider, provider_src = stored.pick(_KEY_PROVIDER, env.provider, _parse_provider)
+        base_url, base_url_src = stored.pick(_KEY_CUSTOM_BASE_URL, env.custom_base_url, parse_text)
         sources: dict[str, ConfigSource] = {
             "enabled": enabled_src,
             "ollama_host": host_src,
             "model_id": model_src,
             "max_iterations": iters_src,
             "provider": provider_src,
+            "custom_base_url": base_url_src,
         }
-        hosted: dict[str, str | None] = {}
+        models: dict[str, str] = {}
+        keys: dict[str, str | None] = {}
         key_sources: dict[str, ConfigSource | None] = {}
         for name in HOSTED_PROVIDERS:
             row = _model_row(name)
-            hosted[row], sources[row] = stored.pick(row, env.hosted_model(name), parse_text)
-            hosted[f"{name}_api_key"], key_sources[name] = self._resolve_api_key(
-                name, rows.get(_sealed_key_row(name))
-            )
+            models[name], sources[row] = stored.pick(row, env.hosted_model(name), parse_text)
+            key, key_sources[name] = self._resolve_api_key(name, rows.get(_sealed_key_row(name)))
+            if key:
+                keys[name] = key
         config = ReasoningConfig(
             enabled=enabled,
             ollama_host=host,
             model_id=model,
             max_iterations=iters,
             provider=provider,
-            **hosted,  # type: ignore[arg-type]
+            hosted_models=models,
+            hosted_keys=keys,
+            custom_base_url=base_url,
         )
         return config, sources, key_sources
 

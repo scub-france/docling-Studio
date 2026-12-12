@@ -20,8 +20,8 @@ const BODY = {
   modelId: 'm',
   maxIterations: 5,
   provider: 'ollama' as const,
-  anthropicModel: 'a',
-  openaiModel: 'o',
+  models: { anthropic: 'a', openai: 'o' },
+  customBaseUrl: '',
 }
 
 describe('the settings calls carry the admin token of the session (#466)', () => {

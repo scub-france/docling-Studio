@@ -167,13 +167,19 @@ services:
       ASK_RANKER_MODEL: ${ASK_RANKER_MODEL:-}
       ASK_SECTIONS_PER_ROUND: ${ASK_SECTIONS_PER_ROUND:-3}
       ASK_CHAT_MODEL: ${ASK_CHAT_MODEL:-ollama}
-      # A hosted model instead of a local one (ASK_CHAT_MODEL=anthropic or
-      # openai): what Ask reads is then sent to that provider. Settings can
-      # choose it too. See docs/configuration.md.
+      # A hosted model instead of a local one (ASK_CHAT_MODEL=anthropic,
+      # openai, mistral, gemini, openrouter, groq, deepseek): what Ask reads
+      # is then sent to that provider. Settings can choose it too, and set
+      # the models. See docs/configuration.md.
       ASK_ANTHROPIC_MODEL: ${ASK_ANTHROPIC_MODEL:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ASK_OPENAI_MODEL: ${ASK_OPENAI_MODEL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       # MCP document server at /mcp (docs/mcp-server.md): on unless
       # MCP_ENABLED=false; Settings can turn it off and on at runtime.
       MCP_ENABLED: ${MCP_ENABLED:-true}

@@ -462,6 +462,18 @@ const messages: Messages = {
     'settings.reasoning.connectorHosted': 'Les passages lus sont envoyés à {company}.',
     'settings.reasoning.connectorActive': 'Actif',
     'settings.reasoning.connectorKeySet': 'Clé prête',
+    'settings.reasoning.connectorConfigured': 'Configuré',
+    'settings.reasoning.connectorCustom':
+      'Une API compatible OpenAI, à l’adresse de votre choix. Les passages lus sont envoyés à {host}.',
+    'settings.reasoning.customName': 'Compatible OpenAI',
+    'settings.reasoning.customRecipient': 'ce serveur',
+    'settings.reasoning.customUrl': 'Adresse de l’API',
+    'settings.reasoning.customUrlHint':
+      'L’adresse avant /chat/completions : http://localhost:1234/v1 pour LM Studio, par exemple.',
+    'settings.reasoning.customModel': 'nom-du-modèle',
+    'settings.reasoning.apiKeyOptional': 'Clé API (facultative)',
+    'settings.reasoning.keyNoneOptional': 'Pas de clé : les requêtes partent sans.',
+    'settings.reasoning.getKey': 'Obtenir une clé',
     'settings.reasoning.remoteNotice':
       'Les passages lus pour répondre, le plan du document et la conversation sont envoyés à {company} à chaque question. Le classement des sections et la vérification des citations restent sur ce serveur.',
     'settings.reasoning.apiKey': 'Clé API',
@@ -1234,6 +1246,18 @@ const messages: Messages = {
     'settings.reasoning.connectorHosted': 'The passages read are sent to {company}.',
     'settings.reasoning.connectorActive': 'Active',
     'settings.reasoning.connectorKeySet': 'Key ready',
+    'settings.reasoning.connectorConfigured': 'Set up',
+    'settings.reasoning.connectorCustom':
+      'An OpenAI-compatible API at an address of your choice. The passages read are sent to {host}.',
+    'settings.reasoning.customName': 'OpenAI-compatible',
+    'settings.reasoning.customRecipient': 'this server',
+    'settings.reasoning.customUrl': 'API address',
+    'settings.reasoning.customUrlHint':
+      'The address before /chat/completions: http://localhost:1234/v1 for LM Studio, for instance.',
+    'settings.reasoning.customModel': 'model-name',
+    'settings.reasoning.apiKeyOptional': 'API key (optional)',
+    'settings.reasoning.keyNoneOptional': 'No key: requests are sent without one.',
+    'settings.reasoning.getKey': 'Get a key',
     'settings.reasoning.remoteNotice':
       'The passages read to answer, the outline of the document and the conversation are sent to {company} with every question. Ranking the sections and checking the quotes stay on this server.',
     'settings.reasoning.apiKey': 'API key',

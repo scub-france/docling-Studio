@@ -1,5 +1,6 @@
-"""An OpenAI model as Ask's answer model (#464): the adapter and the key
-probe, against a fake transport. No network, no real key."""
+"""An OpenAI-compatible model as Ask's answer model (#464, #468): the adapter
+and the key probe, for OpenAI and the providers that speak its protocol,
+against a fake transport. No network, no real key."""
 
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ from bootstrap import factories
 from domain.app_config import ReasoningConfig
 from domain.ask import ANSWER_MAX_TOKENS, ChatMessage, ChatModelError
 from domain.ports import ChatModel
-from infra.llm.openai_chat import OpenAIChatModel
+from infra.llm.openai_chat import OPENAI_ENDPOINTS, OpenAIChatModel, custom_endpoint
 from infra.llm.openai_probe import OpenAIProbe
 from infra.settings import Settings, settings
 
@@ -46,14 +47,26 @@ def _sse(*pieces: str, finish: str = "stop") -> bytes:
     return "\n".join(lines).encode()
 
 
-def _model(handler) -> tuple[OpenAIChatModel, list[httpx.Request]]:
+def _model(handler, **kwargs) -> tuple[OpenAIChatModel, list[httpx.Request]]:
     seen: list[httpx.Request] = []
 
     def record(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         return handler(request)
 
-    return OpenAIChatModel(_MODEL, _KEY, transport=httpx.MockTransport(record)), seen
+    kwargs.setdefault("api_key", _KEY)
+    model = OpenAIChatModel(_MODEL, transport=httpx.MockTransport(record), **kwargs)
+    return model, seen
+
+
+def _hosted(config: ReasoningConfig, provider: str, model: str, key: str | None = None):
+    """`config` set to answer through a hosted provider."""
+    return replace(
+        config,
+        provider=provider,
+        hosted_models={**config.hosted_models, provider: model},
+        hosted_keys={provider: key} if key else {},
+    )
 
 
 async def _read(model: OpenAIChatModel, messages=None) -> str:
@@ -181,6 +194,60 @@ class TestFailures:
         assert await _read(model) == "kept"
 
 
+class TestOtherProviders:
+    """Mistral, Gemini, OpenRouter, Groq, DeepSeek and a server of one's own
+    go through the same adapter (#468)."""
+
+    @pytest.mark.parametrize(
+        ("provider", "url", "name"),
+        [
+            ("mistral", "https://api.mistral.ai/v1/chat/completions", "Mistral AI"),
+            (
+                "gemini",
+                "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                "Google",
+            ),
+            ("openrouter", "https://openrouter.ai/api/v1/chat/completions", "OpenRouter"),
+            ("groq", "https://api.groq.com/openai/v1/chat/completions", "Groq"),
+            ("deepseek", "https://api.deepseek.com/v1/chat/completions", "DeepSeek"),
+        ],
+    )
+    async def test_each_answers_at_its_address_under_its_name(self, provider, url, name):
+        model, seen = _model(
+            lambda request: httpx.Response(200, content=_sse("ok")),
+            endpoint=OPENAI_ENDPOINTS[provider],
+        )
+
+        assert await _read(model) == "ok"
+        assert model.remote_provider == name
+        assert str(seen[0].url) == url
+        body = json.loads(seen[0].content)
+        # Only OpenAI has moved to the new name of the length limit.
+        assert body["max_tokens"] > ANSWER_MAX_TOKENS
+        assert "max_completion_tokens" not in body
+
+    async def test_errors_name_the_provider(self):
+        model, _ = _model(
+            lambda request: httpx.Response(401, json=[{"error": {"message": "no"}}]),
+            endpoint=OPENAI_ENDPOINTS["mistral"],
+        )
+
+        with pytest.raises(ChatModelError, match="Mistral AI refused the API key"):
+            await _read(model)
+
+    async def test_a_server_of_ones_own_is_named_by_its_host_and_may_need_no_key(self):
+        model, seen = _model(
+            lambda request: httpx.Response(200, content=_sse("ok")),
+            endpoint=custom_endpoint("http://llm.internal:8000/v1/"),
+            api_key=None,
+        )
+
+        assert await _read(model) == "ok"
+        assert model.remote_provider == "llm.internal"
+        assert str(seen[0].url) == "http://llm.internal:8000/v1/chat/completions"
+        assert "authorization" not in seen[0].headers
+
+
 class TestWiring:
     @staticmethod
     def _with(monkeypatch, **changes):
@@ -188,7 +255,7 @@ class TestWiring:
 
     def test_openai_is_built_from_the_config_and_its_key(self, monkeypatch, caplog):
         self._with(monkeypatch, ask_chat_model="ollama")
-        config = replace(_CONFIG, provider="openai", openai_model="gpt-x", openai_api_key=_KEY)
+        config = _hosted(_CONFIG, "openai", "gpt-x", _KEY)
 
         with caplog.at_level(logging.WARNING, logger=factories.__name__):
             model = factories.build_chat_model(config)
@@ -199,25 +266,48 @@ class TestWiring:
         assert _KEY not in caplog.text
         assert _KEY not in repr(config)
 
+    @pytest.mark.parametrize("provider", ["mistral", "gemini", "openrouter", "groq", "deepseek"])
+    def test_each_compatible_provider_is_built(self, monkeypatch, provider):
+        self._with(monkeypatch, ask_chat_model="ollama")
+
+        model = factories.build_chat_model(_hosted(_CONFIG, provider, "some/model", _KEY))
+
+        assert isinstance(model, OpenAIChatModel)
+        assert model.remote_provider == OPENAI_ENDPOINTS[provider].name
+
     def test_without_a_key_ask_has_no_model(self, monkeypatch, caplog):
         self._with(monkeypatch, ask_chat_model="ollama")
 
         with caplog.at_level(logging.WARNING, logger=factories.__name__):
-            assert factories.build_chat_model(replace(_CONFIG, provider="openai")) is None
+            assert factories.build_chat_model(replace(_CONFIG, provider="mistral")) is None
 
         assert "has no API key" in caplog.text
 
-    def test_the_environment_seeds_openai(self, monkeypatch):
+    def test_a_server_of_ones_own_needs_an_address_and_a_model_not_a_key(self, monkeypatch, caplog):
+        self._with(monkeypatch, ask_chat_model="ollama")
+        custom = _hosted(_CONFIG, "custom", "local-model")
+
+        with caplog.at_level(logging.WARNING, logger=factories.__name__):
+            assert factories.build_chat_model(custom) is None
+        model = factories.build_chat_model(replace(custom, custom_base_url="http://llm:8000/v1"))
+
+        assert "no address or no model" in caplog.text
+        assert isinstance(model, OpenAIChatModel)
+        assert model.remote_provider == "llm"
+
+    def test_the_environment_seeds_every_provider_key(self, monkeypatch):
         self._with(monkeypatch, ask_chat_model="openai", ask_openai_model="gpt-x")
         monkeypatch.setenv("OPENAI_API_KEY", f" {_KEY} ")
+        monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+        monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
 
         seeded = factories.build_env_reasoning_config()
 
-        assert (seeded.provider, seeded.openai_model, seeded.openai_api_key) == (
-            "openai",
-            "gpt-x",
-            _KEY,
-        )
+        assert (seeded.provider, seeded.hosted_model("openai")) == ("openai", "gpt-x")
+        assert seeded.hosted_key("openai") == _KEY
+        assert seeded.hosted_key("openrouter") == "sk-or-test"
+        assert seeded.hosted_key("mistral") is None
+        assert seeded.hosted_model("mistral") == "mistral-medium-latest"
 
     def test_the_model_name_is_read_from_the_environment(self, monkeypatch):
         monkeypatch.setenv("ASK_CHAT_MODEL", "openai")
@@ -227,32 +317,97 @@ class TestWiring:
 
         assert (loaded.ask_chat_model, loaded.ask_openai_model) == ("openai", "gpt-y")
 
+    def test_any_hosted_provider_can_be_named_from_the_environment(self, monkeypatch):
+        monkeypatch.setenv("ASK_CHAT_MODEL", "openrouter")
+
+        assert Settings.from_env().ask_chat_model == "openrouter"
+
+
+def _models(*ids: str) -> dict:
+    return {"object": "list", "data": [{"id": i, "object": "model"} for i in ids]}
+
 
 class TestTheProbe:
     @staticmethod
-    def _probe(handler) -> tuple[OpenAIProbe, list[httpx.Request]]:
+    def _probe(handler, endpoint=OPENAI_ENDPOINTS["openai"]):
         seen: list[httpx.Request] = []
 
         def record(request: httpx.Request) -> httpx.Response:
             seen.append(request)
             return handler(request)
 
-        return OpenAIProbe(transport=httpx.MockTransport(record)), seen
+        return OpenAIProbe(endpoint, transport=httpx.MockTransport(record)), seen
 
     async def test_an_accepted_key_names_the_model(self):
-        probe, seen = self._probe(lambda request: httpx.Response(200, json={"id": _MODEL}))
+        probe, seen = self._probe(lambda request: httpx.Response(200, json=_models(_MODEL)))
 
         result = await probe.probe(_KEY, _MODEL)
 
         assert (result.reachable, result.models, result.error) == (True, [_MODEL], None)
-        assert str(seen[0].url) == f"https://api.openai.com/v1/models/{_MODEL}"
+        assert str(seen[0].url) == "https://api.openai.com/v1/models"
         assert seen[0].headers["authorization"] == f"Bearer {_KEY}"
+
+    async def test_a_model_with_a_slash_is_looked_up_in_the_list(self):
+        probe, _ = self._probe(
+            lambda request: httpx.Response(200, json=_models("openai/gpt-oss-120b")),
+            OPENAI_ENDPOINTS["groq"],
+        )
+
+        assert (await probe.probe(_KEY, "openai/gpt-oss-120b")).reachable
+        missing = await probe.probe(_KEY, "meta/unknown")
+        assert missing.reachable is False
+        assert "does not offer the model meta/unknown" in missing.error
+
+    async def test_gemini_lists_its_models_with_a_prefix(self):
+        probe, seen = self._probe(
+            lambda request: httpx.Response(200, json=_models("models/gemini-flash-latest")),
+            OPENAI_ENDPOINTS["gemini"],
+        )
+
+        assert (await probe.probe(_KEY, "gemini-flash-latest")).reachable
+        assert str(seen[0].url).endswith("/v1beta/openai/models")
+
+    async def test_openrouter_checks_the_key_on_its_own_route(self):
+        def answer(request):
+            if request.url.path.endswith("/key"):
+                return httpx.Response(401, json={"error": {"message": "no"}})
+            return httpx.Response(200, json=_models("openrouter/auto"))
+
+        probe, seen = self._probe(answer, OPENAI_ENDPOINTS["openrouter"])
+
+        result = await probe.probe(_KEY, "openrouter/auto")
+
+        assert result.reachable is False
+        assert "OpenRouter refused this API key" in result.error
+        assert [request.url.path for request in seen] == ["/api/v1/key"]
+
+    async def test_a_server_of_ones_own_is_checked_at_the_address_given(self):
+        probe, seen = self._probe(lambda request: httpx.Response(200, json=_models("m")), None)
+
+        result = await probe.probe(None, "m", base_url="http://llm:8000/v1")
+
+        assert result.reachable
+        assert str(seen[0].url) == "http://llm:8000/v1/models"
+        assert "authorization" not in seen[0].headers
+
+    async def test_an_address_without_a_model_list_is_said(self):
+        probe, _ = self._probe(lambda request: httpx.Response(404), None)
+
+        result = await probe.probe(None, "m", base_url="http://llm:8000")
+
+        assert result.reachable is False
+        assert "check the address" in result.error
+
+    async def test_an_empty_list_says_nothing_against_the_model(self):
+        probe, _ = self._probe(lambda request: httpx.Response(200, json={"data": []}))
+
+        assert (await probe.probe(_KEY, _MODEL)).reachable
 
     @pytest.mark.parametrize(
         ("status", "said"),
         [
-            (401, "refused this API key"),
-            (404, f"does not know the model {_MODEL}"),
+            (401, "OpenAI refused this API key"),
+            (403, "OpenAI refused this API key"),
             (429, "rate limited or out of quota"),
             (500, "See the server log"),
         ],

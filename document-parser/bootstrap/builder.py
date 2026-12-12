@@ -49,6 +49,7 @@ from infra.docling_doclang import DoclingDocLangSerializer
 from infra.docling_tree import DoclingTreeReader
 from infra.llm.anthropic_probe import AnthropicProbe
 from infra.llm.ollama_probe import OllamaProbe
+from infra.llm.openai_chat import OPENAI_ENDPOINTS
 from infra.llm.openai_probe import OpenAIProbe
 from infra.page_raster import PdfPageRasterizer
 from infra.page_text import PdfPageTextReader
@@ -236,7 +237,11 @@ class AppStateBuilder:
                 provider_type=settings.llm_provider_type,
                 read_only=settings.deployment_mode == "huggingface",
                 probe=OllamaProbe(),
-                key_probes={"anthropic": AnthropicProbe(), "openai": OpenAIProbe()},
+                key_probes={
+                    "anthropic": AnthropicProbe(),
+                    **{name: OpenAIProbe(end) for name, end in OPENAI_ENDPOINTS.items()},
+                    "custom": OpenAIProbe(None),
+                },
                 secret_box=build_app_secret_box(settings.db_path),
                 apply_config=apply_config,
                 diagnostics_provider=self._read_ask_diagnostics,

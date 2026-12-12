@@ -21,8 +21,7 @@ from pydantic import (
 
 from domain.analysis_editing import CommandType
 from domain.app_config import (
-    DEFAULT_ANTHROPIC_MODEL,
-    DEFAULT_OPENAI_MODEL,
+    HOSTED_PROVIDERS,
     MAX_ITERATIONS_MAX,
     MAX_ITERATIONS_MIN,
     AskProvider,
@@ -1160,24 +1159,30 @@ class ReasoningConfigSourcesResponse(_CamelModel):
     model_id: ConfigSource
     max_iterations: ConfigSource
     provider: ConfigSource
-    anthropic_model: ConfigSource
-    openai_model: ConfigSource
+    custom_base_url: ConfigSource
+
+
+class HostedProviderResponse(_CamelModel):
+    """A hosted provider as Settings shows it (#464, #468): its model, where
+    that model comes from, and where its key in effect comes from: "db"
+    (saved in Settings), "env" (the server's environment), or null when it
+    has none. The key itself is never sent back."""
+
+    model: str
+    model_source: ConfigSource
+    key_source: ConfigSource | None
 
 
 class ReasoningConfigResponse(_CamelModel):
     """Effective reasoning runtime config (#317)."""
 
     enabled: bool
-    # Who writes the answers (#464): "ollama" (local), "anthropic" (Claude)
-    # or "openai".
+    # Who writes the answers (#464, #468): "ollama" (local) or a hosted one.
     provider: AskProvider
-    anthropic_model: str
-    openai_model: str
-    # Where the key in effect of each hosted provider comes from: "db" (saved
-    # in Settings), "env" (the server's environment), or null when it has
-    # none. The keys themselves are never sent back.
-    anthropic_key_source: ConfigSource | None
-    openai_key_source: ConfigSource | None
+    # Each hosted provider by its id ("anthropic", "mistral", "custom"…).
+    hosted: dict[str, HostedProviderResponse]
+    # The address of the "custom" provider's OpenAI-compatible API.
+    custom_base_url: str
     ollama_host: str
     model_id: str
     max_iterations: int = Field(
@@ -1198,19 +1203,25 @@ class ReasoningConfigResponse(_CamelModel):
         cls, view: ReasoningConfigView, *, locked: bool = False
     ) -> ReasoningConfigResponse:
         """Project the service's `ReasoningConfigView` onto its wire shape."""
+        config, sources = view.config, view.sources
         return cls(
-            enabled=view.config.enabled,
-            provider=view.config.provider,
-            anthropic_model=view.config.anthropic_model,
-            openai_model=view.config.openai_model,
-            anthropic_key_source=view.key_sources.get("anthropic"),
-            openai_key_source=view.key_sources.get("openai"),
-            ollama_host=view.config.ollama_host,
-            model_id=view.config.model_id,
-            max_iterations=view.config.max_iterations,
-            # Keys are the `ReasoningConfig` field names, which are exactly
-            # this model's field names — `populate_by_name` accepts them.
-            sources=ReasoningConfigSourcesResponse(**view.sources),
+            enabled=config.enabled,
+            provider=config.provider,
+            hosted={
+                provider: HostedProviderResponse(
+                    model=config.hosted_model(provider),
+                    model_source=sources.get(f"{provider}_model", "env"),
+                    key_source=view.key_sources.get(provider),
+                )
+                for provider in HOSTED_PROVIDERS
+            },
+            custom_base_url=config.custom_base_url,
+            ollama_host=config.ollama_host,
+            model_id=config.model_id,
+            max_iterations=config.max_iterations,
+            sources=ReasoningConfigSourcesResponse(
+                **{name: sources[name] for name in ReasoningConfigSourcesResponse.model_fields}
+            ),
             provider_type=view.provider_type,
             read_only=view.read_only or locked,
             locked=locked,
@@ -1223,11 +1234,12 @@ class ReasoningConfigUpdateRequest(_CamelModel):
 
     All four knobs are required by design: the panel submits the whole form,
     sparse PATCH semantics were rejected in the design doc (§6-B). The
-    provider and the models of the hosted ones (#464) default to what a
-    client older than them means: a local model.
+    provider and the hosted providers (#464, #468) default to what a client
+    older than them means: a local model.
 
-    The `*_api_key` are write-only: absent or null keeps the saved key, an
-    empty string forgets it, anything else replaces it.
+    `models` holds the model of each hosted provider by its id; one left out
+    keeps its default. `api_keys` is write-only, by provider: absent or null
+    keeps the saved key, an empty string forgets it, anything else replaces it.
     """
 
     enabled: bool
@@ -1235,10 +1247,9 @@ class ReasoningConfigUpdateRequest(_CamelModel):
     model_id: str
     max_iterations: int
     provider: str = "ollama"
-    anthropic_model: str = DEFAULT_ANTHROPIC_MODEL
-    anthropic_api_key: str | None = Field(default=None, repr=False)
-    openai_model: str = DEFAULT_OPENAI_MODEL
-    openai_api_key: str | None = Field(default=None, repr=False)
+    models: dict[str, str] = Field(default_factory=dict)
+    api_keys: dict[str, str | None] = Field(default_factory=dict, repr=False)
+    custom_base_url: str = ""
 
 
 class KeyProbeRequest(_CamelModel):
@@ -1249,6 +1260,9 @@ class KeyProbeRequest(_CamelModel):
     provider: str
     model: str
     api_key: str | None = Field(default=None, repr=False)
+    # The address to check the "custom" provider at (#468); without one, the
+    # saved address.
+    base_url: str | None = None
 
 
 class ReasoningProbeRequest(_CamelModel):
