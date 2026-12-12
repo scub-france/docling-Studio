@@ -40,7 +40,7 @@ Single image:
 - `docker logs -f docling-studio` shows the backend.
 - nginx writes to files inside the container: `docker exec docling-studio tail -f /var/log/nginx/access.log /var/log/nginx/error.log`.
 
-Docker Compose: `docker compose logs -f document-parser` for the backend, `docker compose logs -f frontend` for nginx.
+Docker Compose runs the same image: `docker compose logs -f document-parser` shows the backend, and `docker compose exec document-parser tail -f /var/log/nginx/access.log /var/log/nginx/error.log` shows nginx.
 
 Look for:
 

@@ -20,8 +20,8 @@ services:
       NEO4J_server_memory_heap_initial__size: 512m
       NEO4J_server_memory_heap_max__size: 1g
     ports:
-      - "7474:7474"
-      - "7687:7687"
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
     volumes:
       - neo4j_data:/data
       - neo4j_logs:/logs
@@ -45,7 +45,7 @@ services:
       DISABLE_SECURITY_PLUGIN: "true"
       OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
     ports:
-      - "9200:9200"
+      - "127.0.0.1:9200:9200"
     volumes:
       - opensearch_data:/usr/share/opensearch/data
     healthcheck:
@@ -66,7 +66,7 @@ services:
       OPENSEARCH_HOSTS: '["http://opensearch:9200"]'
       DISABLE_SECURITY_DASHBOARDS_PLUGIN: "true"
     ports:
-      - "5601:5601"
+      - "127.0.0.1:5601:5601"
     depends_on:
       opensearch:
         condition: service_healthy
@@ -81,12 +81,12 @@ services:
         EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
         BAKE_MODEL: ${BAKE_MODEL:-false}
     ports:
-      - "8001:8001"
+      - "127.0.0.1:8001:8001"
     environment:
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
       EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-64}
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8001/health || exit 1"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=5)"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -103,7 +103,7 @@ services:
     profiles: ["remote"]
     image: quay.io/docling-project/docling-serve-cpu:v1.37.0
     ports:
-      - "5001:5001"
+      - "127.0.0.1:5001:5001"
     # Same race-safe healthcheck as docker-compose.yml — actually invoke
     # `/v1/convert/file` and match HTTP code (422 = form validation = ready,
     # 404 = handler not yet wired up).
@@ -121,9 +121,12 @@ services:
           memory: 4g
 
   # --- Backend (FastAPI with hot-reload) ---
+  # Same root Dockerfile as docker-compose.yml, but only uvicorn runs (the
+  # command below replaces the image's nginx + uvicorn start): the frontend
+  # is served by the Vite service.
   document-parser:
     build:
-      context: ./document-parser
+      context: .
       target: ${CONVERSION_MODE:-local}
       args:
         # See docker-compose.yml for the full rationale on these build-args.
@@ -167,6 +170,9 @@ services:
     profiles: ["default", "graph", "ingestion", "remote"]
     command:
       ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    # The image probes nginx on :3000, which this command does not start.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
     deploy:
       resources:
         limits:

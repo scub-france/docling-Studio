@@ -26,7 +26,6 @@ The embedding service (deprecated with ingestion, removed in 0.8.0) has its own 
 | File | Command | Runs when |
 |------|---------|-----------|
 | `Dockerfile`, `local` stage | `docling-tools models download` | `BAKE_MODELS=true` |
-| `document-parser/Dockerfile`, `local` stage | `docling-tools models download` | `BAKE_MODELS=true` |
 | `embedding-service/Dockerfile` | `SentenceTransformer('${EMBEDDING_MODEL}')` | `BAKE_MODEL=true` |
 
 ### When the app runs

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Changed
+
+- **Docker images run without root**: in the published image, nginx and the backend both run as `appuser` (UID 1000, as before for the backend). Uvicorn is the container's main process, so `docker stop` takes under a second instead of about two. The image has a `HEALTHCHECK` on `/api/health`, through nginx.
+- **Faster start**: Python bytecode is compiled into the image. Measured from `docker run` to the first `200` on `/api/health`: `remote` 6.5 s to 3.9 s, `local` 18.5 s to 10.4 s. The bytecode outweighs what the other changes remove (`uv`, duplicated files): the compressed images end up about 24 MB (`remote`) and 58 MB (`local`) larger than in 0.7.4.
+- **Faster releases**: dependencies and models come before the application code in the image, and the version number no longer reaches those layers. A release that does not change `uv.lock` rebuilds, pushes and downloads only the code and the frontend bundle.
+- **Docker Compose builds the published image**: `docker compose up` builds the root `Dockerfile` and runs one container, `document-parser`, that serves the frontend and the API on port 3000. The `frontend` service, `frontend/Dockerfile`, `frontend/nginx.conf.template` and `document-parser/Dockerfile` are gone. nginx logs: `docker compose exec document-parser tail -f /var/log/nginx/access.log`.
+- **Embedding service on CPU PyTorch**: its image drops the CUDA libraries it never used, from 2.92 GB to 421 MB compressed. It runs as a non-root user and no longer ships `curl`.
+- **Development Compose ports on localhost only**: `docker-compose.dev.yml` publishes Neo4j, OpenSearch, OpenSearch Dashboards, the embedding service and Docling Serve on `127.0.0.1`. The Vite port is unchanged.
+- **Pinned base images and Dependabot**: the Dockerfiles pin `python:3.12-slim`, `node:22-alpine` and `uv` by digest, and `.github/dependabot.yml` proposes weekly updates for them, the Compose images, the Python and npm locks and the CI actions.
+
 ## [0.7.4] - 2026-12-06
 
 ### Added

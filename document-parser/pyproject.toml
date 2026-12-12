@@ -46,7 +46,7 @@ local = [
   "torchvision",
 ]
 # Opt-in reasoning stack (R&D). Pulled in only when the image is built
-# with --build-arg WITH_REASONING=true (see document-parser/Dockerfile +
+# with --build-arg WITH_REASONING=true (see the root Dockerfile +
 # docs/design/254-docker-slim-post-uv.md). When these are absent — or too old
 # to carry the surface the adapter binds to — infra/docling_agent_reasoning
 # .has_usable_deps() returns False, the runner is left unwired and /api/reasoning

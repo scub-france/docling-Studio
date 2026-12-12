@@ -1,0 +1,29 @@
+# Keeps the pinned versions moving: base image digests in the Dockerfiles,
+# images in the Compose files, Python and npm locks, and CI actions.
+# Weekly, so security fixes land without a pull request every day.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directories: ["/", "/embedding-service"]
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: uv
+    directories: ["/document-parser", "/embedding-service"]
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: "/frontend"
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly

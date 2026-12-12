@@ -20,13 +20,17 @@
 *.md
 LICENSE
 
-# Local env / secrets
-.env
-.env.*
+# Local env / secrets, at any depth (a frontend/.env would otherwise be
+# read by the Vite build)
+**/.env
+**/.env.*
+**/*.log
 
 # Frontend build artefacts (the frontend-build stage runs `npm ci` from sources)
 frontend/node_modules/
 frontend/dist/
+frontend/.vite/
+frontend/coverage/
 
 # Backend dev / cache / runtime artefacts
 document-parser/.venv/
@@ -34,6 +38,8 @@ document-parser/__pycache__/
 document-parser/**/__pycache__/
 document-parser/*.pyc
 document-parser/**/*.pyc
+document-parser/**/*.pyo
+document-parser/*.egg-info/
 document-parser/*.iml
 document-parser/.pytest_cache/
 document-parser/.mypy_cache/

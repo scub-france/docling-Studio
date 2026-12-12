@@ -56,12 +56,12 @@ cd Docling-Studio
 docker compose up --build
 ```
 
-Open <http://localhost:3000>. Two containers run:
+Open <http://localhost:3000>. One container runs, built from the same `Dockerfile` as the published image:
 
 ```mermaid
 flowchart LR
-    subgraph Compose ["Docker Compose"]
-        Frontend("frontend<br/>nginx") -->|/api| Parser("document-parser<br/>FastAPI + Docling")
+    subgraph Compose ["Docker Compose: document-parser"]
+        Frontend("nginx<br/>frontend") -->|/api| Parser("FastAPI + Docling")
         Parser --> Data[("SQLite<br/>+ uploaded PDFs")]
     end
     Browser(["Browser"]) -->|port 3000| Frontend

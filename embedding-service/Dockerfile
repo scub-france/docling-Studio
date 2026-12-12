@@ -1,16 +1,33 @@
-FROM python:3.12-slim
+# syntax=docker/dockerfile:1
+
+# --- Builder: resolves the locked dependencies into /opt/venv ---
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 /uv /bin/uv
+
+# Bytecode is compiled at build time: the runtime user cannot write
+# __pycache__ next to the packages, so without it every start recompiles
+# torch and transformers in memory.
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never
 
 WORKDIR /app
-
-ENV UV_PROJECT_ENVIRONMENT=/usr/local
-
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
-
-RUN pip install --no-cache-dir uv==0.13.6
-
-# Install dependencies first (cache layer)
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev
+
+# --- Runtime: the venv only, no uv, no uv cache ---
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+
+RUN useradd --create-home --shell /usr/sbin/nologin appuser
+
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+
+WORKDIR /app
+USER appuser
 
 # Optionally pre-download the default sentence-transformers model into
 # the image. Default is `false` so no build ever depends on HuggingFace

@@ -7,6 +7,11 @@ dependencies = [
   "fastapi>=0.115.0,<1.0.0",
   "uvicorn[standard]>=0.32.0,<1.0.0",
   "sentence-transformers>=3.0.0,<4.0.0",
+  # Pulled in by sentence-transformers; declared here only so that
+  # [tool.uv.sources] below can send it to the PyTorch CPU index. From PyPI,
+  # Linux gets the CUDA build: about 3.6 GB of nvidia-* and triton wheels
+  # that this CPU-only service never loads.
+  "torch",
 ]
 
 [dependency-groups]
@@ -17,3 +22,12 @@ dev = [
 
 [tool.uv]
 package = false
+
+# Same CPU index as document-parser/pyproject.toml, consulted only for torch.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
