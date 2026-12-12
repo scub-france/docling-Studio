@@ -1,14 +1,15 @@
 <template>
   <button
     type="button"
-    role="radio"
+    role="tab"
     class="tile"
-    :class="{ 'tile--selected': selected }"
-    :aria-checked="selected"
-    :tabindex="selected ? 0 : -1"
-    :disabled="disabled"
+    :class="{ 'tile--shown': shown, 'tile--in-use': inUse }"
+    :aria-selected="shown"
+    aria-controls="reasoning-provider-panel"
+    :tabindex="shown ? 0 : -1"
     :data-e2e="`reasoning-config-provider-${id}`"
-    @click="emit('select')"
+    :data-in-use="inUse"
+    @click="emit('show')"
   >
     <span class="tile-logo" aria-hidden="true">
       <img v-if="logo" :src="logo" alt="" />
@@ -18,23 +19,26 @@
       </svg>
     </span>
     <span class="tile-name">{{ name }}</span>
+    <!-- The one Ask uses, said in words; a grey dot for one whose key is ready. -->
+    <span v-if="inUse" class="tile-badge" :data-e2e="`reasoning-connector-status-${id}`">
+      {{ inUseLabel }}
+    </span>
     <span
-      v-if="status"
+      v-else-if="readyLabel"
       class="tile-dot"
-      :class="`tile-dot--${status.tone}`"
-      :title="status.label"
+      :title="readyLabel"
       :data-e2e="`reasoning-connector-status-${id}`"
     >
-      <span class="sr-only">{{ status.label }}</span>
+      <span class="sr-only">{{ readyLabel }}</span>
     </span>
   </button>
 </template>
 
 <script setup lang="ts">
 /**
- * One provider in the grid Ask's answer model is chosen from (#468): its
- * logo and its name. A dot says, without words, the one in use (green) or
- * one whose key is ready (grey); its label is read out and shown on hover.
+ * One provider in the grid of Settings > Ask (#468): its logo and its name.
+ * Clicking it shows what it needs, below the grid; it does not change what
+ * Ask uses. The one Ask uses wears a badge that says so.
  */
 import type { AskProvider } from '../types'
 
@@ -42,11 +46,15 @@ defineProps<{
   id: AskProvider
   name: string
   logo: string | null
-  selected: boolean
-  disabled?: boolean
-  status?: { label: string; tone: 'on' | 'quiet' } | null
+  /** Its settings are the ones shown below the grid. */
+  shown: boolean
+  /** Ask answers with it. */
+  inUse: boolean
+  inUseLabel: string
+  /** Said when it is ready to be used (a key saved), null otherwise. */
+  readyLabel: string | null
 }>()
-const emit = defineEmits<{ select: [] }>()
+const emit = defineEmits<{ show: [] }>()
 </script>
 
 <style scoped>
@@ -57,7 +65,7 @@ const emit = defineEmits<{ select: [] }>()
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 14px 8px 12px;
+  padding: 16px 8px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg, 12px);
   background: var(--bg-surface);
@@ -70,7 +78,7 @@ const emit = defineEmits<{ select: [] }>()
     box-shadow var(--transition);
 }
 
-.tile:hover:not(:disabled) {
+.tile:hover {
   border-color: var(--border-light);
   background: var(--bg-elevated);
 }
@@ -80,16 +88,17 @@ const emit = defineEmits<{ select: [] }>()
   box-shadow: var(--focus-ring);
 }
 
-.tile:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
+/* Shown below: outlined. In use: green, whether shown or not. */
+.tile--shown,
+.tile--shown:hover {
+  border-color: var(--text-muted);
+  background: var(--bg-elevated);
 }
 
-.tile--selected,
-.tile--selected:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--bg-elevated);
-  box-shadow: inset 0 0 0 1px var(--accent);
+.tile--in-use,
+.tile--in-use:hover {
+  border-color: var(--success);
+  box-shadow: inset 0 0 0 1px var(--success);
 }
 
 /* The logos are drawn for a light ground: a white chip keeps them true in
@@ -129,6 +138,19 @@ const emit = defineEmits<{ select: [] }>()
   text-align: center;
 }
 
+.tile-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--success);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
 .tile-dot {
   position: absolute;
   top: 8px;
@@ -136,14 +158,6 @@ const emit = defineEmits<{ select: [] }>()
   width: 8px;
   height: 8px;
   border-radius: 50%;
-}
-
-.tile-dot--on {
-  background: var(--success);
-  box-shadow: 0 0 0 3px var(--success-muted, rgba(34, 197, 94, 0.18));
-}
-
-.tile-dot--quiet {
   background: var(--text-muted);
 }
 

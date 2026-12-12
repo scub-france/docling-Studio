@@ -44,7 +44,32 @@
         </div>
       </div>
 
-      <!-- Who writes the answers: a grid of providers, then what the chosen one needs. -->
+      <!-- What Ask uses now, said once, before the providers to choose from. -->
+      <div
+        class="in-use"
+        :class="{ 'in-use--off': !inUse.on }"
+        role="status"
+        data-e2e="reasoning-in-use"
+      >
+        <span class="in-use-logo" aria-hidden="true">
+          <img v-if="inUse.logo" :src="inUse.logo" alt="" />
+        </span>
+        <span class="in-use-text">
+          <template v-if="inUse.on">
+            {{ t('settings.reasoning.inUseLead') }} <strong>{{ inUse.name }}</strong>
+            <span v-if="inUse.model" class="in-use-model">· {{ inUse.model }}</span>
+          </template>
+          <template v-else>{{ t('settings.reasoning.inUseOff') }}</template>
+        </span>
+        <span
+          v-if="inUse.on && !store.view.diagnostics.available"
+          class="ui-chip"
+          data-e2e="reasoning-in-use-not-ready"
+          >{{ t('settings.reasoning.inUseNotReady') }}</span
+        >
+      </div>
+
+      <!-- The providers: clicking one shows its settings below; only "Use for Ask" changes what Ask uses. -->
       <div class="setting-group">
         <span id="reasoning-provider-label" class="ui-label setting-label">
           {{ t('settings.reasoning.providerChoice') }}
@@ -57,10 +82,10 @@
         <div
           ref="grid"
           class="provider-grid"
-          role="radiogroup"
+          role="tablist"
           aria-labelledby="reasoning-provider-label"
           data-e2e="reasoning-provider-grid"
-          @keydown="moveChoice"
+          @keydown="moveShown"
         >
           <ProviderTile
             v-for="tile in tiles"
@@ -68,16 +93,19 @@
             :key="tile.id"
             :name="tile.name"
             :logo="tile.logo"
-            :status="tile.status"
-            :selected="store.form.provider === tile.id"
-            :disabled="store.view.readOnly"
-            @select="store.form.provider = tile.id"
+            :shown="shown === tile.id"
+            :in-use="tile.inUse"
+            :in-use-label="t('settings.reasoning.connectorActive')"
+            :ready-label="tile.readyLabel"
+            @show="shown = tile.id"
           />
         </div>
       </div>
 
       <section
+        id="reasoning-provider-panel"
         class="provider-panel"
+        role="tabpanel"
         :aria-label="chosen.name"
         :data-e2e="`reasoning-connector-${chosen.id}`"
       >
@@ -87,13 +115,27 @@
             <span>{{ chosen.description }}</span>
           </div>
           <span
-            v-if="chosen.status"
-            class="ui-chip"
-            :class="{ 'ui-chip--success': chosen.status.tone === 'on' }"
+            v-if="chosen.inUse"
+            class="ui-chip ui-chip--success"
+            data-e2e="reasoning-provider-in-use"
           >
-            <span v-if="chosen.status.tone === 'on'" class="ui-chip__dot" aria-hidden="true" />
-            {{ chosen.status.label }}
+            <span class="ui-chip__dot" aria-hidden="true" />
+            {{ t('settings.reasoning.inUseChip') }}
           </span>
+          <div v-else class="use-box">
+            <button
+              type="button"
+              class="ui-btn ui-btn--primary"
+              :disabled="store.view.readOnly || store.saving || chosen.missing !== null"
+              data-e2e="reasoning-provider-use"
+              @click="useShown"
+            >
+              {{ t('settings.reasoning.useThis') }}
+            </button>
+            <span v-if="chosen.missing && !store.view.readOnly" class="use-hint">
+              {{ chosen.missing }}
+            </span>
+          </div>
         </header>
         <template v-if="chosen.id === 'ollama'">
           <div class="setting-group">
@@ -248,8 +290,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
-import { hostOf, PROVIDERS } from '../providers'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { hostOf, PROVIDERS, providerInfo } from '../providers'
 import { useAdminConfigStore } from '../store'
 import { MAX_ITERATIONS_MAX, MAX_ITERATIONS_MIN, type AskProvider } from '../types'
 import HostedProviderFields from './HostedProviderFields.vue'
@@ -269,39 +311,68 @@ const modelOptions = computed<string[]>(() => {
   return models.includes(store.form.modelId) ? models : [store.form.modelId, ...models]
 })
 
-type Status = { label: string; tone: 'on' | 'quiet' } | null
-
-/** The state of a provider, as saved: the one in use, else whether it is ready. */
-function statusOf(id: AskProvider): Status {
-  const view = store.view
-  if (!view) return null
-  if (view.provider === id && view.enabled && view.diagnostics.available)
-    return { label: t('settings.reasoning.connectorActive'), tone: 'on' }
-  if (id === 'ollama') return null
-  if (id === 'custom')
-    return view.customBaseUrl
-      ? { label: t('settings.reasoning.connectorConfigured'), tone: 'quiet' }
-      : null
-  return view.hosted?.[id]?.keySource
-    ? { label: t('settings.reasoning.connectorKeySet'), tone: 'quiet' }
-    : null
-}
-
 const nameOf = (id: AskProvider, name: string) =>
   id === 'custom' ? t('settings.reasoning.customName') : name
+
+/** The provider whose settings are shown below the grid; not what Ask uses. */
+const shown = ref<AskProvider>('ollama')
+// Opening the panel, and after a save or a reset, shows the provider in use.
+watch(
+  () => store.view?.provider,
+  (provider) => {
+    if (provider) shown.value = provider
+  },
+  { immediate: true },
+)
+
+/** Ask answers with this provider: saved, and answers turned on. */
+const isInUse = (id: AskProvider) =>
+  Boolean(store.view && store.view.enabled && store.view.provider === id)
+
+/** Why a provider cannot be used yet, from what is saved or typed; null when it can. */
+function missingFor(id: AskProvider): string | null {
+  if (id === 'ollama') return null
+  if (id === 'custom')
+    return store.form.customBaseUrl.trim() && store.form.models.custom.trim()
+      ? null
+      : t('settings.reasoning.useNeedsUrl')
+  const typed = store.form.apiKeys[id].trim() !== ''
+  const saved = Boolean(store.view?.hosted?.[id]?.keySource) && !store.form.forgetKeys[id]
+  return typed || saved ? null : t('settings.reasoning.useNeedsKey')
+}
+
+/** Said on a tile not in use whose key (or address) is saved. */
+function readyLabelOf(id: AskProvider): string | null {
+  const view = store.view
+  if (!view || id === 'ollama') return null
+  if (id === 'custom')
+    return view.customBaseUrl ? t('settings.reasoning.connectorConfigured') : null
+  return view.hosted?.[id]?.keySource ? t('settings.reasoning.connectorKeySet') : null
+}
 
 const tiles = computed(() =>
   PROVIDERS.map((provider) => ({
     id: provider.id,
     name: nameOf(provider.id, provider.name),
     logo: provider.logo,
-    status: statusOf(provider.id),
+    inUse: isInUse(provider.id),
+    readyLabel: readyLabelOf(provider.id),
   })),
 )
 
-/** The provider chosen in the form, as its panel heads it. */
+/** What Ask uses now, as saved: the provider and its model, or nothing. */
+const inUse = computed(() => {
+  const view = store.view
+  if (!view?.enabled) return { on: false, name: '', model: '', logo: null as string | null }
+  const info = providerInfo(view.provider)
+  const model =
+    view.provider === 'ollama' ? view.modelId : (view.hosted?.[view.provider]?.model ?? '')
+  return { on: true, name: nameOf(info.id, info.name), model, logo: info.logo }
+})
+
+/** The provider shown below the grid, as its panel heads it. */
 const chosen = computed(() => {
-  const info = PROVIDERS.find((provider) => provider.id === store.form.provider) ?? PROVIDERS[0]
+  const info = providerInfo(shown.value)
   let description: string
   if (info.id === 'ollama') description = t('settings.reasoning.connectorLocal')
   else if (info.id === 'custom')
@@ -309,23 +380,35 @@ const chosen = computed(() => {
       host: hostOf(store.form.customBaseUrl) ?? t('settings.reasoning.customRecipient'),
     })
   else description = t('settings.reasoning.connectorHosted', { company: info.company ?? '' })
-  return { id: info.id, name: nameOf(info.id, info.name), description, status: statusOf(info.id) }
+  return {
+    id: info.id,
+    name: nameOf(info.id, info.name),
+    description,
+    inUse: isInUse(info.id),
+    missing: missingFor(info.id),
+  }
 })
+
+/** Make the shown provider the one Ask uses, with what is typed for it, and save. */
+async function useShown(): Promise<void> {
+  store.form.provider = shown.value
+  store.form.enabled = true
+  await store.save()
+}
 
 const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
 
-/** Arrow keys move the choice within the grid, as in any group of radios. */
-function moveChoice(event: KeyboardEvent): void {
-  if (store.view?.readOnly) return
-  const index = PROVIDERS.findIndex((provider) => provider.id === store.form.provider)
+/** Arrow keys move between the providers' tabs. */
+function moveShown(event: KeyboardEvent): void {
+  const index = PROVIDERS.findIndex((provider) => provider.id === shown.value)
   let next: number
   if (event.key in STEPS) next = (index + STEPS[event.key] + PROVIDERS.length) % PROVIDERS.length
   else if (event.key === 'Home') next = 0
   else if (event.key === 'End') next = PROVIDERS.length - 1
   else return
   event.preventDefault()
-  store.form.provider = PROVIDERS[next].id
-  void nextTick(() => grid.value?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus())
+  shown.value = PROVIDERS[next].id
+  void nextTick(() => grid.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus())
 }
 
 onMounted(() => {
@@ -426,6 +509,72 @@ onMounted(() => {
   background: var(--bg-elevated);
   color: var(--text-secondary);
   font-size: 13px;
+}
+
+/* What Ask uses now: one line, with the provider's logo. */
+.in-use {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--success);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--success-muted);
+  font-size: 13px;
+}
+
+.in-use--off {
+  border-color: var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.in-use-logo {
+  display: flex;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+.in-use--off .in-use-logo,
+.in-use-logo:empty {
+  display: none;
+}
+
+.in-use-logo img {
+  width: 16px;
+  height: 16px;
+}
+
+.in-use-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.in-use-model {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.use-box {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.use-hint {
+  max-width: 220px;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: right;
 }
 
 .provider-grid {
