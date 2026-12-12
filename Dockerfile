@@ -8,7 +8,9 @@
 # =============================================================================
 
 # --- Stage 1: Build frontend assets ---
-FROM node:22-alpine AS frontend-build
+# Pinned to the build platform: the frontend output (static JS) is platform-independent,
+# so cross-platform builds must not run npm under QEMU emulation.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-build
 
 ARG APP_VERSION=dev
 
