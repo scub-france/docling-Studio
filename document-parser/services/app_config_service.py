@@ -24,8 +24,10 @@ from domain.app_config import (
     ASK_PROVIDERS,
     HOSTED_PROVIDERS,
     KEY_OPTIONAL_PROVIDERS,
+    LOCAL_PROVIDERS,
     MAX_ITERATIONS_MAX,
     MAX_ITERATIONS_MIN,
+    MODEL_ID_MAX_LEN,
     LLMHostProbeResult,
     ReasoningConfig,
     ReasoningConfigView,
@@ -45,10 +47,16 @@ from services.config_overrides import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import AsyncIterator, Callable, Mapping
 
-    from domain.app_config import AskProvider, ConfigSource, ReasoningDiagnostics
-    from domain.ports import AppSettingsRepository, LLMHostProbe, LLMKeyProbe, SecretBox
+    from domain.app_config import AskProvider, ConfigSource, PullProgress, ReasoningDiagnostics
+    from domain.ports import (
+        AppSettingsRepository,
+        LLMHostProbe,
+        LLMKeyProbe,
+        ModelPuller,
+        SecretBox,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +67,8 @@ _KEY_MODEL = "model_id"
 _KEY_MAX_ITERATIONS = "max_iterations"
 _KEY_PROVIDER = "provider"
 _KEY_CUSTOM_BASE_URL = "custom_base_url"
+_KEY_TETRA_HOST = "tetra_host"
+_KEY_TETRA_MODEL = "tetra_model"
 
 
 def _model_row(provider: str) -> str:
@@ -103,6 +113,7 @@ class AppConfigService:
         secret_box: SecretBox,
         apply_config: Callable[[ReasoningConfig], None],
         diagnostics_provider: Callable[[], ReasoningDiagnostics],
+        puller: ModelPuller | None = None,
     ) -> None:
         self._repo = repo
         self._env_defaults = env_defaults
@@ -113,6 +124,8 @@ class AppConfigService:
         self._secret_box = secret_box
         self._apply_config = apply_config
         self._diagnostics_provider = diagnostics_provider
+        # None: this deployment downloads no model (`pull_model` refuses).
+        self._puller = puller
 
     async def get_reasoning(self) -> ReasoningConfigView:
         """Effective config (db over env) + per-field sources + diagnostics."""
@@ -151,7 +164,10 @@ class AppConfigService:
             _KEY_MODEL: config.model_id.strip(),
             _KEY_MAX_ITERATIONS: str(config.max_iterations),
             _KEY_PROVIDER: config.provider,
+            _KEY_TETRA_HOST: config.tetra_host.strip(),
         }
+        if config.tetra_model.strip():
+            values[_KEY_TETRA_MODEL] = config.tetra_model.strip()
         if config.custom_base_url.strip():
             values[_KEY_CUSTOM_BASE_URL] = config.custom_base_url.strip()
         saved = await self._repo.get_namespace(_NAMESPACE)
@@ -187,6 +203,30 @@ class AppConfigService:
         if error is not None:
             raise AppConfigValidationError(error)
         return await self._probe.probe(host)
+
+    def pull_model(self, provider: str, host: str, model: str) -> AsyncIterator[PullProgress]:
+        """Download `model` into the local runtime at `host` (#470), as a
+        stream of progress steps.
+
+        Checked before the first step: refused on read-only deployments (the
+        download is a server-side request, and fills the server's disk), for
+        a provider that is not a local runtime, a malformed address or an
+        empty model. What happens next, the runtime refusing the model
+        included, is told by the steps.
+        """
+        self._require_writable()
+        if self._puller is None:
+            raise AppConfigValidationError("This server downloads no model.")
+        if provider not in LOCAL_PROVIDERS:
+            raise AppConfigValidationError(f"provider must be one of {LOCAL_PROVIDERS}")
+        host_error = validate_host_url(host, name=f"{provider}_host")
+        if host_error is not None:
+            raise AppConfigValidationError(host_error)
+        model = model.strip()
+        if not model or len(model) > MODEL_ID_MAX_LEN:
+            raise AppConfigValidationError(f"model must be 1 to {MODEL_ID_MAX_LEN} characters long")
+        logger.info("Downloading %s into %s at %s", model, provider, host)
+        return self._puller.pull(host.strip(), model)
 
     async def test_key(
         self,
@@ -252,8 +292,8 @@ class AppConfigService:
             "hosted=%s max_iterations=%d",
             config.enabled,
             config.provider,
-            config.ollama_host,
-            config.model_id,
+            config.tetra_host if config.provider == "tetra" else config.ollama_host,
+            config.tetra_model if config.provider == "tetra" else config.model_id,
             # The hosted provider in use: its model and where its key comes
             # from, never the key.
             (
@@ -277,6 +317,8 @@ class AppConfigService:
         iters, iters_src = stored.pick(_KEY_MAX_ITERATIONS, env.max_iterations, _parse_iterations)
         provider, provider_src = stored.pick(_KEY_PROVIDER, env.provider, _parse_provider)
         base_url, base_url_src = stored.pick(_KEY_CUSTOM_BASE_URL, env.custom_base_url, parse_text)
+        tetra_host, tetra_host_src = stored.pick(_KEY_TETRA_HOST, env.tetra_host, parse_text)
+        tetra_model, tetra_model_src = stored.pick(_KEY_TETRA_MODEL, env.tetra_model, parse_text)
         sources: dict[str, ConfigSource] = {
             "enabled": enabled_src,
             "ollama_host": host_src,
@@ -284,6 +326,8 @@ class AppConfigService:
             "max_iterations": iters_src,
             "provider": provider_src,
             "custom_base_url": base_url_src,
+            "tetra_host": tetra_host_src,
+            "tetra_model": tetra_model_src,
         }
         models: dict[str, str] = {}
         keys: dict[str, str | None] = {}
@@ -303,6 +347,8 @@ class AppConfigService:
             hosted_models=models,
             hosted_keys=keys,
             custom_base_url=base_url,
+            tetra_host=tetra_host,
+            tetra_model=tetra_model,
         )
         return config, sources, key_sources
 

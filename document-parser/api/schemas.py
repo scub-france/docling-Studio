@@ -21,12 +21,15 @@ from pydantic import (
 
 from domain.analysis_editing import CommandType
 from domain.app_config import (
+    DEFAULT_TETRA_HOST,
+    DEFAULT_TETRA_MODEL,
     HOSTED_PROVIDERS,
     MAX_ITERATIONS_MAX,
     MAX_ITERATIONS_MIN,
     AskProvider,
     ConfigSource,
     LLMHostProbeResult,
+    PullProgress,
     ReasoningConfigView,
 )
 from domain.ask import QUESTION_MAX_CHARS, AskConfidence, AskLevel, AskMessage, AskThread
@@ -1160,6 +1163,8 @@ class ReasoningConfigSourcesResponse(_CamelModel):
     max_iterations: ConfigSource
     provider: ConfigSource
     custom_base_url: ConfigSource
+    tetra_host: ConfigSource
+    tetra_model: ConfigSource
 
 
 class HostedProviderResponse(_CamelModel):
@@ -1185,6 +1190,9 @@ class ReasoningConfigResponse(_CamelModel):
     custom_base_url: str
     ollama_host: str
     model_id: str
+    # Tetra, the second local runtime (#470): its address and its model.
+    tetra_host: str
+    tetra_model: str
     max_iterations: int = Field(
         ge=MAX_ITERATIONS_MIN,
         le=MAX_ITERATIONS_MAX,
@@ -1218,6 +1226,8 @@ class ReasoningConfigResponse(_CamelModel):
             custom_base_url=config.custom_base_url,
             ollama_host=config.ollama_host,
             model_id=config.model_id,
+            tetra_host=config.tetra_host,
+            tetra_model=config.tetra_model,
             max_iterations=config.max_iterations,
             sources=ReasoningConfigSourcesResponse(
                 **{name: sources[name] for name in ReasoningConfigSourcesResponse.model_fields}
@@ -1250,6 +1260,10 @@ class ReasoningConfigUpdateRequest(_CamelModel):
     models: dict[str, str] = Field(default_factory=dict)
     api_keys: dict[str, str | None] = Field(default_factory=dict, repr=False)
     custom_base_url: str = ""
+    # Tetra's address and model (#470); a client older than Tetra sends
+    # neither, and keeps the defaults.
+    tetra_host: str = DEFAULT_TETRA_HOST
+    tetra_model: str = DEFAULT_TETRA_MODEL
 
 
 class KeyProbeRequest(_CamelModel):
@@ -1269,6 +1283,29 @@ class ReasoningProbeRequest(_CamelModel):
     """Body for `POST /api/config/reasoning/test`."""
 
     host: str
+
+
+class ModelPullRequest(_CamelModel):
+    """Body for `POST /api/config/reasoning/pull` (#470): the local runtime,
+    its address as typed in the panel, and the model to download."""
+
+    provider: str
+    host: str
+    model: str
+
+
+class ModelPullStepResponse(_CamelModel):
+    """One line of the download's NDJSON stream: what the runtime is doing,
+    bytes done of bytes in all when it knows, and the error it stopped on."""
+
+    status: str
+    total: int | None = None
+    completed: int | None = None
+    error: str | None = None
+
+    @classmethod
+    def from_progress(cls, step: PullProgress) -> ModelPullStepResponse:
+        return cls(**asdict(step))
 
 
 class ReasoningProbeResponse(_CamelModel):

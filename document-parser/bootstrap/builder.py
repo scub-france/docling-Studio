@@ -49,6 +49,7 @@ from infra.docling_doclang import DoclingDocLangSerializer
 from infra.docling_tree import DoclingTreeReader
 from infra.llm.anthropic_probe import AnthropicProbe
 from infra.llm.ollama_probe import OllamaProbe
+from infra.llm.ollama_pull import OllamaPuller
 from infra.llm.openai_chat import OPENAI_ENDPOINTS
 from infra.llm.openai_probe import OpenAIProbe
 from infra.page_raster import PdfPageRasterizer
@@ -245,6 +246,7 @@ class AppStateBuilder:
                 secret_box=build_app_secret_box(settings.db_path),
                 apply_config=apply_config,
                 diagnostics_provider=self._read_ask_diagnostics,
+                puller=OllamaPuller(),
             )
         )
         # Applies persisted overrides on top of the env defaults — this is what

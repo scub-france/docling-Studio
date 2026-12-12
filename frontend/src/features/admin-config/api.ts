@@ -2,6 +2,8 @@ import { adminHeaders } from '@/shared/api/adminToken'
 import { apiFetch } from '@/shared/api/http'
 import type {
   HostedProvider,
+  LocalProvider,
+  PullStep,
   ReasoningConfigUpdate,
   ReasoningConfigView,
   ReasoningProbeResult,
@@ -73,4 +75,50 @@ export function testProviderKey(
       ...(baseUrl ? { baseUrl } : {}),
     }),
   })
+}
+
+/**
+ * Download a model into a local runtime, Ollama or Tetra (#470), at the
+ * address typed in the panel. `onStep` gets each step of the runtime's
+ * NDJSON stream; aborting `signal` stops the download. Resolves with the last
+ * step; rejects when the server refuses the request (400, 403) or the
+ * connection breaks.
+ */
+export async function pullModel(
+  provider: LocalProvider,
+  host: string,
+  model: string,
+  onStep: (step: PullStep) => void,
+  signal?: AbortSignal,
+): Promise<PullStep | null> {
+  const response = await fetch('/api/config/reasoning/pull', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...adminHeaders() },
+    body: JSON.stringify({ provider, host, model }),
+    signal,
+  })
+  if (!response.ok || !response.body) {
+    const body = await response.json().catch(() => null)
+    const detail = typeof body?.detail === 'string' ? body.detail : ''
+    throw new Error(detail ? `${response.status}: ${detail}` : `API error: ${response.status}`)
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let last: PullStep | null = null
+  const take = (line: string) => {
+    if (!line.trim()) return
+    last = JSON.parse(line) as PullStep
+    onStep(last)
+  }
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+    lines.forEach(take)
+  }
+  take(buffer + decoder.decode())
+  return last
 }

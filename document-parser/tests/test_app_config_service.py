@@ -102,6 +102,8 @@ class TestGetReasoning:
             "max_iterations": "env",
             "provider": "env",
             "custom_base_url": "env",
+            "tetra_host": "env",
+            "tetra_model": "env",
             **{f"{name}_model": "env" for name in HOSTED_PROVIDERS},
         }
         assert view.provider_type == "ollama"
@@ -177,6 +179,8 @@ class TestUpdateReasoning:
             "model_id": "new-model:8b",
             "max_iterations": "7",
             "provider": "ollama",
+            "tetra_host": "http://localhost:11435",
+            "tetra_model": "qwen3:4b",
             # Every hosted provider's model but "custom"'s, which has none yet.
             **{f"{name}_model": model for name, model in DEFAULT_HOSTED_MODELS.items() if model},
         }

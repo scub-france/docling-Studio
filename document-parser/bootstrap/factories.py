@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from domain.app_config import (
     API_KEY_VARIABLES,
+    ASK_PROVIDERS,
     DEFAULT_HOSTED_MODELS,
     HOSTED_PROVIDERS,
     KEY_OPTIONAL_PROVIDERS,
@@ -103,9 +104,11 @@ def build_env_reasoning_config() -> ReasoningConfig:
         # ASK_CHAT_MODEL names the provider to start on; Settings can change it.
         provider=(
             settings.ask_chat_model  # type: ignore[arg-type]
-            if settings.ask_chat_model in HOSTED_PROVIDERS
+            if settings.ask_chat_model in ASK_PROVIDERS
             else "ollama"
         ),
+        tetra_host=settings.tetra_host,
+        tetra_model=settings.tetra_model,
         hosted_models={
             **DEFAULT_HOSTED_MODELS,
             "anthropic": settings.ask_anthropic_model,
@@ -164,8 +167,8 @@ def build_chat_model(config: ReasoningConfig) -> ChatModel | None:
     sections it found (level "find").
 
     `ASK_CHAT_MODEL=stub` is the deterministic model of the test suites.
-    Otherwise the provider is the one of the config: a hosted one (Claude or
-    OpenAI, #464) or a local model through Ollama; there the deprecated
+    Otherwise the provider is the one of the config: a hosted one (#464,
+    #468), a local model through Tetra (#470), or one through Ollama; there the deprecated
     `LLM_PROVIDER_TYPE` set to anything else leaves Ask without a model, as
     it left it off before, with a logged warning.
     """
@@ -176,6 +179,9 @@ def build_chat_model(config: ReasoningConfig) -> ChatModel | None:
         return None
     if config.provider in HOSTED_PROVIDERS:
         return _build_hosted_chat_model(config)
+    if config.provider == "tetra":
+        # Tetra speaks Ollama's API (#470): the same adapter, at its address.
+        return OllamaChatModel(config.tetra_host, config.tetra_model)
     if settings.llm_provider_type != "ollama":
         logger.warning(
             "Unsupported LLM_PROVIDER_TYPE=%s: Ask has no model to write answers. The "

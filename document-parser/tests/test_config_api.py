@@ -116,6 +116,8 @@ class TestGetConfig:
             "maxIterations": "env",
             "provider": "env",
             "customBaseUrl": "env",
+            "tetraHost": "env",
+            "tetraModel": "env",
         }
         assert body["customBaseUrl"] == ""
         assert {name: hosted["modelSource"] for name, hosted in body["hosted"].items()} == {
