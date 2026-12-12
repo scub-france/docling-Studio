@@ -17,28 +17,24 @@ vi.mock('../features/document/api', () => ({
 vi.mock('../features/library/api', () => ({
   fetchAnalysisOverview: vi.fn(),
 }))
-vi.mock('../features/mcp-config/api', () => ({
-  getMcpServer: vi.fn(),
-}))
 
 import { fetchDocuments, fetchSampleDocument, openSampleDocument } from '../features/document/api'
 import { useFeatureFlagStore } from '../features/feature-flags'
 import { fetchAnalysisOverview } from '../features/library/api'
-import { getMcpServer } from '../features/mcp-config/api'
 import { ROUTES } from '../shared/routing/names'
 import type { Document, DocumentAnalysisOverview } from '../shared/types'
 import HomePage from './HomePage.vue'
 
 const hook = (name: string) => `[data-e2e="${name}"]`
 
-function doc(id: string): Document {
+function doc(id: string, createdAt = '2026-12-01T10:00:00Z'): Document {
   return {
     id,
     filename: `${id}.pdf`,
     contentType: 'application/pdf',
     fileSize: 1000,
     pageCount: 10,
-    createdAt: '2026-12-01T10:00:00Z',
+    createdAt,
   } as Document
 }
 
@@ -77,15 +73,6 @@ describe('HomePage', () => {
     setActivePinia(pinia)
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined })
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    vi.mocked(getMcpServer).mockResolvedValue({
-      enabled: true,
-      path: '/mcp',
-      allowedHosts: [],
-      appsEnabled: false,
-      citationCard: false,
-      tools: [],
-      prompts: [],
-    })
     vi.mocked(fetchSampleDocument).mockResolvedValue({
       title: 'A paper',
       pageCount: 23,
@@ -113,31 +100,50 @@ describe('HomePage', () => {
     expect(push).toHaveBeenCalledWith({ name: ROUTES.ANALYSIS_DETAIL, params: { id: 'a1' } })
   })
 
-  it('lists the three latest documents, each leading where the library would', async () => {
+  it('lays the library out as stacks, newest first, and opens the selection where the library would', async () => {
     const wrapper = await mountHome(
-      [doc('d1'), doc('d2'), doc('d3'), doc('d4')],
-      [entry('d1', { currentAnalysisId: 'run-1', verifiedPageCount: 4 }), entry('d2')],
+      [doc('d1', '2026-12-05T10:00:00Z'), doc('d2', '2026-10-05T10:00:00Z')],
+      [entry('d1', { currentAnalysisId: 'run-1', analysisCount: 2, verifiedPageCount: 4 })],
     )
 
     expect(wrapper.find(hook('home-sample')).exists()).toBe(false)
-    const cards = wrapper.findAllComponents(RouterLinkStub).filter((link) => {
-      return link.attributes('data-e2e') === 'home-resume-doc'
-    })
-    expect(cards.map((card) => card.attributes('data-doc-id'))).toEqual(['d1', 'd2', 'd3'])
-    expect(cards[0].props('to')).toEqual({
-      name: ROUTES.ANALYSIS_DETAIL,
-      params: { id: 'run-1' },
-    })
-    expect(cards[1].props('to')).toEqual({ name: ROUTES.DOC_WORKSPACE, params: { id: 'd2' } })
-    expect(cards[0].text()).toContain('4 / 10')
+    const stacks = wrapper.findAll(hook('home-stack'))
+    expect(stacks.map((stack) => stack.attributes('data-doc-id'))).toEqual(['d1', 'd2'])
+    expect(stacks[0].attributes('aria-pressed')).toBe('true')
+
+    const dock = wrapper.get(hook('home-dock'))
+    expect(dock.text()).toContain('d1.pdf')
+    expect(dock.text()).toContain('4 / 10')
+    const open = () =>
+      wrapper
+        .findAllComponents(RouterLinkStub)
+        .find((l) => l.attributes('data-e2e') === 'home-open')!
+    expect(open().props('to')).toEqual({ name: ROUTES.ANALYSIS_DETAIL, params: { id: 'run-1' } })
+
+    await stacks[1].trigger('click')
+    expect(wrapper.get(hook('home-dock')).text()).toContain('d2.pdf')
+    expect(open().props('to')).toEqual({ name: ROUTES.DOC_WORKSPACE, params: { id: 'd2' } })
   })
 
-  it('gives the address of the MCP server when it is on, and the way to Settings when not', async () => {
-    const on = await mountHome([])
-    expect(on.get(hook('home-mcp')).text()).toContain('/mcp')
+  it('fades the stacks the search does not match, and counts the others', async () => {
+    const wrapper = await mountHome([doc('manual-a'), doc('report-b'), doc('manual-c')])
 
-    vi.mocked(getMcpServer).mockResolvedValue({ enabled: false } as never)
-    const off = await mountHome([])
-    expect(off.find(hook('home-mcp')).exists()).toBe(false)
+    await wrapper.get(hook('home-search')).setValue('manual')
+
+    expect(wrapper.get(hook('home-matches')).text()).toContain('2')
+    const dimmed = wrapper
+      .findAll(hook('home-stack'))
+      .filter((stack) => stack.classes('stack--dim'))
+      .map((stack) => stack.attributes('data-doc-id'))
+    expect(dimmed).toEqual(['report-b'])
+  })
+
+  it('zooms from the library to the month and the document', async () => {
+    const wrapper = await mountHome([doc('d1')])
+
+    await wrapper.get(hook('home-zoom-document')).trigger('click')
+
+    expect(wrapper.get(hook('home-zoom-document')).attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get(hook('home-zoom-library')).attributes('aria-pressed')).toBe('false')
   })
 })
