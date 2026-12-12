@@ -12,7 +12,18 @@ from domain.mcp_config import MAX_ROUNDS_MAX as _MCP_ROUNDS_MAX
 from domain.mcp_config import MAX_ROUNDS_MIN as _MCP_ROUNDS_MIN
 
 ASK_RANKERS = ("auto", "cross-encoder", "lexical")
-ASK_CHAT_MODELS = ("ollama", "anthropic", "openai", "stub")
+ASK_CHAT_MODELS = (
+    "ollama",
+    "anthropic",
+    "openai",
+    "mistral",
+    "gemini",
+    "openrouter",
+    "groq",
+    "deepseek",
+    "custom",
+    "stub",
+)
 ASK_SECTIONS_PER_ROUND_MAX = 10
 
 
@@ -79,9 +90,10 @@ class Settings:
     # Sections read per round of a turn.
     ask_sections_per_round: int = 3
     # What writes the answers until Settings says otherwise: "ollama" (a
-    # local model), "anthropic" (Claude) or "openai", each with its key
-    # (ANTHROPIC_API_KEY, OPENAI_API_KEY): the passages read then leave the
-    # machine (#464). Or "stub": a deterministic model for the test suites.
+    # local model) or a hosted provider ("anthropic", "openai", "mistral",
+    # "gemini", "openrouter", "groq", "deepseek", "custom"), each with its key
+    # (`<PROVIDER>_API_KEY`): the passages read then leave the machine (#464,
+    # #468). Or "stub": a deterministic model for the test suites.
     ask_chat_model: str = "ollama"
     # The model of each hosted provider, until Settings says otherwise.
     ask_anthropic_model: str = "claude-opus-5-5"

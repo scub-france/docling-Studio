@@ -44,7 +44,32 @@
         </div>
       </div>
 
-      <!-- Who writes the answers: one connector each, the chosen one unfolded. -->
+      <!-- What Ask uses now, said once, before the providers to choose from. -->
+      <div
+        class="in-use"
+        :class="{ 'in-use--off': !inUse.on }"
+        role="status"
+        data-e2e="reasoning-in-use"
+      >
+        <span class="in-use-logo" aria-hidden="true">
+          <img v-if="inUse.logo" :src="inUse.logo" alt="" />
+        </span>
+        <span class="in-use-text">
+          <template v-if="inUse.on">
+            {{ t('settings.reasoning.inUseLead') }} <strong>{{ inUse.name }}</strong>
+            <span v-if="inUse.model" class="in-use-model">· {{ inUse.model }}</span>
+          </template>
+          <template v-else>{{ t('settings.reasoning.inUseOff') }}</template>
+        </span>
+        <span
+          v-if="inUse.on && !store.view.diagnostics.available"
+          class="ui-chip"
+          data-e2e="reasoning-in-use-not-ready"
+          >{{ t('settings.reasoning.inUseNotReady') }}</span
+        >
+      </div>
+
+      <!-- The providers: clicking one shows its settings below; only "Use for Ask" changes what Ask uses. -->
       <div class="setting-group">
         <span id="reasoning-provider-label" class="ui-label setting-label">
           {{ t('settings.reasoning.providerChoice') }}
@@ -54,128 +79,168 @@
             >db</span
           >
         </span>
-        <div class="connectors" role="group" aria-labelledby="reasoning-provider-label">
-          <ProviderConnector
-            v-for="connector in connectors"
-            :key="connector.id"
-            :provider="connector.id"
-            :name="connector.name"
-            :description="connector.description"
-            :status="connector.status"
-            :open="store.form.provider === connector.id"
-            :disabled="store.view.readOnly"
-            @choose="store.form.provider = connector.id"
-          >
-            <template v-if="connector.id === 'ollama'">
-              <div class="setting-group">
-                <label for="reasoning-host" class="ui-label setting-label">
-                  {{ t('settings.reasoning.host') }}
-                  <span
-                    v-if="store.view.sources.ollamaHost === 'db'"
-                    class="ui-chip ui-chip--label ui-chip--accent"
-                    >db</span
-                  >
-                </label>
-                <div class="host-row">
-                  <input
-                    id="reasoning-host"
-                    v-model="store.form.ollamaHost"
-                    class="ui-input mono-field"
-                    type="text"
-                    :disabled="store.view.readOnly"
-                    data-e2e="reasoning-config-host"
-                    spellcheck="false"
-                  />
-                  <button
-                    type="button"
-                    class="ui-btn"
-                    :disabled="
-                      store.view.readOnly || store.testing || !store.form.ollamaHost.trim()
-                    "
-                    data-e2e="reasoning-config-test"
-                    @click="store.testConnection()"
-                  >
-                    {{
-                      store.testing ? t('settings.reasoning.testing') : t('settings.reasoning.test')
-                    }}
-                  </button>
-                </div>
-                <div
-                  v-if="store.testResult"
-                  class="test-result"
-                  :class="store.testResult.reachable ? 'ok' : 'fail'"
-                  data-e2e="reasoning-config-test-result"
-                >
-                  <template v-if="store.testResult.reachable">
-                    {{ t('settings.reasoning.testOk', { n: store.testResult.models.length }) }}
-                  </template>
-                  <template v-else>
-                    {{ t('settings.reasoning.testFail') }}
-                    <span v-if="store.testResult.error" class="test-error">
-                      — {{ store.testResult.error }}</span
-                    >
-                  </template>
-                </div>
-              </div>
-
-              <div class="setting-group">
-                <label for="reasoning-model" class="ui-label setting-label">
-                  {{ t('settings.reasoning.model') }}
-                  <span
-                    v-if="store.view.sources.modelId === 'db'"
-                    class="ui-chip ui-chip--label ui-chip--accent"
-                    >db</span
-                  >
-                </label>
-                <select
-                  v-if="modelOptions.length"
-                  id="reasoning-model"
-                  v-model="store.form.modelId"
-                  class="ui-select mono-field"
-                  :disabled="store.view.readOnly"
-                  data-e2e="reasoning-config-model"
-                >
-                  <option v-for="model in modelOptions" :key="model" :value="model">
-                    {{ model }}
-                  </option>
-                </select>
-                <input
-                  v-else
-                  id="reasoning-model"
-                  v-model="store.form.modelId"
-                  class="ui-input mono-field"
-                  type="text"
-                  :disabled="store.view.readOnly"
-                  data-e2e="reasoning-config-model"
-                  spellcheck="false"
-                />
-              </div>
-
-              <div class="setting-group">
-                <label for="reasoning-max-iterations" class="ui-label setting-label">
-                  {{ t('settings.reasoning.maxIterations') }}
-                  <span
-                    v-if="store.view.sources.maxIterations === 'db'"
-                    class="ui-chip ui-chip--label ui-chip--accent"
-                    >db</span
-                  >
-                </label>
-                <input
-                  id="reasoning-max-iterations"
-                  v-model.number="store.form.maxIterations"
-                  class="ui-input mono-field iterations-input"
-                  type="number"
-                  :min="MAX_ITERATIONS_MIN"
-                  :max="MAX_ITERATIONS_MAX"
-                  :disabled="store.view.readOnly"
-                  data-e2e="reasoning-config-max-iterations"
-                />
-              </div>
-            </template>
-            <HostedProviderFields v-else :provider="connector.id" />
-          </ProviderConnector>
+        <div
+          ref="grid"
+          class="provider-grid"
+          role="tablist"
+          aria-labelledby="reasoning-provider-label"
+          data-e2e="reasoning-provider-grid"
+          @keydown="moveShown"
+        >
+          <ProviderTile
+            v-for="tile in tiles"
+            :id="tile.id"
+            :key="tile.id"
+            :name="tile.name"
+            :logo="tile.logo"
+            :shown="shown === tile.id"
+            :in-use="tile.inUse"
+            :in-use-label="t('settings.reasoning.connectorActive')"
+            :ready-label="tile.readyLabel"
+            @show="shown = tile.id"
+          />
         </div>
       </div>
+
+      <section
+        id="reasoning-provider-panel"
+        class="provider-panel"
+        role="tabpanel"
+        :aria-label="chosen.name"
+        :data-e2e="`reasoning-connector-${chosen.id}`"
+      >
+        <header class="panel-head">
+          <div class="panel-title">
+            <strong>{{ chosen.name }}</strong>
+            <span>{{ chosen.description }}</span>
+          </div>
+          <span
+            v-if="chosen.inUse"
+            class="ui-chip ui-chip--success"
+            data-e2e="reasoning-provider-in-use"
+          >
+            <span class="ui-chip__dot" aria-hidden="true" />
+            {{ t('settings.reasoning.inUseChip') }}
+          </span>
+          <div v-else class="use-box">
+            <button
+              type="button"
+              class="ui-btn ui-btn--primary"
+              :disabled="store.view.readOnly || store.saving || chosen.missing !== null"
+              data-e2e="reasoning-provider-use"
+              @click="useShown"
+            >
+              {{ t('settings.reasoning.useThis') }}
+            </button>
+            <span v-if="chosen.missing && !store.view.readOnly" class="use-hint">
+              {{ chosen.missing }}
+            </span>
+          </div>
+        </header>
+        <template v-if="chosen.id === 'ollama'">
+          <div class="setting-group">
+            <label for="reasoning-host" class="ui-label setting-label">
+              {{ t('settings.reasoning.host') }}
+              <span
+                v-if="store.view.sources.ollamaHost === 'db'"
+                class="ui-chip ui-chip--label ui-chip--accent"
+                >db</span
+              >
+            </label>
+            <div class="host-row">
+              <input
+                id="reasoning-host"
+                v-model="store.form.ollamaHost"
+                class="ui-input mono-field"
+                type="text"
+                :disabled="store.view.readOnly"
+                data-e2e="reasoning-config-host"
+                spellcheck="false"
+              />
+              <button
+                type="button"
+                class="ui-btn"
+                :disabled="store.view.readOnly || store.testing || !store.form.ollamaHost.trim()"
+                data-e2e="reasoning-config-test"
+                @click="store.testConnection()"
+              >
+                {{ store.testing ? t('settings.reasoning.testing') : t('settings.reasoning.test') }}
+              </button>
+            </div>
+            <div
+              v-if="store.testResult"
+              class="test-result"
+              :class="store.testResult.reachable ? 'ok' : 'fail'"
+              data-e2e="reasoning-config-test-result"
+            >
+              <template v-if="store.testResult.reachable">
+                {{ t('settings.reasoning.testOk', { n: store.testResult.models.length }) }}
+              </template>
+              <template v-else>
+                {{ t('settings.reasoning.testFail') }}
+                <span v-if="store.testResult.error" class="test-error">
+                  — {{ store.testResult.error }}</span
+                >
+              </template>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <label for="reasoning-model" class="ui-label setting-label">
+              {{ t('settings.reasoning.model') }}
+              <span
+                v-if="store.view.sources.modelId === 'db'"
+                class="ui-chip ui-chip--label ui-chip--accent"
+                >db</span
+              >
+            </label>
+            <select
+              v-if="modelOptions.length"
+              id="reasoning-model"
+              v-model="store.form.modelId"
+              class="ui-select mono-field"
+              :disabled="store.view.readOnly"
+              data-e2e="reasoning-config-model"
+            >
+              <option v-for="model in modelOptions" :key="model" :value="model">
+                {{ model }}
+              </option>
+            </select>
+            <input
+              v-else
+              id="reasoning-model"
+              v-model="store.form.modelId"
+              class="ui-input mono-field"
+              type="text"
+              :disabled="store.view.readOnly"
+              data-e2e="reasoning-config-model"
+              spellcheck="false"
+            />
+          </div>
+
+          <div class="setting-group">
+            <label for="reasoning-max-iterations" class="ui-label setting-label">
+              {{ t('settings.reasoning.maxIterations') }}
+              <span
+                v-if="store.view.sources.maxIterations === 'db'"
+                class="ui-chip ui-chip--label ui-chip--accent"
+                >db</span
+              >
+            </label>
+            <input
+              id="reasoning-max-iterations"
+              v-model.number="store.form.maxIterations"
+              class="ui-input mono-field iterations-input"
+              type="number"
+              :min="MAX_ITERATIONS_MIN"
+              :max="MAX_ITERATIONS_MAX"
+              :disabled="store.view.readOnly"
+              data-e2e="reasoning-config-max-iterations"
+            />
+          </div>
+        </template>
+        <HostedProviderFields v-else :key="chosen.id" :provider="chosen.id" />
+      </section>
 
       <div v-if="store.saveError" class="notice error" data-e2e="reasoning-config-save-error">
         {{ store.saveError }}
@@ -225,15 +290,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { hostOf, PROVIDERS, providerInfo } from '../providers'
 import { useAdminConfigStore } from '../store'
 import { MAX_ITERATIONS_MAX, MAX_ITERATIONS_MIN, type AskProvider } from '../types'
 import HostedProviderFields from './HostedProviderFields.vue'
-import ProviderConnector from './ProviderConnector.vue'
+import ProviderTile from './ProviderTile.vue'
 import { useI18n } from '../../../shared/i18n'
 
 const store = useAdminConfigStore()
 const { t } = useI18n()
+const grid = ref<HTMLElement | null>(null)
 
 // Installed models drive a select after a successful probe; the current value
 // stays selectable even when the host doesn't list it (so opening the select
@@ -244,44 +311,108 @@ const modelOptions = computed<string[]>(() => {
   return models.includes(store.form.modelId) ? models : [store.form.modelId, ...models]
 })
 
-interface Connector {
-  id: AskProvider
-  name: string
-  description: string
-  status: { label: string; tone: 'on' | 'quiet' } | null
+const nameOf = (id: AskProvider, name: string) =>
+  id === 'custom' ? t('settings.reasoning.customName') : name
+
+/** The provider whose settings are shown below the grid; not what Ask uses. */
+const shown = ref<AskProvider>('ollama')
+// Opening the panel, and after a save or a reset, shows the provider in use.
+watch(
+  () => store.view?.provider,
+  (provider) => {
+    if (provider) shown.value = provider
+  },
+  { immediate: true },
+)
+
+/** Ask answers with this provider: saved, and answers turned on. */
+const isInUse = (id: AskProvider) =>
+  Boolean(store.view && store.view.enabled && store.view.provider === id)
+
+/** Why a provider cannot be used yet, from what is saved or typed; null when it can. */
+function missingFor(id: AskProvider): string | null {
+  if (id === 'ollama')
+    return store.form.modelId.trim() ? null : t('settings.reasoning.useNeedsModel')
+  if (id === 'custom')
+    return store.form.customBaseUrl.trim() && store.form.models.custom.trim()
+      ? null
+      : t('settings.reasoning.useNeedsUrl')
+  const typed = store.form.apiKeys[id].trim() !== ''
+  const saved = Boolean(store.view?.hosted?.[id]?.keySource) && !store.form.forgetKeys[id]
+  return typed || saved ? null : t('settings.reasoning.useNeedsKey')
 }
 
-/** The state of a connector, as saved: the one in use, else what its key says. */
-function statusOf(id: AskProvider): Connector['status'] {
+/** Said on a tile not in use whose key (or address) is saved. */
+function readyLabelOf(id: AskProvider): string | null {
   const view = store.view
-  if (!view) return null
-  if (view.provider === id && view.enabled && view.diagnostics.available)
-    return { label: t('settings.reasoning.connectorActive'), tone: 'on' }
-  if (id === 'ollama') return null
-  const source = id === 'anthropic' ? view.anthropicKeySource : view.openaiKeySource
-  return source ? { label: t('settings.reasoning.connectorKeySet'), tone: 'quiet' } : null
+  if (!view || id === 'ollama') return null
+  if (id === 'custom')
+    return view.customBaseUrl ? t('settings.reasoning.connectorConfigured') : null
+  return view.hosted?.[id]?.keySource ? t('settings.reasoning.connectorKeySet') : null
 }
 
-const connectors = computed<Connector[]>(() => [
-  {
-    id: 'ollama',
-    name: 'Ollama',
-    description: t('settings.reasoning.connectorLocal'),
-    status: statusOf('ollama'),
-  },
-  {
-    id: 'anthropic',
-    name: 'Claude',
-    description: t('settings.reasoning.connectorHosted', { company: 'Anthropic' }),
-    status: statusOf('anthropic'),
-  },
-  {
-    id: 'openai',
-    name: 'OpenAI',
-    description: t('settings.reasoning.connectorHosted', { company: 'OpenAI' }),
-    status: statusOf('openai'),
-  },
-])
+const tiles = computed(() =>
+  PROVIDERS.map((provider) => ({
+    id: provider.id,
+    name: nameOf(provider.id, provider.name),
+    logo: provider.logo,
+    inUse: isInUse(provider.id),
+    readyLabel: readyLabelOf(provider.id),
+  })),
+)
+
+/** What Ask uses now, as saved: the provider and its model, or nothing. */
+const inUse = computed(() => {
+  const view = store.view
+  if (!view?.enabled) return { on: false, name: '', model: '', logo: null as string | null }
+  const info = providerInfo(view.provider)
+  const model =
+    view.provider === 'ollama' ? view.modelId : (view.hosted?.[view.provider]?.model ?? '')
+  return { on: true, name: nameOf(info.id, info.name), model, logo: info.logo }
+})
+
+/** The provider shown below the grid, as its panel heads it. */
+const chosen = computed(() => {
+  const info = providerInfo(shown.value)
+  let description: string
+  if (info.id === 'ollama') description = t('settings.reasoning.connectorLocal')
+  else if (info.id === 'custom')
+    description = t('settings.reasoning.connectorCustom', {
+      host: hostOf(store.form.customBaseUrl) ?? t('settings.reasoning.customRecipient'),
+    })
+  else description = t('settings.reasoning.connectorHosted', { company: info.company ?? '' })
+  return {
+    id: info.id,
+    name: nameOf(info.id, info.name),
+    description,
+    inUse: isInUse(info.id),
+    missing: missingFor(info.id),
+  }
+})
+
+/** Make the shown provider the one Ask uses, with what is typed for it, and save. */
+async function useShown(): Promise<void> {
+  const before = { provider: store.form.provider, enabled: store.form.enabled }
+  store.form.provider = shown.value
+  store.form.enabled = true
+  // Refused (an error shows): the form goes back to what Ask uses.
+  if (!(await store.save())) Object.assign(store.form, before)
+}
+
+const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
+
+/** Arrow keys move between the providers' tabs. */
+function moveShown(event: KeyboardEvent): void {
+  const index = PROVIDERS.findIndex((provider) => provider.id === shown.value)
+  let next: number
+  if (event.key in STEPS) next = (index + STEPS[event.key] + PROVIDERS.length) % PROVIDERS.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = PROVIDERS.length - 1
+  else return
+  event.preventDefault()
+  shown.value = PROVIDERS[next].id
+  void nextTick(() => grid.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus())
+}
 
 onMounted(() => {
   void store.load()
@@ -383,10 +514,112 @@ onMounted(() => {
   font-size: 13px;
 }
 
-.connectors {
+/* What Ask uses now: one line, with the provider's logo. */
+.in-use {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--success);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--success-muted);
+  font-size: 13px;
+}
+
+.in-use--off {
+  border-color: var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.in-use-logo {
+  display: flex;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+.in-use--off .in-use-logo,
+.in-use-logo:empty {
+  display: none;
+}
+
+.in-use-logo img {
+  width: 16px;
+  height: 16px;
+}
+
+.in-use-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.in-use-model {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.use-box {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.use-hint {
+  max-width: 220px;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.provider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+}
+
+/* What the chosen provider needs, under the grid: one place, one at a time. */
+.provider-panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--bg-surface);
+}
+
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panel-title {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.panel-title strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.panel-title span {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .notice.error {

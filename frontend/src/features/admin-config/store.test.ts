@@ -1,7 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useAdminConfigStore } from './store'
-import type { ReasoningConfigView } from './types'
+import {
+  HOSTED_PROVIDERS,
+  type HostedProvider,
+  type HostedProviderView,
+  type ReasoningConfigView,
+} from './types'
+import type { ConfigSource } from '@/shared/types'
 
 const mockGet = vi.fn()
 const mockPut = vi.fn()
@@ -27,18 +33,38 @@ const ENV_SOURCES: ReasoningConfigView['sources'] = {
   modelId: 'env',
   maxIterations: 'env',
   provider: 'env',
-  anthropicModel: 'env',
-  openaiModel: 'env',
+  customBaseUrl: 'env',
+}
+
+const DEFAULT_MODELS: Record<HostedProvider, string> = {
+  anthropic: 'claude-opus-5-5',
+  openai: 'gpt-5-mini',
+  mistral: 'mistral-medium-latest',
+  gemini: 'gemini-flash-latest',
+  openrouter: 'openrouter/auto',
+  groq: 'openai/gpt-oss-120b',
+  deepseek: 'deepseek-chat',
+  custom: '',
+}
+
+/** Every hosted provider at its default model; `keys` says which have a key, and where from. */
+function hosted(
+  keys: Partial<Record<HostedProvider, ConfigSource>> = {},
+): Record<HostedProvider, HostedProviderView> {
+  return Object.fromEntries(
+    HOSTED_PROVIDERS.map((provider) => [
+      provider,
+      { model: DEFAULT_MODELS[provider], modelSource: 'env', keySource: keys[provider] ?? null },
+    ]),
+  ) as Record<HostedProvider, HostedProviderView>
 }
 
 function makeView(overrides: Partial<ReasoningConfigView> = {}): ReasoningConfigView {
   return {
     enabled: false,
     provider: 'ollama',
-    anthropicModel: 'claude-opus-5-5',
-    openaiModel: 'gpt-5-mini',
-    anthropicKeySource: null,
-    openaiKeySource: null,
+    hosted: hosted(),
+    customBaseUrl: '',
     ollamaHost: 'http://env-host:11434',
     modelId: 'env-model:7b',
     maxIterations: 5,
@@ -124,8 +150,8 @@ describe('useAdminConfigStore', () => {
         modelId: 'env-model:7b',
         maxIterations: 5,
         provider: 'ollama',
-        anthropicModel: 'claude-opus-5-5',
-        openaiModel: 'gpt-5-mini',
+        models: DEFAULT_MODELS,
+        customBaseUrl: '',
       })
       expect(store.view?.sources.enabled).toBe('db')
       expect(mockReload).toHaveBeenCalledTimes(1)
@@ -212,7 +238,7 @@ describe('useAdminConfigStore', () => {
     it('sends the typed key once, then forgets it', async () => {
       mockGet.mockResolvedValue(makeView())
       mockPut.mockResolvedValue(
-        makeView({ enabled: true, provider: 'anthropic', anthropicKeySource: 'db' }),
+        makeView({ enabled: true, provider: 'anthropic', hosted: hosted({ anthropic: 'db' }) }),
       )
       const store = useAdminConfigStore()
       await store.load()
@@ -224,17 +250,17 @@ describe('useAdminConfigStore', () => {
 
       expect(mockPut.mock.calls[0][0]).toMatchObject({
         provider: 'anthropic',
-        anthropicModel: 'claude-opus-5-5',
-        anthropicApiKey: KEY,
+        models: { anthropic: 'claude-opus-5-5' },
+        apiKeys: { anthropic: KEY },
       })
       // The key does not stay in the page once it is on the server.
       expect(store.form.apiKeys.anthropic).toBe('')
-      expect(store.view?.anthropicKeySource).toBe('db')
+      expect(store.view?.hosted?.anthropic?.keySource).toBe('db')
       expect(store.dirty).toBe(false)
     })
 
     it('leaves the saved key alone when none is typed', async () => {
-      const saved = makeView({ provider: 'anthropic', anthropicKeySource: 'db' })
+      const saved = makeView({ provider: 'anthropic', hosted: hosted({ anthropic: 'db' }) })
       mockGet.mockResolvedValue(saved)
       mockPut.mockResolvedValue(saved)
       const store = useAdminConfigStore()
@@ -243,13 +269,12 @@ describe('useAdminConfigStore', () => {
       store.form.models.anthropic = 'claude-haiku-5-5'
       await store.save()
 
-      expect(mockPut.mock.calls[0][0]).not.toHaveProperty('anthropicApiKey')
-      expect(mockPut.mock.calls[0][0]).not.toHaveProperty('openaiApiKey')
-      expect(mockPut.mock.calls[0][0].anthropicModel).toBe('claude-haiku-5-5')
+      expect(mockPut.mock.calls[0][0]).not.toHaveProperty('apiKeys')
+      expect(mockPut.mock.calls[0][0].models.anthropic).toBe('claude-haiku-5-5')
     })
 
     it('asks the server to forget the saved key', async () => {
-      const saved = makeView({ provider: 'anthropic', anthropicKeySource: 'db' })
+      const saved = makeView({ provider: 'anthropic', hosted: hosted({ anthropic: 'db' }) })
       mockGet.mockResolvedValue(saved)
       mockPut.mockResolvedValue(makeView({ provider: 'anthropic' }))
       const store = useAdminConfigStore()
@@ -259,22 +284,29 @@ describe('useAdminConfigStore', () => {
       expect(store.dirty).toBe(true)
       await store.save()
 
-      expect(mockPut.mock.calls[0][0].anthropicApiKey).toBe('')
+      expect(mockPut.mock.calls[0][0].apiKeys).toEqual({ anthropic: '' })
       expect(store.form.forgetKeys.anthropic).toBe(false)
     })
 
     it('tests the typed key, or the one in effect when the field is empty', async () => {
-      mockGet.mockResolvedValue(makeView({ provider: 'anthropic', anthropicKeySource: 'env' }))
+      mockGet.mockResolvedValue(
+        makeView({ provider: 'anthropic', hosted: hosted({ anthropic: 'env' }) }),
+      )
       mockTestKey.mockResolvedValue({ reachable: true, models: ['Claude Opus 5.5'], error: null })
       const store = useAdminConfigStore()
       await store.load()
 
       await store.testKey('anthropic')
-      expect(mockTestKey).toHaveBeenLastCalledWith('anthropic', 'claude-opus-5-5', undefined)
+      expect(mockTestKey).toHaveBeenLastCalledWith(
+        'anthropic',
+        'claude-opus-5-5',
+        undefined,
+        undefined,
+      )
 
       store.form.apiKeys.anthropic = KEY
       await store.testKey('anthropic')
-      expect(mockTestKey).toHaveBeenLastCalledWith('anthropic', 'claude-opus-5-5', KEY)
+      expect(mockTestKey).toHaveBeenLastCalledWith('anthropic', 'claude-opus-5-5', KEY, undefined)
       expect(store.keyTestResults.anthropic?.reachable).toBe(true)
       expect(store.keyTestResults.openai).toBeNull()
     })
@@ -296,9 +328,9 @@ describe('useAdminConfigStore', () => {
     })
 
     it('keeps a key per provider, and sends only the one that was typed', async () => {
-      const saved = makeView({ provider: 'anthropic', anthropicKeySource: 'db' })
+      const saved = makeView({ provider: 'anthropic', hosted: hosted({ anthropic: 'db' }) })
       mockGet.mockResolvedValue(saved)
-      mockPut.mockResolvedValue(makeView({ provider: 'openai', openaiKeySource: 'db' }))
+      mockPut.mockResolvedValue(makeView({ provider: 'openai', hosted: hosted({ openai: 'db' }) }))
       const store = useAdminConfigStore()
       await store.load()
 
@@ -310,12 +342,39 @@ describe('useAdminConfigStore', () => {
       const body = mockPut.mock.calls[0][0]
       expect(body).toMatchObject({
         provider: 'openai',
-        openaiModel: 'gpt-x',
-        openaiApiKey: 'sk-test-openai-not-a-real-key',
+        models: { openai: 'gpt-x' },
+        apiKeys: { openai: 'sk-test-openai-not-a-real-key' },
       })
       // Claude's saved key is left as it is.
-      expect(body).not.toHaveProperty('anthropicApiKey')
+      expect(body.apiKeys).not.toHaveProperty('anthropic')
       expect(store.form.apiKeys.openai).toBe('')
+    })
+  })
+
+  describe("a server of one's own (#468)", () => {
+    it('saves its address and checks it there, without a key', async () => {
+      mockGet.mockResolvedValue(makeView())
+      mockPut.mockResolvedValue(
+        makeView({ provider: 'custom', customBaseUrl: 'http://llm:8000/v1' }),
+      )
+      mockTestKey.mockResolvedValue({ reachable: true, models: ['m'], error: null })
+      const store = useAdminConfigStore()
+      await store.load()
+
+      store.form.provider = 'custom'
+      store.form.customBaseUrl = ' http://llm:8000/v1 '
+      store.form.models.custom = 'm'
+      expect(store.dirty).toBe(true)
+      await store.testKey('custom')
+      await store.save()
+
+      expect(mockTestKey).toHaveBeenLastCalledWith('custom', 'm', undefined, 'http://llm:8000/v1')
+      expect(mockPut.mock.calls[0][0]).toMatchObject({
+        provider: 'custom',
+        customBaseUrl: 'http://llm:8000/v1',
+        models: { custom: 'm' },
+      })
+      expect(store.form.customBaseUrl).toBe('http://llm:8000/v1')
     })
   })
 })

@@ -30,15 +30,62 @@ HOST_MAX_LEN = 500
 MODEL_ID_MAX_LEN = 200
 API_KEY_MAX_LEN = 500
 
-# Who writes the answers (#464): a local model served by Ollama, or a hosted
-# one, Claude through Anthropic's API or a model of OpenAI's. With a hosted
-# one, what Ask reads leaves the machine.
-AskProvider = Literal["ollama", "anthropic", "openai"]
-ASK_PROVIDERS: tuple[AskProvider, ...] = ("ollama", "anthropic", "openai")
-# The providers called with an API key.
-HOSTED_PROVIDERS: tuple[AskProvider, ...] = ("anthropic", "openai")
+# Who writes the answers (#464, #468): a local model served by Ollama, or a
+# hosted one. Claude goes through Anthropic's API; every other hosted provider
+# speaks OpenAI's Chat Completions protocol, "custom" at a URL the admin types.
+# With a hosted one, what Ask reads leaves the machine.
+AskProvider = Literal[
+    "ollama",
+    "anthropic",
+    "openai",
+    "mistral",
+    "gemini",
+    "openrouter",
+    "groq",
+    "deepseek",
+    "custom",
+]
+ASK_PROVIDERS: tuple[AskProvider, ...] = (
+    "ollama",
+    "anthropic",
+    "openai",
+    "mistral",
+    "gemini",
+    "openrouter",
+    "groq",
+    "deepseek",
+    "custom",
+)
+# The providers called over the network, each with its model and its key.
+HOSTED_PROVIDERS: tuple[AskProvider, ...] = ASK_PROVIDERS[1:]
+# The one whose key may be absent: a server of one's own may need none.
+KEY_OPTIONAL_PROVIDERS: frozenset[str] = frozenset({"custom"})
 DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5"
 DEFAULT_OPENAI_MODEL = "gpt-5-mini"
+# The model a provider starts with, until Settings says otherwise. Ids move:
+# each is a stable alias where the provider has one. "custom" has none to
+# offer: its admin names the model.
+DEFAULT_HOSTED_MODELS: dict[str, str] = {
+    "anthropic": DEFAULT_ANTHROPIC_MODEL,
+    "openai": DEFAULT_OPENAI_MODEL,
+    "mistral": "mistral-medium-latest",
+    "gemini": "gemini-flash-latest",
+    "openrouter": "openrouter/auto",
+    "groq": "openai/gpt-oss-120b",
+    "deepseek": "deepseek-chat",
+    "custom": "",
+}
+
+
+# The environment variable that brings a provider's key, as each provider
+# names it. "custom" has none: its key, if any, is saved in Settings.
+API_KEY_VARIABLES: dict[str, str] = {
+    provider: f"{provider.upper()}_API_KEY" for provider in HOSTED_PROVIDERS if provider != "custom"
+}
+
+
+def _default_models() -> dict[str, str]:
+    return dict(DEFAULT_HOSTED_MODELS)
 
 
 @dataclass(frozen=True)
@@ -47,9 +94,9 @@ class ReasoningConfig:
     the host and the model of a local one, or the model and the key of a
     hosted one.
 
-    An `*_api_key` is the key in effect (saved in Settings, else the server's
-    environment). It is a secret: kept out of `repr`, never sent back by the
-    API, never logged.
+    `hosted_keys` holds, by provider, the key in effect (saved in Settings,
+    else the server's environment). They are secrets: kept out of `repr`,
+    never sent back by the API, never logged.
     """
 
     enabled: bool
@@ -57,18 +104,18 @@ class ReasoningConfig:
     model_id: str
     max_iterations: int
     provider: AskProvider = "ollama"
-    anthropic_model: str = DEFAULT_ANTHROPIC_MODEL
-    anthropic_api_key: str | None = field(default=None, repr=False)
-    openai_model: str = DEFAULT_OPENAI_MODEL
-    openai_api_key: str | None = field(default=None, repr=False)
+    hosted_models: dict[str, str] = field(default_factory=_default_models)
+    hosted_keys: dict[str, str | None] = field(default_factory=dict, repr=False)
+    # The address of the "custom" provider's OpenAI-compatible API.
+    custom_base_url: str = ""
 
     def hosted_model(self, provider: str) -> str:
         """The model set for a hosted provider."""
-        return getattr(self, f"{provider}_model")
+        return self.hosted_models.get(provider, DEFAULT_HOSTED_MODELS.get(provider, ""))
 
     def hosted_key(self, provider: str) -> str | None:
         """The key in effect for a hosted provider."""
-        return getattr(self, f"{provider}_api_key")
+        return self.hosted_keys.get(provider)
 
 
 @dataclass(frozen=True)
@@ -112,15 +159,20 @@ class LLMHostProbeResult:
     error: str | None = None
 
 
-def validate_host_url(host: str) -> str | None:
+def validate_host_url(host: str, *, name: str = "ollama_host") -> str | None:
     """Return an error message when `host` is not a well-formed http(s) URL."""
     if not host.strip():
-        return "ollama_host must not be empty"
+        return f"{name} must not be empty"
     if len(host) > HOST_MAX_LEN:
-        return f"ollama_host must be <= {HOST_MAX_LEN} characters"
+        return f"{name} must be <= {HOST_MAX_LEN} characters"
     parsed = urlparse(host)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        return f"ollama_host must be an http(s) URL (got '{host}')"
+        return f"{name} must be an http(s) URL (got '{host}')"
+    try:
+        # Raises on a port that is not a number in range; the value is saved stripped.
+        _ = urlparse(host.strip()).port
+    except ValueError:
+        return f"{name} has an invalid port (got '{host}')"
     return None
 
 
@@ -143,10 +195,15 @@ def validate_reasoning_config(config: ReasoningConfig) -> list[str]:
         errors.append(f"provider must be one of {ASK_PROVIDERS} (got '{config.provider}')")
     for provider in HOSTED_PROVIDERS:
         model = config.hosted_model(provider)
-        if not model.strip():
+        # Only the provider in use needs a model: "custom" has no default.
+        if not model.strip() and provider == config.provider:
             errors.append(f"{provider}_model must not be empty")
         elif len(model) > MODEL_ID_MAX_LEN:
             errors.append(f"{provider}_model must be <= {MODEL_ID_MAX_LEN} characters")
+    if config.custom_base_url.strip() or config.provider == "custom":
+        url_error = validate_host_url(config.custom_base_url, name="custom_base_url")
+        if url_error is not None:
+            errors.append(url_error)
     host_error = validate_host_url(config.ollama_host)
     if host_error is not None:
         errors.append(host_error)

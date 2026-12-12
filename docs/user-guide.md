@@ -151,7 +151,7 @@ See [Analysis editor](analysis-editor.md) for the full workflow, recovery and co
 
 ## Ask a question
 
-**Ask** answers a question about the analysis on screen, and shows on the page the words it relies on. It runs on your machine, unless Claude or OpenAI was chosen to write the answers in **Settings → Ask**: the panel then says, under the question field, who the passages read are sent to (see [Answering with Claude or OpenAI](configuration.md#answering-with-claude-or-openai)). It is hidden by default: see [Enable Ask](getting-started.md#enable-ask).
+**Ask** answers a question about the analysis on screen, and shows on the page the words it relies on. It runs on your machine, unless a hosted model (Claude, OpenAI, Mistral, Gemini and others) was chosen to write the answers in **Settings → Ask**: the panel then says, under the question field, who the passages read are sent to (see [Answering with a hosted model](configuration.md#answering-with-a-hosted-model)). It is hidden by default: see [Enable Ask](getting-started.md#enable-ask).
 
 1. Open a document from **Documents**.
 2. Click **Ask** in the header. A panel opens on the right, with a few questions to start from.

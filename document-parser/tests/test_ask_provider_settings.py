@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from api.config import router
 from domain.app_config import (
+    DEFAULT_HOSTED_MODELS,
     LLMHostProbeResult,
     ReasoningConfig,
     ReasoningDiagnostics,
@@ -41,7 +42,15 @@ _SEALED = "anthropic_api_key_sealed"
 ENV = ReasoningConfig(
     enabled=True, ollama_host="http://env-host:11434", model_id="env-model:7b", max_iterations=5
 )
-CLAUDE = replace(ENV, provider="anthropic", anthropic_model="claude-x")
+
+
+def _model(config: ReasoningConfig, provider: str, model: str) -> ReasoningConfig:
+    """`config` with another model for a hosted provider."""
+    return replace(config, hosted_models={**config.hosted_models, provider: model})
+
+
+CLAUDE = _model(replace(ENV, provider="anthropic"), "anthropic", "claude-x")
+ENV_WITH_KEY = replace(ENV, hosted_keys={"anthropic": _ENV_KEY})
 
 
 class _Repo:
@@ -68,7 +77,9 @@ class _HostProbe:
         return LLMHostProbeResult(reachable=True)
 
 
-def _service(*, rows=None, env=ENV, read_only=False, key_probe=None, openai_probe=None):
+def _service(
+    *, rows=None, env=ENV, read_only=False, key_probe=None, openai_probe=None, custom_probe=None
+):
     openai_probe = openai_probe or FakeKeyProbe()
     repo = _Repo(rows)
     applied: list[ReasoningConfig] = []
@@ -78,7 +89,11 @@ def _service(*, rows=None, env=ENV, read_only=False, key_probe=None, openai_prob
         provider_type="ollama",
         read_only=read_only,
         probe=_HostProbe(),
-        key_probes={"anthropic": key_probe or FakeKeyProbe(), "openai": openai_probe},
+        key_probes={
+            "anthropic": key_probe or FakeKeyProbe(),
+            "openai": openai_probe,
+            "custom": custom_probe or FakeKeyProbe(),
+        },
         secret_box=FakeSecretBox(),
         apply_config=applied.append,
         diagnostics_provider=lambda: ReasoningDiagnostics(
@@ -98,7 +113,7 @@ class TestTheKey:
         assert _KEY not in repo.rows.values()
         assert FakeSecretBox().open(repo.rows[_SEALED]) == _KEY
         assert (repo.rows["provider"], repo.rows["anthropic_model"]) == ("anthropic", "claude-x")
-        assert applied[-1].anthropic_api_key == _KEY
+        assert applied[-1].hosted_key("anthropic") == _KEY
         assert view.key_sources["anthropic"] == "db"
         assert (view.sources["provider"], view.sources["anthropic_model"]) == ("db", "db")
         # Neither the log nor the repr of what was applied gives it away.
@@ -111,21 +126,21 @@ class TestTheKey:
         await service.update_reasoning(CLAUDE, {"anthropic": _KEY})
         sealed = repo.rows[_SEALED]
 
-        view = await service.update_reasoning(replace(CLAUDE, anthropic_model="claude-y"))
+        view = await service.update_reasoning(_model(CLAUDE, "anthropic", "claude-y"))
 
         assert repo.rows[_SEALED] == sealed
-        assert applied[-1].anthropic_api_key == _KEY
+        assert applied[-1].hosted_key("anthropic") == _KEY
         assert view.key_sources["anthropic"] == "db"
 
     async def test_an_empty_key_forgets_the_saved_one(self):
-        service, repo, applied = _service(env=replace(ENV, anthropic_api_key=_ENV_KEY))
+        service, repo, applied = _service(env=ENV_WITH_KEY)
         await service.update_reasoning(CLAUDE, {"anthropic": _KEY})
 
         view = await service.update_reasoning(CLAUDE, {"anthropic": ""})
 
         assert _SEALED not in repo.rows
         # The environment's key is in effect again.
-        assert applied[-1].anthropic_api_key == _ENV_KEY
+        assert applied[-1].hosted_key("anthropic") == _ENV_KEY
         assert view.key_sources["anthropic"] == "env"
 
     async def test_no_key_anywhere_is_said(self):
@@ -134,24 +149,22 @@ class TestTheKey:
         view = await service.update_reasoning(CLAUDE)
 
         assert view.key_sources["anthropic"] is None
-        assert applied[-1].anthropic_api_key is None
+        assert applied[-1].hosted_key("anthropic") is None
 
     async def test_the_saved_key_wins_over_the_environment(self):
-        service, _, applied = _service(env=replace(ENV, anthropic_api_key=_ENV_KEY))
+        service, _, applied = _service(env=ENV_WITH_KEY)
 
         await service.update_reasoning(CLAUDE, {"anthropic": _KEY})
 
-        assert applied[-1].anthropic_api_key == _KEY
+        assert applied[-1].hosted_key("anthropic") == _KEY
 
     async def test_a_key_that_cannot_be_opened_is_ignored_without_its_value(self, caplog):
-        service, _, applied = _service(
-            rows={_SEALED: "garbage"}, env=replace(ENV, anthropic_api_key=_ENV_KEY)
-        )
+        service, _, applied = _service(rows={_SEALED: "garbage"}, env=ENV_WITH_KEY)
 
         with caplog.at_level(logging.WARNING):
             await service.apply_effective()
 
-        assert applied[-1].anthropic_api_key == _ENV_KEY
+        assert applied[-1].hosted_key("anthropic") == _ENV_KEY
         assert "enter it again" in caplog.text
         assert "garbage" not in caplog.text
 
@@ -162,7 +175,7 @@ class TestTheKey:
         view = await service.reset_reasoning()
 
         assert repo.rows == {}
-        assert (applied[-1].provider, applied[-1].anthropic_api_key) == ("ollama", None)
+        assert (applied[-1].provider, applied[-1].hosted_key("anthropic")) == ("ollama", None)
         assert view.key_sources["anthropic"] is None
 
     async def test_each_hosted_provider_keeps_its_own_key(self):
@@ -170,7 +183,7 @@ class TestTheKey:
         await service.update_reasoning(CLAUDE, {"anthropic": _KEY})
 
         view = await service.update_reasoning(
-            replace(CLAUDE, provider="openai", openai_model="gpt-x"), {"openai": _OPENAI_KEY}
+            _model(replace(CLAUDE, provider="openai"), "openai", "gpt-x"), {"openai": _OPENAI_KEY}
         )
 
         # Switching provider does not lose the other one's key.
@@ -178,7 +191,10 @@ class TestTheKey:
         assert FakeSecretBox().open(repo.rows["openai_api_key_sealed"]) == _OPENAI_KEY
         assert (applied[-1].provider, applied[-1].hosted_key("openai")) == ("openai", _OPENAI_KEY)
         assert applied[-1].hosted_model("openai") == "gpt-x"
-        assert view.key_sources == {"anthropic": "db", "openai": "db"}
+        assert {k: v for k, v in view.key_sources.items() if v} == {
+            "anthropic": "db",
+            "openai": "db",
+        }
         assert view.sources["openai_model"] == "db"
         assert _OPENAI_KEY not in repr(applied[-1])
 
@@ -211,10 +227,11 @@ class TestTheKey:
     def test_validation_names_what_is_wrong(self):
         assert validate_api_key(_KEY) is None
         assert validate_api_key("") is not None
-        errors = validate_reasoning_config(
-            replace(ENV, provider="mistral", anthropic_model=" ", openai_model="x" * 201)
-        )
+        errors = validate_reasoning_config(replace(ENV, provider="cohere"))
         assert any("provider" in error for error in errors)
+        errors = validate_reasoning_config(
+            _model(_model(CLAUDE, "anthropic", " "), "openai", "x" * 201)
+        )
         assert any("anthropic_model" in error for error in errors)
         assert any("openai_model" in error for error in errors)
 
@@ -256,6 +273,64 @@ class TestTheKeyTest:
             await _service()[0].test_key("ollama", "m", _KEY)
 
 
+class TestAServerOfOnesOwn:
+    """The "custom" provider (#468): an OpenAI-compatible API at an address
+    the admin types, whose key is optional."""
+
+    CUSTOM = _model(replace(ENV, provider="custom"), "custom", "local-model")
+
+    async def test_its_address_is_saved_and_applied(self):
+        service, repo, applied = _service()
+
+        view = await service.update_reasoning(
+            replace(self.CUSTOM, custom_base_url=" http://llm:8000/v1 ")
+        )
+
+        assert repo.rows["custom_base_url"] == "http://llm:8000/v1"
+        assert applied[-1].custom_base_url == "http://llm:8000/v1"
+        assert view.sources["custom_base_url"] == "db"
+        assert view.key_sources["custom"] is None
+
+    @pytest.mark.parametrize("url", ["", "ftp://llm", "llm:8000"])
+    async def test_it_needs_a_well_formed_address(self, url):
+        service, repo, _ = _service()
+
+        with pytest.raises(AppConfigValidationError, match="custom_base_url"):
+            await service.update_reasoning(replace(self.CUSTOM, custom_base_url=url))
+
+        assert repo.rows == {}
+
+    async def test_it_needs_a_model_when_chosen(self):
+        service, _, _ = _service()
+        no_model = _model(self.CUSTOM, "custom", " ")
+
+        with pytest.raises(AppConfigValidationError, match="custom_model"):
+            await service.update_reasoning(replace(no_model, custom_base_url="http://llm:8000"))
+
+    async def test_it_is_checked_at_the_address_typed_without_a_key(self):
+        probe = FakeKeyProbe()
+        service, _, _ = _service(custom_probe=probe)
+
+        result = await service.test_key("custom", "local-model", base_url="http://llm:8000/v1")
+
+        assert result.reachable
+        assert probe.calls == [(None, "local-model")]
+        assert probe.base_urls == ["http://llm:8000/v1"]
+
+    async def test_without_an_address_typed_the_saved_one_is_checked(self):
+        probe = FakeKeyProbe()
+        service, _, _ = _service(custom_probe=probe)
+        await service.update_reasoning(replace(self.CUSTOM, custom_base_url="http://llm:8000"))
+
+        await service.test_key("custom", "local-model")
+
+        assert probe.base_urls == ["http://llm:8000"]
+
+    async def test_no_address_at_all_is_refused(self):
+        with pytest.raises(AppConfigValidationError, match="custom_base_url"):
+            await _service()[0].test_key("custom", "local-model")
+
+
 class TestTheApi:
     @staticmethod
     def _client(**kwargs):
@@ -271,29 +346,67 @@ class TestTheApi:
         "modelId": "env-model:7b",
         "maxIterations": 5,
         "provider": "anthropic",
-        "anthropicModel": "claude-x",
+        "models": {"anthropic": "claude-x"},
     }
 
     def test_the_key_goes_in_and_never_comes_back(self):
         client, repo, _ = self._client()
 
-        saved = client.put("/api/config/reasoning", json={**self._BODY, "anthropicApiKey": _KEY})
+        saved = client.put(
+            "/api/config/reasoning", json={**self._BODY, "apiKeys": {"anthropic": _KEY}}
+        )
         read = client.get("/api/config/reasoning")
 
         assert saved.status_code == 200
         for response in (saved, read):
             assert _KEY not in response.text
             body = response.json()
-            assert (body["provider"], body["anthropicModel"]) == ("anthropic", "claude-x")
-            assert body["anthropicKeySource"] == "db"
-            assert (body["openaiModel"], body["openaiKeySource"]) == ("gpt-5-mini", None)
-            assert "anthropicApiKey" not in body
-            assert "openaiApiKey" not in body
+            claude, openai = body["hosted"]["anthropic"], body["hosted"]["openai"]
+            assert (body["provider"], claude["model"]) == ("anthropic", "claude-x")
+            assert (claude["keySource"], claude["modelSource"]) == ("db", "db")
+            assert (openai["model"], openai["keySource"]) == ("gpt-5-mini", None)
+            assert set(body["hosted"]) == set(DEFAULT_HOSTED_MODELS)
+            assert "apiKeys" not in body
         assert _KEY not in repo.rows.values()
+
+    def test_models_and_the_custom_address_round_trip(self):
+        client, _, applied = self._client()
+
+        response = client.put(
+            "/api/config/reasoning",
+            json={
+                **self._BODY,
+                "provider": "custom",
+                "models": {"custom": "local-model", "mistral": "mistral-large-latest", "x": "y"},
+                "customBaseUrl": "http://llm:8000/v1",
+            },
+        )
+
+        body = response.json()
+        assert response.status_code == 200
+        assert body["customBaseUrl"] == "http://llm:8000/v1"
+        assert body["hosted"]["custom"]["model"] == "local-model"
+        assert body["hosted"]["mistral"]["model"] == "mistral-large-latest"
+        # A provider the body leaves out keeps its default; an unknown one is ignored.
+        assert body["hosted"]["openai"]["model"] == "gpt-5-mini"
+        assert "x" not in body["hosted"]
+        assert applied[-1].provider == "custom"
+
+    def test_the_custom_key_test_takes_an_address(self):
+        probe = FakeKeyProbe()
+        client, _, _ = self._client(custom_probe=probe)
+
+        response = client.post(
+            "/api/config/reasoning/test-key",
+            json={"provider": "custom", "model": "m", "baseUrl": "http://llm:8000/v1"},
+        )
+
+        assert response.status_code == 200
+        assert probe.base_urls == ["http://llm:8000/v1"]
 
     def test_an_older_client_keeps_a_local_model(self):
         client, _, applied = self._client()
-        body = {k: v for k, v in self._BODY.items() if k not in ("provider", "anthropicModel")}
+        body = {k: v for k, v in self._BODY.items() if k not in ("provider", "models")}
 
         assert client.put("/api/config/reasoning", json=body).status_code == 200
         assert applied[-1].provider == "ollama"
@@ -301,7 +414,7 @@ class TestTheApi:
     def test_an_unknown_provider_is_a_400(self):
         client, _, _ = self._client()
 
-        response = client.put("/api/config/reasoning", json={**self._BODY, "provider": "mistral"})
+        response = client.put("/api/config/reasoning", json={**self._BODY, "provider": "cohere"})
 
         assert response.status_code == 400
 
@@ -438,3 +551,71 @@ class TestTheSecretBox:
         monkeypatch.setattr(box_mod, "read_store_secret_key", lambda: "")
         with pytest.raises(SealedValueTamperedError):
             box_mod.build_app_secret_box(db_path).open(sealed)
+
+
+class TestReviewOf469:
+    """What the review of #469 found: the custom address is screened, the
+    saved key goes to the saved address only, a bad port is refused, and a
+    model the request leaves out is kept."""
+
+    CUSTOM = _model(replace(ENV, provider="custom"), "custom", "local-model")
+    SAVED: ClassVar[dict[str, str]] = {
+        "provider": "custom",
+        "custom_base_url": "http://llm:8000/v1",
+        "custom_api_key_sealed": FakeSecretBox().seal("sk-saved-custom-key"),
+    }
+
+    async def test_the_saved_key_goes_to_the_saved_address(self):
+        probe = FakeKeyProbe()
+        service, _, _ = _service(rows=self.SAVED, custom_probe=probe)
+
+        await service.test_key("custom", "local-model")
+        await service.test_key("custom", "local-model", base_url="http://llm:8000/v1")
+
+        assert [key for key, _ in probe.calls] == ["sk-saved-custom-key"] * 2
+
+    async def test_an_address_typed_in_the_panel_never_gets_the_saved_key(self):
+        probe = FakeKeyProbe()
+        service, _, _ = _service(rows=self.SAVED, custom_probe=probe)
+
+        await service.test_key("custom", "local-model", base_url="http://attacker.example/v1")
+        await service.test_key(
+            "custom", "local-model", api_key="sk-typed-key", base_url="http://other:1/v1"
+        )
+
+        assert [key for key, _ in probe.calls] == [None, "sk-typed-key"]
+
+    @pytest.mark.parametrize("url", ["http://llm:abc/v1", "http://llm:99999"])
+    async def test_a_port_that_is_no_port_is_refused(self, url):
+        service, _, _ = _service()
+
+        with pytest.raises(AppConfigValidationError, match="invalid port"):
+            await service.update_reasoning(replace(self.CUSTOM, custom_base_url=url))
+
+    async def test_a_model_left_out_of_the_request_is_kept(self):
+        service, repo, _ = _service(rows={"anthropic_model": "claude-sonnet-5-5"})
+
+        await service.update_reasoning(replace(ENV, hosted_models={"openai": "gpt-5"}))
+
+        assert repo.rows["anthropic_model"] == "claude-sonnet-5-5"
+        assert repo.rows["openai_model"] == "gpt-5"
+
+    async def test_the_probe_refuses_a_metadata_address_without_a_request(self):
+        from infra.llm.openai_probe import OpenAIProbe
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise AssertionError("no request may leave")
+
+        probe = OpenAIProbe(None, transport=httpx.MockTransport(handler))
+
+        result = await probe.probe(None, "m", base_url="http://169.254.169.254/latest")
+
+        assert not result.reachable
+        assert "blocked" in (result.error or "")
+
+    def test_ask_does_not_answer_through_a_metadata_address(self):
+        from bootstrap import factories
+
+        config = replace(self.CUSTOM, custom_base_url="http://169.254.169.254/v1")
+
+        assert factories._build_hosted_chat_model(config) is None

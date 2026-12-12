@@ -22,10 +22,14 @@ class FakeSecretBox:
 class FakeKeyProbe:
     def __init__(self, result: LLMHostProbeResult | None = None) -> None:
         self.result = result or LLMHostProbeResult(reachable=True, models=["Claude Test"])
-        self.calls: list[tuple[str, str]] = []
+        self.calls: list[tuple[str | None, str]] = []
+        self.base_urls: list[str | None] = []
 
-    async def probe(self, api_key: str, model_id: str) -> LLMHostProbeResult:
+    async def probe(
+        self, api_key: str | None, model_id: str, *, base_url: str | None = None
+    ) -> LLMHostProbeResult:
         self.calls.append((api_key, model_id))
+        self.base_urls.append(base_url)
         return self.result
 
 

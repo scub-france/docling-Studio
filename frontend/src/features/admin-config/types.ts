@@ -6,17 +6,43 @@ export type ReasoningConfigField =
   | 'modelId'
   | 'maxIterations'
   | 'provider'
-  | 'anthropicModel'
-  | 'openaiModel'
+  | 'customBaseUrl'
 
-/** Who writes Ask's answers (#464): a local model, or a hosted one. */
-export type AskProvider = 'ollama' | 'anthropic' | 'openai'
-/** The providers called with an API key: what Ask reads is sent to them. */
+/**
+ * Who writes Ask's answers (#464, #468): a local model, or a hosted one.
+ * Every hosted provider but Claude speaks OpenAI's protocol; `custom` is one
+ * at an address the admin types.
+ */
+export type AskProvider =
+  | 'ollama'
+  | 'anthropic'
+  | 'openai'
+  | 'mistral'
+  | 'gemini'
+  | 'openrouter'
+  | 'groq'
+  | 'deepseek'
+  | 'custom'
+/** The providers called over the network: what Ask reads is sent to them. */
 export type HostedProvider = Exclude<AskProvider, 'ollama'>
-export const HOSTED_PROVIDERS: HostedProvider[] = ['anthropic', 'openai']
+export const HOSTED_PROVIDERS: HostedProvider[] = [
+  'anthropic',
+  'openai',
+  'mistral',
+  'gemini',
+  'openrouter',
+  'groq',
+  'deepseek',
+  'custom',
+]
 
-/** The Claude models the panel offers; a saved one outside the list stays selectable. */
-export const ANTHROPIC_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+/** A hosted provider as the server holds it: never its key, only where it comes from. */
+export interface HostedProviderView {
+  model: string
+  modelSource: ConfigSource
+  /** `db` (saved here), `env` (the server's environment), or null when it has none. */
+  keySource: ConfigSource | null
+}
 
 /** Read-only reasoning-stack diagnostics surfaced by the admin panel (#317). */
 export interface ReasoningDiagnostics {
@@ -29,15 +55,10 @@ export interface ReasoningDiagnostics {
 export interface ReasoningConfigView {
   enabled: boolean
   provider: AskProvider
-  anthropicModel: string
-  openaiModel: string
-  /**
-   * Where the key in effect of a hosted provider comes from: saved here
-   * (`db`), the server's environment (`env`), or null when it has none. The
-   * keys themselves are never sent back.
-   */
-  anthropicKeySource: ConfigSource | null
-  openaiKeySource: ConfigSource | null
+  /** Absent from a server older than #468. */
+  hosted?: Partial<Record<HostedProvider, HostedProviderView>>
+  /** The address of the `custom` provider's OpenAI-compatible API; absent from a server older than #468. */
+  customBaseUrl?: string
   ollamaHost: string
   modelId: string
   maxIterations: number
@@ -56,11 +77,10 @@ export interface ReasoningConfigUpdate {
   modelId: string
   maxIterations: number
   provider: AskProvider
-  anthropicModel: string
-  openaiModel: string
-  /** Write-only. Absent keeps the saved key, '' forgets it, a value replaces it. */
-  anthropicApiKey?: string
-  openaiApiKey?: string
+  models: Partial<Record<HostedProvider, string>>
+  customBaseUrl: string
+  /** Write-only, by provider. Absent keeps the saved key, '' forgets it, a value replaces it. */
+  apiKeys?: Partial<Record<HostedProvider, string>>
 }
 
 /** Outcome of POST `/api/config/reasoning/test` — unreachable is a value, not an error. */

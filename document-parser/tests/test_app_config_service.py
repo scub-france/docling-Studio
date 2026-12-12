@@ -11,6 +11,8 @@ from __future__ import annotations
 import pytest
 
 from domain.app_config import (
+    DEFAULT_HOSTED_MODELS,
+    HOSTED_PROVIDERS,
     LLMHostProbeResult,
     ReasoningConfig,
     ReasoningDiagnostics,
@@ -99,8 +101,8 @@ class TestGetReasoning:
             "model_id": "env",
             "max_iterations": "env",
             "provider": "env",
-            "anthropic_model": "env",
-            "openai_model": "env",
+            "custom_base_url": "env",
+            **{f"{name}_model": "env" for name in HOSTED_PROVIDERS},
         }
         assert view.provider_type == "ollama"
         assert view.read_only is False
@@ -175,12 +177,15 @@ class TestUpdateReasoning:
             "model_id": "new-model:8b",
             "max_iterations": "7",
             "provider": "ollama",
-            "anthropic_model": "claude-opus-5-5",
-            "openai_model": "gpt-5-mini",
+            # Every hosted provider's model but "custom"'s, which has none yet.
+            **{f"{name}_model": model for name, model in DEFAULT_HOSTED_MODELS.items() if model},
         }
         assert applied == [config]
         assert view.config == config
-        assert all(source == "db" for source in view.sources.values())
+        # What is empty is not saved: the custom provider's address and model.
+        unsaved = {"custom_base_url", "custom_model"}
+        assert all(source == "db" for name, source in view.sources.items() if name not in unsaved)
+        assert all(view.sources[name] == "env" for name in unsaved)
 
     async def test_strips_text_fields_before_persisting(self):
         service, repo, _, _ = _service()

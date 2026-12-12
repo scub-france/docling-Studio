@@ -724,7 +724,12 @@ class LLMKeyProbe(Protocol):
     to check, never the key.
     """
 
-    async def probe(self, api_key: str, model_id: str) -> LLMHostProbeResult: ...
+    async def probe(
+        self, api_key: str | None, model_id: str, *, base_url: str | None = None
+    ) -> LLMHostProbeResult:
+        """`api_key` is None only for a provider that may need none (#468);
+        `base_url` is the address of one whose address the admin types."""
+        ...
 
 
 class SecretBox(Protocol):
