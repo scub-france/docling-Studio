@@ -65,7 +65,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
       form.modelId !== saved.modelId ||
       form.maxIterations !== saved.maxIterations ||
       form.provider !== saved.provider ||
-      form.customBaseUrl !== saved.customBaseUrl ||
+      form.customBaseUrl !== (saved.customBaseUrl ?? '') ||
       HOSTED_PROVIDERS.some(
         (provider) =>
           form.models[provider] !== modelOf(saved, provider) ||
@@ -82,7 +82,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     form.modelId = next.modelId
     form.maxIterations = next.maxIterations
     form.provider = next.provider
-    form.customBaseUrl = next.customBaseUrl
+    form.customBaseUrl = next.customBaseUrl ?? ''
     for (const provider of HOSTED_PROVIDERS) {
       form.models[provider] = modelOf(next, provider)
       // A key is not kept in the page once it is on the server.

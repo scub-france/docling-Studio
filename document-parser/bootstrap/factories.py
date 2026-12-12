@@ -22,6 +22,7 @@ from domain.app_config import (
 )
 from domain.mcp_config import McpRuntimeConfig
 from infra.llm.ollama_chat import OllamaChatModel
+from infra.llm.ollama_probe import is_resolved_target_blocked
 from infra.llm.openai_chat import OPENAI_ENDPOINTS, OpenAIChatModel, custom_endpoint
 from infra.llm.stub_chat import StubChatModel
 from infra.rankers.cross_encoder import CrossEncoderRanker, has_cross_encoder_deps
@@ -196,6 +197,12 @@ def _build_hosted_chat_model(config: ReasoningConfig) -> ChatModel | None:
             "Ask is set to answer through %s but has no API key: enter one in "
             "Settings. Ask has no model to write answers.",
             provider,
+        )
+        return None
+    if provider == "custom" and is_resolved_target_blocked(config.custom_base_url.strip()):
+        logger.warning(
+            "Ask is set to answer through an OpenAI-compatible API at a link-local, "
+            "metadata or reserved address: refused. Ask has no model to write answers."
         )
         return None
     if provider == "custom" and not (config.custom_base_url.strip() and model_id.strip()):

@@ -124,4 +124,16 @@ describe('ReasoningConfigSection: what Ask uses (#468)', () => {
 
     expect(mockPut.mock.calls[0][0]).toMatchObject({ provider: 'ollama', enabled: true })
   })
+
+  it('puts the form back when using a provider is refused', async () => {
+    const wrapper = await mountSection(view({ enabled: false, provider: 'ollama' }))
+    mockPut.mockRejectedValue(new Error('400: model_id must not be empty'))
+
+    await wrapper.get(hook('reasoning-config-provider-anthropic')).trigger('click')
+    await wrapper.get(hook('reasoning-provider-use')).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get(hook('reasoning-config-save-error')).text()).toContain('model_id')
+    expect(wrapper.get(hook('reasoning-config-save')).attributes('disabled')).toBeDefined()
+  })
 })

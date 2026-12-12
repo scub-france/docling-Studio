@@ -23,7 +23,7 @@ from api.schemas import (
     ReasoningProbeRequest,
     ReasoningProbeResponse,
 )
-from domain.app_config import DEFAULT_HOSTED_MODELS, HOSTED_PROVIDERS, ReasoningConfig
+from domain.app_config import HOSTED_PROVIDERS, ReasoningConfig
 from domain.mcp_config import McpRuntimeConfig
 from services.app_config_service import AppConfigError
 
@@ -57,10 +57,10 @@ async def put_reasoning_config(
         model_id=body.model_id,
         max_iterations=body.max_iterations,
         provider=body.provider,  # type: ignore[arg-type]  # the service validates it
-        # A provider the body leaves out keeps its default; an unknown id is ignored.
+        # A provider the body leaves out keeps its model (the service fills
+        # it in from the config in effect); an unknown id is ignored.
         hosted_models={
-            **DEFAULT_HOSTED_MODELS,
-            **{name: model for name, model in body.models.items() if name in HOSTED_PROVIDERS},
+            name: model for name, model in body.models.items() if name in HOSTED_PROVIDERS
         },
         custom_base_url=body.custom_base_url,
     )

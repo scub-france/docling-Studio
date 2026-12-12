@@ -551,3 +551,71 @@ class TestTheSecretBox:
         monkeypatch.setattr(box_mod, "read_store_secret_key", lambda: "")
         with pytest.raises(SealedValueTamperedError):
             box_mod.build_app_secret_box(db_path).open(sealed)
+
+
+class TestReviewOf469:
+    """What the review of #469 found: the custom address is screened, the
+    saved key goes to the saved address only, a bad port is refused, and a
+    model the request leaves out is kept."""
+
+    CUSTOM = _model(replace(ENV, provider="custom"), "custom", "local-model")
+    SAVED: ClassVar[dict[str, str]] = {
+        "provider": "custom",
+        "custom_base_url": "http://llm:8000/v1",
+        "custom_api_key_sealed": FakeSecretBox().seal("sk-saved-custom-key"),
+    }
+
+    async def test_the_saved_key_goes_to_the_saved_address(self):
+        probe = FakeKeyProbe()
+        service, _, _ = _service(rows=self.SAVED, custom_probe=probe)
+
+        await service.test_key("custom", "local-model")
+        await service.test_key("custom", "local-model", base_url="http://llm:8000/v1")
+
+        assert [key for key, _ in probe.calls] == ["sk-saved-custom-key"] * 2
+
+    async def test_an_address_typed_in_the_panel_never_gets_the_saved_key(self):
+        probe = FakeKeyProbe()
+        service, _, _ = _service(rows=self.SAVED, custom_probe=probe)
+
+        await service.test_key("custom", "local-model", base_url="http://attacker.example/v1")
+        await service.test_key(
+            "custom", "local-model", api_key="sk-typed-key", base_url="http://other:1/v1"
+        )
+
+        assert [key for key, _ in probe.calls] == [None, "sk-typed-key"]
+
+    @pytest.mark.parametrize("url", ["http://llm:abc/v1", "http://llm:99999"])
+    async def test_a_port_that_is_no_port_is_refused(self, url):
+        service, _, _ = _service()
+
+        with pytest.raises(AppConfigValidationError, match="invalid port"):
+            await service.update_reasoning(replace(self.CUSTOM, custom_base_url=url))
+
+    async def test_a_model_left_out_of_the_request_is_kept(self):
+        service, repo, _ = _service(rows={"anthropic_model": "claude-sonnet-5-5"})
+
+        await service.update_reasoning(replace(ENV, hosted_models={"openai": "gpt-5"}))
+
+        assert repo.rows["anthropic_model"] == "claude-sonnet-5-5"
+        assert repo.rows["openai_model"] == "gpt-5"
+
+    async def test_the_probe_refuses_a_metadata_address_without_a_request(self):
+        from infra.llm.openai_probe import OpenAIProbe
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise AssertionError("no request may leave")
+
+        probe = OpenAIProbe(None, transport=httpx.MockTransport(handler))
+
+        result = await probe.probe(None, "m", base_url="http://169.254.169.254/latest")
+
+        assert not result.reachable
+        assert "blocked" in (result.error or "")
+
+    def test_ask_does_not_answer_through_a_metadata_address(self):
+        from bootstrap import factories
+
+        config = replace(self.CUSTOM, custom_base_url="http://169.254.169.254/v1")
+
+        assert factories._build_hosted_chat_model(config) is None
