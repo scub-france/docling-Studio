@@ -40,6 +40,7 @@ from bootstrap.factories import (
     check_store_secret_key,
     describe_section_ranker,
     init_neo4j,
+    warn_if_settings_exposed,
 )
 from bootstrap.mcp_mount import describe_mcp_server
 from domain.app_config import ReasoningConfig, ReasoningDiagnostics
@@ -120,6 +121,12 @@ class AppStateBuilder:
         self._state = AppState(
             analysis_editor_enabled=settings.analysis_editor_enabled,
             sample_document_enabled=settings.sample_document_enabled,
+            admin_token=settings.admin_token or None,
+        )
+        warn_if_settings_exposed(
+            settings.admin_token,
+            settings.api_allowed_hosts,
+            read_only=settings.deployment_mode == "huggingface",
         )
         # What Ask is rebuilt from; set by `_wire_ask`.
         self._ask: _AskParts | None = None

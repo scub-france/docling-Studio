@@ -25,6 +25,10 @@
       </button>
     </div>
 
+    <!-- #466 — with an admin token on the server, Settings opens read-only
+         until this session unlocks it. -->
+    <SettingsLock />
+
     <AccordionSection id="general" :title="t('settings.general')" :summary="generalSummary">
       <AccordionRow :label="t('settings.theme')">
         <!-- Light first: it is the default look. -->
@@ -110,6 +114,7 @@
 <script setup lang="ts">
 import { computed, provide } from 'vue'
 import { useSettingsStore } from '../store'
+import SettingsLock from './SettingsLock.vue'
 import { useFeatureFlagStore } from '@/features/feature-flags'
 import { ReasoningConfigSection } from '@/features/admin-config'
 import { McpConfigSection } from '@/features/mcp-config'

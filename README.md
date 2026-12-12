@@ -14,7 +14,7 @@ See what [Docling](https://github.com/docling-project/docling) extracts from you
 ## Run it
 
 ```bash
-docker run -p 3000:3000 ghcr.io/scub-france/docling-studio:latest-local
+docker run -p 127.0.0.1:3000:3000 ghcr.io/scub-france/docling-studio:latest-local
 ```
 
 Open <http://localhost:3000> and import a PDF. No GPU needed.

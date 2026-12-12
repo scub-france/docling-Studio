@@ -111,6 +111,8 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   const askLevel = ref<AskLevel>('off')
   // Who the answers are written by, when it is outside the machine (#464).
   const askRemote = ref<string | null>(null)
+  // Settings need the admin token to change (#466).
+  const settingsProtected = ref(false)
   // 0.6.1 — Surface master flags (#257). Defaults match production target:
   // legacy Studio off, new RAG pipeline on.
   const studioModeEnabled = ref(false)
@@ -166,6 +168,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     // wired, and did nothing otherwise.
     askLevel.value = data.askLevel ?? (reasoningAvailable.value ? 'answer' : 'off')
     askRemote.value = data.askRemote ?? null
+    settingsProtected.value = data.settingsProtected ?? false
     // 0.6.1 — surface flags. Backward compat: missing studio → false
     // (production target), missing rag pipeline → true (legacy behaviour).
     studioModeEnabled.value = data.studioModeEnabled ?? false
@@ -242,6 +245,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     askVisible,
     askLevel,
     askRemote,
+    settingsProtected,
     studioModeEnabled,
     ragPipelineEnabled,
     inspectModeEnabled,

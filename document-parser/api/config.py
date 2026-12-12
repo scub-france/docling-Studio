@@ -10,9 +10,9 @@ Zero imports from infra / persistence.
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.errors import to_http_error
 from api.schemas import (
     KeyProbeRequest,
@@ -29,13 +29,25 @@ from services.app_config_service import AppConfigError
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 
+# Every write to the runtime settings, and the buttons that make the server
+# call out, need the admin token when the server has one (#466).
+_ADMIN_ONLY = [Depends(deps.require_settings_admin)]
+
+
+@router.post("/unlock", status_code=204, dependencies=_ADMIN_ONLY)
+async def unlock_settings() -> None:
+    """Check an admin token (#466): 204 when it unlocks Settings, 401 when
+    it does not. A server without a token unlocks for anyone."""
+
 
 @router.get("/reasoning", response_model=ReasoningConfigResponse)
-async def get_reasoning_config(service: deps.AppConfigServiceDep) -> ReasoningConfigResponse:
-    return ReasoningConfigResponse.from_view(await service.get_reasoning())
+async def get_reasoning_config(
+    service: deps.AppConfigServiceDep, admin: deps.SettingsAdminDep
+) -> ReasoningConfigResponse:
+    return ReasoningConfigResponse.from_view(await service.get_reasoning(), locked=not admin)
 
 
-@router.put("/reasoning", response_model=ReasoningConfigResponse)
+@router.put("/reasoning", response_model=ReasoningConfigResponse, dependencies=_ADMIN_ONLY)
 async def put_reasoning_config(
     body: ReasoningConfigUpdateRequest, service: deps.AppConfigServiceDep
 ) -> ReasoningConfigResponse:
@@ -58,7 +70,7 @@ async def put_reasoning_config(
     return ReasoningConfigResponse.from_view(view)
 
 
-@router.delete("/reasoning", response_model=ReasoningConfigResponse)
+@router.delete("/reasoning", response_model=ReasoningConfigResponse, dependencies=_ADMIN_ONLY)
 async def reset_reasoning_config(service: deps.AppConfigServiceDep) -> ReasoningConfigResponse:
     try:
         view = await service.reset_reasoning()
@@ -67,7 +79,7 @@ async def reset_reasoning_config(service: deps.AppConfigServiceDep) -> Reasoning
     return ReasoningConfigResponse.from_view(view)
 
 
-@router.post("/reasoning/test", response_model=ReasoningProbeResponse)
+@router.post("/reasoning/test", response_model=ReasoningProbeResponse, dependencies=_ADMIN_ONLY)
 async def test_reasoning_connection(
     body: ReasoningProbeRequest, service: deps.AppConfigServiceDep
 ) -> ReasoningProbeResponse:
@@ -78,7 +90,7 @@ async def test_reasoning_connection(
     return ReasoningProbeResponse.from_result(result)
 
 
-@router.post("/reasoning/test-key", response_model=ReasoningProbeResponse)
+@router.post("/reasoning/test-key", response_model=ReasoningProbeResponse, dependencies=_ADMIN_ONLY)
 async def test_provider_key(
     body: KeyProbeRequest, service: deps.AppConfigServiceDep
 ) -> ReasoningProbeResponse:
@@ -92,11 +104,13 @@ async def test_provider_key(
 
 
 @router.get("/mcp", response_model=McpConfigResponse)
-async def get_mcp_config(service: deps.McpConfigServiceDep) -> McpConfigResponse:
-    return McpConfigResponse.from_view(await service.get_config())
+async def get_mcp_config(
+    service: deps.McpConfigServiceDep, admin: deps.SettingsAdminDep
+) -> McpConfigResponse:
+    return McpConfigResponse.from_view(await service.get_config(), locked=not admin)
 
 
-@router.put("/mcp", response_model=McpConfigResponse)
+@router.put("/mcp", response_model=McpConfigResponse, dependencies=_ADMIN_ONLY)
 async def put_mcp_config(
     body: McpConfigUpdateRequest, service: deps.McpConfigServiceDep
 ) -> McpConfigResponse:
@@ -113,7 +127,7 @@ async def put_mcp_config(
     return McpConfigResponse.from_view(view)
 
 
-@router.delete("/mcp", response_model=McpConfigResponse)
+@router.delete("/mcp", response_model=McpConfigResponse, dependencies=_ADMIN_ONLY)
 async def reset_mcp_config(service: deps.McpConfigServiceDep) -> McpConfigResponse:
     try:
         view = await service.reset_config()

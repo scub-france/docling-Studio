@@ -197,6 +197,27 @@ def _build_hosted_chat_model(config: ReasoningConfig) -> ChatModel | None:
     return AnthropicChatModel(model_id, api_key=api_key)
 
 
+_LOOPBACK_NAMES = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
+
+
+def warn_if_settings_exposed(
+    admin_token: str, api_allowed_hosts: list[str], *, read_only: bool = False
+) -> None:
+    """Say at start when Settings is open to others (#466): `/api` answers
+    names other than loopback and no admin token guards the runtime settings,
+    so whoever reaches Studio can change them and the API keys saved there.
+    A read-only deployment (the Space) has nothing to guard."""
+    if admin_token or read_only:
+        return
+    exposed = [host for host in api_allowed_hosts if host.lower() not in _LOOPBACK_NAMES]
+    if exposed:
+        logger.warning(
+            "API_ALLOWED_HOSTS lets %s reach Studio and ADMIN_TOKEN is not set: anyone who "
+            "reaches it can change Settings and the API keys saved there. Set ADMIN_TOKEN.",
+            ", ".join(exposed),
+        )
+
+
 async def check_store_secret_key() -> None:
     """Refuse to boot if sealed credentials exist but no key is set.
 

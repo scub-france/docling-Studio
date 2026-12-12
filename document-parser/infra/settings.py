@@ -129,6 +129,11 @@ class Settings:
     api_allowed_hosts: list[str] = field(
         default_factory=lambda: ["localhost", "127.0.0.1", "[::1]"]
     )
+    # The token that unlocks writes to the runtime settings (Ask, MCP, and
+    # the API keys saved there, #466). Empty: Settings is open to whoever
+    # reaches Studio, which the loopback-only defaults keep to this machine.
+    # A secret: out of `repr`, never logged.
+    admin_token: str = field(default="", repr=False)
     # Hard server-side ceiling on a single read. A client argument may lower
     # it, never raise it. Like the round cap and the deep-link base below, a
     # bootstrap default: the admin panel overrides it at runtime (#364).
@@ -361,6 +366,7 @@ def _read_api_env() -> dict[str, Any]:
             else [o.strip() for o in cors_raw.split(",")]
         ),
         "api_allowed_hosts": _read_api_allowed_hosts(),
+        "admin_token": (os.environ.get("ADMIN_TOKEN") or "").strip(),
     }
 
 

@@ -487,6 +487,18 @@ const messages: Messages = {
     'settings.reasoning.save': 'Enregistrer',
     'settings.reasoning.saving': 'Enregistrement\u2026',
     'settings.reasoning.reset': 'R\u00e9tablir l\u2019environnement',
+    'settings.lock.title': 'Réglages verrouillés',
+    'settings.lock.hint':
+      'Ce serveur a un jeton d’administration. Saisissez-le pour modifier les réglages ; il reste valable jusqu’à la fermeture de l’onglet.',
+    'settings.lock.placeholder': 'Jeton d’administration',
+    'settings.lock.unlock': 'Déverrouiller',
+    'settings.lock.checking': 'Vérification…',
+    'settings.lock.refused': 'Ce jeton n’est pas le bon.',
+    'settings.lock.unlocked': 'Réglages déverrouillés',
+    'settings.lock.unlockedHint': 'Pour cet onglet, jusqu’à sa fermeture.',
+    'settings.lock.relock': 'Verrouiller',
+    'settings.lock.notice':
+      'Verrouillé : déverrouillez les réglages en haut de la page pour les modifier.',
     'settings.reasoning.readOnly':
       'Configuration en lecture seule sur ce d\u00e9ploiement \u2014 les valeurs sont fournies par l\u2019environnement.',
     'settings.reasoning.diagnostics': 'Diagnostics',
@@ -1246,6 +1258,17 @@ const messages: Messages = {
     'settings.reasoning.save': 'Save',
     'settings.reasoning.saving': 'Saving…',
     'settings.reasoning.reset': 'Reset to environment',
+    'settings.lock.title': 'Settings are locked',
+    'settings.lock.hint':
+      'This server has an admin token. Enter it to change the settings; it holds until this tab is closed.',
+    'settings.lock.placeholder': 'Admin token',
+    'settings.lock.unlock': 'Unlock',
+    'settings.lock.checking': 'Checking…',
+    'settings.lock.refused': 'That token is not the right one.',
+    'settings.lock.unlocked': 'Settings unlocked',
+    'settings.lock.unlockedHint': 'For this tab, until it is closed.',
+    'settings.lock.relock': 'Lock',
+    'settings.lock.notice': 'Locked: unlock Settings at the top of the page to change them.',
     'settings.reasoning.readOnly':
       'Configuration is read-only on this deployment — values come from the environment.',
     'settings.reasoning.diagnostics': 'Diagnostics',

@@ -100,6 +100,7 @@ class TestGetConfig:
                 "enabled": "env",
             },
             "readOnly": False,
+            "locked": False,
             "defaults": {
                 "maxRounds": 5,
                 "maxReadTokens": 4000,

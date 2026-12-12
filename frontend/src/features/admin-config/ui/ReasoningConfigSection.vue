@@ -6,7 +6,7 @@
 
     <template v-else-if="store.view">
       <div v-if="store.view.readOnly" class="notice" data-e2e="reasoning-config-readonly">
-        {{ t('settings.reasoning.readOnly') }}
+        {{ store.view.locked ? t('settings.lock.notice') : t('settings.reasoning.readOnly') }}
       </div>
 
       <p class="intro" data-e2e="reasoning-config-intro">{{ t('settings.reasoning.intro') }}</p>

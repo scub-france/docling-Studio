@@ -59,7 +59,7 @@ By default Ask stays on your machine. In **Settings → Ask**, **Answers written
 - **What stays the same.** The sections are still ranked on your machine, and the server still looks every quoted word up in the document before a source says **Verified**.
 - **The key** is an API key, billed per use: from the Anthropic Console for Claude, from the OpenAI platform for OpenAI. A Claude or ChatGPT subscription is not one. Without a key, or with the answer model disabled, Ask finds the sections and writes nothing.
 - **Where a key is kept.** A key entered in Settings is stored encrypted in the database and is never sent back to the browser: the panel only says that one is saved. It is encrypted with `STORE_SECRET_KEY` when that is set, otherwise with a key file created beside the database (`settings_secret.key`, readable by the server's user only). A copy of the database alone does not give the key away; someone who can read both the database and the key file can read it. **Forget the key** removes it; **Reset to environment** removes every saved key with the other saved settings.
-- **Who can change this.** Settings has no login: anyone who can open Studio can choose the provider and enter or replace a key. Keep the port private, as for the MCP server. On a read-only deployment (`DEPLOYMENT_MODE=huggingface`) the panel cannot be changed.
+- **Who can change this.** Whoever can change Settings. By default Studio is reached from its own machine only; when it is opened to others, set `ADMIN_TOKEN` so that changing the provider or a key needs a token (see [Opening Studio to other machines](#opening-studio-to-other-machines)). Ask itself has no lock: whoever can open Studio can ask, and so spend the key. On a read-only deployment (`DEPLOYMENT_MODE=huggingface`) the panel cannot be changed.
 - **Test the key** asks the provider whether the key is accepted and can use the model. It sends nothing of a document and costs nothing.
 - **The model.** Claude's are offered in a list. OpenAI's depend on the account: type its name, and **Test the key** says whether the key can use it.
 
@@ -153,6 +153,8 @@ These compose settings are for a laptop: OpenSearch runs without security and Ne
 |----------|---------|--------------|
 | `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes the settings of Ask's model read-only in **Settings**. |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Browser origins allowed to call the API, comma-separated. Only needed when the UI is served from another address. |
+| `ADMIN_TOKEN` | none | The token Settings needs to change: Ask's model, the API keys saved there, the MCP server. Without it, whoever reaches Studio can change them. See [Opening Studio to other machines](#opening-studio-to-other-machines). |
+| `STUDIO_BIND_ADDRESS` | `127.0.0.1` | Compose files only: the address the port is published on. `0.0.0.0` opens Studio to the network. |
 | `API_ALLOWED_HOSTS` | loopback only (`*` when `DEPLOYMENT_MODE=huggingface`) | `Host` names `/api` answers, comma-separated. `*`: no check. See [Host check on the API](#host-check-on-the-api). |
 | `UPLOAD_DIR` | `/app/uploads` in the images, `./uploads` from source | Folder for uploaded PDFs. |
 | `DB_PATH` | `/app/data/docling_studio.db` in the images, `./data/docling_studio.db` from source | SQLite database: documents, analyses, edits, stores and settings saved in the app. |
@@ -170,6 +172,20 @@ By default only the loopback names are accepted: `localhost`, `127.0.0.1` and `[
 - `docker-compose.dev.yml` adds `document-parser`, the name the Vite dev server's proxy sends.
 - Only `/api/*` is checked. `/mcp` has its own list; the web app itself is static.
 - At start-up, the backend logs one line saying whether the check is on and for which hosts.
+
+### Opening Studio to other machines
+
+By default Studio is reached from the machine it runs on only: the compose files publish the port on `127.0.0.1`, the `docker run` commands of these docs do the same (`-p 127.0.0.1:3000:3000`), and `/api` answers the loopback names only.
+
+Studio has no login. Anyone who reaches it can read, change and delete documents and analyses, and use Ask, which spends the API key of a hosted model. **Settings** is the one part with a lock: it holds the API keys and decides where Ask sends what it reads. To open Studio to others:
+
+1. **Publish the port**: `STUDIO_BIND_ADDRESS=0.0.0.0` with compose, or `-p 3000:3000` with `docker run`.
+2. **Name the addresses people use**: `API_ALLOWED_HOSTS=studio.lan,192.168.1.20` (see [Host check on the API](#host-check-on-the-api)).
+3. **Lock Settings**: `ADMIN_TOKEN=<a long random string>`, for example from `openssl rand -hex 24`. Settings then opens read-only, with a field to unlock it; the token is kept by the browser tab until it is closed. Every change to Settings, and its **Test** buttons, need it: Ask's model and provider, the API keys, the Ollama host, the MCP server and its budgets. Without the token the API answers `401`.
+
+The token is compared in constant time, never logged and never sent back. When `API_ALLOWED_HOSTS` lets other names in and `ADMIN_TOKEN` is not set, the backend says so at start-up. A read-only deployment (`DEPLOYMENT_MODE=huggingface`) stays read-only, token or not.
+
+For anything beyond that, such as who may read which document, put Studio behind a proxy that authenticates its users.
 
 ### Behind your own proxy
 

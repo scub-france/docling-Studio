@@ -21,6 +21,8 @@ export const STORAGE_KEYS = {
   blockPanel: 'docling-block-panel',
   // The viewer waved the sample document away ('on'): the empty library no longer offers it.
   sampleDismissed: 'docling-sample-dismissed',
+  // The admin token Settings was unlocked with (#466). In sessionStorage, not localStorage.
+  adminToken: 'docling-admin-token',
 } as const
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS]

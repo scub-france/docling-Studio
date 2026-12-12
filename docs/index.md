@@ -25,7 +25,7 @@ Your PDF, element by element.
 </div>
 
 ```bash
-docker run -p 3000:3000 ghcr.io/scub-france/docling-studio:latest-local
+docker run -p 127.0.0.1:3000:3000 ghcr.io/scub-france/docling-studio:latest-local
 ```
 
 <div class="home-grid" markdown>
