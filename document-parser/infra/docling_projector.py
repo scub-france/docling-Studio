@@ -52,11 +52,14 @@ class DoclingAnalysisProjector:
             "baseAnalysisId": base_analysis_id,
             "elements": [self._to_element_dict(element) for element in editor_elements],
         }
-        export_document = self._build_export_document(document)
+        # Serialized before the exports, which render the edited text through
+        # `orig` for a moment: the canonical JSON keeps the original OCR text.
+        document_json = document.model_dump_json()
+        content_markdown, content_html = self._export(document)
         return ProjectedAnalysis(
-            document_json=document.model_dump_json(),
-            content_markdown=export_document.export_to_markdown(),
-            content_html=export_document.export_to_html(),
+            document_json=document_json,
+            content_markdown=content_markdown,
+            content_html=content_html,
             pages_json=json.dumps([asdict(page) for page in pages]),
             editor_model_json=json.dumps(model),
             tree=tree,
@@ -75,15 +78,24 @@ class DoclingAnalysisProjector:
         }
 
     @staticmethod
-    def _build_export_document(document: Any) -> Any:
-        export_document = document.model_copy(deep=True)
-        for item in export_document.texts:
-            if isinstance(item, TextItem) and item.orig != item.text:
-                # Docling's exporters prefer `orig` as OCR evidence. Keep that
-                # immutable in document_json, but render the user's edited text
-                # in Markdown and HTML projections.
-                item.orig = item.text
-        return export_document
+    def _export(document: Any) -> tuple[str, str]:
+        """The Markdown and HTML of `document`, with the user's edited text.
+
+        Docling's exporters prefer `orig` as OCR evidence. `orig` stays
+        immutable in document_json, so each edited text item renders its
+        `text` through `orig` only while exporting, in place rather than on a
+        deep copy of the whole document, and gets its `orig` back after.
+        """
+        swapped: list[tuple[TextItem, str]] = []
+        try:
+            for item in document.texts:
+                if isinstance(item, TextItem) and item.orig != item.text:
+                    swapped.append((item, item.orig))
+                    item.orig = item.text
+            return document.export_to_markdown(), document.export_to_html()
+        finally:
+            for item, orig in swapped:
+                item.orig = orig
 
     def project_serialized(
         self,
