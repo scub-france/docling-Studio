@@ -38,6 +38,8 @@ if TYPE_CHECKING:
     from domain.page_review import PageReview
     from domain.quote_marks import Glyph
     from domain.value_objects import (
+        AnalysisSetup,
+        ArtifactKind,
         ChunkingOptions,
         ChunkResult,
         ConversionOptions,
@@ -46,6 +48,7 @@ if TYPE_CHECKING:
         GraphPayload,
         PageDetail,
         SampleDescription,
+        StoredArtifact,
     )
     from domain.vector_schema import IndexedChunk, SearchResult
 
@@ -177,6 +180,34 @@ class DocumentFileStore(Protocol):
     def read_fingerprint(self, storage_path: str) -> tuple[int, int]:
         """The file's size in bytes and modification time in nanoseconds.
         Raises `FileNotFoundError` when the file is missing."""
+        ...
+
+    def compute_sha256(self, storage_path: str) -> str:
+        """The SHA-256 of the stored file's bytes, as hex, read through
+        `resolve`. Raises `OSError` when the file cannot be read."""
+        ...
+
+
+class ArtifactStore(Protocol):
+    """Port for the payloads of analyses kept outside the database (#451).
+
+    One payload per (analysis, kind); putting it again replaces it. A
+    `storage_uri` is the opaque string `analysis_artifacts` persists. Every
+    method blocks on its storage: callers decide which calls leave the event
+    loop.
+    """
+
+    def put(self, analysis_id: str, kind: ArtifactKind, content: str) -> StoredArtifact:
+        """Store `content` as the `kind` payload of `analysis_id`, atomically,
+        and return where it went with its SHA-256 and size in bytes."""
+        ...
+
+    def get(self, storage_uri: str) -> str | None:
+        """The payload stored at `storage_uri`, None when it is gone."""
+        ...
+
+    def delete_analysis(self, analysis_id: str) -> None:
+        """Remove every payload of `analysis_id`. Never raises."""
         ...
 
 
@@ -471,6 +502,16 @@ class AnalysisRepository(Protocol):
         ...
 
     async def delete_by_document(self, document_id: str) -> int: ...
+
+
+class AnalysisSetupRepository(Protocol):
+    """Port for the content-addressed setups analyses are made with (#451)."""
+
+    async def save(self, setup: AnalysisSetup) -> str:
+        """Keep `setup` once, whoever saves it first, and return its hash."""
+        ...
+
+    async def find_by_hash(self, setup_hash: str) -> AnalysisSetup | None: ...
 
 
 class AnalysisEditRepository(Protocol):

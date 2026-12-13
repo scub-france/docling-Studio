@@ -16,6 +16,7 @@ async def setup_db(monkeypatch, tmp_path):
     """Use a temp file SQLite database for all repo tests."""
     db_path = str(tmp_path / "test.db")
     monkeypatch.setattr("persistence.database.DB_PATH", db_path)
+    monkeypatch.setattr("persistence.database.ARTIFACT_DIR", None)
     await init_db()
     yield
 
@@ -319,3 +320,30 @@ class TestAnalysisRepo:
 
         all_jobs = await analysis_repo.find_all()
         assert len(all_jobs) == 0
+
+    async def test_has_document_json_on_summary_without_loading_payload(
+        self, document_repo, analysis_repo
+    ):
+        await self._insert_doc(document_repo)
+        job = AnalysisJob(id="job-1", document_id="doc-1")
+        await analysis_repo.insert(job)
+        job.mark_running()
+        job.mark_completed(
+            AnalysisOutput(
+                markdown="# Test",
+                html="<h1>Test</h1>",
+                pages_json="[]",
+                document_json='{"name": "doc"}',
+            )
+        )
+        await analysis_repo.update_status(job)
+
+        summary = await analysis_repo.find_summary_by_id("job-1")
+        assert summary is not None
+        assert summary.has_document_json is True
+        assert summary.document_json is None
+
+        full = await analysis_repo.find_by_id("job-1")
+        assert full is not None
+        assert full.has_document_json is True
+        assert full.document_json == '{"name": "doc"}'

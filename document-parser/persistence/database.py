@@ -6,16 +6,31 @@ the new tables but never touches an existing one, so the columns 0.7.4 added
 to an existing table are added here, and the new per-document analysis state
 is backfilled. Every step is idempotent, so it runs on each boot.
 Databases older than 0.6.1 are not upgraded: delete the file and re-boot.
+
+Since #451 the payloads of an analysis (Markdown, HTML, pages, confidence,
+chunks, Docling document) live in an `ArtifactStore`, indexed by
+`analysis_artifacts`. The six inline columns of `analysis_jobs` stay, always
+NULL: `analysis_jobs` is never rebuilt, since four tables cascade from it.
+`init_db()` moves the payloads an older database still holds inline out.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 
 import aiosqlite
+
+from domain.models import AnalysisOutput
+from domain.value_objects import ArtifactKind
+
+if TYPE_CHECKING:
+    from domain.ports import ArtifactStore
+    from domain.value_objects import StoredArtifact
 
 logger = logging.getLogger(__name__)
 
@@ -24,16 +39,43 @@ logger = logging.getLogger(__name__)
 # with `monkeypatch.setattr`.
 DB_PATH = "./data/docling_studio.db"
 _DEFAULT_EMBEDDER = "bge-m3"
+# Where the analysis payloads go (#451); None: `artifacts` beside DB_PATH.
+ARTIFACT_DIR: str | None = None
 
 
-def configure_database(db_path: str, default_embedder: str) -> None:
-    """Point the module at the database file and the default store's embedder.
+def configure_database(
+    db_path: str, default_embedder: str, artifact_dir: str | None = None
+) -> None:
+    """Point the module at the database file, the default store's embedder
+    and the directory of the analysis artifacts (None: beside the database).
 
     Called once by the composition root before `init_db()`.
     """
-    global DB_PATH, _DEFAULT_EMBEDDER
+    global DB_PATH, _DEFAULT_EMBEDDER, ARTIFACT_DIR
     DB_PATH = db_path
     _DEFAULT_EMBEDDER = default_embedder
+    ARTIFACT_DIR = artifact_dir
+
+
+def artifact_root() -> str:
+    """The directory `LocalFileArtifactStore` keeps the analysis payloads in:
+    `ARTIFACT_DIR` when set, else `artifacts` in the database's directory."""
+    if ARTIFACT_DIR:
+        return ARTIFACT_DIR
+    return os.path.join(os.path.dirname(DB_PATH) or ".", "artifacts")
+
+
+# The six payload columns `analysis_jobs` carried inline before #451, with the
+# artifact kind each became. Each column bears the name of the `AnalysisJob`
+# attribute it holds.
+INLINE_PAYLOAD_COLUMNS: tuple[tuple[str, ArtifactKind], ...] = (
+    ("content_markdown", ArtifactKind.MARKDOWN),
+    ("content_html", ArtifactKind.HTML),
+    ("pages_json", ArtifactKind.PAGES),
+    ("document_json", ArtifactKind.CANONICAL_DOCUMENT),
+    ("chunks_json", ArtifactKind.CHUNKS),
+    ("confidence_json", ArtifactKind.CONFIDENCE),
+)
 
 
 # Schema is authoritative. Every enum-shaped TEXT column carries a
@@ -127,11 +169,26 @@ BEGIN
     UPDATE documents SET updated_at = datetime('now') WHERE id = NEW.id;
 END;
 
--- Analysis jobs — one row per Docling conversion run. Status CHECK
--- mirrors `domain.models.AnalysisStatus`. The four heavy columns
--- (content_markdown, content_html, pages_json, document_json) are kept
--- on the same row in 0.6.1; splitting them into `analysis_artifacts`
--- is tracked as a follow-up cleanup (see #279 scope comment).
+-- Content-addressed setups (#451): what decides an analysis's result but
+-- its input file. `setup_hash` is the SHA-256 of the canonical setup JSON
+-- (`domain.value_objects.AnalysisSetup`); rows are immutable and shared.
+CREATE TABLE IF NOT EXISTS analysis_setups (
+    setup_hash               TEXT PRIMARY KEY,
+    schema_version           INTEGER NOT NULL,
+    conversion_options_json  TEXT NOT NULL,
+    batch_page_size          INTEGER NOT NULL,
+    engine_kind              TEXT NOT NULL
+                             CHECK (engine_kind IN ('local','remote_serve','json_import')),
+    engine_version           TEXT NOT NULL,
+    output_format            TEXT NOT NULL,
+    created_at               TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Analysis jobs — one lean row per Docling conversion run. Status CHECK
+-- mirrors `domain.models.AnalysisStatus`. The payloads live in an
+-- `ArtifactStore`, indexed by `analysis_artifacts` (#451): the six inline
+-- payload columns are kept, always NULL, for the databases that had them —
+-- the table is never rebuilt, four tables cascade from it.
 CREATE TABLE IF NOT EXISTS analysis_jobs (
     id                TEXT PRIMARY KEY,
     document_id       TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -148,12 +205,32 @@ CREATE TABLE IF NOT EXISTS analysis_jobs (
     error_message     TEXT,
     started_at        TEXT,
     completed_at      TEXT,
-    created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at        TEXT NOT NULL DEFAULT (datetime('now')),
+    has_document_json INTEGER NOT NULL DEFAULT 0,
+    setup_hash        TEXT REFERENCES analysis_setups(setup_hash),
+    source_sha256     TEXT,
+    result_hash       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_status     ON analysis_jobs(status);
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_created_at ON analysis_jobs(created_at);
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_doc_status ON analysis_jobs(document_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_analysis_jobs_doc_id ON analysis_jobs(document_id, id);
+
+-- One row per payload of an analysis (#451): where the `ArtifactStore` put
+-- it, its SHA-256 and size. Gone with the analysis; the files are removed by
+-- `SqliteAnalysisRepository.delete`.
+CREATE TABLE IF NOT EXISTS analysis_artifacts (
+    analysis_id      TEXT NOT NULL REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+    kind             TEXT NOT NULL
+                     CHECK (kind IN ('markdown','html','pages','confidence',
+                                     'canonical_document','chunks')),
+    canonical_format TEXT,
+    storage_uri      TEXT NOT NULL,
+    sha256           TEXT NOT NULL,
+    size_bytes       INTEGER NOT NULL,
+    created_at       TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (analysis_id, kind)
+);
 
 -- One document-level connection for the current analysis and the result that
 -- produced the live chunks. The chunk source is soft so deleting an analysis
@@ -361,23 +438,35 @@ CREATE TABLE IF NOT EXISTS edited_analysis_cache (
 )
 
 
-async def init_db() -> None:
+async def init_db(artifact_store: ArtifactStore | None = None) -> None:
     """Create database file and tables if they don't exist.
 
-    Runs the canonical schema, upgrades an older database in place and seeds
-    the default store.
+    Runs the canonical schema, upgrades an older database in place, seeds
+    the default store, then moves the analysis payloads an older database
+    still holds inline into `artifact_store` (by default a
+    `LocalFileArtifactStore` beside the database).
     """
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
     async with aiosqlite.connect(DB_PATH) as db:
         await db.executescript(_SCHEMA)
         await _rename_active_analysis_column(db)
-        await _upgrade_from_0_7_3(db)
+        await _add_missing_columns(db, _ADDED_COLUMNS)
         await _add_missing_columns(db, _ADDED_COLUMNS_0_7_5)
         await _add_missing_columns(db, _ADDED_COLUMNS_ASK)
+        await _add_missing_columns(db, _ADDED_COLUMNS_LEAN_ANALYSES)
+        await db.executescript(_LEAN_ANALYSES_INDEXES)
+        await _backfill_has_document_json(db)
+        await _upgrade_from_0_7_3(db)
         await _rebuild_edit_commands_for_new_types(db)
         await _rename_ask_settings(db)
         await _seed_default_store(db)
         await db.commit()
+        if artifact_store is None:
+            # Imported here: the store reads `artifact_root()` from this module.
+            from persistence.artifact_store import LocalFileArtifactStore
+
+            artifact_store = LocalFileArtifactStore()
+        await _externalize_inline_payloads(db, artifact_store)
     logger.info("Database initialized at %s", DB_PATH)
 
 
@@ -405,6 +494,20 @@ _ADDED_COLUMNS_ASK: tuple[tuple[str, str, str], ...] = (
     ("ask_messages", "unreadable_sections", "INTEGER NOT NULL DEFAULT 0"),
 )
 
+# Columns the lean analysis jobs (#451) added to `analysis_jobs`. A column
+# added with REFERENCES must default to NULL, which `setup_hash` does.
+_ADDED_COLUMNS_LEAN_ANALYSES: tuple[tuple[str, str, str], ...] = (
+    ("analysis_jobs", "has_document_json", "INTEGER NOT NULL DEFAULT 0"),
+    ("analysis_jobs", "setup_hash", "TEXT REFERENCES analysis_setups(setup_hash)"),
+    ("analysis_jobs", "source_sha256", "TEXT"),
+    ("analysis_jobs", "result_hash", "TEXT"),
+)
+
+# Indexes on the columns above: created once they exist on every database.
+_LEAN_ANALYSES_INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_analysis_jobs_setup_hash ON analysis_jobs(setup_hash);
+"""
+
 # One current analysis per document that has none yet: the latest COMPLETED
 # analysis, preferring one that kept its Docling document (the editor, chunks
 # and JSON export need it), as 0.7.3 picked it for chunking.
@@ -413,7 +516,7 @@ INSERT INTO document_analysis_state (document_id, current_analysis_id)
 SELECT d.id,
        (SELECT aj.id FROM analysis_jobs aj
         WHERE aj.document_id = d.id AND aj.status = 'COMPLETED'
-        ORDER BY aj.document_json IS NOT NULL DESC, aj.completed_at DESC, aj.created_at DESC
+        ORDER BY aj.has_document_json DESC, aj.completed_at DESC, aj.created_at DESC
         LIMIT 1)
 FROM documents d
 WHERE NOT EXISTS (SELECT 1 FROM document_analysis_state s WHERE s.document_id = d.id)
@@ -455,12 +558,120 @@ async def _upgrade_from_0_7_3(db: aiosqlite.Connection) -> None:
 
     A document that already has a state row is left alone, even when its
     current analysis is NULL: that is a choice the user made, not a gap.
+    Runs once the columns are added and `has_document_json` backfilled.
     """
-    await _add_missing_columns(db, _ADDED_COLUMNS)
     cursor = await db.execute(_BACKFILL_CURRENT_ANALYSIS)
     if cursor.rowcount > 0:
         logger.info(
             "Upgraded database: selected a current analysis for %d documents", cursor.rowcount
+        )
+
+
+async def _backfill_has_document_json(db: aiosqlite.Connection) -> None:
+    """Flag the analyses whose Docling document is still inline (#451).
+
+    Runs before the payloads move out, while `document_json` still tells.
+    Idempotent: a flagged row is not touched again.
+    """
+    cursor = await db.execute(
+        "UPDATE analysis_jobs SET has_document_json = 1 "
+        "WHERE document_json IS NOT NULL AND has_document_json = 0"
+    )
+    if cursor.rowcount > 0:
+        logger.info(
+            "Upgraded database: flagged %d analyses with a Docling document", cursor.rowcount
+        )
+
+
+_UPSERT_ARTIFACT = """
+INSERT INTO analysis_artifacts
+    (analysis_id, kind, canonical_format, storage_uri, sha256, size_bytes)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (analysis_id, kind) DO UPDATE SET
+    canonical_format = excluded.canonical_format,
+    storage_uri = excluded.storage_uri,
+    sha256 = excluded.sha256,
+    size_bytes = excluded.size_bytes,
+    created_at = datetime('now')
+"""
+
+
+async def upsert_artifacts(
+    db: aiosqlite.Connection, analysis_id: str, artifacts: list[StoredArtifact]
+) -> None:
+    """Point `analysis_artifacts` at each stored payload, replacing the row
+    of the same kind. Joins the caller's transaction."""
+    if not artifacts:
+        return
+    await db.executemany(
+        _UPSERT_ARTIFACT,
+        [
+            (
+                analysis_id,
+                artifact.kind.value,
+                artifact.canonical_format,
+                artifact.storage_uri,
+                artifact.sha256,
+                artifact.size_bytes,
+            )
+            for artifact in artifacts
+        ],
+    )
+
+
+def put_payloads(
+    store: ArtifactStore, analysis_id: str, payloads: dict[ArtifactKind, str]
+) -> list[StoredArtifact]:
+    """Store each payload of one analysis. Blocks: run it off the event loop."""
+    return [store.put(analysis_id, kind, content) for kind, content in payloads.items()]
+
+
+_NULL_INLINE_PAYLOADS = ", ".join(f"{column} = NULL" for column, _ in INLINE_PAYLOAD_COLUMNS)
+
+
+async def _externalize_inline_payloads(db: aiosqlite.Connection, store: ArtifactStore) -> None:
+    """Move the payloads still inline in `analysis_jobs` to `store` (#451).
+
+    One analysis at a time, each committed on its own: at most one row's
+    payloads are in memory, and an interrupted boot resumes where it
+    stopped. The files are written before the row points at them and the
+    inline columns are cleared in the same transaction, so a crash loses
+    nothing. Idempotent: a row with no inline payload is not read. The
+    analyses moved get the `result_hash` of their Docling document too.
+    """
+    columns = ", ".join(column for column, _ in INLINE_PAYLOAD_COLUMNS)
+    inline = " OR ".join(f"{column} IS NOT NULL" for column, _ in INLINE_PAYLOAD_COLUMNS)
+    cursor = await db.execute(f"SELECT id FROM analysis_jobs WHERE {inline}")
+    analysis_ids = [row[0] for row in await cursor.fetchall()]
+    for analysis_id in analysis_ids:
+        cursor = await db.execute(
+            f"SELECT {columns}, result_hash FROM analysis_jobs WHERE id = ?", (analysis_id,)
+        )
+        row = await cursor.fetchone()
+        payloads = {
+            kind: row[index]
+            for index, (_, kind) in enumerate(INLINE_PAYLOAD_COLUMNS)
+            if row[index] is not None
+        }
+        stored = await asyncio.to_thread(put_payloads, store, analysis_id, payloads)
+        await upsert_artifacts(db, analysis_id, stored)
+        document_json = payloads.get(ArtifactKind.CANONICAL_DOCUMENT)
+        result_hash = row[len(INLINE_PAYLOAD_COLUMNS)]
+        if result_hash is None and document_json is not None:
+            result_hash = AnalysisOutput(
+                markdown="", html="", pages_json="", document_json=document_json
+            ).result_hash()
+        await db.execute(
+            f"UPDATE analysis_jobs SET {_NULL_INLINE_PAYLOADS}, "
+            "has_document_json = MAX(has_document_json, ?), result_hash = ? WHERE id = ?",
+            (int(document_json is not None), result_hash, analysis_id),
+        )
+        await db.commit()
+    if analysis_ids:
+        logger.info(
+            "Upgraded database: moved the payloads of %d analyses to %s",
+            len(analysis_ids),
+            type(store).__name__,
         )
 
 

@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from domain.identity import Principal
     from domain.mcp_config import McpRuntimeConfigView, McpServerStatus
     from domain.models import AnalysisJob
+    from domain.value_objects import AnalysisSetup
 
 # Document lifecycle status — currently single-state (uploaded). Kept as a
 # constant so future statuses (e.g. "archived", "deleted") can extend the
@@ -172,6 +173,46 @@ class PageSizeResponse(_CamelModel):
     height: float
 
 
+class ConversionOptionsResponse(_CamelModel):
+    """The 10 effective conversion options an analysis ran with (#451)."""
+
+    do_ocr: bool
+    do_table_structure: bool
+    table_mode: str
+    do_code_enrichment: bool
+    do_formula_enrichment: bool
+    do_picture_classification: bool
+    do_picture_description: bool
+    generate_picture_images: bool
+    generate_page_images: bool
+    images_scale: float
+
+
+class AnalysisSetupResponse(_CamelModel):
+    """The content-addressed setup an analysis was made with (#451)."""
+
+    setup_hash: str
+    schema_version: int
+    conversion_options: ConversionOptionsResponse
+    batch_page_size: int
+    # "local", "remote_serve" or "json_import".
+    engine_kind: str
+    engine_version: str
+    output_format: str
+
+    @classmethod
+    def from_setup(cls, setup: AnalysisSetup) -> AnalysisSetupResponse:
+        return cls(
+            setup_hash=setup.setup_hash,
+            schema_version=setup.schema_version,
+            conversion_options=ConversionOptionsResponse(**asdict(setup.conversion_options)),
+            batch_page_size=setup.batch_page_size,
+            engine_kind=setup.engine_kind.value,
+            engine_version=setup.engine_version,
+            output_format=setup.output_format,
+        )
+
+
 class AnalysisResponse(_CamelModel):
     id: str
     document_id: str = ""
@@ -191,9 +232,16 @@ class AnalysisResponse(_CamelModel):
     started_at: str | datetime | None = None
     completed_at: str | datetime | None = None
     created_at: str | datetime
+    # Provenance (#451): None on analyses made before it was recorded.
+    setup_hash: str | None = None
+    source_sha256: str | None = None
+    result_hash: str | None = None
+    # The setup behind `setup_hash`, given by the single-analysis read.
+    setup: AnalysisSetupResponse | None = None
 
     @classmethod
-    def from_job(cls, job: AnalysisJob) -> AnalysisResponse:
+    def from_job(cls, job: AnalysisJob, setup: AnalysisSetup | None = None) -> AnalysisResponse:
+        resolved_setup = setup if setup is not None else getattr(job, "setup", None)
         return cls(
             id=job.id,
             document_id=job.document_id,
@@ -204,13 +252,19 @@ class AnalysisResponse(_CamelModel):
             pages_json=job.pages_json,
             chunks_json=job.chunks_json,
             confidence_json=job.confidence_json,
-            has_document_json=job.document_json is not None,
+            has_document_json=job.has_document_json or job.document_json is not None,
             error_message=job.error_message,
             progress_current=job.progress_current,
             progress_total=job.progress_total,
             started_at=str(job.started_at) if job.started_at else None,
             completed_at=str(job.completed_at) if job.completed_at else None,
             created_at=str(job.created_at),
+            setup_hash=job.setup_hash,
+            source_sha256=job.source_sha256,
+            result_hash=job.result_hash,
+            setup=AnalysisSetupResponse.from_setup(resolved_setup)
+            if resolved_setup is not None
+            else None,
         )
 
 

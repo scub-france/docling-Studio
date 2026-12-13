@@ -6,7 +6,9 @@ They have ZERO external dependencies (no docling, no HTTP, no DB).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import hashlib
+import json
+from dataclasses import asdict, dataclass, field, fields
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -104,6 +106,108 @@ class ConversionOptions:
     def is_default(self) -> bool:
         """Return True if all options match their defaults."""
         return self == ConversionOptions()
+
+
+# --- Analysis artifacts and setups (#451) --------------------------------------
+
+
+class ArtifactKind(StrEnum):
+    """The payloads of an analysis kept outside its `analysis_jobs` row.
+
+    Each value names one row of `analysis_artifacts` (CHECK constraint in
+    `persistence/database.py`). `chunks` holds the legacy `chunks_json` until
+    chunking leaves analyses (#422).
+    """
+
+    MARKDOWN = "markdown"
+    HTML = "html"
+    PAGES = "pages"
+    CONFIDENCE = "confidence"
+    CANONICAL_DOCUMENT = "canonical_document"
+    CHUNKS = "chunks"
+
+
+# The format each artifact's bytes are in: lets a non-JSON canonical document
+# (an XML or archive export) join without a table rewrite.
+ARTIFACT_FORMATS: dict[ArtifactKind, str] = {
+    ArtifactKind.MARKDOWN: "markdown",
+    ArtifactKind.HTML: "html",
+    ArtifactKind.PAGES: "json",
+    ArtifactKind.CONFIDENCE: "json",
+    ArtifactKind.CANONICAL_DOCUMENT: "docling_json",
+    ArtifactKind.CHUNKS: "json",
+}
+
+
+@dataclass(frozen=True)
+class StoredArtifact:
+    """Where an `ArtifactStore` put one payload, and its fingerprint."""
+
+    kind: ArtifactKind
+    storage_uri: str
+    sha256: str
+    size_bytes: int
+    canonical_format: str | None = None
+
+
+class EngineKind(StrEnum):
+    """What produced an analysis: the in-process Docling, a Docling Serve
+    instance, or a Docling document imported as is."""
+
+    LOCAL = "local"
+    REMOTE_SERVE = "remote_serve"
+    JSON_IMPORT = "json_import"
+
+
+SETUP_SCHEMA_VERSION = 1
+
+
+@dataclass(frozen=True)
+class AnalysisSetup:
+    """Everything that decides what an analysis produces, but its input file.
+
+    Content-addressed: `setup_hash` is the SHA-256 of `canonical_json()`, so
+    two runs with the same effective options, batching and engine share one
+    `analysis_setups` row, and a re-run with the same setup reproduces the run.
+    """
+
+    conversion_options: ConversionOptions
+    batch_page_size: int
+    engine_kind: EngineKind
+    engine_version: str
+    output_format: str = "docling_json"
+    schema_version: int = SETUP_SCHEMA_VERSION
+
+    def conversion_options_json(self) -> str:
+        """The 10 effective conversion options, as the canonical JSON stored."""
+        return json.dumps(asdict(self.conversion_options), sort_keys=True, separators=(",", ":"))
+
+    def canonical_json(self) -> str:
+        """The bytes `setup_hash` is computed over: sorted keys, no spaces."""
+        return json.dumps(
+            {
+                "schema_version": self.schema_version,
+                "conversion_options": asdict(self.conversion_options),
+                "batch_page_size": self.batch_page_size,
+                "engine_kind": self.engine_kind.value,
+                "engine_version": self.engine_version,
+                "output_format": self.output_format,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+
+    @property
+    def setup_hash(self) -> str:
+        return hashlib.sha256(self.canonical_json().encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def parse_conversion_options(options_json: str) -> ConversionOptions:
+        """The conversion options of a stored setup; keys this version does
+        not know are left out, missing ones take their default."""
+        data = json.loads(options_json)
+        known = {f.name for f in fields(ConversionOptions)}
+        return ConversionOptions(**{key: value for key, value in data.items() if key in known})
 
 
 @dataclass(frozen=True)

@@ -11,14 +11,23 @@ import pytest
 
 from domain.models import AnalysisJob, AnalysisStatus, Document
 from domain.services import extract_html_body, merge_results
-from domain.value_objects import ConversionResult, PageDetail
+from domain.value_objects import (
+    AnalysisSetup,
+    ConversionOptions,
+    ConversionResult,
+    EngineKind,
+    PageDetail,
+)
 from infra.pdf_inspector import PdfiumInspector
 from services.analysis_service import (
     AnalysisConfig,
     AnalysisDocumentNotFoundError,
+    AnalysisNotFoundError,
+    AnalysisNotReproducibleError,
     AnalysisRefusedError,
     AnalysisRun,
     AnalysisService,
+    AnalysisSetupNotFoundError,
     InvalidDoclingDocumentError,
     PageBatching,
 )
@@ -896,3 +905,44 @@ class TestFindAllSummaries:
 
         assert await service.find_summaries_by_document("doc-1") == ["summary"]
         analysis_repo.find_summaries_by_document.assert_awaited_once_with("doc-1")
+
+
+class TestReproduceUnit:
+    async def test_reproduce_raises_for_missing_job_or_setup_or_import(self):
+        analysis_repo = MagicMock()
+        setup_repo = MagicMock()
+        service = _make_service(analysis_repo=analysis_repo, setup_repo=setup_repo)
+
+        analysis_repo.find_summary_by_id = AsyncMock(return_value=None)
+        with pytest.raises(AnalysisNotFoundError):
+            await service.reproduce("missing")
+
+        analysis_repo.find_summary_by_id = AsyncMock(
+            return_value=AnalysisJob(id="a1", document_id="d1", setup_hash=None)
+        )
+        with pytest.raises(AnalysisSetupNotFoundError):
+            await service.reproduce("a1")
+
+        imported_setup = AnalysisSetup(
+            conversion_options=ConversionOptions(),
+            batch_page_size=0,
+            engine_kind=EngineKind.JSON_IMPORT,
+            engine_version="docling-core 2.0",
+        )
+        analysis_repo.find_summary_by_id = AsyncMock(
+            return_value=AnalysisJob(
+                id="a2", document_id="d1", setup_hash=imported_setup.setup_hash
+            )
+        )
+        setup_repo.find_by_hash = AsyncMock(return_value=imported_setup)
+        with pytest.raises(AnalysisNotReproducibleError):
+            await service.reproduce("a2")
+
+    async def test_find_setup_returns_none_without_hash_or_repo(self):
+        service = _make_service()
+        assert await service.find_setup("abc") is None
+        setup_repo = MagicMock()
+        setup_repo.find_by_hash = AsyncMock()
+        service_with_repo = _make_service(setup_repo=setup_repo)
+        assert await service_with_repo.find_setup(None) is None
+        setup_repo.find_by_hash.assert_not_awaited()
