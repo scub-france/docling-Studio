@@ -20,6 +20,7 @@ from domain.analysis_editing import (
     EditorSnapshot,
     EditStream,
     ProjectedAnalysis,
+    StoredEditCommand,
     check_expected_sequence,
     get_last_sequence,
     hash_command_stream,
@@ -90,17 +91,7 @@ class AnalysisEditService:
                 return await self._build_snapshot(document, base, cached[2], sequence)
         cache = await self._edits.find_cache(base.id) if stream else None
         projection = None
-        if (
-            stream is not None
-            and cache is not None
-            # A working copy projected by another engine version is not
-            # trusted: the stream is replayed by this one, until a save
-            # writes a new working copy.
-            and stream.engine_version == ENGINE_VERSION
-            and cache.analysis_id == base.id
-            and cache.applied_through_sequence == sequence
-            and cache.command_stream_hash == hash_command_stream(stored, [])
-        ):
+        if _is_cache_current(stream, cache, base.id, stored, sequence):
             projection = await self._project_cache(base, cache)
         if projection is None:
             projection = await self._replay(base, stored)
@@ -151,7 +142,10 @@ class AnalysisEditService:
         stream = await self._edits.find_stream(base.id)
         stored = await self._edits.list_commands(base.id) if stream else []
         commands, _ = resolve_active_edit_commands(stored, pending_commands)
-        projection = await self._project(base, commands, operation="preview")
+        cache = await self._find_cache_for(base.id, stream, stored, pending_commands)
+        projection = await self._project_edits(
+            base, stream, cache, stored, pending_commands, commands, operation="preview"
+        )
         sequence = get_last_sequence(stored) + len(pending_commands)
         return await self._build_snapshot(document, base, projection, sequence)
 
@@ -174,7 +168,10 @@ class AnalysisEditService:
         actual_sequence = get_last_sequence(stored)
         check_expected_sequence(expected_sequence, actual_sequence)
         all_commands, _ = resolve_active_edit_commands(stored, pending_commands)
-        projection = await self._project(base, all_commands, operation="save")
+        working_copy = await self._find_cache_for(base.id, stream, stored, pending_commands)
+        projection = await self._project_edits(
+            base, stream, working_copy, stored, pending_commands, all_commands, operation="save"
+        )
         sequence = actual_sequence + len(pending_commands)
         cache = _build_cache(
             base.id, projection, sequence, hash_command_stream(stored, pending_commands)
@@ -316,6 +313,77 @@ class AnalysisEditService:
             )
             return None
 
+    async def _find_cache_for(
+        self,
+        base_id: str,
+        stream: EditStream | None,
+        stored: list[StoredEditCommand],
+        pending: list[EditCommand],
+    ) -> EditedAnalysisCache | None:
+        """The working copy `pending` may be applied on, read only when it can be.
+
+        A `setCommandActive` changes an earlier command, so the stream is then
+        replayed from the base whatever the working copy.
+        """
+        if stream is None or not stored or not _are_forward_commands(pending):
+            return None
+        return await self._edits.find_cache(base_id)
+
+    async def _project_edits(
+        self,
+        base,
+        stream: EditStream | None,
+        cache: EditedAnalysisCache | None,
+        stored: list[StoredEditCommand],
+        pending: list[EditCommand],
+        commands: list[EditCommand],
+        *,
+        operation: str,
+    ) -> ProjectedAnalysis:
+        """Project the stream with `pending` after it: on the working copy when
+        it is current, else by replaying `commands` (all the active ones) on
+        the base."""
+        if (
+            cache is not None
+            and _are_forward_commands(pending)
+            and _is_cache_current(stream, cache, base.id, stored, get_last_sequence(stored))
+        ):
+            projection = await self._apply_on_cache(base, cache, pending, operation=operation)
+            if projection is not None:
+                return projection
+        return await self._project(base, commands, operation=operation)
+
+    async def _apply_on_cache(
+        self,
+        base,
+        cache: EditedAnalysisCache,
+        pending: list[EditCommand],
+        *,
+        operation: str,
+    ) -> ProjectedAnalysis | None:
+        """`pending` applied on the working copy, or None to replay the stream.
+
+        Any failure falls back to the replay, which is the reference: a
+        command it refuses is refused with its error, and a working copy
+        that cannot be read costs one replay, not the request.
+        """
+        try:
+            return await asyncio.to_thread(
+                _apply_on_working_copy, self._engine, base.id, cache, pending
+            )
+        except Exception:
+            logger.warning(
+                "Edits could not be applied on the edited cache; replaying the edit stream",
+                extra={
+                    "editor_operation": operation,
+                    "document_id": base.document_id,
+                    "base_analysis_id": base.id,
+                    "command_count": len(pending),
+                    "command_types": [command.command_type for command in pending],
+                },
+            )
+            return None
+
     async def _replay(self, base, stored) -> ProjectedAnalysis:
         commands, _ = resolve_active_edit_commands(stored)
         return await self._project(base, commands, operation="replay")
@@ -374,6 +442,53 @@ class AnalysisEditService:
             return state.are_chunks_stale(base_id, hash_result(document_json), has_chunks=True)
         # No recorded source: only whether there are chunks at all matters.
         return self._chunks is not None and await self._chunks.count_for_document(document_id) > 0
+
+
+def _is_cache_current(
+    stream: EditStream | None,
+    cache: EditedAnalysisCache | None,
+    base_id: str,
+    stored: list[StoredEditCommand],
+    sequence: int,
+) -> bool:
+    """Whether `cache` is the projection of the whole stored stream."""
+    return (
+        stream is not None
+        and cache is not None
+        # A working copy projected by another engine version is not
+        # trusted: the stream is replayed by this one, until a save
+        # writes a new working copy.
+        and stream.engine_version == ENGINE_VERSION
+        and cache.analysis_id == base_id
+        and cache.applied_through_sequence == sequence
+        and cache.command_stream_hash == hash_command_stream(stored, [])
+    )
+
+
+def _are_forward_commands(commands: list[EditCommand]) -> bool:
+    """Whether `commands` only add edits: none reverts or reapplies an earlier one."""
+    return all(command.command_type != "setCommandActive" for command in commands)
+
+
+def _check_result_hash(cache: EditedAnalysisCache) -> None:
+    if hash_result(cache.document_json) != cache.result_hash:
+        raise AnalysisEditError("The edited cache does not match its result hash")
+
+
+def _apply_on_working_copy(
+    engine: AnalysisDocumentEngine,
+    base_id: str,
+    cache: EditedAnalysisCache,
+    commands: list[EditCommand],
+) -> ProjectedAnalysis:
+    """`commands` applied on `cache` (CPU-bound: run in a worker thread)."""
+    _check_result_hash(cache)
+    return engine.apply_on_cached(
+        cache.document_json,
+        base_analysis_id=base_id,
+        editor_model_json=cache.editor_model_json,
+        commands=commands,
+    )
 
 
 def _build_cache(

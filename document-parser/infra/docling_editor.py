@@ -50,12 +50,58 @@ class DoclingDocumentEditor:
         base_analysis_id: str,
         commands: Iterable[EditCommand],
     ) -> MutationResult:
-        try:
-            document = DoclingDocument.model_validate_json(document_json)
-        except Exception as exc:  # pydantic errors are implementation detail
-            raise AnalysisEditError(f"Invalid canonical Docling document: {exc}") from exc
-
+        document = self._load(document_json, "canonical")
         logical_objects = self._map_logical_refs(document, base_analysis_id)
+        return self._apply_and_verify(document, logical_objects, commands)
+
+    def apply_on_cached(
+        self,
+        cache_document_json: str,
+        *,
+        base_analysis_id: str,
+        logical_ids: dict[str, str],
+        commands: Iterable[EditCommand],
+    ) -> MutationResult:
+        """Apply `commands` on a working copy, edited by the commands before them.
+
+        `logical_ids` is the working copy's map of each logical id to the
+        element's *current* reference, as its editor model records it. A
+        delete renumbers the references after it (`#/texts/5` becomes
+        `#/texts/4`), so a logical id cannot be derived again from the
+        reference of an element of an edited document.
+        """
+        document = self._load(cache_document_json, "working")
+        by_ref = {
+            item.self_ref: item
+            for item in self._list_all_items(document)
+            if getattr(item, "self_ref", None)
+        }
+        logical_objects: dict[str, Any] = {}
+        for logical_id, ref in logical_ids.items():
+            item = by_ref.get(ref)
+            if item is None or not logical_id.startswith(f"{base_analysis_id}:"):
+                raise AnalysisEditError(f"Working copy does not match its editor model: {ref}")
+            logical_objects[logical_id] = item
+        # Every element of the working copy has a logical id. One without is
+        # an element loading normalized in (Docling regroups misplaced list
+        # items, for one): the replay of the stream would not have it.
+        if len({id(item) for item in logical_objects.values()}) != len(by_ref):
+            raise AnalysisEditError("Working copy does not match its editor model")
+        return self._apply_and_verify(document, logical_objects, commands)
+
+    @staticmethod
+    def _load(document_json: str, kind: str) -> DoclingDocument:
+        try:
+            return DoclingDocument.model_validate_json(document_json)
+        except Exception as exc:  # pydantic errors are implementation detail
+            raise AnalysisEditError(f"Invalid {kind} Docling document: {exc}") from exc
+
+    def _apply_and_verify(
+        self,
+        document: DoclingDocument,
+        logical_objects: dict[str, Any],
+        commands: Iterable[EditCommand],
+    ) -> MutationResult:
         for command in commands:
             self._apply_one(document, logical_objects, command)
 
