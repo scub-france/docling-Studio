@@ -180,11 +180,20 @@ async def save_edits(
             body.expected_applied_through_sequence,
             analysis_id,
         )
+        # The editor state and the history come from what the save already
+        # holds: the client shows them without reading them again.
+        history = (
+            [_to_history_entry(entry) for entry in snapshot.history]
+            if snapshot.history is not None
+            else None
+        )
         return AnalysisEditSaveResponse(
             result=_to_analysis_response(snapshot.job),
             base_analysis_id=snapshot.base_analysis_id,
             applied_through_sequence=snapshot.applied_through_sequence,
             chunks_stale=snapshot.chunks_stale,
+            editor=await _to_editor_response(snapshot),
+            history=history,
         )
     except AnalysisEditError as exc:
         raise to_http_error(exc) from exc

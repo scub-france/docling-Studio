@@ -19,6 +19,7 @@ from docling_core.types.doc import (
     PageItem,
     ProvenanceItem,
     Size,
+    TableCell,
     TableData,
 )
 
@@ -1294,3 +1295,500 @@ def test_projection_reads_its_editor_model():
     )
 
     assert projection.read_editor_model() == {"elements": [{"id": "e1"}]}
+
+
+# --- Fast save and load: the working copy (edited cache) -------------------------
+
+
+SHIFT = "analysis-shift"
+
+
+def _table(texts: list[list[str]]) -> TableData:
+    cells = [
+        TableCell(
+            text=text,
+            start_row_offset_idx=row,
+            end_row_offset_idx=row + 1,
+            start_col_offset_idx=col,
+            end_col_offset_idx=col + 1,
+        )
+        for row, line in enumerate(texts)
+        for col, text in enumerate(line)
+    ]
+    return TableData(num_rows=len(texts), num_cols=len(texts[0]), table_cells=cells)
+
+
+def _shifting_document() -> str:
+    """Texts, a section and two tables: a delete renumbers the items after it."""
+    doc = DoclingDocument(name="shifting")
+    for text in ("Zero", "One", "Two", "Three", "Four", "Five"):
+        doc.add_text(label=DocItemLabel.TEXT, text=text)
+    section = doc.add_heading(text="Section", level=1)
+    doc.add_table(data=_table([["a", "b"], ["c", "d"]]), parent=section)
+    doc.add_table(data=_table([["e", "f"], ["g", "h"]]), parent=section)
+    doc.add_text(label=DocItemLabel.TEXT, text="Six", parent=section)
+    return doc.model_dump_json()
+
+
+async def _insert_analysis(analyses, analysis_id: str, raw: str) -> None:
+    job = AnalysisJob(
+        id=analysis_id,
+        document_id="doc-1",
+        status=AnalysisStatus.COMPLETED,
+        content_markdown="",
+        content_html="",
+        pages_json="[]",
+        document_json=raw,
+    )
+    await analyses.insert(job)
+    await analyses.update_status(job)
+
+
+class _CountingEngine:
+    """Delegate to the real engine and count the full replays and the
+    commands applied on a working copy."""
+
+    def __init__(self) -> None:
+        self.engine = DoclingAnalysisEngine()
+        self.replays = 0
+        self.incremental: list[list[EditCommand]] = []
+
+    def project(self, *args, **kwargs):
+        self.replays += 1
+        return self.engine.project(*args, **kwargs)
+
+    def project_serialized(self, *args, **kwargs):
+        return self.engine.project_serialized(*args, **kwargs)
+
+    def apply_on_cached(self, *args, **kwargs):
+        self.incremental.append(list(kwargs["commands"]))
+        return self.engine.apply_on_cached(*args, **kwargs)
+
+
+async def _replayed_projection(edits, analysis_id: str, raw: str) -> ProjectedAnalysis:
+    """The stream of `analysis_id` replayed from its base, as the reference."""
+    commands, _ = resolve_active_edit_commands(await edits.list_commands(analysis_id))
+    return DoclingAnalysisEngine().project(raw, base_analysis_id=analysis_id, commands=commands)
+
+
+def _projected_values(projection: ProjectedAnalysis):
+    return (
+        projection.document_json,
+        projection.content_markdown,
+        projection.content_html,
+        projection.pages_json,
+        projection.editor_model_json,
+        projection.tree,
+        projection.elements,
+    )
+
+
+@pytest.mark.asyncio
+async def test_edits_on_elements_a_delete_renumbered_apply_on_the_working_copy(edit_service):
+    """A save applies its commands on the working copy, addressed through the
+    current references its editor model records, and gives the same result as
+    the replay of the whole stream from the base."""
+    _, edits, analyses = edit_service
+    raw = _shifting_document()
+    await _insert_analysis(analyses, SHIFT, raw)
+    engine = _CountingEngine()
+    service = _service_with_chunks(0, engine=engine)
+    initial = await service.load_editor("doc-1", SHIFT)
+    ids = {element.text: element.id for element in initial.projection.elements if element.text}
+    first_table, second_table = (
+        element.id for element in initial.projection.elements if element.type == "table"
+    )
+
+    await service.save(
+        "doc-1",
+        [
+            EditCommand("deleteElement", {"elementId": ids["One"]}),
+            EditCommand("deleteElement", {"elementId": first_table}),
+        ],
+        0,
+        SHIFT,
+    )
+    # The delete renumbered what follows it, under the same logical ids.
+    model = json.loads((await edits.find_cache(SHIFT)).editor_model_json)
+    refs = {element["id"]: element["selfRef"] for element in model["elements"]}
+    assert ids["Four"] == f"{SHIFT}:#/texts/4" and refs[ids["Four"]] == "#/texts/3"
+    assert second_table == f"{SHIFT}:#/tables/1" and refs[second_table] == "#/tables/0"
+    assert engine.incremental == []
+
+    second = await service.save(
+        "doc-1",
+        [
+            EditCommand("replaceText", {"elementId": ids["Four"], "text": "Four edited"}),
+            EditCommand(
+                "moveElement",
+                {"elementId": ids["Five"], "targetElementId": ids["Two"], "placement": "before"},
+            ),
+            EditCommand(
+                "editTable",
+                {
+                    "elementId": second_table,
+                    "operation": "setCellText",
+                    "row": 0,
+                    "col": 0,
+                    "text": "E",
+                },
+            ),
+        ],
+        2,
+        SHIFT,
+    )
+    assert len(engine.incremental) == 1
+    assert _projected_values(second.projection) == _projected_values(
+        await _replayed_projection(edits, SHIFT, raw)
+    )
+    assert "Four edited" in second.job.content_markdown
+    assert "| E " in second.job.content_markdown
+    assert "Three" in second.job.content_markdown
+
+    third = await service.save(
+        "doc-1",
+        [
+            EditCommand("deleteElement", {"elementId": ids["Zero"]}),
+            EditCommand("replaceText", {"elementId": ids["Six"], "text": "Six edited"}),
+            EditCommand("mergeText", {"elementIds": [ids["Two"], ids["Three"]], "separator": " "}),
+            EditCommand(
+                "moveElement",
+                {
+                    "elementId": ids["Four"],
+                    "targetElementId": ids["Section"],
+                    "placement": "inside",
+                },
+            ),
+        ],
+        5,
+        SHIFT,
+    )
+    assert len(engine.incremental) == 2
+    assert _projected_values(third.projection) == _projected_values(
+        await _replayed_projection(edits, SHIFT, raw)
+    )
+    assert engine.replays == 2  # the first load, and the first save (no working copy yet)
+
+    # The same values come back from the working copy, then from a replay.
+    reloaded = await _service_with_chunks(0).load_editor("doc-1", SHIFT)
+    assert _projected_values(reloaded.projection) == _projected_values(third.projection)
+    async with database.get_connection() as connection:
+        await connection.execute(
+            "DELETE FROM edited_analysis_cache WHERE analysis_id = ?", (SHIFT,)
+        )
+        await connection.commit()
+    replayed = await _service_with_chunks(0).load_editor("doc-1", SHIFT)
+    assert _projected_values(replayed.projection) == _projected_values(third.projection)
+
+
+@pytest.mark.asyncio
+async def test_preview_applies_on_the_working_copy(edit_service):
+    _, edits, analyses = edit_service
+    raw = _shifting_document()
+    await _insert_analysis(analyses, SHIFT, raw)
+    engine = _CountingEngine()
+    service = _service_with_chunks(0, engine=engine)
+    ids = {
+        element.text: element.id
+        for element in (await service.load_editor("doc-1", SHIFT)).projection.elements
+        if element.text
+    }
+    await service.save("doc-1", [EditCommand("deleteElement", {"elementId": ids["Two"]})], 0, SHIFT)
+    pending = [EditCommand("replaceText", {"elementId": ids["Three"], "text": "Three edited"})]
+
+    preview = await service.preview("doc-1", pending, SHIFT)
+
+    assert engine.incremental == [pending]
+    commands, _ = resolve_active_edit_commands(await edits.list_commands(SHIFT), pending)
+    expected = DoclingAnalysisEngine().project(raw, base_analysis_id=SHIFT, commands=commands)
+    assert _projected_values(preview.projection) == _projected_values(expected)
+
+
+@pytest.mark.asyncio
+async def test_a_revert_replays_the_stream_from_the_base(edit_service):
+    """`setCommandActive` changes an earlier command: the working copy cannot
+    be reused, the stream is replayed."""
+    _, edits, analyses = edit_service
+    raw = _shifting_document()
+    await _insert_analysis(analyses, SHIFT, raw)
+    engine = _CountingEngine()
+    service = _service_with_chunks(0, engine=engine)
+    ids = {
+        element.text: element.id
+        for element in (await service.load_editor("doc-1", SHIFT)).projection.elements
+        if element.text
+    }
+    await service.save("doc-1", [EditCommand("deleteElement", {"elementId": ids["One"]})], 0, SHIFT)
+    replays = engine.replays
+
+    reverted = await service.set_command_active("doc-1", CommandActivation(1, False), 1, SHIFT)
+
+    assert engine.incremental == []
+    assert engine.replays == replays + 1
+    assert "One" in reverted.job.content_markdown
+    assert _projected_values(reverted.projection) == _projected_values(
+        await _replayed_projection(edits, SHIFT, raw)
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_stale_working_copy_is_not_applied_on(edit_service):
+    _, _edits, analyses = edit_service
+    raw = _shifting_document()
+    await _insert_analysis(analyses, SHIFT, raw)
+    engine = _CountingEngine()
+    service = _service_with_chunks(0, engine=engine)
+    ids = {
+        element.text: element.id
+        for element in (await service.load_editor("doc-1", SHIFT)).projection.elements
+        if element.text
+    }
+    await service.save("doc-1", [EditCommand("deleteElement", {"elementId": ids["One"]})], 0, SHIFT)
+    async with database.get_connection() as connection:
+        await connection.execute(
+            "UPDATE edited_analysis_cache SET applied_through_sequence = 0 WHERE analysis_id = ?",
+            (SHIFT,),
+        )
+        await connection.commit()
+
+    saved = await service.save(
+        "doc-1", [EditCommand("replaceText", {"elementId": ids["Two"], "text": "Two!"})], 1, SHIFT
+    )
+
+    assert engine.incremental == []
+    assert "Two!" in saved.job.content_markdown and "One" not in saved.job.content_markdown
+
+
+@pytest.mark.asyncio
+async def test_a_working_copy_that_cannot_be_applied_on_falls_back_to_the_replay(
+    edit_service, caplog
+):
+    _, edits, analyses = edit_service
+    raw = _shifting_document()
+    await _insert_analysis(analyses, SHIFT, raw)
+    service = _service_with_chunks(0)
+    ids = {
+        element.text: element.id
+        for element in (await service.load_editor("doc-1", SHIFT)).projection.elements
+        if element.text
+    }
+    await service.save("doc-1", [EditCommand("deleteElement", {"elementId": ids["One"]})], 0, SHIFT)
+    # A working copy whose model names an element its document does not have.
+    cache = await edits.find_cache(SHIFT)
+    model = json.loads(cache.editor_model_json)
+    model["elements"][1]["selfRef"] = "#/texts/99"
+    async with database.get_connection() as connection:
+        await connection.execute(
+            "UPDATE edited_analysis_cache SET editor_model_json = ? WHERE analysis_id = ?",
+            (json.dumps(model), SHIFT),
+        )
+        await connection.commit()
+
+    with caplog.at_level(logging.WARNING):
+        saved = await service.save(
+            "doc-1",
+            [EditCommand("replaceText", {"elementId": ids["Two"], "text": "Two!"})],
+            1,
+            SHIFT,
+        )
+
+    assert _projected_values(saved.projection) == _projected_values(
+        await _replayed_projection(edits, SHIFT, raw)
+    )
+    record = next(r for r in caplog.records if "replaying the edit stream" in r.getMessage())
+    assert record.editor_operation == "save"
+    assert "Two!" not in caplog.text
+
+
+def test_working_copy_logical_ids_follow_the_current_references():
+    """The pitfall: after a delete, `base:#/texts/2` is the item at `#/texts/1`;
+    deriving the id again from the edited document would edit the wrong one."""
+    raw = _shifting_document()
+    engine = DoclingAnalysisEngine()
+    deleted = engine.project(
+        raw,
+        base_analysis_id="base",
+        commands=[EditCommand("deleteElement", {"elementId": "base:#/texts/1"})],
+    )
+
+    edited = engine.apply_on_cached(
+        deleted.document_json,
+        base_analysis_id="base",
+        editor_model_json=deleted.editor_model_json,
+        commands=[EditCommand("replaceText", {"elementId": "base:#/texts/2", "text": "2!"})],
+    )
+
+    texts = [element.text for element in edited.elements if element.type == "text"]
+    assert texts[:4] == ["Zero", "2!", "Three", "Four"]
+    with pytest.raises(AnalysisEditError, match="another analysis"):
+        engine.apply_on_cached(
+            deleted.document_json,
+            base_analysis_id="other",
+            editor_model_json=deleted.editor_model_json,
+            commands=[],
+        )
+    with pytest.raises(AnalysisEditError, match="Unknown editor element"):
+        engine.apply_on_cached(
+            deleted.document_json,
+            base_analysis_id="base",
+            editor_model_json=deleted.editor_model_json,
+            commands=[EditCommand("replaceText", {"elementId": "base:#/texts/1", "text": "x"})],
+        )
+
+
+def test_a_working_copy_that_does_not_match_its_model_is_refused():
+    raw = _shifting_document()
+    projected = DoclingAnalysisEngine().project(raw, base_analysis_id="base", commands=[])
+    model = json.loads(projected.editor_model_json)
+    logical_ids = {element["id"]: element["selfRef"] for element in model["elements"]}
+    editor = DoclingDocumentEditor()
+
+    missing = dict(logical_ids)
+    missing.pop("base:#/texts/3")
+    with pytest.raises(AnalysisEditError, match="does not match"):
+        editor.apply_on_cached(
+            projected.document_json, base_analysis_id="base", logical_ids=missing, commands=[]
+        )
+    with pytest.raises(AnalysisEditError, match="does not match"):
+        editor.apply_on_cached(
+            projected.document_json,
+            base_analysis_id="base",
+            logical_ids={**logical_ids, "base:#/texts/3": "#/texts/42"},
+            commands=[],
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_cached_load_reads_the_working_copy_back_without_docling(edit_service, monkeypatch):
+    """A working copy with its outline is read back as stored: no parsing,
+    copy, export or page extraction of its document."""
+    service, _edits, _ = edit_service
+    initial = await service.load_editor("doc-1")
+    ids = {element.text: element.id for element in initial.projection.elements if element.text}
+    saved = await service.save(
+        "doc-1",
+        [
+            EditCommand("deleteElement", {"elementId": ids["First"]}),
+            EditCommand("replaceText", {"elementId": ids["Second"], "text": "Edited"}),
+        ],
+        0,
+    )
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("the working copy was projected again")
+
+    monkeypatch.setattr(DoclingDocument, "model_validate_json", refuse)
+    monkeypatch.setattr(DoclingDocument, "model_copy", refuse)
+    monkeypatch.setattr(DoclingDocument, "export_to_markdown", refuse)
+    monkeypatch.setattr(DoclingDocument, "export_to_html", refuse)
+    monkeypatch.setattr("infra.docling_projector.extract_pages_detail", refuse)
+
+    reloaded = await _service_with_chunks(0).load_editor("doc-1")
+
+    assert reloaded.applied_through_sequence == 2
+    assert _projection_values(reloaded) == _projection_values(saved)
+    assert reloaded.projection.elements == saved.projection.elements
+
+
+@pytest.mark.asyncio
+async def test_a_working_copy_stored_without_its_outline_is_projected_again(
+    edit_service, monkeypatch
+):
+    """A row written before the outline was stored still loads, from its document."""
+    service, edits, _ = edit_service
+    initial = await service.load_editor("doc-1")
+    text_id = next(element.id for element in initial.projection.elements if element.type == "text")
+    saved = await service.save(
+        "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})], 0
+    )
+    model = json.loads((await edits.find_cache("analysis-1")).editor_model_json)
+    del model["tree"]
+    async with database.get_connection() as connection:
+        await connection.execute(
+            "UPDATE edited_analysis_cache SET editor_model_json = ? WHERE analysis_id = ?",
+            (json.dumps(model), "analysis-1"),
+        )
+        await connection.commit()
+    parsed = []
+    original = DoclingDocument.model_validate_json
+
+    def spy(*args, **kwargs):
+        parsed.append(True)
+        return original(*args, **kwargs)
+
+    replay = Mock(wraps=service._replay)
+    service._replay = replay
+    monkeypatch.setattr(DoclingDocument, "model_validate_json", spy)
+
+    reloaded = await service.load_editor("doc-1")
+
+    replay.assert_not_called()
+    assert parsed
+    assert _projection_values(reloaded) == _projection_values(saved)
+
+
+def test_projection_keeps_the_original_text_after_rendering_the_edited_one():
+    """The exports render the edited text through `orig` for a moment, in place:
+    the document gets its `orig` back, even when an export fails."""
+    document = DoclingDocument(name="in-place")
+    item = document.add_text(label=DocItemLabel.TEXT, text="Original")
+    item.text = "Edited"
+    logical_ids = {
+        f"base:{document.body.self_ref}": document.body.self_ref,
+        f"base:{item.self_ref}": item.self_ref,
+    }
+
+    projected = DoclingAnalysisProjector().project(
+        document, base_analysis_id="base", logical_ids=logical_ids
+    )
+
+    assert "Edited" in projected.content_markdown and "Original" not in projected.content_markdown
+    assert (item.text, item.orig) == ("Edited", "Original")
+    assert '"orig":"Original"' in projected.document_json
+
+
+def test_the_stored_editor_model_carries_the_outline_the_api_does_not_serve():
+    projected = DoclingAnalysisEngine().project(
+        _realistic_document(), base_analysis_id="base", commands=[]
+    )
+
+    stored = json.loads(projected.editor_model_json)
+    assert stored["tree"] and stored["tree"][0].keys() == {"elementId", "type", "label", "children"}
+    assert set(projected.read_editor_model()) == {"baseAnalysisId", "elements"}
+
+
+def test_the_editor_refuses_a_dangling_reference_without_a_round_trip():
+    """An item outside the body tree escapes `validate_tree`: its dangling
+    parent reference is still refused."""
+    raw, _, _ = _document()
+    document = DoclingDocument.model_validate_json(raw)
+    orphan = document.texts[0]
+    document.body.children = [ref for ref in document.body.children if ref.cref != orphan.self_ref]
+    orphan.parent.cref = "#/groups/7"
+
+    with pytest.raises(AnalysisEditError, match="dangling reference #/groups/7"):
+        DoclingDocumentEditor()._apply_and_verify(document, {}, [])
+
+
+@pytest.mark.asyncio
+async def test_a_save_returns_the_history_it_appended_to(edit_service):
+    service, edits, _ = edit_service
+    initial = await service.load_editor("doc-1")
+    text_id = next(element.id for element in initial.projection.elements if element.type == "text")
+    await service.save(
+        "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "One"})], 0
+    )
+
+    saved = await service.save(
+        "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Two"})], 1
+    )
+    assert saved.history == tuple(await service.list_history_entries("doc-1"))
+    reverted = await service.set_command_active("doc-1", CommandActivation(1, False), 2)
+
+    assert [(entry.record.sequence, entry.active) for entry in saved.history] == [
+        (1, True),
+        (2, True),
+    ]
+    assert reverted.history == tuple(await service.list_history_entries("doc-1"))
+    assert [entry.active for entry in reverted.history] == [False, True, None]
+    assert len(await edits.list_commands("analysis-1")) == 3

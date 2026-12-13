@@ -51,12 +51,18 @@ class DoclingAnalysisProjector:
         model = {
             "baseAnalysisId": base_analysis_id,
             "elements": [self._to_element_dict(element) for element in editor_elements],
+            # The outline too, so that a stored working copy is read back
+            # without parsing or projecting its document again.
+            "tree": [self._to_tree_dict(node) for node in tree],
         }
-        export_document = self._build_export_document(document)
+        # Serialized before the exports, which render the edited text through
+        # `orig` for a moment: the canonical JSON keeps the original OCR text.
+        document_json = document.model_dump_json()
+        content_markdown, content_html = self._export(document)
         return ProjectedAnalysis(
-            document_json=document.model_dump_json(),
-            content_markdown=export_document.export_to_markdown(),
-            content_html=export_document.export_to_html(),
+            document_json=document_json,
+            content_markdown=content_markdown,
+            content_html=content_html,
             pages_json=json.dumps([asdict(page) for page in pages]),
             editor_model_json=json.dumps(model),
             tree=tree,
@@ -75,15 +81,24 @@ class DoclingAnalysisProjector:
         }
 
     @staticmethod
-    def _build_export_document(document: Any) -> Any:
-        export_document = document.model_copy(deep=True)
-        for item in export_document.texts:
-            if isinstance(item, TextItem) and item.orig != item.text:
-                # Docling's exporters prefer `orig` as OCR evidence. Keep that
-                # immutable in document_json, but render the user's edited text
-                # in Markdown and HTML projections.
-                item.orig = item.text
-        return export_document
+    def _export(document: Any) -> tuple[str, str]:
+        """The Markdown and HTML of `document`, with the user's edited text.
+
+        Docling's exporters prefer `orig` as OCR evidence. `orig` stays
+        immutable in document_json, so each edited text item renders its
+        `text` through `orig` only while exporting, in place rather than on a
+        deep copy of the whole document, and gets its `orig` back after.
+        """
+        swapped: list[tuple[TextItem, str]] = []
+        try:
+            for item in document.texts:
+                if isinstance(item, TextItem) and item.orig != item.text:
+                    swapped.append((item, item.orig))
+                    item.orig = item.text
+            return document.export_to_markdown(), document.export_to_html()
+        finally:
+            for item, orig in swapped:
+                item.orig = orig
 
     def project_serialized(
         self,
@@ -91,15 +106,64 @@ class DoclingAnalysisProjector:
         *,
         base_analysis_id: str,
         editor_model_json: str,
+        content_markdown: str | None = None,
+        content_html: str | None = None,
+        pages_json: str | None = None,
     ) -> ProjectedAnalysis:
-        """Project a validated working copy without replaying its commands."""
-        document = DoclingDocument.model_validate_json(document_json)
+        """Project a validated working copy without replaying its commands.
+
+        A working copy whose editor model carries the outline, given with its
+        stored Markdown, HTML and pages, is read back as is: no Docling
+        parsing, copy or export. One stored before the outline was is
+        projected again from its document.
+        """
         model = json.loads(editor_model_json)
+        if (
+            "tree" in model
+            and content_markdown is not None
+            and content_html is not None
+            and pages_json is not None
+        ):
+            return self._restore(
+                model,
+                document_json=document_json,
+                base_analysis_id=base_analysis_id,
+                editor_model_json=editor_model_json,
+                content_markdown=content_markdown,
+                content_html=content_html,
+                pages_json=pages_json,
+            )
+        document = DoclingDocument.model_validate_json(document_json)
         logical_ids = {element["id"]: element["selfRef"] for element in model.get("elements", [])}
         return self.project(
             document,
             base_analysis_id=base_analysis_id,
             logical_ids=logical_ids,
+        )
+
+    @classmethod
+    def _restore(
+        cls,
+        model: dict[str, Any],
+        *,
+        document_json: str,
+        base_analysis_id: str,
+        editor_model_json: str,
+        content_markdown: str,
+        content_html: str,
+        pages_json: str,
+    ) -> ProjectedAnalysis:
+        """The projection a working copy stored, decoded from its editor model."""
+        if model.get("baseAnalysisId") != base_analysis_id:
+            raise ValueError("The working copy belongs to another analysis")
+        return ProjectedAnalysis(
+            document_json=document_json,
+            content_markdown=content_markdown,
+            content_html=content_html,
+            pages_json=pages_json,
+            editor_model_json=editor_model_json,
+            tree=tuple(cls._from_tree_dict(node) for node in model["tree"]),
+            elements=tuple(cls._from_element_dict(element) for element in model["elements"]),
         )
 
     @staticmethod
@@ -312,3 +376,63 @@ class DoclingAnalysisProjector:
                 else None
             ),
         }
+
+    @classmethod
+    def _to_tree_dict(cls, node: EditorTreeNode) -> dict[str, Any]:
+        return {
+            "elementId": node.element_id,
+            "type": node.type,
+            "label": node.label,
+            "children": [cls._to_tree_dict(child) for child in node.children],
+        }
+
+    @classmethod
+    def _from_tree_dict(cls, node: dict[str, Any]) -> EditorTreeNode:
+        return EditorTreeNode(
+            element_id=node["elementId"],
+            type=node["type"],
+            label=node["label"],
+            children=tuple(cls._from_tree_dict(child) for child in node["children"]),
+        )
+
+    @staticmethod
+    def _from_element_dict(element: dict[str, Any]) -> EditorElement:
+        """The inverse of `_to_element_dict`."""
+        table = element["table"]
+        return EditorElement(
+            id=element["id"],
+            self_ref=element["selfRef"],
+            parent_id=element["parentId"],
+            type=element["type"],
+            text=element["text"],
+            heading_level=element["headingLevel"],
+            children=tuple(element["children"]),
+            provenance=tuple(
+                EditorProvenance(page=p["page"], bbox=tuple(p["bbox"]))
+                for p in element["provenance"]
+            ),
+            editable=element["editable"],
+            supported_operations=tuple(element["supportedOperations"]),
+            non_editable_reason=element["nonEditableReason"],
+            table=(
+                EditorTable(
+                    row_count=table["rowCount"],
+                    col_count=table["colCount"],
+                    cells=tuple(
+                        EditorTableCell(
+                            row=cell["row"],
+                            col=cell["col"],
+                            row_span=cell["rowSpan"],
+                            col_span=cell["colSpan"],
+                            text=cell["text"],
+                            column_header=cell["columnHeader"],
+                            row_header=cell["rowHeader"],
+                            bbox=tuple(cell["bbox"]) if cell["bbox"] else None,
+                        )
+                        for cell in table["cells"]
+                    ),
+                )
+                if table
+                else None
+            ),
+        )

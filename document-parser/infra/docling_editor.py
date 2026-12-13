@@ -7,6 +7,7 @@ layer deals only in versioned commands and projected results.
 from __future__ import annotations
 
 import inspect
+import warnings
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -50,22 +51,68 @@ class DoclingDocumentEditor:
         base_analysis_id: str,
         commands: Iterable[EditCommand],
     ) -> MutationResult:
-        try:
-            document = DoclingDocument.model_validate_json(document_json)
-        except Exception as exc:  # pydantic errors are implementation detail
-            raise AnalysisEditError(f"Invalid canonical Docling document: {exc}") from exc
-
+        document = self._load(document_json, "canonical")
         logical_objects = self._map_logical_refs(document, base_analysis_id)
+        return self._apply_and_verify(document, logical_objects, commands)
+
+    def apply_on_cached(
+        self,
+        cache_document_json: str,
+        *,
+        base_analysis_id: str,
+        logical_ids: dict[str, str],
+        commands: Iterable[EditCommand],
+    ) -> MutationResult:
+        """Apply `commands` on a working copy, edited by the commands before them.
+
+        `logical_ids` is the working copy's map of each logical id to the
+        element's *current* reference, as its editor model records it. A
+        delete renumbers the references after it (`#/texts/5` becomes
+        `#/texts/4`), so a logical id cannot be derived again from the
+        reference of an element of an edited document.
+        """
+        document = self._load(cache_document_json, "working")
+        by_ref = {
+            item.self_ref: item
+            for item in self._list_all_items(document)
+            if getattr(item, "self_ref", None)
+        }
+        logical_objects: dict[str, Any] = {}
+        for logical_id, ref in logical_ids.items():
+            item = by_ref.get(ref)
+            if item is None or not logical_id.startswith(f"{base_analysis_id}:"):
+                raise AnalysisEditError(f"Working copy does not match its editor model: {ref}")
+            logical_objects[logical_id] = item
+        # Every element of the working copy has a logical id. One without is
+        # an element loading normalized in (Docling regroups misplaced list
+        # items, for one): the replay of the stream would not have it.
+        if len({id(item) for item in logical_objects.values()}) != len(by_ref):
+            raise AnalysisEditError("Working copy does not match its editor model")
+        return self._apply_and_verify(document, logical_objects, commands)
+
+    @staticmethod
+    def _load(document_json: str, kind: str) -> DoclingDocument:
+        try:
+            return DoclingDocument.model_validate_json(document_json)
+        except Exception as exc:  # pydantic errors are implementation detail
+            raise AnalysisEditError(f"Invalid {kind} Docling document: {exc}") from exc
+
+    def _apply_and_verify(
+        self,
+        document: DoclingDocument,
+        logical_objects: dict[str, Any],
+        commands: Iterable[EditCommand],
+    ) -> MutationResult:
         for command in commands:
             self._apply_one(document, logical_objects, command)
 
         try:
             document.validate_tree(document.body, raise_on_error=True)
             document.validate_document()
-            # Round-trip validation catches stale references which an in-memory
-            # model can otherwise hide.
-            reloaded = DoclingDocument.model_validate_json(document.model_dump_json())
-            reloaded.validate_tree(reloaded.body, raise_on_error=True)
+            # Stale references hide in an in-memory model: check that every
+            # reference resolves to the item it names, without the cost of a
+            # JSON round trip of the whole document.
+            _check_references(document)
         except Exception as exc:
             raise AnalysisEditError(f"Edited Docling document failed validation: {exc}") from exc
 
@@ -328,6 +375,55 @@ def _iter_ancestors(item: Any, document: DoclingDocument) -> Iterator[Any]:
     while item.parent is not None:
         item = item.parent.resolve(doc=document)
         yield item
+
+
+# The item lists of a DoclingDocument whose items reference one another.
+_ITEM_LISTS = (
+    "groups",
+    "texts",
+    "pictures",
+    "tables",
+    "key_value_items",
+    "form_items",
+    "field_regions",
+    "field_items",
+)
+
+
+def _check_references(document: DoclingDocument) -> None:
+    """Raise when a reference of `document` is dangling or names another item.
+
+    Every `parent` and `children` reference, of the body, the furniture and
+    every item, must resolve to the item whose `self_ref` it names, and no two
+    items may share a `self_ref`: what loading the document again checks,
+    without serializing and parsing it.
+    """
+    with warnings.catch_warnings():
+        # `furniture` is deprecated in Docling, but may still hold items.
+        warnings.filterwarnings("ignore", category=DeprecationWarning)
+        roots = [document.body, document.furniture]
+    seen: set[str] = set()
+    for name in _ITEM_LISTS:
+        for item in getattr(document, name, None) or ():
+            if item.self_ref in seen:
+                raise ValueError(f"Duplicate ref: {item.self_ref}")
+            seen.add(item.self_ref)
+            roots.append(item)
+    for item in roots:
+        if item.parent is not None:
+            _resolve_checked(item.parent, document, item.self_ref)
+        for child_ref in item.children:
+            _resolve_checked(child_ref, document, item.self_ref)
+
+
+def _resolve_checked(ref: Any, document: DoclingDocument, owner: str) -> Any:
+    try:
+        target = ref.resolve(document)
+    except (IndexError, AttributeError, ValueError, RuntimeError) as exc:
+        raise ValueError(f"{owner} has a dangling reference {ref.cref}") from exc
+    if getattr(target, "self_ref", None) != ref.cref:
+        raise ValueError(f"{owner} references {ref.cref}, which is not that item")
+    return target
 
 
 def _join_merged_text(items: list[Any], separator: str) -> tuple[str, str]:

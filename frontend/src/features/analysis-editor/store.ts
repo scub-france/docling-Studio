@@ -296,7 +296,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     historyError.value = null
     conflict.value = null
     try {
-      await api.saveAnalysisEdits(
+      const response = await api.saveAnalysisEdits(
         documentId.value,
         {
           commands: pendingCommands.value,
@@ -304,13 +304,18 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
         },
         baseAnalysisId.value ?? undefined,
       )
-      const next = await api.fetchAnalysisEditor(
-        documentId.value,
-        undefined,
-        baseAnalysisId.value ?? undefined,
-      )
-      saved.value = next
-      await reloadHistory(documentId.value)
+      if (response?.editor && response.history) {
+        // The save answers with the editor and the history: no second read.
+        saved.value = response.editor
+        history.value = response.history
+      } else {
+        saved.value = await api.fetchAnalysisEditor(
+          documentId.value,
+          undefined,
+          baseAnalysisId.value ?? undefined,
+        )
+        await reloadHistory(documentId.value)
+      }
       resetPendingEdits()
     } catch (e) {
       recordEditFailure(e, 'Failed to save analysis edits', saveError)

@@ -579,8 +579,34 @@ class AnalysisDocumentEngine(Protocol):
         *,
         base_analysis_id: str,
         editor_model_json: str,
+        content_markdown: str | None = None,
+        content_html: str | None = None,
+        pages_json: str | None = None,
     ) -> ProjectedAnalysis:
-        """Project an already edited working copy without replaying commands."""
+        """Project an already edited working copy without replaying commands.
+
+        When the stored editor model carries its outline and the stored
+        Markdown, HTML and pages are given, the projection is read back from
+        them as is, without parsing the document; otherwise (a working copy
+        stored before the outline was) the document is projected again.
+        """
+        ...
+
+    def apply_on_cached(
+        self,
+        cache_document_json: str,
+        *,
+        base_analysis_id: str,
+        editor_model_json: str,
+        commands: list[EditCommand],
+    ) -> ProjectedAnalysis:
+        """Apply `commands` on a working copy and project the result.
+
+        The working copy must be the projection of every command before
+        `commands`: its editor model maps each logical id to the element's
+        current reference. Raises when the working copy cannot be read or a
+        command cannot be applied; the caller then replays the whole stream.
+        """
         ...
 
 

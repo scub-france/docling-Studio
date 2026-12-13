@@ -427,4 +427,94 @@ describe('analysis editor selection state', () => {
     )
     expect(store.history[0]?.active).toBe(true)
   })
+
+  describe('save', () => {
+    const entry = {
+      id: 'command-1',
+      sequence: 1,
+      commandType: 'replaceText',
+      commandVersion: 1,
+      payload: { elementId: 'element-1', text: 'Saved' },
+      commandHash: 'hash',
+      createdAt: '2026-01-01T00:00:00Z',
+      active: true,
+    }
+    const editor = {
+      appliedThroughSequence: 1,
+      model: { baseAnalysisId: 'analysis-1', elements: [] },
+      tree: [],
+      readingOrder: [],
+      result: {},
+      chunksStale: false,
+    }
+
+    function storeWithPendingEdit() {
+      const store = useAnalysisEditorStore()
+      store.documentId = 'doc-1'
+      store.baseAnalysisId = 'analysis-1'
+      store.saved = {
+        appliedThroughSequence: 0,
+        model: { elements: [] },
+        readingOrder: [],
+      } as never
+      store.queueReplaceText('element-1', 'Saved')
+      return store
+    }
+
+    beforeEach(() => {
+      vi.mocked(saveAnalysisEdits).mockReset()
+      vi.mocked(fetchAnalysisEditor).mockReset()
+      vi.mocked(fetchAnalysisEditHistory).mockReset()
+    })
+
+    it('takes the editor and the history from the save answer, in one request', async () => {
+      const store = storeWithPendingEdit()
+      vi.mocked(saveAnalysisEdits).mockResolvedValue({
+        result: {},
+        baseAnalysisId: 'analysis-1',
+        appliedThroughSequence: 1,
+        chunksStale: false,
+        editor,
+        history: [entry],
+      } as never)
+
+      await store.save()
+
+      expect(saveAnalysisEdits).toHaveBeenCalledTimes(1)
+      expect(saveAnalysisEdits).toHaveBeenCalledWith(
+        'doc-1',
+        {
+          commands: [{ type: 'replaceText', elementId: 'element-1', text: 'Saved' }],
+          expectedAppliedThroughSequence: 0,
+        },
+        'analysis-1',
+      )
+      expect(fetchAnalysisEditor).not.toHaveBeenCalled()
+      expect(fetchAnalysisEditHistory).not.toHaveBeenCalled()
+      expect(store.saved).toEqual(editor)
+      expect(store.history).toEqual([entry])
+      expect(store.hasUnsavedChanges).toBe(false)
+      expect(store.saveError).toBeNull()
+    })
+
+    it('reads the editor and the history again when the save answer lacks them', async () => {
+      const store = storeWithPendingEdit()
+      vi.mocked(saveAnalysisEdits).mockResolvedValue({
+        result: {},
+        baseAnalysisId: 'analysis-1',
+        appliedThroughSequence: 1,
+        chunksStale: false,
+      } as never)
+      vi.mocked(fetchAnalysisEditor).mockResolvedValue(editor as never)
+      vi.mocked(fetchAnalysisEditHistory).mockResolvedValue([entry])
+
+      await store.save()
+
+      expect(fetchAnalysisEditor).toHaveBeenCalledWith('doc-1', undefined, 'analysis-1')
+      expect(fetchAnalysisEditHistory).toHaveBeenCalledWith('doc-1', 'analysis-1')
+      expect(store.saved).toEqual(editor)
+      expect(store.history).toEqual([entry])
+      expect(store.hasUnsavedChanges).toBe(false)
+    })
+  })
 })

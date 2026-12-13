@@ -271,6 +271,49 @@ def test_save_appends_the_commands_and_returns_the_edited_result(client):
     assert "Saved" in body["result"]["contentMarkdown"]
 
 
+def _without_completed_at(editor: dict) -> dict:
+    """An editor response without the time its working result was built."""
+    return editor | {"result": editor["result"] | {"completedAt": None}}
+
+
+def test_save_answers_the_editor_and_the_history_a_reload_would_read(client):
+    """One request: the client needs no reload of the editor or the history."""
+    ids = _ids_by_text(client)
+    client.post(
+        f"{BASE}/analysis-edits",
+        json={
+            "commands": [{"type": "deleteElement", "elementId": ids["First"]}],
+            "expectedAppliedThroughSequence": 0,
+        },
+    )
+
+    body = client.post(
+        f"{BASE}/analysis-edits",
+        json={"commands": [_replace(ids["Third"], "Saved")], "expectedAppliedThroughSequence": 1},
+    ).json()
+
+    editor = body["editor"]
+    assert set(editor) == {
+        "model",
+        "tree",
+        "readingOrder",
+        "result",
+        "appliedThroughSequence",
+        "chunksStale",
+    }
+    assert set(editor["model"]) == {"baseAnalysisId", "elements"}
+    assert editor["appliedThroughSequence"] == body["appliedThroughSequence"] == 2
+    assert _texts_in_reading_order(editor) == ["Heading", "Second", "Saved"]
+    assert _without_completed_at(editor) == _without_completed_at(
+        client.get(f"{BASE}/analysis-editor").json()
+    )
+    assert body["history"] == client.get(f"{BASE}/analysis-edits/history").json()
+    assert [(entry["sequence"], entry["active"]) for entry in body["history"]] == [
+        (1, True),
+        (2, True),
+    ]
+
+
 def test_history_lists_saved_commands_with_their_state(client):
     element_id = _first_text_id(client)
     client.post(
