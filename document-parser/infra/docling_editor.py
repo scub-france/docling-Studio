@@ -7,6 +7,7 @@ layer deals only in versioned commands and projected results.
 from __future__ import annotations
 
 import inspect
+import warnings
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -105,15 +106,7 @@ class DoclingDocumentEditor:
         for command in commands:
             self._apply_one(document, logical_objects, command)
 
-        try:
-            document.validate_tree(document.body, raise_on_error=True)
-            document.validate_document()
-            # Round-trip validation catches stale references which an in-memory
-            # model can otherwise hide.
-            reloaded = DoclingDocument.model_validate_json(document.model_dump_json())
-            reloaded.validate_tree(reloaded.body, raise_on_error=True)
-        except Exception as exc:
-            raise AnalysisEditError(f"Edited Docling document failed validation: {exc}") from exc
+        self._validate(document)
 
         live_object_ids = {id(item) for item in self._list_all_items(document)}
         current_refs = {
@@ -122,6 +115,18 @@ class DoclingDocumentEditor:
             if id(obj) in live_object_ids
         }
         return MutationResult(document, current_refs)
+
+    @staticmethod
+    def _validate(document: DoclingDocument) -> None:
+        try:
+            document.validate_tree(document.body, raise_on_error=True)
+            document.validate_document()
+            # Stale references hide in an in-memory model: check that every
+            # reference resolves to the item it names, without the cost of a
+            # JSON round trip of the whole document.
+            _check_references(document)
+        except Exception as exc:
+            raise AnalysisEditError(f"Edited Docling document failed validation: {exc}") from exc
 
     @staticmethod
     def _list_all_items(document: DoclingDocument) -> list[Any]:
@@ -374,6 +379,55 @@ def _iter_ancestors(item: Any, document: DoclingDocument) -> Iterator[Any]:
     while item.parent is not None:
         item = item.parent.resolve(doc=document)
         yield item
+
+
+# The item lists of a DoclingDocument whose items reference one another.
+_ITEM_LISTS = (
+    "groups",
+    "texts",
+    "pictures",
+    "tables",
+    "key_value_items",
+    "form_items",
+    "field_regions",
+    "field_items",
+)
+
+
+def _check_references(document: DoclingDocument) -> None:
+    """Raise when a reference of `document` is dangling or names another item.
+
+    Every `parent` and `children` reference, of the body, the furniture and
+    every item, must resolve to the item whose `self_ref` it names, and no two
+    items may share a `self_ref`: what loading the document again checks,
+    without serializing and parsing it.
+    """
+    with warnings.catch_warnings():
+        # `furniture` is deprecated in Docling, but may still hold items.
+        warnings.filterwarnings("ignore", category=DeprecationWarning)
+        roots = [document.body, document.furniture]
+    seen: set[str] = set()
+    for name in _ITEM_LISTS:
+        for item in getattr(document, name, None) or ():
+            if item.self_ref in seen:
+                raise ValueError(f"Duplicate ref: {item.self_ref}")
+            seen.add(item.self_ref)
+            roots.append(item)
+    for item in roots:
+        if item.parent is not None:
+            _resolve_checked(item.parent, document, item.self_ref)
+        for child_ref in item.children:
+            _resolve_checked(child_ref, document, item.self_ref)
+
+
+def _resolve_checked(ref: Any, document: DoclingDocument, owner: str) -> Any:
+    try:
+        target = ref.resolve(document)
+    except (IndexError, AttributeError, ValueError, RuntimeError) as exc:
+        raise ValueError(f"{owner} has a dangling reference {ref.cref}") from exc
+    if getattr(target, "self_ref", None) != ref.cref:
+        raise ValueError(f"{owner} references {ref.cref}, which is not that item")
+    return target
 
 
 def _join_merged_text(items: list[Any], separator: str) -> tuple[str, str]:
