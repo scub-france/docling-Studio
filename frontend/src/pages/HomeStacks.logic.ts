@@ -24,8 +24,8 @@ export const MAX_LIFT = PAGE_CAP * PX_PER_PAGE
 export const SHEET_CAP = 60
 
 const PLATE_PAD = 28
-/** Room for the month printed on the plate. */
-const PLATE_HEAD = 76
+/** Room for the month printed on the plate, and for the footprints of a selected stack under it. */
+const PLATE_HEAD = 104
 const PLATE_MIN_W = 320
 const GAP = 40
 /** Plates are packed in rows no wider than this. */

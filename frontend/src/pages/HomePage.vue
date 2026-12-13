@@ -1,5 +1,4 @@
 <template>
-  <!-- An install with the docs surface off keeps the page it had. -->
   <HomeLegacyPage v-if="!flags.ragPipelineEnabled" />
   <div
     v-else
@@ -69,6 +68,10 @@ import HomeLegacyPage from './HomeLegacyPage.vue'
 import HomeScene from './HomeScene.vue'
 import HomeStacks from './HomeStacks.vue'
 
+// An install with the docs surface off keeps the page it had (HomeLegacyPage).
+// Keep comments out of the template's root: in development Vue keeps them, the
+// root turns into a fragment, and the page transition of App.vue never ends
+// (the next page stays blank until a reload).
 const flags = useFeatureFlagStore()
 const docStore = useDocumentStore()
 const library = useLibraryStore()
@@ -129,7 +132,7 @@ onBeforeUnmount(() => library.stopFollowing())
 }
 /* The table fills the page and scrolls nothing: the camera moves instead. */
 .home-page--stacks {
-  overflow: hidden;
+  overflow: clip;
   background-image: none;
 }
 

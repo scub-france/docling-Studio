@@ -58,7 +58,15 @@
           <span class="face face-shadow" aria-hidden="true" />
           <span class="face face-front" aria-hidden="true" />
           <span class="face face-side" aria-hidden="true" />
-          <span class="face face-top" aria-hidden="true" />
+          <span class="face face-top" aria-hidden="true">
+            <img
+              class="face-thumb"
+              :src="getPreviewUrl(stack.doc.id, 1, THUMB_DPI)"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+          </span>
         </button>
 
         <!-- The selected document, exploded into its sheets. -->
@@ -242,6 +250,9 @@ const props = defineProps<{
   overview: ReadonlyMap<string, DocumentAnalysisOverview>
 }>()
 
+/** The page on top of every stack: small, there can be hundreds. */
+const THUMB_DPI = 72
+
 const ZOOM_LEVELS: readonly ZoomLevel[] = ['library', 'month', 'document']
 
 const { t } = useI18n()
@@ -358,7 +369,8 @@ const pagesTotalLabel = computed(() => {
 /* --------------------------------------------------------------- stage -- */
 .stage {
   position: relative;
-  overflow: hidden;
+  /* clip, not hidden: a focused stack must not scroll the table under the sidebar. */
+  overflow: clip;
   min-height: 0;
   flex: 1;
   background: var(--bg-canvas);
@@ -468,6 +480,15 @@ const pagesTotalLabel = computed(() => {
     repeating-linear-gradient(#e6dfd2 0 1.5px, transparent 1.5px 6px) content-box,
     #fffdf8;
   transform: translateZ(var(--h));
+}
+.face-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 1px;
+  object-fit: cover;
+  object-position: top;
 }
 .stack:focus-visible .face-top {
   box-shadow: 0 0 0 3px var(--accent);
@@ -723,7 +744,7 @@ const pagesTotalLabel = computed(() => {
 }
 .dock-doc {
   min-width: 0;
-  flex: 0 1 380px;
+  flex: 1 1 200px;
 }
 .dock-meta {
   color: var(--glass-muted);
@@ -741,9 +762,10 @@ const pagesTotalLabel = computed(() => {
 }
 .dock-facts {
   display: flex;
+  overflow: hidden;
   min-width: 0;
-  flex: 1;
-  flex-wrap: wrap;
+  flex: 0 1 auto;
+  white-space: nowrap;
   align-items: center;
   gap: 12px;
 }
