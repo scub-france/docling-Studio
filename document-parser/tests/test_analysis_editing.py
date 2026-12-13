@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import random
 import sqlite3
 import threading
 from dataclasses import asdict
@@ -1792,3 +1793,209 @@ async def test_a_save_returns_the_history_it_appended_to(edit_service):
     assert reverted.history == tuple(await service.list_history_entries("doc-1"))
     assert [entry.active for entry in reverted.history] == [False, True, None]
     assert len(await edits.list_commands("analysis-1")) == 3
+
+
+def _randomized_benchmark_document() -> str:
+    """Multi-page fixture with headings, hyphenated text, provenance boxes, and tables."""
+    doc = DoclingDocument(name="equivalence-proof")
+    for page_no in range(1, 7):
+        doc.pages[page_no] = PageItem(page_no=page_no, size=Size(width=595.0, height=842.0))
+        doc.add_heading(
+            text=f"Heading {page_no}",
+            level=1 if page_no % 2 == 1 else 2,
+            prov=ProvenanceItem(
+                page_no=page_no,
+                bbox=BoundingBox(l=50, t=780, r=540, b=750, coord_origin=CoordOrigin.BOTTOMLEFT),
+                charspan=(0, 10),
+            ),
+        )
+        for block in range(6):
+            text = (
+                f"P{page_no} block {block} hyphen-"
+                if block % 3 == 0
+                else f"P{page_no} item {block}"
+            )
+            y_top = 720 - block * 50
+            doc.add_text(
+                label=DocItemLabel.TEXT,
+                text=text,
+                orig=text,
+                prov=ProvenanceItem(
+                    page_no=page_no,
+                    bbox=BoundingBox(
+                        l=50, t=y_top, r=540, b=y_top - 30, coord_origin=CoordOrigin.BOTTOMLEFT
+                    ),
+                    charspan=(0, len(text)),
+                ),
+            )
+        doc.add_table(
+            data=_table([[f"r{r}c{c}p{page_no}" for c in range(4)] for r in range(4)]),
+            prov=ProvenanceItem(
+                page_no=page_no,
+                bbox=BoundingBox(l=50, t=120, r=540, b=40, coord_origin=CoordOrigin.BOTTOMLEFT),
+                charspan=(0, 0),
+            ),
+        )
+    return doc.model_dump_json()
+
+
+def test_randomized_command_streams_match_full_replay_and_cached_restore_bit_for_bit():
+    """Incremental cache application and zero-parse restore match full replay
+    bit-for-bit across 15 deterministic randomized multi-command edit streams."""
+    raw = _randomized_benchmark_document()
+    engine = DoclingAnalysisEngine()
+    rng = random.Random(42)
+    base_id = "analysis-eq"
+    verified_steps = 0
+
+    for trial in range(15):
+        cur = engine.project(raw, base_analysis_id=base_id, commands=[])
+        history: list[EditCommand] = []
+        title_assigned = False
+
+        for step in range(15):
+            texts = [el for el in cur.elements if el.type == "text"]
+            headings = [
+                el for el in cur.elements if el.type == "section_header" and not el.children
+            ]
+            leaf_texts = [el for el in texts if not el.children]
+            tables = [
+                el
+                for el in cur.elements
+                if el.type == "table"
+                and el.table
+                and el.table.row_count >= 2
+                and el.table.col_count >= 2
+            ]
+            choice = rng.choice(
+                [
+                    "replaceText",
+                    "setHeadingLevel",
+                    "mergeText",
+                    "moveElement",
+                    "deleteElement",
+                    "deleteElements",
+                    "editTable",
+                ]
+            )
+            cmd: EditCommand | None = None
+            if choice == "replaceText" and texts:
+                cmd = EditCommand(
+                    "replaceText",
+                    {"elementId": rng.choice(texts).id, "text": f"Edited {trial}-{step}"},
+                )
+            elif choice == "setHeadingLevel" and headings:
+                target = rng.choice(headings)
+                levels = [1, 2, 3, -1] + ([] if title_assigned else [0])
+                level = rng.choice(levels)
+                if level == 0:
+                    title_assigned = True
+                cmd = EditCommand("setHeadingLevel", {"elementId": target.id, "level": level})
+            elif choice == "mergeText" and len(leaf_texts) >= 2:
+                a, b = rng.sample(leaf_texts, 2)
+                cmd = EditCommand("mergeText", {"elementIds": [a.id, b.id], "separator": " "})
+            elif choice == "moveElement" and len(leaf_texts) >= 2:
+                src = rng.choice(leaf_texts)
+                if headings and rng.random() < 0.25:
+                    cmd = EditCommand(
+                        "moveElement",
+                        {
+                            "elementId": src.id,
+                            "targetElementId": rng.choice(headings).id,
+                            "placement": "inside",
+                        },
+                    )
+                else:
+                    dst = rng.choice([el for el in leaf_texts if el.id != src.id])
+                    cmd = EditCommand(
+                        "moveElement",
+                        {
+                            "elementId": src.id,
+                            "targetElementId": dst.id,
+                            "placement": rng.choice(["before", "after"]),
+                        },
+                    )
+            elif choice == "deleteElement" and len(texts) > 3:
+                cmd = EditCommand("deleteElement", {"elementId": rng.choice(texts).id})
+            elif choice == "deleteElements" and len(texts) > 4:
+                cmd = EditCommand(
+                    "deleteElements",
+                    {"elementIds": [el.id for el in rng.sample(texts, 2)]},
+                )
+            elif choice == "editTable" and tables:
+                table = rng.choice(tables)
+                assert table.table is not None
+                op = rng.choice(
+                    [
+                        "setCellText",
+                        "insertRow",
+                        "insertColumn",
+                        "setHeaderRow",
+                        *(["deleteRow"] if table.table.row_count > 2 else []),
+                        *(["deleteColumn"] if table.table.col_count > 2 else []),
+                    ]
+                )
+                if op == "setCellText":
+                    cmd = EditCommand(
+                        "editTable",
+                        {
+                            "elementId": table.id,
+                            "operation": "setCellText",
+                            "row": 0,
+                            "col": 0,
+                            "text": f"Cell-{step}",
+                        },
+                    )
+                elif op == "insertRow":
+                    cmd = EditCommand(
+                        "editTable", {"elementId": table.id, "operation": "insertRow", "row": 1}
+                    )
+                elif op == "insertColumn":
+                    cmd = EditCommand(
+                        "editTable", {"elementId": table.id, "operation": "insertColumn", "col": 1}
+                    )
+                elif op == "deleteRow":
+                    cmd = EditCommand(
+                        "editTable", {"elementId": table.id, "operation": "deleteRow", "row": 1}
+                    )
+                elif op == "deleteColumn":
+                    cmd = EditCommand(
+                        "editTable", {"elementId": table.id, "operation": "deleteColumn", "col": 1}
+                    )
+                else:
+                    cmd = EditCommand(
+                        "editTable",
+                        {
+                            "elementId": table.id,
+                            "operation": "setHeaderRow",
+                            "row": 0,
+                            "header": True,
+                        },
+                    )
+
+            if cmd is None:
+                continue
+
+            history.append(cmd)
+            inc = engine.apply_on_cached(
+                cur.document_json,
+                base_analysis_id=base_id,
+                editor_model_json=cur.editor_model_json,
+                commands=[cmd],
+            )
+            rep = engine.project(raw, base_analysis_id=base_id, commands=history)
+            assert _projected_values(inc) == _projected_values(rep)
+
+            restored = engine.project_serialized(
+                inc.document_json,
+                base_analysis_id=base_id,
+                editor_model_json=inc.editor_model_json,
+                content_markdown=inc.content_markdown,
+                content_html=inc.content_html,
+                pages_json=inc.pages_json,
+            )
+            assert _projected_values(restored) == _projected_values(inc)
+            cur = inc
+            verified_steps += 1
+
+    assert verified_steps >= 200
