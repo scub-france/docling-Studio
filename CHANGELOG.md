@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Added
 
 - **MCP Colab ingest skill resource**: the MCP server now exposes `skill://docling-studio/colab-ingest-and-upload` (`colab_ingest_and_upload_skill`) as a read-only Markdown resource documenting how to convert PDFs with the `docling-studio` CLI on Google Colab, upload the PDF and `.docling.json` pair, and inspect imported documents via MCP.
+- **Lean analysis rows, externalized artifacts & reproducible setups** (#451): analysis payloads (`content_markdown`, `content_html`, `pages_json`, `document_json`, `chunks_json`, `confidence_json`) now live on disk through the `ArtifactStore` port (`LocalFileArtifactStore`, defaulting to `<DB_PATH dir>/artifacts` or `ARTIFACT_DIR`), indexed by `analysis_artifacts`, keeping `analysis_jobs` rows lean with `has_document_json` for summary queries and upgrading existing `0.7.x` databases in place on boot without dropping `analysis_jobs`. Every conversion and JSON import also records an immutable content-addressed `analysis_setups` entry (`setup_hash`), `source_sha256`, and `result_hash`. API: `AnalysisResponse` exposes `hasDocumentJson`, `setupHash`, `sourceSha256`, `resultHash`, and `setup`; new route `POST /api/analyses/{analysis_id}/reproduce` re-runs a converted analysis with its stored `ConversionOptions` (`404` when missing or without a setup, `409` for imported analyses).
 
 ## [0.7.5] - 2026-12-14
 

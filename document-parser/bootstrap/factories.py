@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING
 
 from domain.app_config import (
@@ -19,6 +20,7 @@ from domain.app_config import (
     AskModelConfig,
 )
 from domain.mcp_config import McpRuntimeConfig
+from domain.value_objects import EngineKind
 from infra.llm.ollama_chat import OllamaChatModel
 from infra.llm.ollama_probe import is_resolved_target_blocked
 from infra.llm.openai_chat import OPENAI_ENDPOINTS, OpenAIChatModel, build_custom_endpoint
@@ -323,9 +325,31 @@ def build_backend_resolver(store_repo) -> StoreBackendResolver:
     )
 
 
-def build_analysis_service(document_repo, analysis_repo, graph_writer) -> AnalysisService:
+def _package_version(package: str) -> str:
+    """The installed version of `package`, "unknown" when it is not installed."""
+    try:
+        return version(package)
+    except PackageNotFoundError:
+        return "unknown"
+
+
+def conversion_engine_identity() -> tuple[EngineKind, str]:
+    """The engine a run records in its setup (#451), and its version.
+
+    Docling Serve does not tell its version through the converter: a remote
+    run records the address it was sent to instead.
+    """
+    if settings.conversion_engine == "remote":
+        return EngineKind.REMOTE_SERVE, f"docling-serve@{settings.docling_serve_url}"
+    return EngineKind.LOCAL, f"docling {_package_version('docling')}"
+
+
+def build_analysis_service(
+    document_repo, analysis_repo, graph_writer, *, setup_repo=None, file_store=None
+) -> AnalysisService:
     from infra.docling_importer import DoclingDocumentImporter
 
+    engine_kind, engine_version = conversion_engine_identity()
     return AnalysisService(
         converter=build_converter(),
         analysis_repo=analysis_repo,
@@ -336,10 +360,15 @@ def build_analysis_service(document_repo, analysis_repo, graph_writer) -> Analys
             batch_page_size=settings.batch_page_size,
             conversion_timeout=settings.conversion_timeout,
             max_concurrent=settings.max_concurrent_analyses,
+            engine_kind=engine_kind,
+            engine_version=engine_version,
+            import_engine_version=f"docling-core {_package_version('docling-core')}",
         ),
         graph_writer=graph_writer,
         docling_importer=DoclingDocumentImporter(),
         pdf_inspector=_build_pdf_inspector(),
+        setup_repo=setup_repo,
+        file_store=file_store,
     )
 
 

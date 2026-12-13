@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -92,6 +94,7 @@ def db_path(tmp_path, monkeypatch) -> str:
         db.executescript(_SCHEMA_0_7_3)
         db.executescript(_ROWS_0_7_3)
     monkeypatch.setattr(database, "DB_PATH", path)
+    monkeypatch.setattr(database, "ARTIFACT_DIR", None)
     return path
 
 
@@ -209,6 +212,7 @@ async def test_upgrade_is_idempotent_and_keeps_user_choices(db_path):
 async def test_fresh_database_needs_no_upgrade(tmp_path, monkeypatch):
     path = str(tmp_path / "fresh.db")
     monkeypatch.setattr(database, "DB_PATH", path)
+    monkeypatch.setattr(database, "ARTIFACT_DIR", None)
 
     await database.init_db()
     await database.init_db()
@@ -327,3 +331,103 @@ async def test_upgrade_from_0_7_4_twice_is_harmless(db_0_7_4):
     assert _columns(db_0_7_4, "document_analysis_state").count("current_analysis_id") == 1
     assert _current(db_0_7_4) == {"doc-json": "json-old", "doc-batched": None}
     assert _state_triggers(db_0_7_4) == triggers
+
+
+@pytest.mark.asyncio
+async def test_upgrade_externalizes_0_7_3_inline_blobs_and_clears_columns(db_path):
+    doc_json = '{"schema_name": "DoclingDocument", "name": "a"}'
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "UPDATE analysis_jobs "
+            "SET content_markdown = '# Title', content_html = '<h1>Title</h1>', "
+            "pages_json = '[{\"page_number\":1}]', document_json = ?, chunks_json = '[]' "
+            "WHERE id = 'json-new'",
+            (doc_json,),
+        )
+
+    await database.init_db()
+    await database.init_db()  # idempotent
+
+    inline_cols = ", ".join(col for col, _ in database.INLINE_PAYLOAD_COLUMNS)
+    with sqlite3.connect(db_path) as db:
+        row = db.execute(
+            f"SELECT {inline_cols}, has_document_json, result_hash "
+            "FROM analysis_jobs WHERE id = 'json-new'"
+        ).fetchone()
+        artifacts = dict(
+            db.execute(
+                "SELECT kind, storage_uri FROM analysis_artifacts WHERE analysis_id = 'json-new'"
+            ).fetchall()
+        )
+
+    assert row[:6] == (None, None, None, None, None, None)
+    assert row[6] == 1
+    assert row[7] == hashlib.sha256(doc_json.encode("utf-8")).hexdigest()
+    assert set(artifacts) == {"markdown", "html", "pages", "canonical_document", "chunks"}
+
+    artifacts_dir = Path(db_path).parent / "artifacts"
+    assert (artifacts_dir / artifacts["canonical_document"]).read_text() == doc_json
+
+    repo = SqliteAnalysisRepository()
+    summary = await repo.find_summary_by_id("json-new")
+    assert summary is not None
+    assert summary.has_document_json is True
+    assert summary.document_json is None
+
+    full = await repo.find_by_id("json-new")
+    assert full is not None
+    assert full.content_markdown == "# Title"
+    assert full.content_html == "<h1>Title</h1>"
+    assert full.pages_json == '[{"page_number":1}]'
+    assert full.document_json == doc_json
+    assert full.chunks_json == "[]"
+
+    assert await repo.delete("json-new")
+    assert not (artifacts_dir / "json-new").exists()
+    with sqlite3.connect(db_path) as db:
+        remaining = db.execute(
+            "SELECT COUNT(*) FROM analysis_artifacts WHERE analysis_id = 'json-new'"
+        ).fetchone()[0]
+    assert remaining == 0
+
+
+@pytest.mark.asyncio
+async def test_upgrade_externalizes_0_7_4_inline_blobs_including_confidence(tmp_path, monkeypatch):
+    path = str(tmp_path / "studio-0.7.4.db")
+    doc_json = '{"name": "v074"}'
+    with sqlite3.connect(path) as db:
+        db.executescript(_SCHEMA_0_7_3)
+        db.execute("ALTER TABLE analysis_jobs ADD COLUMN confidence_json TEXT")
+        db.execute(
+            "INSERT INTO documents (id, filename, storage_path) VALUES ('d1', 'a.pdf', '/tmp/a.pdf')"
+        )
+        db.execute(
+            "INSERT INTO analysis_jobs "
+            "(id, document_id, status, content_markdown, content_html, pages_json, "
+            "document_json, chunks_json, confidence_json, completed_at) "
+            "VALUES ('a-074', 'd1', 'COMPLETED', '# M', '<h1>M</h1>', '[]', ?, '[]', "
+            "'{\"mean\": 0.88}', '2026-12-01T10:00:00')",
+            (doc_json,),
+        )
+    monkeypatch.setattr(database, "DB_PATH", path)
+    monkeypatch.setattr(database, "ARTIFACT_DIR", None)
+
+    await database.init_db()
+
+    inline_cols = ", ".join(col for col, _ in database.INLINE_PAYLOAD_COLUMNS)
+    with sqlite3.connect(path) as db:
+        row = db.execute(
+            f"SELECT {inline_cols}, has_document_json FROM analysis_jobs WHERE id = 'a-074'"
+        ).fetchone()
+    assert row[:6] == (None, None, None, None, None, None)
+    assert row[6] == 1
+
+    repo = SqliteAnalysisRepository()
+    full = await repo.find_by_id("a-074")
+    assert full is not None
+    assert full.content_markdown == "# M"
+    assert full.confidence_json == '{"mean": 0.88}'
+    assert full.document_json == doc_json
+
+    assert await repo.delete("a-074")
+    assert not (tmp_path / "artifacts" / "a-074").exists()

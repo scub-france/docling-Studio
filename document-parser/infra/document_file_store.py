@@ -6,6 +6,7 @@ above it only handle the `storage_path` strings a `Document` persists.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
@@ -15,6 +16,7 @@ from typing import BinaryIO
 logger = logging.getLogger(__name__)
 
 _WRITE_CHUNK_SIZE = 64 * 1024  # 64 KB chunks for streaming writes
+_HASH_CHUNK_SIZE = 1024 * 1024  # 1 MB chunks when hashing a stored file
 
 
 class LocalDocumentFileStore:
@@ -73,3 +75,11 @@ class LocalDocumentFileStore:
     def read_fingerprint(self, storage_path: str) -> tuple[int, int]:
         stat = Path(storage_path).stat()
         return stat.st_size, stat.st_mtime_ns
+
+    def compute_sha256(self, storage_path: str) -> str:
+        # Streamed in fixed-size chunks: a long PDF is never whole in memory.
+        digest = hashlib.sha256()
+        with open(self.resolve(storage_path), "rb") as f:
+            for chunk in iter(lambda: f.read(_HASH_CHUNK_SIZE), b""):
+                digest.update(chunk)
+        return digest.hexdigest()

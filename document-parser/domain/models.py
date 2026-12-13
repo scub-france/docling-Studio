@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import enum
+import hashlib
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -10,6 +11,7 @@ from datetime import UTC, datetime
 from domain.events import DocumentLifecycleChanged
 from domain.lifecycle import assert_transition
 from domain.value_objects import (
+    AnalysisSetup,
     ChunkBbox,
     ChunkDocItem,
     DocumentLifecycleState,
@@ -194,12 +196,28 @@ class AnalysisOutput:
     chunks_json: str | None = None
     confidence_json: str | None = None
 
+    def result_hash(self) -> str:
+        """Fingerprint of what the conversion produced (#451).
+
+        The SHA-256 of the Docling document, computed as
+        `domain.analysis_editing.hash_result` does, so it matches the result
+        hash chunks record as their source. Without a Docling document, the
+        hash of the three exports stands in.
+        """
+        if self.document_json is not None:
+            payload = self.document_json
+        else:
+            payload = "\x00".join((self.markdown, self.html, self.pages_json))
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
 
 @dataclass
 class AnalysisJob:
     id: str = field(default_factory=generate_id)
     document_id: str = ""
     status: AnalysisStatus = AnalysisStatus.PENDING
+    # The payloads (#451): kept in the `ArtifactStore`, not on the job's row.
+    # None on a summary, which reads the row alone.
     content_markdown: str | None = None
     content_html: str | None = None
     pages_json: str | None = None
@@ -214,6 +232,15 @@ class AnalysisJob:
     started_at: datetime | None = None
     completed_at: datetime | None = None
     created_at: datetime = field(default_factory=get_utc_now)
+    # Whether the analysis kept its Docling document, known without loading it.
+    has_document_json: bool = False
+    # Provenance (#451): the setup that produced the result, the SHA-256 of
+    # the input file at run time, and the fingerprint of the result.
+    setup_hash: str | None = None
+    source_sha256: str | None = None
+    result_hash: str | None = None
+    # The setup itself, when this job is the one recording it (not loaded back).
+    setup: AnalysisSetup | None = None
 
     # Joined from document (not persisted separately)
     document_filename: str | None = None
@@ -229,7 +256,13 @@ class AnalysisJob:
     def has_docling_document(self) -> bool:
         """A completed analysis that kept its Docling document: the one the
         editor, the tree, chunking and the fallback current analysis need."""
-        return self.can_be_current() and bool(self.document_json)
+        return self.can_be_current() and (bool(self.document_json) or self.has_document_json)
+
+    def record_setup(self, setup: AnalysisSetup, source_sha256: str | None) -> None:
+        """Record what this run is made with: its setup and its input's hash."""
+        self.setup = setup
+        self.setup_hash = setup.setup_hash
+        self.source_sha256 = source_sha256
 
     def mark_running(self) -> None:
         """Transition to RUNNING and record the start timestamp."""
@@ -249,6 +282,8 @@ class AnalysisJob:
         self.document_json = output.document_json
         self.chunks_json = output.chunks_json
         self.confidence_json = output.confidence_json
+        self.has_document_json = output.document_json is not None
+        self.result_hash = output.result_hash()
         self.completed_at = get_utc_now()
 
     def update_progress(self, current: int, total: int) -> None:
