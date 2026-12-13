@@ -170,6 +170,9 @@ class EditorSnapshot:
     applied_through_sequence: int
     chunks_stale: bool
     base_analysis_id: str
+    # The command stream with each entry's state, when the operation that
+    # built the snapshot already holds it (a save); None otherwise.
+    history: tuple[EditHistoryEntry, ...] | None = None
 
 
 def hash_result(document_json: str) -> str:
