@@ -20,16 +20,13 @@
           <h1 class="hero-title">{{ t('home.headline') }}</h1>
           <p class="hero-lead">{{ t('home.lead') }}</p>
           <div class="hero-actions">
-            <RouterLink
-              :to="{ name: ROUTES.DOCS_NEW }"
-              class="ui-btn ui-btn--primary hero-btn"
-              data-e2e="home-import"
-            >
-              <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-              {{ t('home.import') }}
-            </RouterLink>
+            <ImportButton
+              :label="t('home.import')"
+              primary
+              icon
+              button-class="hero-btn"
+              hook="home-import"
+            />
             <button
               v-if="sampleOffer.offered.value"
               type="button"
@@ -54,7 +51,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 
 import { fetchSampleDocument, openSampleDocument } from '../features/document/api'
 import { useSampleOffer } from '../features/document/sampleOffer'
@@ -64,6 +61,7 @@ import { useLibraryStore } from '../features/library'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import type { SampleDocument } from '../shared/types'
+import ImportButton from '../features/document/ui/ImportButton.vue'
 import HomeLegacyPage from './HomeLegacyPage.vue'
 import HomeScene from './HomeScene.vue'
 import HomeStacks from './HomeStacks.vue'
@@ -199,14 +197,6 @@ onBeforeUnmount(() => library.stopFollowing())
   margin: 0;
   color: var(--error);
   font-size: 14px;
-}
-.btn-icon {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-width: 2.2;
 }
 
 @keyframes rise {

@@ -22,7 +22,6 @@ export const ROUTES = {
 
   // 0.6.0 — Document-centric routes (#207).
   DOCS_LIBRARY: 'docs-library',
-  DOCS_NEW: 'docs-new',
   DOC_WORKSPACE: 'doc-workspace',
 } as const
 

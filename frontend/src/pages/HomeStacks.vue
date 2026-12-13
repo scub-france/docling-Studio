@@ -137,16 +137,14 @@
         <div class="ui-eyebrow">{{ t('home.stacks.eyebrow') }}</div>
         <h1 class="headline">{{ countLabel(documents.length) }}<br />{{ pagesTotalLabel }}</h1>
         <div class="head-actions">
-          <RouterLink
-            :to="{ name: ROUTES.DOCS_NEW }"
-            class="ui-btn ui-btn--primary head-btn"
-            data-e2e="home-import"
-          >
-            <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            {{ t('home.import') }}
-          </RouterLink>
+          <ImportButton
+            :label="t('home.import')"
+            primary
+            icon
+            button-class="head-btn"
+            hook="home-import"
+            @imported="onImported"
+          />
           <label class="search">
             <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="11" cy="11" r="7" />
@@ -275,6 +273,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { getPreviewUrl } from '../features/document/api'
+import ImportButton from '../features/document/ui/ImportButton.vue'
 import { AnalysisStatusChip, getOpenTarget, getVerifiedProgress } from '../features/library'
 import { appLocale } from '../shared/appConfig'
 import { useI18n } from '../shared/i18n'
@@ -324,6 +323,11 @@ watch(
 
 function select(id: string): void {
   selectedId.value = id
+}
+
+/** What was just imported stands on the table: the first of it is selected. */
+function onImported(imported: Document[]): void {
+  if (imported[0]) selectedId.value = imported[0].id
 }
 
 const selected = computed(() => table.value.stacks.find((s) => s.doc.id === selectedId.value))

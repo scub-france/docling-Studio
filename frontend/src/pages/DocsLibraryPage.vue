@@ -20,12 +20,7 @@
         </svg>
         <input v-model="searchInput" type="search" :placeholder="t('docs.filterSearch')" />
       </label>
-      <RouterLink :to="{ name: ROUTES.DOCS_NEW }" class="ui-btn ui-btn--primary">
-        <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 5v14M5 12h14" />
-        </svg>
-        {{ t('docs.import') }}
-      </RouterLink>
+      <ImportButton :label="t('docs.import')" primary icon hook="docs-import" message-align="end" />
     </header>
 
     <!-- Flash: redirected here because all workspace modes are disabled (#210) -->
@@ -283,9 +278,7 @@
           </span>
           <p class="ui-empty__title">{{ t('docs.emptyTitle') }}</p>
           <p>{{ t('docs.emptySubtitle') }}</p>
-          <RouterLink :to="{ name: ROUTES.DOCS_NEW }" class="ui-btn" data-e2e="docs-empty-import">
-            {{ t('docs.emptyAction') }}
-          </RouterLink>
+          <ImportButton :label="t('docs.emptyAction')" hook="docs-empty-import" />
         </div>
       </div>
     </div>
@@ -339,6 +332,7 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-rout
 
 import { useDocumentStore } from '../features/document/store'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
+import ImportButton from '../features/document/ui/ImportButton.vue'
 import SampleDocumentCard from '../features/document/ui/SampleDocumentCard.vue'
 import { useSampleOffer } from '../features/document/sampleOffer'
 import { AnalysisImportButton } from '../features/analysis'

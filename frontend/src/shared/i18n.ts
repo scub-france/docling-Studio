@@ -213,17 +213,6 @@ const messages: Messages = {
       'Supprimer {n} document(s) ? Cette action supprimera aussi {analyses} analyse(s) associée(s). Cette action est irréversible.',
 
     // Doc import (#214)
-    'docsNew.title': 'Importer des documents',
-    'docsNew.drop': 'Déposez des PDFs ici ou cliquez pour choisir',
-    'docsNew.dropHint': 'Plusieurs fichiers acceptés · PDF uniquement',
-    'docsNew.queued': 'En attente',
-    'docsNew.uploading': 'Import…',
-    'docsNew.done': 'Importé',
-    'docsNew.failed': 'Échec',
-    'docsNew.viewDoc': 'Voir le document',
-    'docsNew.backToLibrary': 'Retour à la bibliothèque',
-    'docsNew.viewLibrary': 'Voir la bibliothèque',
-    'docsNew.allDone': 'Tous les fichiers ont été importés.',
 
     // Home
     'home.title': 'Docling Studio',
@@ -260,6 +249,9 @@ const messages: Messages = {
     'home.stacks.verified': '{verified} / {total} vérifiées',
     'home.stacks.open': 'Ouvrir',
     'home.stacks.view': 'Consulter',
+    'import.progress': 'Import… {done}/{total}',
+    'import.pdfOnly': 'Seuls les PDF sont importés.',
+    'import.failed': 'échec de l’import',
     'home.stacks.zoomIn': 'Zoomer',
     'home.stacks.zoomOut': 'Dézoomer',
 
@@ -1048,17 +1040,6 @@ const messages: Messages = {
       'Delete {n} document(s)? This also deletes {analyses} associated analysis/analyses. This action cannot be undone.',
 
     // Doc import (#214)
-    'docsNew.title': 'Import documents',
-    'docsNew.drop': 'Drop PDFs here or click to choose',
-    'docsNew.dropHint': 'Multiple files accepted · PDF only',
-    'docsNew.queued': 'Queued',
-    'docsNew.uploading': 'Uploading…',
-    'docsNew.done': 'Imported',
-    'docsNew.failed': 'Failed',
-    'docsNew.viewDoc': 'View document',
-    'docsNew.backToLibrary': 'Back to library',
-    'docsNew.viewLibrary': 'View library',
-    'docsNew.allDone': 'All files have been imported.',
 
     'home.title': 'Docling Studio',
     'home.subtitle':
@@ -1093,6 +1074,9 @@ const messages: Messages = {
     'home.stacks.verified': '{verified} / {total} verified',
     'home.stacks.open': 'Open',
     'home.stacks.view': 'View',
+    'import.progress': 'Importing… {done}/{total}',
+    'import.pdfOnly': 'Only PDF files are imported.',
+    'import.failed': 'import failed',
     'home.stacks.zoomIn': 'Zoom in',
     'home.stacks.zoomOut': 'Zoom out',
 
