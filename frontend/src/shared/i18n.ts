@@ -259,6 +259,9 @@ const messages: Messages = {
     'home.stacks.zoom.document': 'Document',
     'home.stacks.verified': '{verified} / {total} vérifiées',
     'home.stacks.open': 'Ouvrir',
+    'home.stacks.view': 'Consulter',
+    'home.stacks.zoomIn': 'Zoomer',
+    'home.stacks.zoomOut': 'Dézoomer',
 
     // Studio — import
     'studio.title': 'Intelligence des documents',
@@ -1089,6 +1092,9 @@ const messages: Messages = {
     'home.stacks.zoom.document': 'Document',
     'home.stacks.verified': '{verified} / {total} verified',
     'home.stacks.open': 'Open',
+    'home.stacks.view': 'View',
+    'home.stacks.zoomIn': 'Zoom in',
+    'home.stacks.zoomOut': 'Zoom out',
 
     'studio.title': 'Document Intelligence',
     'studio.subtitle': 'Upload a PDF document to start analyzing with Docling',

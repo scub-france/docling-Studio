@@ -138,6 +138,35 @@ describe('HomePage', () => {
     expect(dimmed).toEqual(['report-b'])
   })
 
+  it('views the selected document from its label, as the dock opens it', async () => {
+    const wrapper = await mountHome(
+      [doc('d1')],
+      [entry('d1', { currentAnalysisId: 'run-1', analysisCount: 1 })],
+    )
+
+    const view = wrapper
+      .findAllComponents(RouterLinkStub)
+      .find((l) => l.attributes('data-e2e') === 'home-view')!
+    expect(view.props('to')).toEqual({ name: ROUTES.ANALYSIS_DETAIL, params: { id: 'run-1' } })
+  })
+
+  it('zooms in and out freely, and a zoom level starts again from its camera', async () => {
+    const wrapper = await mountHome([doc('d1')])
+    const scale = () =>
+      Number(/scale\(([\d.]+)\)/.exec(wrapper.get('.plane').attributes('style') ?? '')![1])
+    const start = scale()
+
+    await wrapper.get(hook('home-zoom-in')).trigger('click')
+    expect(scale()).toBeGreaterThan(start)
+    await wrapper.get(hook('home-zoom-out')).trigger('click')
+    await wrapper.get(hook('home-zoom-out')).trigger('click')
+    expect(scale()).toBeLessThan(start)
+
+    await wrapper.get(hook('home-zoom-month')).trigger('click')
+    await wrapper.get(hook('home-zoom-library')).trigger('click')
+    expect(scale()).toBeCloseTo(start)
+  })
+
   it('zooms from the library to the month and the document', async () => {
     const wrapper = await mountHome([doc('d1')])
 

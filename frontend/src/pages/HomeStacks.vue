@@ -1,6 +1,16 @@
 <template>
   <div class="stacks" data-e2e="home-stacks">
-    <div ref="stageRef" class="stage" :class="{ 'stage--searching': query.trim() }">
+    <div
+      ref="stageRef"
+      class="stage"
+      :class="{ 'stage--searching': query.trim(), 'stage--moving': moving }"
+      @wheel.prevent="onWheel"
+      @pointerdown="onPointerDown"
+      @pointermove="onPointerMove"
+      @pointerup="onPointerUp"
+      @pointercancel="onPointerUp"
+      @click.capture="onClickCapture"
+    >
       <div
         class="plane"
         :style="{
@@ -74,7 +84,6 @@
           v-if="selected"
           class="exploded"
           :style="{ left: `${selected.x}px`, top: `${selected.y}px` }"
-          aria-hidden="true"
         >
           <span
             v-for="(footprint, k) in footprints"
@@ -82,6 +91,7 @@
             class="footprint"
             :class="{ 'footprint--active': k === 0 }"
             :style="{ '--o': `${7 + k * 8}px` }"
+            aria-hidden="true"
           />
           <span
             v-for="i in sheets.count - 1"
@@ -89,8 +99,13 @@
             class="sheet"
             :class="{ 'sheet--verified': sheets.count - i < sheets.verified }"
             :style="{ transform: `translateZ(${(i - 1) * sheets.gap}px)` }"
+            aria-hidden="true"
           />
-          <span class="sheet sheet--top" :style="{ transform: `translateZ(${topZ}px)` }">
+          <span
+            class="sheet sheet--top"
+            :style="{ transform: `translateZ(${topZ}px)` }"
+            aria-hidden="true"
+          >
             <img
               class="sheet-preview"
               :src="getPreviewUrl(selected.doc.id)"
@@ -100,9 +115,19 @@
           </span>
           <span class="sign" :style="{ transform: signTransform }">
             <span class="sign-pill">
-              <span class="sign-dot" />
+              <span class="sign-dot" aria-hidden="true" />
               <span class="sign-name">{{ selected.doc.filename }}</span>
               <span class="sign-pages">{{ pagesLabel(selected.doc.pageCount) }}</span>
+              <RouterLink
+                :to="getOpenTarget(selected.doc.id, selectedEntry)"
+                class="sign-open"
+                data-e2e="home-view"
+              >
+                {{ t('home.stacks.view') }}
+                <svg class="sign-open-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              </RouterLink>
             </span>
           </span>
         </div>
@@ -159,6 +184,27 @@
       </ul>
 
       <div class="overlay overlay--zoom" role="group" :aria-label="t('home.stacks.zoom')">
+        <button
+          type="button"
+          class="zoom-btn zoom-btn--step"
+          :aria-label="t('home.stacks.zoomOut')"
+          :title="t('home.stacks.zoomOut')"
+          data-e2e="home-zoom-out"
+          @click="zoomBy(1 / ZOOM_STEP)"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          class="zoom-btn zoom-btn--step"
+          :aria-label="t('home.stacks.zoomIn')"
+          :title="t('home.stacks.zoomIn')"
+          data-e2e="home-zoom-in"
+          @click="zoomBy(ZOOM_STEP)"
+        >
+          +
+        </button>
+        <span class="zoom-sep" aria-hidden="true" />
         <button
           v-for="level in ZOOM_LEVELS"
           :key="level"
@@ -310,13 +356,100 @@ onBeforeUnmount(() => observer?.disconnect())
 
 const camera = computed(() => cameraFor(table.value, zoom.value, selectedId.value, stage.value))
 
+// ---------------------------------------------------------------------------
+// Free zoom and pan, on top of the camera: the wheel (or a pinch on a
+// trackpad) zooms where the pointer is, a drag moves the table, + and −
+// zoom on the centre. Choosing a zoom level starts again from the camera.
+// ---------------------------------------------------------------------------
+const ZOOM_STEP = 1.25
+const MIN_SCALE = 0.2
+const MAX_SCALE = 5
+const DRAG_THRESHOLD = 4
+
+const freeZoom = ref(1)
+const pan = ref({ x: 0, y: 0 })
+const moving = ref(false)
+
+function resetFree(): void {
+  freeZoom.value = 1
+  pan.value = { x: 0, y: 0 }
+}
+watch(zoom, resetFree)
+watch(selectedId, () => {
+  if (zoom.value !== 'library') resetFree()
+})
+
+/** Close in, the exploded stack rises: the table moves down to make room. */
+const lift = computed(() => (zoom.value === 'document' ? 80 * camera.value.scale : 16))
+const scale = computed(() => camera.value.scale * freeZoom.value)
+
+/** Zoom by `factor` keeping the point `at` (from the centre of the stage) where it is. */
+function zoomBy(factor: number, at = { x: 0, y: 0 }): void {
+  const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale.value * factor))
+  const k = next / scale.value
+  if (k === 1) return
+  const px = pan.value.x
+  const py = lift.value + pan.value.y
+  pan.value = { x: at.x - k * (at.x - px), y: at.y - k * (at.y - py) - lift.value }
+  freeZoom.value = next / camera.value.scale
+}
+
+let settle: ReturnType<typeof setTimeout> | null = null
+function onWheel(event: WheelEvent): void {
+  const rect = stageRef.value?.getBoundingClientRect()
+  if (!rect) return
+  const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1)
+  // A pinch on a trackpad comes as a wheel with ctrlKey, in small steps.
+  const factor = Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.0015))
+  moving.value = true
+  zoomBy(factor, {
+    x: event.clientX - rect.left - rect.width / 2,
+    y: event.clientY - rect.top - rect.height / 2,
+  })
+  if (settle) clearTimeout(settle)
+  settle = setTimeout(() => (moving.value = false), 160)
+}
+
+let drag: { id: number; x: number; y: number; from: { x: number; y: number } } | null = null
+let dragged = false
+function onPointerDown(event: PointerEvent): void {
+  if (event.button !== 0 || (event.target as Element).closest('.overlay')) return
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, from: { ...pan.value } }
+  dragged = false
+}
+function onPointerMove(event: PointerEvent): void {
+  if (!drag || event.pointerId !== drag.id) return
+  const dx = event.clientX - drag.x
+  const dy = event.clientY - drag.y
+  if (!dragged && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+  if (!dragged) {
+    dragged = true
+    moving.value = true
+    stageRef.value?.setPointerCapture?.(event.pointerId)
+  }
+  pan.value = { x: drag.from.x + dx, y: drag.from.y + dy }
+}
+function onPointerUp(event: PointerEvent): void {
+  if (!drag || event.pointerId !== drag.id) return
+  drag = null
+  if (dragged) moving.value = false
+}
+/** A drag ends with a click: it must not select the stack it ended on. */
+function onClickCapture(event: MouseEvent): void {
+  if (!dragged) return
+  dragged = false
+  event.stopPropagation()
+  event.preventDefault()
+}
+onBeforeUnmount(() => {
+  if (settle) clearTimeout(settle)
+})
+
 const planeTransform = computed(() => {
-  const { cx, cy, scale } = camera.value
-  // Close in, the exploded stack rises: the table moves down to make room.
-  const lift = zoom.value === 'document' ? 80 * scale : 16
+  const { cx, cy } = camera.value
   const dx = table.value.width / 2 - cx
   const dy = table.value.height / 2 - cy
-  return `translateY(${lift}px) scale(${scale}) rotateX(${TILT_X}deg) rotateZ(${TURN_Z}deg) translate(${dx}px, ${dy}px)`
+  return `translate(${pan.value.x}px, ${lift.value + pan.value.y}px) scale(${scale.value}) rotateX(${TILT_X}deg) rotateZ(${TURN_Z}deg) translate(${dx}px, ${dy}px)`
 })
 
 const sheets = computed(() => explodedSheets(selected.value?.doc.pageCount, selectedEntry.value))
@@ -327,7 +460,7 @@ const footprints = computed(() =>
 /** The label above the selection faces the screen: the tilt undone, the zoom too. */
 const signTransform = computed(
   () =>
-    `translateZ(${topZ.value + 26}px) rotateZ(${-TURN_Z}deg) rotateX(${-TILT_X}deg) scale(${1 / camera.value.scale}) translate(-50%, -100%)`,
+    `translateZ(${topZ.value + 26}px) rotateZ(${-TURN_Z}deg) rotateX(${-TILT_X}deg) scale(${1 / scale.value}) translate(-50%, -100%)`,
 )
 
 // ---------------------------------------------------------------------------
@@ -374,6 +507,10 @@ const pagesTotalLabel = computed(() => {
   min-height: 0;
   flex: 1;
   background: var(--bg-canvas);
+  cursor: grab;
+  touch-action: none;
+  /* A drag moves the table: it must not select the words on it. */
+  user-select: none;
   /* On the stage, not the table: opacity on the table would flatten it. */
   animation: appear 900ms var(--ease-out) both;
 }
@@ -391,6 +528,15 @@ const pagesTotalLabel = computed(() => {
   box-shadow: 0 0 0 1px var(--border);
   transform-style: preserve-3d;
   transition: transform 1.1s var(--ease-out);
+}
+
+.stage--moving {
+  cursor: grabbing;
+}
+/* Under the hand, the table follows at once. */
+.stage--moving .plane,
+.stage--moving .sign {
+  transition: none;
 }
 
 .plate {
@@ -580,6 +726,37 @@ const pagesTotalLabel = computed(() => {
   font-weight: 600;
   text-overflow: ellipsis;
 }
+.sign-open {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  margin-left: 4px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: auto;
+  text-decoration: none;
+}
+.sign-open:hover {
+  filter: brightness(1.08);
+}
+.sign-open:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.sign-open-icon {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.4;
+}
 .sign-pages {
   color: var(--glass-muted);
   font: 500 12px var(--font-mono);
@@ -632,6 +809,7 @@ const pagesTotalLabel = computed(() => {
   box-shadow: var(--focus-ring);
 }
 .search-input {
+  user-select: text;
   width: 180px;
   border: 0;
   background: transparent;
@@ -715,6 +893,16 @@ const pagesTotalLabel = computed(() => {
   font: inherit;
   font-size: 13px;
   font-weight: 600;
+}
+.zoom-btn--step {
+  min-width: 40px;
+  padding: 0;
+  font-size: 18px;
+}
+.zoom-sep {
+  width: 1px;
+  margin: 6px 2px;
+  background: var(--border);
 }
 .zoom-btn:hover {
   background: var(--bg-hover);
