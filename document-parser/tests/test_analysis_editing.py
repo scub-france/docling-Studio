@@ -1304,7 +1304,7 @@ def test_projection_reads_its_editor_model():
 SHIFT = "analysis-shift"
 
 
-def _table(texts: list[list[str]]) -> TableData:
+def _table(texts: list[list[str]], *, header_row: bool = False) -> TableData:
     cells = [
         TableCell(
             text=text,
@@ -1312,6 +1312,7 @@ def _table(texts: list[list[str]]) -> TableData:
             end_row_offset_idx=row + 1,
             start_col_offset_idx=col,
             end_col_offset_idx=col + 1,
+            column_header=header_row and row == 0,
         )
         for row, line in enumerate(texts)
         for col, text in enumerate(line)
@@ -1854,3 +1855,198 @@ def test_randomized_command_streams_match_full_replay_bit_for_bit():
             verified_steps += 1
 
     assert verified_steps >= 200
+
+
+@pytest.mark.asyncio
+async def test_a_cached_load_reads_the_working_copy_back_without_docling(edit_service, monkeypatch):
+    """A working copy with its outline is read back as stored: no parsing,
+    copy, export or page extraction of its document."""
+    service, _edits, _ = edit_service
+    initial = await service.load_editor("doc-1")
+    ids = {element.text: element.id for element in initial.projection.elements if element.text}
+    saved = await service.save(
+        "doc-1",
+        [
+            EditCommand("deleteElement", {"elementId": ids["First"]}),
+            EditCommand("replaceText", {"elementId": ids["Second"], "text": "Edited"}),
+        ],
+        0,
+    )
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("the working copy was projected again")
+
+    monkeypatch.setattr(DoclingDocument, "model_validate_json", refuse)
+    monkeypatch.setattr(DoclingDocument, "model_copy", refuse)
+    monkeypatch.setattr(DoclingDocument, "export_to_markdown", refuse)
+    monkeypatch.setattr(DoclingDocument, "export_to_html", refuse)
+    monkeypatch.setattr("infra.docling_projector.extract_pages_detail", refuse)
+
+    reloaded = await _service_with_chunks(0).load_editor("doc-1")
+
+    assert reloaded.applied_through_sequence == 2
+    assert _projection_values(reloaded) == _projection_values(saved)
+    assert reloaded.projection.elements == saved.projection.elements
+
+
+@pytest.mark.asyncio
+async def test_a_working_copy_stored_without_its_outline_is_projected_again(
+    edit_service, monkeypatch
+):
+    """A row written before the outline was stored still loads, from its document."""
+    service, edits, _ = edit_service
+    initial = await service.load_editor("doc-1")
+    text_id = next(element.id for element in initial.projection.elements if element.type == "text")
+    saved = await service.save(
+        "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})], 0
+    )
+    model = json.loads((await edits.find_cache("analysis-1")).editor_model_json)
+    del model["tree"]
+    async with database.get_connection() as connection:
+        await connection.execute(
+            "UPDATE edited_analysis_cache SET editor_model_json = ? WHERE analysis_id = ?",
+            (json.dumps(model), "analysis-1"),
+        )
+        await connection.commit()
+    parsed = []
+    original = DoclingDocument.model_validate_json
+
+    def spy(*args, **kwargs):
+        parsed.append(True)
+        return original(*args, **kwargs)
+
+    replay = Mock(wraps=service._replay)
+    service._replay = replay
+    monkeypatch.setattr(DoclingDocument, "model_validate_json", spy)
+
+    reloaded = await service.load_editor("doc-1")
+
+    replay.assert_not_called()
+    assert parsed
+    assert _projection_values(reloaded) == _projection_values(saved)
+
+
+def test_the_stored_editor_model_carries_the_outline_the_api_does_not_serve():
+    projected = DoclingAnalysisEngine().project(
+        _realistic_document(), base_analysis_id="base", commands=[]
+    )
+
+    stored = json.loads(projected.editor_model_json)
+    assert stored["tree"] and stored["tree"][0].keys() == {"elementId", "type", "label", "children"}
+    assert set(projected.read_editor_model()) == {"baseAnalysisId", "elements"}
+
+
+def _multipage_equivalence_document() -> str:
+    """Multi-page fixture with headings, provenance boxes, and tables."""
+    doc = DoclingDocument(name="equivalence-proof")
+    for page_no in range(1, 5):
+        doc.pages[page_no] = PageItem(page_no=page_no, size=Size(width=595.0, height=842.0))
+        heading = doc.add_heading(
+            text=f"Heading {page_no}",
+            level=1 if page_no % 2 == 1 else 2,
+            prov=ProvenanceItem(
+                page_no=page_no,
+                bbox=BoundingBox(l=50, t=780, r=540, b=750, coord_origin=CoordOrigin.BOTTOMLEFT),
+                charspan=(0, 10),
+            ),
+        )
+        for block in range(4):
+            text = f"Page {page_no} block {block}"
+            y_top = 720 - block * 50
+            doc.add_text(
+                label=DocItemLabel.TEXT,
+                text=text,
+                orig=text,
+                parent=heading if block == 0 else None,
+                prov=ProvenanceItem(
+                    page_no=page_no,
+                    bbox=BoundingBox(
+                        l=50, t=y_top, r=540, b=y_top - 30, coord_origin=CoordOrigin.BOTTOMLEFT
+                    ),
+                    charspan=(0, len(text)),
+                ),
+            )
+        doc.add_table(
+            data=_table(
+                [[f"r{r}c{c}p{page_no}" for c in range(3)] for r in range(3)], header_row=True
+            ),
+            prov=ProvenanceItem(
+                page_no=page_no,
+                bbox=BoundingBox(l=50, t=120, r=540, b=40, coord_origin=CoordOrigin.BOTTOMLEFT),
+                charspan=(0, 0),
+            ),
+        )
+    return doc.model_dump_json()
+
+
+def test_restore_matches_project_bit_for_bit_on_multipage_document(monkeypatch):
+    """`_restore` (`project_serialized` with all cache payloads) returns a
+    `ProjectedAnalysis` identical bit-for-bit to `project()` without invoking
+    Docling parsing, copy, export, or page extraction."""
+    raw = _multipage_equivalence_document()
+    engine = DoclingAnalysisEngine()
+    base_id = "analysis-eq"
+    initial = engine.project(raw, base_analysis_id=base_id, commands=[])
+
+    texts = [el for el in initial.elements if el.type == "text" and not el.children]
+    headings = [el for el in initial.elements if el.type == "section_header"]
+    tables = [el for el in initial.elements if el.type == "table"]
+
+    edited = engine.project(
+        raw,
+        base_analysis_id=base_id,
+        commands=[
+            EditCommand("replaceText", {"elementId": texts[0].id, "text": "Edited block 0"}),
+            EditCommand("setHeadingLevel", {"elementId": headings[1].id, "level": 3}),
+            EditCommand("mergeText", {"elementIds": [texts[1].id, texts[2].id], "separator": " "}),
+            EditCommand("deleteElement", {"elementId": texts[3].id}),
+            EditCommand(
+                "editTable",
+                {
+                    "elementId": tables[0].id,
+                    "operation": "setCellText",
+                    "row": 1,
+                    "col": 1,
+                    "text": "Updated cell",
+                },
+            ),
+        ],
+    )
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("Docling should not run during zero-reparse cache restore")
+
+    monkeypatch.setattr(DoclingDocument, "model_validate_json", refuse)
+    monkeypatch.setattr(DoclingDocument, "model_copy", refuse)
+    monkeypatch.setattr(DoclingDocument, "export_to_markdown", refuse)
+    monkeypatch.setattr(DoclingDocument, "export_to_html", refuse)
+    monkeypatch.setattr("infra.docling_projector.extract_pages_detail", refuse)
+
+    for projected in (initial, edited):
+        restored = engine.project_serialized(
+            projected.document_json,
+            base_analysis_id=base_id,
+            editor_model_json=projected.editor_model_json,
+            content_markdown=projected.content_markdown,
+            content_html=projected.content_html,
+            pages_json=projected.pages_json,
+        )
+        assert restored.tree == projected.tree
+        assert restored.elements == projected.elements
+        assert restored.document_json == projected.document_json
+        assert restored.content_markdown == projected.content_markdown
+        assert restored.content_html == projected.content_html
+        assert restored.pages_json == projected.pages_json
+        assert restored.editor_model_json == projected.editor_model_json
+        assert restored.read_editor_model() == projected.read_editor_model()
+        assert "tree" not in restored.read_editor_model()
+
+    with pytest.raises(ValueError, match="another analysis"):
+        engine.project_serialized(
+            edited.document_json,
+            base_analysis_id="other-analysis",
+            editor_model_json=edited.editor_model_json,
+            content_markdown=edited.content_markdown,
+            content_html=edited.content_html,
+            pages_json=edited.pages_json,
+        )

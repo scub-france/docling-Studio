@@ -293,14 +293,11 @@ class AnalysisEditService:
 
         The cache is a rebuildable projection of the command stream: a corrupt
         one must not fail the request, the caller replays the stream instead.
+        A working copy whose editor model carries its outline is read back as
+        stored, without parsing its document; its result hash vouches for it.
         """
         try:
-            return await asyncio.to_thread(
-                self._engine.project_serialized,
-                cache.document_json,
-                base_analysis_id=base.id,
-                editor_model_json=cache.editor_model_json,
-            )
+            return await asyncio.to_thread(_read_working_copy, self._engine, base.id, cache)
         except Exception:
             logger.warning(
                 "Ignoring corrupt edited cache; replaying the edit stream",
@@ -473,6 +470,21 @@ def _are_forward_commands(commands: list[EditCommand]) -> bool:
 def _check_result_hash(cache: EditedAnalysisCache) -> None:
     if hash_result(cache.document_json) != cache.result_hash:
         raise AnalysisEditError("The edited cache does not match its result hash")
+
+
+def _read_working_copy(
+    engine: AnalysisDocumentEngine, base_id: str, cache: EditedAnalysisCache
+) -> ProjectedAnalysis:
+    """The projection `cache` stores (CPU-bound: run in a worker thread)."""
+    _check_result_hash(cache)
+    return engine.project_serialized(
+        cache.document_json,
+        base_analysis_id=base_id,
+        editor_model_json=cache.editor_model_json,
+        content_markdown=cache.content_markdown,
+        content_html=cache.content_html,
+        pages_json=cache.pages_json,
+    )
 
 
 def _apply_on_working_copy(
