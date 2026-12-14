@@ -22,6 +22,17 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
   # listed (chat-found-section). A change of perimeter between two questions
   # is written in the thread (chat-perimeter-divider). The conversations fold
   # under chat-conversations-toggle (chat-conversation, chat-new).
+  # The clippings of the citations are in the margin (chat-margin), closed
+  # until asked for with chat-margin-toggle (data-mode = none | uncertain |
+  # all; its three buttons are chat-margin-mode, with data-mode). A clipping
+  # is chat-clip (data-n, data-certainty): the piece of page
+  # (chat-clip-image), the sentence of the document (chat-clip-quote), where
+  # it comes from (chat-clip-where), and one line per link of its proof
+  # (chat-proof-passage, chat-proof-relation, chat-proof-extraction, each
+  # with data-status), with the reasons it is to check for (chat-reason,
+  # data-reason), each explained in the key (chat-key-reason, data-reason).
+  # Clicking it unfolds its page (chat-page-unfolded, with chat-page-cite,
+  # chat-page-next, chat-page-close).
   #
   # Chat is hidden by default. Three backends, three sets of scenarios:
   # - @env=chat: started with CHAT_MODE=visible, ASK_RANKER=lexical and
@@ -287,8 +298,72 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
     * def uncertain = parseInt(attribute('[data-e2e=chat-summary]', 'data-uncertain'))
     * assert uncertain >= 1
     * match uncertain == count("[data-e2e=chat-cite][data-certainty=uncertain]")
-    # All of it with no margin open: this slice has none.
+    # All of it with the margin closed, as it is when a conversation opens.
+    * match attribute('[data-e2e=chat-margin-toggle]', 'data-mode') == 'none'
     * match count('[data-e2e=chat-clip]') == 0
+    # Its count in the summary opens exactly the clippings of the citations to check.
+    * click('[data-e2e=chat-summary-check]')
+    * waitFor('[data-e2e=chat-clip]')
+    * match count('[data-e2e=chat-clip]') == uncertain
+    * match count('[data-e2e=chat-clip][data-certainty=solid]') == 0
+
+  # ---------------- the margin, the three links, the unfolded page (scenario 4)
+
+  @env=chat-stub
+  Scenario: The margin opens on demand: a clipping shows its three links, and unfolds into its page
+    * def library = karate.call('@library')
+    * def conversationId = null
+    * configure afterScenario = function(){ karate.call('@forget', { library: library, conversationId: karate.get('conversationId') }) }
+
+    * driver uiBaseUrl + '/chat'
+    * waitFor('[data-e2e=chat-page]')
+    * askQuestion('How often should the water filter be replaced?')
+    * waitUntil(lastTurnOver)
+    * def conversationId = conversationOnScreen()
+    * match lastTurnData('status') == 'completed'
+    * waitFor('[data-e2e=chat-answer]')
+    * waitFor('[data-e2e=chat-cite]')
+
+    # The margin is closed when a conversation opens: one control asks for the clippings.
+    * match attribute('[data-e2e=chat-margin-toggle]', 'data-mode') == 'none'
+    * match count('[data-e2e=chat-clip]') == 0
+    * match count('[data-e2e=chat-margin-mode]') == 3
+    * click('[data-e2e=chat-margin-mode][data-mode=all]')
+    * waitFor('[data-e2e=chat-clip]')
+    * match count('[data-e2e=chat-clip]') == count('[data-e2e=chat-cite]')
+
+    # A clipping: the piece of page, the sentence of the document, where it comes from…
+    * def n = attribute('[data-e2e=chat-clip]', 'data-n')
+    * waitFor('[data-e2e=chat-clip] [data-e2e=chat-clip-image]')
+    * match text('[data-e2e=chat-clip] [data-e2e=chat-clip-quote]') contains 'water filter'
+    * match text('[data-e2e=chat-clip] [data-e2e=chat-clip-where]') contains 'Maintenance'
+    # …and one line per link of its proof, each with its status.
+    * match attribute('[data-e2e=chat-clip] [data-e2e=chat-proof-passage]', 'data-status') == '#regex exact|relocated|selected|mismatch'
+    * match attribute('[data-e2e=chat-clip] [data-e2e=chat-proof-relation]', 'data-status') == '#regex pending|figure_mismatch|weak|match|related|unmeasured'
+    * match attribute('[data-e2e=chat-clip] [data-e2e=chat-proof-extraction]', 'data-status') == '#regex checked|corrected|sound|fragile|unmeasured'
+    # Every reason a clipping carries has its entry in the key.
+    * def shown = scriptAll('[data-e2e=chat-reason]', '_.dataset.reason')
+    * def keyed = scriptAll('[data-e2e=chat-key-reason]', '_.dataset.reason')
+    * match keyed contains only karate.distinct(shown)
+
+    # Clicking the clipping unfolds its page, in a column of its own: the answer stays whole.
+    * click('[data-e2e=chat-clip] [data-e2e=chat-clip-open]')
+    * waitFor('[data-e2e=chat-page-unfolded]')
+    * match attribute('[data-e2e=chat-page-unfolded] [data-e2e=chat-page-cite]', 'data-n') == n
+    * match count('[data-e2e=chat-clip]') == 0
+    * waitFor('[data-e2e=chat-answer]')
+    * def apart = script("(function(){ var a = document.querySelector('[data-e2e=chat-answer]').getBoundingClientRect(); var p = document.querySelector('[data-e2e=chat-page-unfolded]').getBoundingClientRect(); return a.right <= p.left })()")
+    * match apart == true
+    # The page is the analysis itself, with the words of the citation marked on it, in view.
+    * waitFor('[data-e2e=chat-page-unfolded] [data-e2e=ask-mark]')
+    * def inView = script("(function(){ var m = document.querySelector('[data-e2e=chat-page-unfolded] [data-e2e=ask-mark]').getBoundingClientRect(); var p = document.querySelector('[data-e2e=chat-page-unfolded]').getBoundingClientRect(); return m.top >= p.top && m.bottom <= p.bottom })()")
+    * match inView == true
+
+    # Folded back, the clippings return where the page was.
+    * click('[data-e2e=chat-page-close]')
+    * waitFor('[data-e2e=chat-clip]')
+    * match count('[data-e2e=chat-page-unfolded]') == 0
+    * match attribute('[data-e2e=chat-margin-toggle]', 'data-mode') == 'all'
 
   # ------------------------- stopping a turn: what was written stays (scenario 8)
 
