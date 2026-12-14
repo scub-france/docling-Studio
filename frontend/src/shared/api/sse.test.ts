@@ -52,8 +52,25 @@ describe('createSseParser', () => {
 
   it('skips comments and unknown fields, joins the lines of a data, and names a bare frame "message"', () => {
     const parser = createSseParser()
-    expect(parser.push(': keep-alive\n\nid: 4\nretry: 10\ndata: a\ndata: b\n\n')).toEqual([
+    expect(parser.push(': keep-alive\n\nretry: 10\ndata: a\ndata: b\n\n')).toEqual([
       { event: 'message', data: 'a\nb' },
+    ])
+  })
+
+  it('reads the id of a frame, and gives none to a frame that has none', () => {
+    const parser = createSseParser()
+    const frames = parser.push('id: 4\nevent: delta\ndata: {}\n\nevent: done\ndata: {}\n\n')
+    expect(frames).toEqual([
+      { event: 'delta', data: '{}', id: '4' },
+      { event: 'done', data: '{}' },
+    ])
+    expect('id' in frames[1]).toBe(false)
+  })
+
+  it('does not carry the id of a comment-only block into the next frame', () => {
+    const parser = createSseParser()
+    expect(parser.push(': ping\n\nid: 7\nevent: delta\ndata: {}\n\n')).toEqual([
+      { event: 'delta', data: '{}', id: '7' },
     ])
   })
 })
