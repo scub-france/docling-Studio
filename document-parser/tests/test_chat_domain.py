@@ -23,13 +23,17 @@ from domain.chat_events import SectionOpened, TurnStarted
 from domain.chat_view import EMPTY_VIEW
 from domain.perimeter import Perimeter, PerimeterError
 from tests.chat_samples import (
+    ANSWER,
     ASKED_AT,
     CANCELLED,
+    CITED,
     COMPLETED,
+    DELTA,
     DURATIONS,
     ENDED_AT,
     FAILED,
     FAILURE,
+    MARK,
     OPENED,
     PROGRESS,
     SELECTED,
@@ -74,6 +78,32 @@ def test_opening_a_turn_sends_its_first_event_made_of_the_turn_itself():
         protocol=1,
     )
     assert turn.view.last_event_id == 1
+
+
+def test_a_turn_a_model_answers_says_who_writes_and_who_the_excerpts_go_to():
+    turn = replace(make_turn(), level="answer", model_id="claude", remote_provider="anthropic")
+
+    started = turn.open().event
+
+    assert (started.level, started.model_id, started.remote_provider) == (
+        "answer",
+        "claude",
+        "anthropic",
+    )
+    assert (make_turn().model_id, make_turn().remote_provider) == (None, None)
+
+
+def test_a_turn_cut_short_keeps_the_answer_and_the_citations_it_had_shown():
+    turn = _running()
+    for event in (SELECTED, OPENED, DELTA, MARK, CITED):
+        turn.advance(event)
+
+    turn.close(FAILED)
+
+    assert (turn.status, turn.view.answer) == ("failed", ANSWER)
+    assert turn.view.citations == (CITED.citation,)
+    with pytest.raises(TurnClosedError):
+        turn.advance(DELTA)
 
 
 def test_the_events_of_a_turn_are_numbered_without_a_gap():
