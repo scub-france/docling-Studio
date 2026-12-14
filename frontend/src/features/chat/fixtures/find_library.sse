@@ -1,0 +1,39 @@
+: Written by hand from docs/design/chat-tab.md §7.2: the backend does not emit this
+: scenario yet. To be replaced by document-parser/tests/fixtures/chat_sse/find_library.sse.
+
+id: 1
+event: turn.started
+data: {"protocol":1,"turnId":"00000000-0000-4000-8000-000000000001","conversationId":"00000000-0000-0000-0000-000000000001","position":1,"question":"How often should the water filter be replaced?","level":"find","perimeter":{"kind":"library","label":"","size":12,"preparing":1},"modelId":null,"remoteProvider":null,"createdAt":"2026-12-14T09:00:00.250000Z"}
+
+id: 2
+event: documents.selected
+data: {"confidence":"ok","ranked":11,"notShown":4,"documents":[{"label":"D1","documentId":"doc-manual","analysisId":"analysis-manual","appliedSequence":0,"title":"manual.pdf","filename":"manual.pdf","pageCount":2,"sectionCount":5,"rank":1,"score":1.0,"kept":true,"reason":"ranked"},{"label":"D3","documentId":"doc-guide","analysisId":"analysis-guide","appliedSequence":0,"title":"installer-guide.pdf","filename":"installer-guide.pdf","pageCount":88,"sectionCount":140,"rank":2,"score":0.83,"kept":true,"reason":"ranked"},{"label":"D2","documentId":"doc-warranty","analysisId":"analysis-warranty","appliedSequence":0,"title":"warranty.pdf","filename":"warranty.pdf","pageCount":2,"sectionCount":4,"rank":3,"score":0.42,"kept":true,"reason":"ranked"},{"label":"D4","documentId":"doc-contract","analysisId":"analysis-contract","appliedSequence":0,"title":"contract.pdf","filename":"contract.pdf","pageCount":6,"sectionCount":11,"rank":4,"score":0.2,"kept":false,"reason":null},{"label":"D5","documentId":"doc-invoice","analysisId":"analysis-invoice","appliedSequence":0,"title":"invoice-2026-03.pdf","filename":"invoice-2026-03.pdf","pageCount":1,"sectionCount":2,"rank":5,"score":0.11,"kept":false,"reason":null},{"label":"D6","documentId":"doc-minutes","analysisId":"analysis-minutes","appliedSequence":0,"title":"minutes-12.pdf","filename":"minutes-12.pdf","pageCount":4,"sectionCount":7,"rank":6,"score":0.08,"kept":false,"reason":null},{"label":"D7","documentId":"doc-policy","analysisId":"analysis-policy","appliedSequence":0,"title":"policy.pdf","filename":"policy.pdf","pageCount":18,"sectionCount":21,"rank":7,"score":0.05,"kept":false,"reason":null},{"label":"D8","documentId":"doc-notice","analysisId":"analysis-notice","appliedSequence":0,"title":"notice.pdf","filename":"notice.pdf","pageCount":2,"sectionCount":4,"rank":8,"score":0.03,"kept":false,"reason":null}],"skipped":[]}
+
+id: 3
+event: sections.ranked
+data: {"sectionCount":149,"unreadableSections":0,"candidates":[{"label":"D1","documentId":"doc-manual","ref":"#/texts/4","title":"2 Maintenance","breadcrumb":"2 Maintenance","position":2,"pageStart":1,"pageEnd":1,"estTokens":233,"rank":1,"score":1.0,"snippet":"Replace the water filter every six months. Clean the evaporator fins with a soft brush."},{"label":"D3","documentId":"doc-guide","ref":"#/texts/310","title":"9.4 Seasonal upkeep","breadcrumb":"9.4 Seasonal upkeep","position":96,"pageStart":61,"pageEnd":61,"estTokens":410,"rank":2,"score":0.83,"snippet":"Before winter, replace the water filter and check the pressure gauge."},{"label":"D2","documentId":"doc-warranty","ref":"#/texts/7","title":"Making a claim","breadcrumb":"Making a claim","position":3,"pageStart":2,"pageEnd":2,"estTokens":120,"rank":6,"score":0.18,"snippet":"Send the invoice and the serial number within thirty days."},{"label":"D1","documentId":"doc-manual","ref":"#/texts/2","title":"1 Installation","breadcrumb":"1 Installation","position":1,"pageStart":1,"pageEnd":1,"estTokens":149,"rank":4,"score":0.31,"snippet":"Fix the unit on a level base. Tighten the four bolts to 12 newton metres with a torque wrench."},{"label":"D3","documentId":"doc-guide","ref":"#/texts/22","title":"1.2 Filters","breadcrumb":"1.2 Filters","position":7,"pageStart":5,"pageEnd":5,"estTokens":260,"rank":5,"score":0.37,"snippet":"The unit ships with one water filter and one air filter."}]}
+
+id: 4
+event: section.read
+data: {"order":1,"round":1,"label":"D1","documentId":"doc-manual","analysisId":"analysis-manual","ref":"#/texts/4","title":"2 Maintenance","position":2,"pageStart":1,"pageEnd":1,"tokens":233,"elementRefs":["#/texts/4","#/texts/5","#/tables/0"]}
+
+id: 5
+event: section.read
+data: {"order":2,"round":1,"label":"D3","documentId":"doc-guide","analysisId":"analysis-guide","ref":"#/texts/310","title":"9.4 Seasonal upkeep","position":96,"pageStart":61,"pageEnd":61,"tokens":410,"elementRefs":["#/texts/310","#/texts/311"]}
+
+id: 6
+event: section.read
+data: {"order":3,"round":1,"label":"D2","documentId":"doc-warranty","analysisId":"analysis-warranty","ref":"#/texts/7","title":"Making a claim","position":3,"pageStart":2,"pageEnd":2,"tokens":120,"elementRefs":["#/texts/7","#/texts/8"]}
+
+id: 7
+event: section.read
+data: {"order":4,"round":1,"label":"D3","documentId":"doc-guide","analysisId":"analysis-guide","ref":"#/texts/22","title":"1.2 Filters","position":7,"pageStart":5,"pageEnd":5,"tokens":260,"elementRefs":["#/texts/22","#/texts/23"]}
+
+id: 8
+event: sources.summarised
+data: {"totals":{"sectionsRead":4,"sectionsTotal":149,"tokensRead":1023,"tokensTotal":41200,"percent":2},"byDocument":[{"sectionsRead":1,"sectionsTotal":5,"tokensRead":233,"tokensTotal":815,"percent":29,"label":"D1","documentId":"doc-manual","analysisId":"analysis-manual","unreadableSections":0,"cited":[],"readUncited":["#/texts/4"]},{"sectionsRead":2,"sectionsTotal":140,"tokensRead":670,"tokensTotal":39800,"percent":2,"label":"D3","documentId":"doc-guide","analysisId":"analysis-guide","unreadableSections":0,"cited":[],"readUncited":["#/texts/310","#/texts/22"]},{"sectionsRead":1,"sectionsTotal":4,"tokensRead":120,"tokensTotal":585,"percent":21,"label":"D2","documentId":"doc-warranty","analysisId":"analysis-warranty","unreadableSections":0,"cited":[],"readUncited":["#/texts/7"]}]}
+
+id: 9
+event: turn.completed
+data: {"found":true,"answer":null,"summary":{"documentsRead":3,"sectionsRead":4,"sectionsTotal":149},"sent":{"provider":null,"sections":0,"documents":0},"durationsMs":{"queue":0,"selection":250,"ranking":250,"reading":250,"answering":0,"proving":0,"total":750},"finishedAt":"2026-12-14T09:00:01.250000Z"}
+

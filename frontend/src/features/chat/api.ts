@@ -1,0 +1,122 @@
+import type {
+  Conversation,
+  ConversationDetail,
+  ConversationPage,
+  Perimeter,
+  PerimeterOffer,
+  TurnStatus,
+  WireTurn,
+} from './types'
+
+const BASE = '/api/chat'
+const conversation = (id: string) => `${BASE}/conversations/${encodeURIComponent(id)}`
+const turn = (id: string) => `${BASE}/turns/${encodeURIComponent(id)}`
+
+/**
+ * A refusal of the Chat API: `{detail, code}`, and what else the server says
+ * about it (`runningTurnId` of a `turn_running`, `reason` of a `perimeter_empty`).
+ */
+export class ChatApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+    message: string,
+    readonly body: Readonly<Record<string, unknown>> = {},
+  ) {
+    super(message)
+    this.name = 'ChatApiError'
+  }
+}
+
+/** The refusal a response carries, whatever its body. */
+export async function readChatError(response: Response): Promise<ChatApiError> {
+  let body: Record<string, unknown> = {}
+  try {
+    const parsed: unknown = await response.json()
+    if (parsed && typeof parsed === 'object') body = parsed as Record<string, unknown>
+  } catch {
+    // Not JSON: the status says what there is to say.
+  }
+  const detail = typeof body.detail === 'string' ? body.detail : `API error: ${response.status}`
+  const code = typeof body.code === 'string' ? body.code : null
+  return new ChatApiError(response.status, code, detail, body)
+}
+
+async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(url, {
+    ...init,
+    headers: { 'Content-Type': 'application/json', ...init.headers },
+  })
+  if (!response.ok) throw await readChatError(response)
+  return response.status === 204 ? (null as T) : ((await response.json()) as T)
+}
+
+const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) })
+
+/** A page of conversations, last changed first; `before` is the `nextBefore` of the page before. */
+export function listConversations(before?: string): Promise<ConversationPage> {
+  const query = before ? `?before=${encodeURIComponent(before)}` : ''
+  return call<ConversationPage>(`${BASE}/conversations${query}`)
+}
+
+export function createConversation(perimeter: Perimeter): Promise<Conversation> {
+  return call<Conversation>(`${BASE}/conversations`, post({ perimeter }))
+}
+
+/** The conversation with its turns; one that runs is given as its events so far built it. */
+export function readConversation(id: string): Promise<ConversationDetail> {
+  return call<ConversationDetail>(conversation(id))
+}
+
+export function updateConversation(
+  id: string,
+  patch: { title?: string; perimeter?: Perimeter },
+): Promise<Conversation> {
+  return call<Conversation>(conversation(id), { method: 'PATCH', body: JSON.stringify(patch) })
+}
+
+export async function deleteConversation(id: string): Promise<void> {
+  await call(conversation(id), { method: 'DELETE' })
+}
+
+/** What the perimeter menu offers for the text typed. */
+export function fetchPerimeters(q: string, signal?: AbortSignal): Promise<PerimeterOffer> {
+  return call<PerimeterOffer>(`${BASE}/perimeters?q=${encodeURIComponent(q)}`, { signal })
+}
+
+/**
+ * Ask a question as the turn `turnId`, an id the client makes: sending the
+ * same one again starts nothing and returns the turn as it is.
+ */
+export async function startTurn(
+  conversationId: string,
+  turnId: string,
+  question: string,
+): Promise<WireTurn> {
+  const admission = await call<{ turn: WireTurn }>(
+    `${conversation(conversationId)}/turns`,
+    post({ turnId, question }),
+  )
+  return admission.turn
+}
+
+/** Ask a running turn to stop. Its stream then ends with `turn.cancelled`. */
+export async function cancelTurn(turnId: string): Promise<TurnStatus> {
+  const answer = await call<{ status: TurnStatus }>(`${turn(turnId)}/cancel`, { method: 'POST' })
+  return answer.status
+}
+
+/**
+ * Open the events of a turn numbered above `after`. The response is handed
+ * over as it is: `turnStream` reads it, and decides what a refusal means.
+ */
+export function openTurnEvents(
+  turnId: string,
+  after: number,
+  signal?: AbortSignal,
+): Promise<Response> {
+  return fetch(`${turn(turnId)}/events?after=${after}`, {
+    headers: { Accept: 'text/event-stream' },
+    signal,
+  })
+}
