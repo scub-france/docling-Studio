@@ -73,8 +73,10 @@ class ListedConversation:
 @dataclass(frozen=True)
 class ConversationPage:
     items: tuple[ListedConversation, ...]
-    # Where the next page starts; None on the last.
+    # Where the next page starts: the time and the id of the last listed;
+    # None on the last page.
     next_before: datetime | None
+    next_before_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -129,18 +131,23 @@ class ChatConversationService:
         await self._conversations.create(conversation)
         return await self._describe(conversation)
 
-    async def list_recent(self, limit: int, before: datetime | None) -> ConversationPage:
-        """A page of the conversations, the last changed first."""
+    async def list_recent(
+        self, limit: int, before: datetime | None, before_id: str | None = None
+    ) -> ConversationPage:
+        """A page of the conversations, the last changed first: after the
+        one `before` and `before_id` name, the last of the page before."""
         size = max(1, min(limit, PAGE_SIZE))
-        found = await self._conversations.list_recent(size + 1, before)
+        found = await self._conversations.list_recent(size + 1, before, before_id)
         page = found[:size]
         labels = await self._perimeters.label([s.conversation.perimeter for s in page])
+        last = page[-1].conversation if len(found) > size else None
         return ConversationPage(
             items=tuple(
                 ListedConversation(summary, labels[summary.conversation.perimeter])
                 for summary in page
             ),
-            next_before=page[-1].conversation.updated_at if len(found) > size else None,
+            next_before=last.updated_at if last else None,
+            next_before_id=last.id if last else None,
         )
 
     async def read(self, conversation_id: str) -> ConversationDetail:

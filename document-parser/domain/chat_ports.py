@@ -97,8 +97,13 @@ class ConversationRepository(Protocol):
 
     async def find(self, conversation_id: str) -> Conversation | None: ...
 
-    async def list_recent(self, limit: int, before: datetime | None) -> list[ConversationSummary]:
-        """The conversations last changed before `before`, latest first."""
+    async def list_recent(
+        self, limit: int, before: datetime | None, before_id: str | None = None
+    ) -> list[ConversationSummary]:
+        """The conversations listed after the one changed at `before` whose
+        id is `before_id`, latest first, then by id: those changed at that
+        very time with a smaller id come too. Without `before_id`, those
+        changed before `before`."""
         ...
 
     async def save(self, conversation: Conversation) -> None:

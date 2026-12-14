@@ -166,6 +166,21 @@ async def test_conversations_are_listed_last_changed_first_with_their_turns_coun
     ]
 
 
+async def test_conversations_changed_at_the_same_time_are_all_listed_page_after_page(turns):
+    for number in range(5):
+        await _conversation(f"conv-{number}")
+
+    pages, before, before_id = [], None, None
+    while len(pages) < 5:
+        page = await conversations.list_recent(2, before, before_id)
+        if not page:
+            break
+        pages.append([s.conversation.id for s in page])
+        before, before_id = page[-1].conversation.updated_at, page[-1].conversation.id
+
+    assert pages == [["conv-4", "conv-3"], ["conv-2", "conv-1"], ["conv-0"]]
+
+
 async def test_the_list_is_read_page_after_page(turns):
     for number in range(5):
         conversation = await _conversation(f"conv-{number}")

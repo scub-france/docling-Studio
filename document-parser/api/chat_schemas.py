@@ -310,8 +310,9 @@ class ConversationSummaryResponse(ConversationResponse):
 
 class ConversationPageResponse(_CamelModel):
     items: list[ConversationSummaryResponse]
-    # Pass it as `before` for the next page; null on the last.
+    # Pass them as `before` and `beforeId` for the next page; null on the last.
     next_before: datetime | None
+    next_before_id: str | None = None
 
     @classmethod
     def from_page(cls, page: ConversationPage) -> ConversationPageResponse:
@@ -327,6 +328,7 @@ class ConversationPageResponse(_CamelModel):
                 for item in page.items
             ],
             next_before=page.next_before,
+            next_before_id=page.next_before_id,
         )
 
 

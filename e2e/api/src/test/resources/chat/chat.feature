@@ -123,7 +123,7 @@ Feature: Chat — conversations, turns that run on the server, a stream that can
     Given path '/api/chat/conversations'
     When method GET
     Then status 200
-    And match response == { items: '#[_ > 0]', nextBefore: '##string' }
+    And match response == { items: '#[_ > 0]', nextBefore: '##string', nextBeforeId: '##string' }
     * def listed = karate.filter(response.items, function(c){ return c.id == conversationId })
     And match listed == '#[1]'
     And match listed[0] contains { title: 'Heat pump upkeep', turnCount: 0, runningTurnId: '#null' }

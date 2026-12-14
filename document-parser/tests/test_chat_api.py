@@ -151,6 +151,7 @@ async def test_a_conversation_is_created_read_renamed_listed_and_deleted(served)
     assert listed.json() == {
         "items": [{**renamed.json(), "turnCount": 0, "runningTurnId": None}],
         "nextBefore": None,
+        "nextBeforeId": None,
     }
 
     deleted = await served.client.delete(f"{CONVERSATIONS}/{FIRST}")
@@ -162,12 +163,11 @@ async def test_the_list_is_read_page_by_page_with_the_cursor_it_gives(served):
     ids = [await served.open() for _ in range(3)]
 
     first = (await served.client.get(CONVERSATIONS, params={"limit": 2})).json()
-    second = (
-        await served.client.get(CONVERSATIONS, params={"limit": 2, "before": first["nextBefore"]})
-    ).json()
+    cursor = {"before": first["nextBefore"], "beforeId": first["nextBeforeId"]}
+    second = (await served.client.get(CONVERSATIONS, params={"limit": 2, **cursor})).json()
 
     assert [item["id"] for item in first["items"]] == [ids[2], ids[1]]
-    assert first["nextBefore"] == first["items"][-1]["updatedAt"]
+    assert (first["nextBefore"], first["nextBeforeId"]) == (first["items"][-1]["updatedAt"], ids[1])
     assert ([item["id"] for item in second["items"]], second["nextBefore"]) == ([ids[0]], None)
 
 

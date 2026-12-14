@@ -69,14 +69,17 @@ class SqliteConversationRepository:
             row = await cursor.fetchone()
             return to_conversation(row) if row else None
 
-    async def list_recent(self, limit: int, before: datetime | None) -> list[ConversationSummary]:
+    async def list_recent(
+        self, limit: int, before: datetime | None, before_id: str | None = None
+    ) -> list[ConversationSummary]:
         latest = write_time(before) if before else None
         async with get_connection() as db:
             cursor = await db.execute(
                 _SUMMARIES
                 + """WHERE ? IS NULL OR c.updated_at < ?
+                        OR (c.updated_at = ? AND ? IS NOT NULL AND c.id < ?)
                      ORDER BY c.updated_at DESC, c.id DESC LIMIT ?""",
-                (latest, latest, limit),
+                (latest, latest, latest, before_id, before_id, limit),
             )
             return [
                 ConversationSummary(

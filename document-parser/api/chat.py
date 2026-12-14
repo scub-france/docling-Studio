@@ -59,9 +59,12 @@ async def list_conversations(
     service: deps.ChatServiceDep,
     limit: Annotated[int, Query(ge=1, le=PAGE_SIZE)] = PAGE_SIZE,
     before: datetime | None = None,
+    before_id: Annotated[str | None, Query(alias="beforeId", max_length=64)] = None,
 ) -> ConversationPageResponse:
-    """A page of conversations. `before` is the `nextBefore` of the page before."""
-    return ConversationPageResponse.from_page(await service.list_recent(limit, before))
+    """A page of conversations. `before` and `beforeId` are the `nextBefore`
+    and the `nextBeforeId` of the page before."""
+    page = await service.list_recent(limit, before, before_id)
+    return ConversationPageResponse.from_page(page)
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetailResponse)
