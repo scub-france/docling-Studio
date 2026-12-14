@@ -1,4 +1,4 @@
-"""Chat (#487): the golden event streams, the contract the client is built
+"""Chat (#487, #488): the golden event streams, the contract the client is built
 against (docs/design/chat-tab.md §12.2).
 
 `fixtures/chat_sse/<scenario>.sse` is the body of `GET …/events` for one
@@ -6,6 +6,8 @@ turn, byte for byte; `<scenario>.view.json` is the turn those events build,
 as `GET /api/chat/conversations/{id}` returns it. The pipeline runs over the
 manual of the e2e suites with the lexical ranker, a clock that moves 250 ms
 each time it is read, and ids that count: it writes the same bytes every time.
+`find_library` is asked over a library of eleven readable documents, of
+which a turn keeps three (`CHAT_DOCUMENTS_PER_TURN=3`).
 
 Three things are held equal to the files: what the pipeline sends, what
 applying those events one by one to a new turn gives, and what is read back
@@ -27,8 +29,10 @@ from domain.chat import ChatTurn
 from domain.chat_events import TurnCancelled, TurnCompleted, TurnFailed
 from domain.perimeter import Perimeter
 from persistence import database
+from services.chat_documents import SelectionConfig
 from tests.chat_helpers import IN_MANUAL, TURN_1, ChatRig, build_chat
 from tests.chat_library import BLANK, FILTER_QUESTION, GatedRanker, seed_library
+from tests.chat_shelf import fill_shelf
 from tests.test_chat_api import CONVERSATIONS, Served
 
 FIXTURES = Path(__file__).parent / "fixtures" / "chat_sse"
@@ -37,6 +41,8 @@ FIXTURES = Path(__file__).parent / "fixtures" / "chat_sse"
 # change does, and is reviewed as such.
 RECORD = os.environ.get("CHAT_FIXTURES") == "record"
 TERMINAL = (TurnCompleted, TurnFailed, TurnCancelled)
+# The manual, the warranty and the contract each speak of part of it.
+LIBRARY_QUESTION = "How long is the compressor covered, and which notice ends the contract?"
 
 
 @pytest.fixture
@@ -71,8 +77,18 @@ async def _play_cancelled(rig: ChatRig) -> str:
     return conversation_id
 
 
+async def _play_find_library(rig: ChatRig) -> str:
+    """A turn over the whole library: three documents kept and read, five
+    set aside, three not shown."""
+    await fill_shelf(notes=8)
+    conversation_id = (await rig.service.create(Perimeter("library"), None)).conversation.id
+    await rig.service.ask(conversation_id, TURN_1, LIBRARY_QUESTION)
+    return conversation_id
+
+
 SCENARIOS = {
     "one_document": _play_one_document,
+    "find_library": _play_find_library,
     "find_nothing_readable": _play_nothing_readable,
     "cancelled": _play_cancelled,
 }
@@ -116,7 +132,7 @@ async def test_a_turn_sends_and_stores_what_its_golden_files_say(library, scenar
     ranker = GatedRanker()
     if scenario != "cancelled":
         ranker.gate.set()
-    rig = build_chat(ranker=ranker)
+    rig = build_chat(ranker=ranker, selection=SelectionConfig(documents_per_turn=3))
     try:
         conversation_id = await SCENARIOS[scenario](rig)
         stream = await rig.runner.subscribe(TURN_1)
@@ -166,6 +182,7 @@ def test_the_golden_files_cover_the_three_ways_a_turn_ends():
 
     assert last_events == {
         "cancelled": "event: turn.cancelled",
+        "find_library": "event: turn.completed",
         "find_nothing_readable": "event: turn.failed",
         "one_document": "event: turn.completed",
     }
