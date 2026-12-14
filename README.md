@@ -9,7 +9,7 @@
 
 See what [Docling](https://github.com/docling-project/docling) extracts from your PDFs: every title, paragraph, table and picture, with its box drawn on the page.
 
-![Docling Studio parses a PDF, then Claude answers from it over MCP, with cited sources](docs/screenshots/mcp-demo.gif)
+![A tour of Docling Studio: the library as stacks of pages, the three views of an analysis, a table in edit mode, and Ask answering with every quote verified and highlighted on the page](docs/screenshots/studio-tour.gif)
 
 ## Run it
 
