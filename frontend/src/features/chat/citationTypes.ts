@@ -57,14 +57,27 @@ export interface Certainty {
   reasons: CertaintyReason[]
 }
 
+/** What looking for the passage of a citation again found, in the document as it is now. */
+export interface Recheck {
+  result: 'unchanged' | 'moved' | 'changed'
+  /** The analysis it was looked for in: the document's current one. */
+  analysisId: string
+  /** Where the passage is now, when it moved. */
+  ref: string | null
+  page: number | null
+  checkedAt: string
+}
+
+/**
+ * Where a citation stands against its document as it is now (§6.5).
+ * `current`: as its turn read it; `edited`: an edit was saved since;
+ * `superseded`: another analysis is current; `gone`: the document is
+ * deleted. `recheck` is the last time the passage was looked for again,
+ * null when it never was or when the document has moved since.
+ */
 export interface AnchorState {
   state: 'current' | 'edited' | 'superseded' | 'gone'
-  recheck: {
-    result: 'unchanged' | 'moved' | 'changed'
-    ref?: string
-    page?: number
-    checkedAt: string
-  } | null
+  recheck: Recheck | null
 }
 
 export interface ChatCitation {
@@ -89,6 +102,6 @@ export interface ChatCitation {
   anchor: { appliedSequence: number; passageHash: string }
   proof: CitationProof
   certainty: Certainty
-  /** Said for a stored turn only. */
-  anchorState?: AnchorState
+  /** Always `current` in an event: the citation was read just now. */
+  anchorState: AnchorState
 }

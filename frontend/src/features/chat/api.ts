@@ -4,6 +4,7 @@ import type {
   ConversationPage,
   Perimeter,
   PerimeterOffer,
+  TurnRecheck,
   TurnStatus,
   ChatTurn,
 } from './types'
@@ -122,6 +123,15 @@ export async function startTurn(
 export async function cancelTurn(turnId: string): Promise<TurnStatus> {
   const answer = await call<{ status: TurnStatus }>(`${turn(turnId)}/cancel`, { method: 'POST' })
   return answer.status
+}
+
+/**
+ * Look for the passages a finished turn cites again, in its documents as
+ * they are now. The server keeps what it finds: the conversation then says
+ * the same until a document moves again.
+ */
+export function recheckTurn(turnId: string): Promise<TurnRecheck> {
+  return call<TurnRecheck>(`${turn(turnId)}/recheck`, { method: 'POST' })
 }
 
 /**

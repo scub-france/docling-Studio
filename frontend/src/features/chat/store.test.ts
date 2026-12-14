@@ -9,9 +9,11 @@ import {
   listConversations,
   openTurnEvents,
   readConversation,
+  recheckTurn,
   startTurn,
   updateConversation,
 } from './api'
+import { staleOf } from './fixtures/stale'
 import { STORED_TURNS, turnOf } from './fixtures/streams'
 import { asWire, closedStream, conversationOf, framesOf, openStream } from './fixtures/wire'
 import { useChatStore } from './store'
@@ -27,6 +29,7 @@ vi.mock('./api', async (original) => ({
   fetchPerimeters: vi.fn(),
   startTurn: vi.fn(),
   cancelTurn: vi.fn(),
+  recheckTurn: vi.fn(),
   openTurnEvents: vi.fn(),
 }))
 
@@ -457,5 +460,91 @@ describe('a stream that cannot be kept', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('re-checking the citations of a turn', () => {
+  async function stale(scenario: 'changed' | 'moved' = 'changed') {
+    const files = staleOf(scenario)
+    vi.mocked(readConversation).mockResolvedValue(conversationOf([files.stale]))
+    const store = useChatStore()
+    await store.open(CONV)
+    return { store, ...files }
+  }
+
+  it('shows a citation of a document edited since as the server says it', async () => {
+    const { store } = await stale()
+    expect(store.active?.turns[0].citations[0].anchorState).toEqual({
+      state: 'edited',
+      recheck: null,
+    })
+    expect(recheckTurn).not.toHaveBeenCalled()
+  })
+
+  it('asks the server to look again, and shows the turn as the server then stores it', async () => {
+    const { store, recheck, rechecked } = await stale()
+    vi.mocked(recheckTurn).mockResolvedValue(recheck)
+    await store.recheck(TURN)
+    expect(recheckTurn).toHaveBeenCalledWith(TURN)
+    expect(store.active?.turns[0]).toEqual(rechecked)
+    expect(store.rechecking).toBeNull()
+    // What a reload of the conversation returns is that same turn.
+    store.close()
+    vi.mocked(readConversation).mockResolvedValue(conversationOf([rechecked]))
+    await store.open(CONV)
+    expect(store.active?.turns[0]).toEqual(rechecked)
+    expect(recheckTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('says it is looking while it does, and takes one asking at a time', async () => {
+    const { store, recheck } = await stale('moved')
+    let answer!: (found: typeof recheck) => void
+    vi.mocked(recheckTurn).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const first = store.recheck(TURN)
+    expect(store.rechecking).toBe(TURN)
+    await store.recheck(TURN)
+    expect(recheckTurn).toHaveBeenCalledTimes(1)
+    answer(recheck)
+    await first
+    expect(store.rechecking).toBeNull()
+    expect(store.active?.turns[0].citations[0].anchorState.recheck?.result).toBe('moved')
+  })
+
+  it('says a refusal of the server, and leaves the turn as it was', async () => {
+    const { store, stale: before } = await stale()
+    vi.mocked(recheckTurn).mockRejectedValue(
+      new ChatApiError(409, 'turn_running', 'A turn of this conversation is still running'),
+    )
+    await store.recheck(TURN)
+    expect(store.refusal?.code).toBe('turn_running')
+    expect(store.active?.turns[0]).toEqual(before)
+    expect(store.rechecking).toBeNull()
+  })
+
+  it('does not ask for a turn that runs, nor for one that is not on screen', async () => {
+    vi.mocked(readConversation).mockResolvedValue(conversationOf([turnOf('one_document', 3)]))
+    vi.mocked(openTurnEvents).mockResolvedValue(openStream().response)
+    const store = useChatStore()
+    await store.open(CONV)
+    await store.recheck(TURN)
+    await store.recheck('another-turn')
+    expect(recheckTurn).not.toHaveBeenCalled()
+    store.close()
+  })
+
+  it('drops an answer that arrives once another conversation is on screen', async () => {
+    const { store, recheck } = await stale()
+    let answer!: (found: typeof recheck) => void
+    vi.mocked(recheckTurn).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const asked = store.recheck(TURN)
+    vi.mocked(readConversation).mockResolvedValue(
+      conversationOf([STORED_TURNS.one_document], { id: 'conv-2' }),
+    )
+    await store.open('conv-2')
+    answer(recheck)
+    await asked
+    expect(store.active?.conversation.id).toBe('conv-2')
+    expect(store.active?.turns[0]).toEqual(STORED_TURNS.one_document)
+    expect(store.rechecking).toBeNull()
   })
 })

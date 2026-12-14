@@ -155,6 +155,7 @@ export interface TurnFailure {
 
 export type {
   AnchorState,
+  Recheck,
   Anchoring,
   Certainty,
   CertaintyReason,
@@ -165,7 +166,7 @@ export type {
   RelatesProof,
   RelatesStatus,
 } from './citationTypes'
-import type { ChatCitation } from './citationTypes'
+import type { AnchorState, Certainty, ChatCitation } from './citationTypes'
 
 /** One sentence of the answer; offsets count the characters of the final answer. */
 export interface Claim {
@@ -177,6 +178,13 @@ export interface Claim {
 }
 
 export type RelatesMethod = 'cross-encoder' | 'off' | 'unmeasured'
+
+/** `POST …/turns/{id}/recheck`: the citations of a turn once their passages were looked for again. */
+export interface TurnRecheck {
+  citations: { n: number; anchorState: AnchorState; certainty: Certainty }[]
+  /** The counts of the turn with them; null for a turn that did not complete. */
+  summary: TurnSummary | null
+}
 
 /** What was sent to the model that wrote the answer; `provider` names one outside this machine. */
 export interface SentAway {

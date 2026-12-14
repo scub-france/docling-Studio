@@ -90,7 +90,6 @@ export function extractionLine(citation: ChatCitation): ProofLine {
  */
 export function anchorLine(citation: ChatCitation): ProofLine | null {
   const anchor = citation.anchorState
-  if (!anchor) return null
   if (anchor.recheck) {
     const { result } = anchor.recheck
     return line(result, `anchor.${result}`, result === 'changed' ? 'doubt' : 'plain')
@@ -121,5 +120,5 @@ export function reasonsShown(citations: readonly ChatCitation[]): CertaintyReaso
 
 /** The image of a citation can no longer be asked for: its document is gone. */
 export function isGone(citation: ChatCitation): boolean {
-  return citation.anchorState?.state === 'gone'
+  return citation.anchorState.state === 'gone'
 }
