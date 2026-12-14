@@ -78,6 +78,8 @@ class TurnAnswer:
     glyphs: dict[tuple[str, int], list[Glyph]] = field(default_factory=dict)
     # Markers whose handle named no element read: they cite nothing.
     dropped_markers: int = 0
+    # The verdict of the reply being read: None until its head tells.
+    verdict: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,7 @@ class AnswerWriter:
         """Ask the model about the sections just read. `answer.found` says
         afterwards whether it answered; after the last round, a "not found"
         is the answer of the turn."""
+        answer.verdict = None
         excerpts, handles = assign_handles(
             request.readings, first=answer.next_handle, text_of=self._excerpt_text
         )
@@ -183,6 +186,7 @@ class AnswerWriter:
                 piece = strip_mark_characters(piece)
                 received += len(piece)
                 text = state.gate.feed(piece)
+                state.answer.verdict = state.gate.found
                 if state.gate.found is False and kind is RoundKind.MORE_TO_READ:
                     state.aside += text
                     if _names_next_sections(state.aside):
@@ -203,6 +207,7 @@ class AnswerWriter:
         answer = state.answer
         held = state.gate.close()
         answer.found = bool(state.gate.found)
+        answer.verdict = answer.found
         if not answer.found and kind is RoundKind.MORE_TO_READ:
             answer.wanted = _read_wanted(state.outline, state.aside + held)
             return

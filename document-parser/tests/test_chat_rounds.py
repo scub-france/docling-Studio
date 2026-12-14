@@ -15,7 +15,13 @@ import pytest
 from domain.ask import ChatModelError
 from domain.ask_markers import MARK_CLOSE, MARK_OPEN
 from domain.chat_budget import DEFAULT_BUDGET, ChatBudget
-from domain.chat_events import QuestionRewritten, RoundStarted, SectionOpened, TurnFailed
+from domain.chat_events import (
+    AnswerDelta,
+    QuestionRewritten,
+    RoundStarted,
+    SectionOpened,
+    TurnFailed,
+)
 from domain.perimeter import Perimeter
 from infra.rankers.lexical import LexicalRanker
 from persistence import database
@@ -156,6 +162,24 @@ async def test_a_not_found_while_sections_are_left_is_not_shown(shelf, rigs):
 # --- What the model is given back of the conversation -------------------------------
 
 
+async def test_a_not_found_shows_no_words_of_the_model_and_is_given_back_as_one(shelf, rigs):
+    """The reader sees the outcome and what was read, never a sentence that
+    the outcome then replaces; the model is told what that turn came to."""
+    chat = PointingChat(NOT_THERE, NOT_THERE, _repeat, _answer_filter)
+    rig = rigs(chat=chat)
+
+    conversation_id = await ask(rig, IN_MANUAL, "What about the unit?")
+    events = await _events(rig)
+    turn = await rig.turns.find(TURN_1)
+    assert (turn.view.found, turn.view.answer) == (False, "")
+    assert not [event for event in events if isinstance(event, AnswerDelta)]
+    assert events[-1].answer == ""
+
+    await ask_again(rig, conversation_id, "And the filter?", TURN_2)
+    history = [message.content for message in chat.prompts[-1][1:-1]]
+    assert history == ["What about the unit?", NOT_FOUND_SENTENCE]
+
+
 async def test_a_turn_that_failed_is_not_part_of_the_history_sent_to_the_model(shelf, rigs):
     secret = "What about the secret second question?"
     chat = PointingChat(
@@ -282,7 +306,9 @@ async def test_past_the_soft_deadline_no_new_round_is_started(shelf, rigs):
     events = await _events(rig)
     turn = await rig.turns.find(TURN_1)
     assert (turn.status, turn.view.found) == ("completed", False)
-    assert turn.view.answer == NOT_FOUND_SENTENCE
+    # Said by the outcome and what was read, not by a sentence.
+    assert turn.view.answer == ""
+    assert not [event for event in events if isinstance(event, AnswerDelta)]
     assert len(turn.view.reads) == 3
     assert not [event for event in events if isinstance(event, RoundStarted)]
     assert len(chat.prompts) == 1

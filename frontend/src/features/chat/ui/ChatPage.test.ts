@@ -456,8 +456,8 @@ describe('ChatPage, a finished answer', () => {
     expect(rows.map((row) => row.attributes('data-label'))).toEqual(['D1'])
     expect(rows[0].text()).toMatch(/5\D+5\D+100/)
     expect(miss.text()).toContain('scan.pdf')
-    // The sentence the model ended on is not an answer: the outcome says it.
-    expect(turn.answer).not.toBe('')
+    // The outcome says it: no sentence of the model came before it.
+    expect(turn.answer).toBe('')
     expect(wrapper.find(hook('chat-answer')).exists()).toBe(false)
     expect(wrapper.get(hook('chat-turn')).attributes('data-found')).toBe('false')
   })

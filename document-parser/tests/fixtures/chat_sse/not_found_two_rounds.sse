@@ -35,42 +35,10 @@ event: section.read
 data: {"order":5,"round":2,"label":"D1","documentId":"doc-manual","analysisId":"analysis-manual","ref":"#/texts/2","title":"1 Installation","position":1,"pageStart":1,"pageEnd":1,"tokens":149,"elementRefs":["#/texts/2","#/texts/3"]}
 
 id: 10
-event: answer.delta
-data: {"text":"The "}
-
-id: 11
-event: answer.delta
-data: {"text":"sections "}
-
-id: 12
-event: answer.delta
-data: {"text":"read "}
-
-id: 13
-event: answer.delta
-data: {"text":"do "}
-
-id: 14
-event: answer.delta
-data: {"text":"not "}
-
-id: 15
-event: answer.delta
-data: {"text":"answer "}
-
-id: 16
-event: answer.delta
-data: {"text":"this "}
-
-id: 17
-event: answer.delta
-data: {"text":"question."}
-
-id: 18
 event: sources.summarised
 data: {"totals":{"sectionsRead":5,"sectionsTotal":5,"tokensRead":815,"tokensTotal":815,"percent":100},"byDocument":[{"sectionsRead":5,"sectionsTotal":5,"tokensRead":815,"tokensTotal":815,"percent":100,"label":"D1","documentId":"doc-manual","analysisId":"analysis-manual","unreadableSections":0,"cited":[],"readUncited":["#/texts/4","#/texts/0..#/texts/1","#/texts/6","#/texts/8","#/texts/2"]}]}
 
-id: 19
+id: 11
 event: turn.completed
-data: {"found":false,"answer":"The sections read do not answer this question.","summary":{"documentsRead":1,"sectionsRead":5,"sectionsTotal":5,"citations":{"total":0,"solid":0,"uncertain":0},"claims":{"total":0,"unsourced":0},"droppedMarkers":0},"sent":{"provider":null,"sections":5,"documents":1},"durationsMs":{"selection":250,"ranking":250,"reading":1250,"answering":2500,"proving":0,"total":4250},"finishedAt":"2026-12-14T09:00:04.750000Z"}
+data: {"found":false,"answer":"","summary":{"documentsRead":1,"sectionsRead":5,"sectionsTotal":5,"citations":{"total":0,"solid":0,"uncertain":0},"claims":{"total":0,"unsourced":0},"droppedMarkers":0},"sent":{"provider":null,"sections":5,"documents":1},"durationsMs":{"selection":250,"ranking":250,"reading":1250,"answering":2500,"proving":0,"total":4250},"finishedAt":"2026-12-14T09:00:04.750000Z"}
 

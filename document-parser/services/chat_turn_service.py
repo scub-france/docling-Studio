@@ -199,9 +199,11 @@ class ChatTurnService:
         was sent; without one, whether anything was read."""
         answered = self._answering.chat is not None
         read = {opened.place.document.document_id for opened in told.opened}
+        found = told.answer.found if answered else bool(told.opened)
         return TurnCompleted(
-            found=told.answer.found if answered else bool(told.opened),
-            answer=told.answer.text if answered else None,
+            found=found,
+            # A "not found" is said by the outcome, not by the model's words.
+            answer=(told.answer.text if found else "") if answered else None,
             summary=summary,
             sent=Sent(self.remote_provider, len(told.opened), len(read))
             if answered

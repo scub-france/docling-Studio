@@ -34,6 +34,7 @@ from domain.chat import (
     check_turn_id,
 )
 from domain.chat_selection import list_previous_documents
+from services.ask_answer import NOT_FOUND_SENTENCE
 from services.ask_prompt import HISTORY_TURNS
 from services.chat_documents import TurnPlan
 
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Mapping
     from datetime import datetime
 
+    from domain.ask import AskHistoryEntry
     from domain.chat import ChatLevel, ConversationSummary
     from domain.chat_events import ProgressEvent, TurnCompleted
     from domain.chat_standing import StandingTurn
@@ -269,7 +271,10 @@ class ChatConversationService:
             scope=scope,
             labels=dict(conversation.labels),
             previous=list_previous_documents(last.view) if last else (),
-            history=tuple(await self._turns.list_history(conversation_id, HISTORY_TURNS)),
+            history=tuple(
+                _said(entry)
+                for entry in await self._turns.list_history(conversation_id, HISTORY_TURNS)
+            ),
         )
 
     async def search_perimeters(self, text: str) -> PerimeterMenu:
@@ -293,3 +298,11 @@ class ChatConversationService:
     async def _describe(self, conversation: Conversation) -> DescribedConversation:
         labels = await self._perimeters.label([conversation.perimeter])
         return DescribedConversation(conversation, labels[conversation.perimeter])
+
+
+def _said(entry: AskHistoryEntry) -> AskHistoryEntry:
+    """A turn of the history as the model is given it back: one that found
+    nothing showed no words, and is given back as saying so."""
+    if entry.role == "assistant" and not entry.content.strip():
+        return replace(entry, content=NOT_FOUND_SENTENCE)
+    return entry

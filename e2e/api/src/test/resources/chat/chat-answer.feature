@@ -264,14 +264,13 @@ Feature: Chat — an answer across documents, each citation the document's own t
     * def reads = of(stream, 'section.read')
     * def second = karate.filter(reads, function(r){ return r.round == 2 })
     * assert second.length > 0
-    # The first "not found" is not shown: nothing is written before the second round is read.
-    * def lastRead = stream.names.lastIndexOf('section.read')
-    * assert stream.names.indexOf('answer.delta') > lastRead
+    # No "not found" is written: the outcome and what was read say it.
+    * match of(stream, 'answer.delta') == []
     * match of(stream, 'citation.added') == []
     # Nothing was found: there is no answer to prove.
     * match of(stream, 'proof.updated') == []
     * def completed = of(stream, 'turn.completed')[0]
-    * match completed contains { found: false, answer: 'The sections read do not answer this question.' }
+    * match completed contains { found: false, answer: '' }
     * match completed.sent contains { sections: '#(reads.length)', documents: 1 }
     * def sources = of(stream, 'sources.summarised')[0]
     * match sources.byDocument[0] contains { cited: [], sectionsRead: '#(reads.length)' }

@@ -176,10 +176,11 @@ describe('what the events of an answer build', () => {
     expect(stopped.finishedAt).toBe('2026-12-14T09:00:06Z')
   })
 
-  it('ends a turn that found nothing on what the model said of it, with what was read', () => {
+  it('ends a turn that found nothing on what was read, with no words of the model', () => {
     const turn = turnOf('not_found_two_rounds')
     expect(turn.found).toBe(false)
-    expect(turn.answer).toBe('The sections read do not answer this question.')
+    // The outcome says it: no sentence is streamed that it would then replace.
+    expect(turn.answer).toBe('')
     expect(turn.citations).toEqual([])
     // Nothing was proved: a turn that found nothing sends no `proof.updated`.
     expect(turn.claims).toEqual([])

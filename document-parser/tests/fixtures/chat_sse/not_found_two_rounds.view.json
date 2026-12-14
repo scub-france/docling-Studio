@@ -3,7 +3,7 @@
  "conversationId": "00000000-0000-0000-0000-000000000001",
  "position": 1,
  "status": "completed",
- "lastEventId": 19,
+ "lastEventId": 11,
  "level": "answer",
  "modelId": "stub",
  "question": "Is a heat exchanger named nowhere? Try S2.",
@@ -197,7 +197,7 @@
    ]
   }
  ],
- "answer": "The sections read do not answer this question.",
+ "answer": "",
  "citations": [],
  "claims": [],
  "relatesMethod": null,

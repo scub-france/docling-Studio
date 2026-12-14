@@ -177,11 +177,12 @@ class ChatRounds:
                     watch.mark("reading" if read else "answering", self._now())
                     if isinstance(event, RoundEvent) and watch.is_closing:
                         # No time for another round: the last one said the
-                        # sections read do not answer, and that is the answer.
+                        # sections read do not answer, and that is the outcome.
                         told.answer.text = NOT_FOUND_SENTENCE
-                        yield AnswerDelta(NOT_FOUND_SENTENCE)
                         break
-                    yield _tell(pool, told, event)
+                    told_event = _tell(pool, told, event)
+                    if told_event is not None:
+                        yield told_event
         except ChatModelError as exc:
             raise TurnAbortedError(TurnFailure("model_unavailable", str(exc))) from exc
         watch.mark("answering" if self._writes else "reading", self._now())
@@ -189,8 +190,12 @@ class ChatRounds:
             raise TurnAbortedError(TurnFailure("model_empty", MODEL_EMPTY))
 
 
-def _tell(pool: TurnPool, told: TurnReadings, event: ReadingEvent) -> ProgressEvent:
-    """An event of the reading core as the turn sends it, counted in `told`."""
+def _tell(pool: TurnPool, told: TurnReadings, event: ReadingEvent) -> ProgressEvent | None:
+    """An event of the reading core as the turn sends it, counted in `told`.
+
+    None for the words of a reply that says the sections read do not answer:
+    "not found" is shown as an outcome, with what was read (§6.4), never as
+    a sentence of the model that the outcome would then replace."""
     match event:
         case ReadEvent():
             # The core has just opened the section it reports.
@@ -202,7 +207,7 @@ def _tell(pool: TurnPool, told: TurnReadings, event: ReadingEvent) -> ProgressEv
             told.round = event.round
             return RoundStarted(event.round)
         case DeltaEvent():
-            return AnswerDelta(event.text)
+            return AnswerDelta(event.text) if told.answer.verdict is not False else None
         case CitationEvent():
             citation = _cite(pool, event)
             element = resolve(pool.indexes[event.analysis_id], citation.ref)
