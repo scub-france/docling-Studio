@@ -25,14 +25,15 @@ from domain.chat import (
     check_title,
     check_turn_id,
 )
-from services.chat_turn_service import TurnPlan
+from domain.chat_selection import list_previous_documents
+from services.chat_documents import TurnPlan
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import datetime
 
     from domain.chat import ChatLevel, ConversationSummary
-    from domain.perimeter import Perimeter
+    from domain.perimeter import Perimeter, PerimeterMenu, PerimeterScope
     from domain.ports import ChatTurnRepository, ConversationRepository
     from services.chat_turn_runner import ChatTurnRunner
     from services.chat_turn_service import ChatTurnService
@@ -174,7 +175,7 @@ class ChatConversationService:
         if asked is not None and asked.conversation_id == conversation.id:
             return Admission(asked, created=False)
         scope = await self._perimeters.resolve(conversation.perimeter)
-        labels = conversation.label_documents([d.document_id for d in scope.documents])
+        plan = await self._plan(conversation, question, scope)
         at = self._now()
         conversation.record_question(question, at)
         turn = ChatTurn(
@@ -185,8 +186,24 @@ class ChatConversationService:
             perimeter=scope.snapshot,
             created_at=at,
         )
-        plan = TurnPlan(question=question, documents=scope.documents, labels=labels)
         return await self._runner.start(turn, conversation, lambda: self._pipeline.run(plan))
+
+    async def _plan(
+        self, conversation: Conversation, question: str, scope: PerimeterScope
+    ) -> TurnPlan:
+        """What the turn of a question reads: the perimeter as it is now,
+        and what the conversation carries from its turns so far."""
+        last = await self._turns.find_last_completed(conversation.id)
+        return TurnPlan(
+            question=question,
+            scope=scope,
+            labels=dict(conversation.labels),
+            previous=list_previous_documents(last.view) if last else (),
+        )
+
+    async def search_perimeters(self, text: str) -> PerimeterMenu:
+        """What a conversation can be asked over, for the text typed."""
+        return await self._perimeters.search(text)
 
     async def _require(self, conversation_id: str) -> Conversation:
         conversation = await self._conversations.find(conversation_id)

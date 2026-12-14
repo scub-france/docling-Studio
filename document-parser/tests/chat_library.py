@@ -18,16 +18,21 @@ from infra.docling_analysis_engine import DoclingAnalysisEngine
 from infra.docling_pages import extract_pages_detail
 from infra.docling_tree import DoclingTreeReader
 from infra.rankers.lexical import LexicalRanker
+from infra.rankers.prefilter import PrefilteredRanker
 from persistence import database
 from persistence.analysis_edit_repo import SqliteAnalysisEditRepository
 from persistence.analysis_repo import SqliteAnalysisRepository
 from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
+from persistence.document_card_repo import SqliteDocumentCardRepository
 from persistence.document_repo import SqliteDocumentRepository
 from services.analysis_edit_service import AnalysisEditService
 from services.ask_document import AskDocumentLoader
 from services.ask_turn import AskConfig
+from services.chat_documents import ChatDocumentSelector, SelectionConfig
+from services.chat_ranking import TurnRanker
 from services.chat_turn_service import ChatTurnService
 from services.current_analysis import CurrentAnalysisResolver
+from services.document_card_service import DocumentCardService
 from tests.analysis_state_helpers import set_selection
 from tests.chat_samples import TickingClock
 
@@ -108,28 +113,56 @@ def build_current_analysis() -> CurrentAnalysisResolver:
     )
 
 
-def build_pipeline(
-    *, ranker: Any = LEXICAL, clock: Any = None, sections_per_round: int = 3
-) -> ChatTurnService:
-    """The pipeline of a turn over the database of the test."""
-    documents, analyses = SqliteDocumentRepository(), SqliteAnalysisRepository()
-    edits = AnalysisEditService(
-        analysis_repo=analyses,
-        document_repo=documents,
+def _build_edits() -> AnalysisEditService:
+    return AnalysisEditService(
+        analysis_repo=SqliteAnalysisRepository(),
+        document_repo=SqliteDocumentRepository(),
         analysis_state_repo=SqliteDocumentAnalysisRepository(),
         current_analysis=build_current_analysis(),
         edit_repo=SqliteAnalysisEditRepository(),
         engine=DoclingAnalysisEngine(),
     )
-    loader = AskDocumentLoader(
-        analysis_repo=analyses,
-        document_repo=documents,
-        results=edits,
+
+
+async def build_cards() -> int:
+    """The card of every analysed document that has none: what the
+    application does in the background. How many were built."""
+    cards = DocumentCardService(
+        card_repo=SqliteDocumentCardRepository(),
+        analysis_repo=SqliteAnalysisRepository(),
+        document_repo=SqliteDocumentRepository(),
+        current_analysis=build_current_analysis(),
+        results=_build_edits(),
         tree_reader=DoclingTreeReader(),
     )
+    return await cards.backfill()
+
+
+def build_pipeline(
+    *,
+    ranker: Any = LEXICAL,
+    clock: Any = None,
+    sections_per_round: int = 3,
+    selection: SelectionConfig | None = None,
+) -> ChatTurnService:
+    """The pipeline of a turn over the database of the test, its two rankers
+    built around `ranker` as the application builds them."""
+    loader = AskDocumentLoader(
+        analysis_repo=SqliteAnalysisRepository(),
+        document_repo=SqliteDocumentRepository(),
+        results=_build_edits(),
+        tree_reader=DoclingTreeReader(),
+    )
+    ranker = LexicalRanker() if ranker == LEXICAL else ranker
+    selection = selection or SelectionConfig()
+    cards = PrefilteredRanker(ranker, LexicalRanker(), limit=selection.card_prefilter)
     return ChatTurnService(
-        documents=loader,
-        ranker=LexicalRanker() if ranker == LEXICAL else ranker,
+        selector=ChatDocumentSelector(
+            documents=loader,
+            card_ranker=TurnRanker(cards) if ranker else None,
+            config=selection,
+        ),
+        ranker=TurnRanker(ranker) if ranker else None,
         reading=AskConfig(sections_per_round=sections_per_round).reading,
         now=clock or TickingClock(),
     )

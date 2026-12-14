@@ -14,11 +14,15 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from infra.docling_tree import DoclingTreeReader
+from infra.rankers.lexical import LexicalRanker
+from infra.rankers.prefilter import PrefilteredRanker
 from persistence.chat_conversation_repo import SqliteConversationRepository
 from persistence.chat_turn_repo import SqliteChatTurnRepository
 from persistence.document_card_repo import SqliteDocumentCardRepository
 from persistence.tag_repo import SqliteTagRepository
 from services.chat_conversation_service import ChatConversationService
+from services.chat_documents import ChatDocumentSelector
+from services.chat_ranking import TurnRanker
 from services.chat_turn_runner import ChatTurnRunner
 from services.chat_turn_service import ChatTurnService
 from services.document_card_service import DocumentCardService
@@ -38,6 +42,7 @@ if TYPE_CHECKING:
     from services.analysis_edit_service import AnalysisEditService
     from services.analysis_service import AnalysisService
     from services.ask_document import AskDocumentLoader
+    from services.chat_documents import SelectionConfig
     from services.reading_rounds import ReadingConfig
 
 
@@ -95,6 +100,18 @@ class ChatReaders:
 
 
 @dataclass(frozen=True)
+class ChatParts:
+    """What Chat is built from: the library, what it shares with Ask, the
+    cards its documents are chosen by, and how many it keeps."""
+
+    document_repo: DocumentRepository
+    current_analysis: CurrentAnalysisReader
+    readers: ChatReaders
+    cards: DocumentCardService
+    selection: SelectionConfig
+
+
+@dataclass(frozen=True)
 class ChatBackbone:
     """What the conversations are served from, built once: the turns that
     run live in the runner, which outlives every rebuild of the services."""
@@ -102,31 +119,46 @@ class ChatBackbone:
     conversations: ConversationRepository
     turns: ChatTurnRepository
     perimeters: PerimeterService
-    cards: DocumentCardService
     runner: ChatTurnRunner
-    readers: ChatReaders
+    selector: ChatDocumentSelector
+    # Scores the sections of the documents kept; None: Chat is off.
+    ranker: TurnRanker | None
 
 
-def build_chat_backbone(
-    document_repo: DocumentRepository,
-    current_analysis: CurrentAnalysisReader,
-    readers: ChatReaders,
-    cards: DocumentCardService,
-) -> ChatBackbone:
-    """Built once at boot. `cards` is the service `wire_document_cards`
-    returned: the one that hears of analyses and edits is the one Chat
-    chooses its documents with."""
+def build_chat_backbone(parts: ChatParts) -> ChatBackbone:
+    """Built once at boot. The card service is the one `wire_document_cards`
+    returned: asked to catch up when a perimeter holds a document whose
+    card is not built."""
     turns = SqliteChatTurnRepository()
+    readers = parts.readers
     return ChatBackbone(
         conversations=SqliteConversationRepository(),
         turns=turns,
         perimeters=PerimeterService(
-            documents=document_repo, current_analysis=current_analysis, tags=SqliteTagRepository()
+            documents=parts.document_repo,
+            current_analysis=parts.current_analysis,
+            tags=SqliteTagRepository(),
+            cards=SqliteDocumentCardRepository(),
+            prepare_cards=parts.cards.start_backfill,
         ),
-        cards=cards,
         runner=ChatTurnRunner(turns=turns, now=read_utc_now),
-        readers=readers,
+        selector=ChatDocumentSelector(
+            documents=readers.documents,
+            card_ranker=_build_card_ranker(readers, parts.selection.card_prefilter),
+            config=parts.selection,
+        ),
+        ranker=TurnRanker(readers.ranker, readers.rank_executor) if readers.ranker else None,
     )
+
+
+def _build_card_ranker(readers: ChatReaders, limit: int) -> TurnRanker | None:
+    """Ask's ranker over document cards: past `limit` cards, BM25 keeps the
+    best and only those reach it (docs/design/chat-tab.md, Appendix A.4).
+    A card is twice as long as a section passage, hence a limit of its own."""
+    if readers.ranker is None:
+        return None
+    narrowed = PrefilteredRanker(readers.ranker, LexicalRanker(), limit=limit)
+    return TurnRanker(narrowed, readers.rank_executor)
 
 
 def wire_chat_conversations(
@@ -134,17 +166,12 @@ def wire_chat_conversations(
 ) -> ChatConversationService:
     """The conversations, reading within `reading`: the bounds of Ask, which
     change in Settings. Built again whenever they do."""
-    readers = backbone.readers
     return ChatConversationService(
         conversations=backbone.conversations,
         turns=backbone.turns,
         perimeters=backbone.perimeters,
         pipeline=ChatTurnService(
-            documents=readers.documents,
-            ranker=readers.ranker,
-            reading=reading,
-            now=read_utc_now,
-            rank_executor=readers.rank_executor,
+            selector=backbone.selector, ranker=backbone.ranker, reading=reading, now=read_utc_now
         ),
         runner=backbone.runner,
         now=read_utc_now,

@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 
 from api.state import AppState
 from bootstrap.chat_wiring import (
+    ChatParts,
     ChatReaders,
     DocumentCardParts,
     build_chat_backbone,
@@ -85,6 +86,7 @@ from services.app_config_service import AppConfigService
 from services.ask_document import AskDocumentLoader
 from services.ask_service import AskService
 from services.ask_turn import AskConfig
+from services.chat_documents import SelectionConfig
 from services.chunk_push_service import ChunkPushService
 from services.chunk_service import ChunkService
 from services.current_analysis import CurrentAnalysisResolver
@@ -243,8 +245,18 @@ class AppStateBuilder:
         `_publish_ask`. A turn the last process left running is marked
         interrupted here, before any request."""
         ask = self._ask
-        readers = ChatReaders(ask.documents, ask.ranker, ask.rank_executor)
-        self._chat = build_chat_backbone(repos.document_repo, current_analysis, readers, cards)
+        self._chat = build_chat_backbone(
+            ChatParts(
+                document_repo=repos.document_repo,
+                current_analysis=current_analysis,
+                readers=ChatReaders(ask.documents, ask.ranker, ask.rank_executor),
+                cards=cards,
+                selection=SelectionConfig(
+                    documents_per_turn=settings.chat_documents_per_turn,
+                    card_prefilter=settings.chat_card_prefilter,
+                ),
+            )
+        )
         await self._chat.runner.recover()
         self._update(chat_turn_runner=self._chat.runner)
 

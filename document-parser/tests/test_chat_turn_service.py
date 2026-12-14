@@ -14,9 +14,11 @@ from domain.chat_events import (
     TurnCompleted,
 )
 from domain.chat_view import SkippedDocument
-from domain.perimeter import PerimeterDocument
+from domain.perimeter import PerimeterDocument, PerimeterScope, PerimeterSnapshot
 from persistence import database
-from services.chat_turn_service import NOTHING_READABLE, RANKER_FAILED, TurnPlan
+from services.chat_documents import TurnPlan
+from services.chat_ranking import RANKER_FAILED
+from services.chat_turn_service import NOTHING_READABLE
 from tests.chat_library import (
     BLANK,
     BLANK_ANALYSIS,
@@ -41,7 +43,10 @@ async def library(tmp_path, monkeypatch) -> None:
 
 
 def _plan(*documents: PerimeterDocument, question: str = FILTER_QUESTION) -> TurnPlan:
-    return TurnPlan(question=question, documents=documents, labels=LABELS)
+    scope = PerimeterScope(
+        PerimeterSnapshot(kind="document", label=documents[0].filename, size=1), documents
+    )
+    return TurnPlan(question=question, scope=scope, labels=LABELS)
 
 
 async def _run(pipeline, plan: TurnPlan) -> list:

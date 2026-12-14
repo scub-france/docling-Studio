@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from domain.perimeter import Perimeter
 from persistence.chat_conversation_repo import SqliteConversationRepository
 from persistence.chat_turn_repo import SqliteChatTurnRepository
+from persistence.document_card_repo import SqliteDocumentCardRepository
 from persistence.document_repo import SqliteDocumentRepository
 from persistence.tag_repo import SqliteTagRepository
 from services.chat_conversation_service import ChatConversationService
@@ -17,6 +18,9 @@ from services.chat_turn_runner import ChatTurnRunner
 from services.perimeter_service import PerimeterService
 from tests.chat_library import LEXICAL, MANUAL, build_current_analysis, build_pipeline
 from tests.chat_samples import TickingClock
+
+if TYPE_CHECKING:
+    from services.chat_documents import SelectionConfig
 
 TURN_1 = "00000000-0000-4000-8000-000000000001"
 TURN_2 = "00000000-0000-4000-8000-000000000002"
@@ -40,10 +44,18 @@ class ChatRig:
     runner: ChatTurnRunner
     conversations: SqliteConversationRepository
     turns: SqliteChatTurnRepository
+    # One entry each time Chat asked for the missing cards to be built.
+    card_requests: list[str]
 
 
-def build_chat(*, ranker: Any = LEXICAL, log_retention: float = 120.0) -> ChatRig:
+def build_chat(
+    *,
+    ranker: Any = LEXICAL,
+    log_retention: float = 120.0,
+    selection: SelectionConfig | None = None,
+) -> ChatRig:
     clock = TickingClock()
+    card_requests: list[str] = []
     turns, conversations = SqliteChatTurnRepository(), SqliteConversationRepository()
     runner = ChatTurnRunner(turns=turns, now=clock, log_retention=log_retention)
     service = ChatConversationService(
@@ -53,13 +65,15 @@ def build_chat(*, ranker: Any = LEXICAL, log_retention: float = 120.0) -> ChatRi
             documents=SqliteDocumentRepository(),
             current_analysis=build_current_analysis(),
             tags=SqliteTagRepository(),
+            cards=SqliteDocumentCardRepository(),
+            prepare_cards=lambda: card_requests.append("asked"),
         ),
-        pipeline=build_pipeline(ranker=ranker, clock=clock),
+        pipeline=build_pipeline(ranker=ranker, clock=clock, selection=selection),
         runner=runner,
         now=clock,
         new_id=CountedIds(),
     )
-    return ChatRig(service, runner, conversations, turns)
+    return ChatRig(service, runner, conversations, turns, card_requests)
 
 
 async def read_events(rig: ChatRig, turn_id: str, after: int = 0) -> list:

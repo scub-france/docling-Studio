@@ -401,7 +401,7 @@ async def _add_unanalysed() -> Perimeter:
         ("deleted", "document_gone"),
         ("unanalysed", "none_analysed"),
         ("library", "preparing"),
-        ("tag", "preparing"),
+        ("tag", "tag_gone"),
     ],
 )
 async def test_a_perimeter_with_nothing_to_read_refuses_the_question_and_makes_no_turn(

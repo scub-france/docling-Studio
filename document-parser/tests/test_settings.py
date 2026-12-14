@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+import pytest
+
 from infra.settings import Settings
 
 
@@ -270,6 +272,32 @@ class TestChatMode:
 
         with pytest.raises(ValueError, match="chat_mode must be 'hidden' or 'visible'"):
             Settings(chat_mode="shown")
+
+
+class TestChatSelection:
+    """How many documents Chat keeps for a question, and how many cards the
+    ranker scores."""
+
+    def test_defaults(self, monkeypatch):
+        monkeypatch.delenv("CHAT_DOCUMENTS_PER_TURN", raising=False)
+        monkeypatch.delenv("CHAT_CARD_PREFILTER", raising=False)
+        loaded = Settings.from_env()
+        assert (loaded.chat_documents_per_turn, loaded.chat_card_prefilter) == (4, 100)
+
+    def test_from_env_and_an_empty_value_keeps_the_default(self, monkeypatch):
+        monkeypatch.setenv("CHAT_DOCUMENTS_PER_TURN", "2")
+        monkeypatch.setenv("CHAT_CARD_PREFILTER", "")
+        loaded = Settings.from_env()
+        assert (loaded.chat_documents_per_turn, loaded.chat_card_prefilter) == (2, 100)
+
+    @pytest.mark.parametrize("kept", [0, 9])
+    def test_a_turn_keeps_one_to_eight_documents(self, kept: int):
+        with pytest.raises(ValueError, match="chat_documents_per_turn must be between 1 and 8"):
+            Settings(chat_documents_per_turn=kept)
+
+    def test_the_prefilter_lets_through_at_least_what_a_turn_keeps(self):
+        with pytest.raises(ValueError, match="chat_card_prefilter must be at least"):
+            Settings(chat_documents_per_turn=4, chat_card_prefilter=3)
 
 
 class TestAsk:

@@ -30,7 +30,6 @@ from domain.chat_events import (
 from domain.chat_view import EMPTY_VIEW
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from datetime import datetime
 
     from domain.chat_events import ChatEvent, ProgressEvent, TerminalEvent, TurnDurations
@@ -253,7 +252,8 @@ class Conversation:
     updated_at: datetime
     # Empty until it is named, or until its first question names it.
     title: str = ""
-    # Document id → "D1", "D2"…: a label, once given, is never given again.
+    # Document id → "D1", "D2"…, as its turns have shown them: a label, once
+    # given, is never given again (`domain.chat_selection.allocate_labels`).
     labels: dict[str, str] = field(default_factory=dict)
 
     def rename(self, title: str, at: datetime) -> None:
@@ -268,13 +268,6 @@ class Conversation:
             raise TurnRunningError(running_turn_id)
         self.perimeter = perimeter
         self.updated_at = at
-
-    def label_documents(self, document_ids: Sequence[str]) -> dict[str, str]:
-        """The labels of these documents, new ones given in the order asked."""
-        for document_id in document_ids:
-            if document_id not in self.labels:
-                self.labels[document_id] = f"D{len(self.labels) + 1}"
-        return {document_id: self.labels[document_id] for document_id in document_ids}
 
     def record_question(self, question: str, at: datetime) -> None:
         """A question was asked: it names a conversation that has no title."""

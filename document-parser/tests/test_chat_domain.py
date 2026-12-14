@@ -216,21 +216,6 @@ def _conversation(**fields) -> Conversation:
     )
 
 
-def test_documents_are_labelled_in_the_order_they_come():
-    conversation = _conversation()
-
-    assert conversation.label_documents(["b", "a"]) == {"b": "D1", "a": "D2"}
-    assert conversation.labels == {"b": "D1", "a": "D2"}
-
-
-def test_a_document_keeps_its_label_and_a_label_is_never_given_twice():
-    conversation = _conversation()
-    conversation.label_documents(["a", "b"])
-
-    assert conversation.label_documents(["c", "a"]) == {"c": "D3", "a": "D1"}
-    assert sorted(conversation.labels.values()) == ["D1", "D2", "D3"]
-
-
 def test_a_conversation_without_a_title_takes_the_start_of_its_first_question():
     conversation = _conversation()
 

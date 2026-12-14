@@ -508,7 +508,7 @@ async def test_a_refusal_says_which_one_it_is(served, method, path, body, status
     [
         ({"kind": "document", "documentId": "ghost"}, "document_gone"),
         ({"kind": "library"}, "preparing"),
-        ({"kind": "tag", "tag": "contrats"}, "preparing"),
+        ({"kind": "tag", "tag": "contrats"}, "tag_gone"),
     ],
 )
 async def test_a_perimeter_with_nothing_to_read_answers_409_with_its_reason(

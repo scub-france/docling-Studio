@@ -11,7 +11,11 @@ turn says it read.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from domain.document_card import DocumentCard
+    from domain.tags import Tag
 
 PerimeterKind = Literal["library", "tag", "document"]
 
@@ -59,9 +63,13 @@ class PerimeterDocument:
 
     document_id: str
     analysis_id: str
+    # The title of its card; the name of its file until it has one.
     title: str
     filename: str
     page_count: int | None
+    # What it is chosen by among the documents of a library or of a tag.
+    # None only for the one document of its perimeter, read without a card.
+    card: DocumentCard | None = None
 
 
 @dataclass(frozen=True)
@@ -70,4 +78,22 @@ class PerimeterScope:
     the documents it may read."""
 
     snapshot: PerimeterSnapshot
+    documents: tuple[PerimeterDocument, ...]
+
+
+@dataclass(frozen=True)
+class TagChoice:
+    """A tag a conversation can be asked over, and how many documents
+    carrying it can be read."""
+
+    tag: Tag
+    size: int
+
+
+@dataclass(frozen=True)
+class PerimeterMenu:
+    """What a reader may choose a perimeter from, for the text typed."""
+
+    library: PerimeterSnapshot
+    tags: tuple[TagChoice, ...]
     documents: tuple[PerimeterDocument, ...]
