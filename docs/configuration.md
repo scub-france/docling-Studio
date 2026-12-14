@@ -105,9 +105,10 @@ The compose files pass the `ASK_` variables to the backend. Set the model in **S
 | `SAMPLE_DOCUMENT_ENABLED` | `true` | The sample document: a paper shipped with its analysis, offered while the library is empty. Opening it runs no conversion. `false` hides the offer and the `/api/sample-document` routes answer `404`; a sample opened before stays in the library. |
 | `INSPECT_MODE_ENABLED` | `true` | The document page opened from **Documents** (`/docs/{id}`). `false` sends that page back to the **Documents** list. Only with `RAG_PIPELINE_ENABLED=true`. |
 | `LINKED_MODE_ENABLED` | `true` | `/api/health` reports it, but no screen reads it. |
-| `CHAT_MODE` | `hidden` | Chat, the conversation over the analysed documents, in the making: no screen yet. `visible` turns its API on (`/api/chat/…`); `hidden`, every route of it answers `503`. Chat ranks with Ask's ranker (`ASK_RANKER`), and is always off on a read-only deployment. `GET /api/health` reports it as `chatMode` and `chatLevel`. |
-| `CHAT_DOCUMENTS_PER_TURN` | `4` | Documents Chat keeps and reads for a question asked over the library or a tag, 1 to 8. Up to two more are kept when the turn before read them. |
+| `CHAT_MODE` | `hidden` | Chat, the conversation over the analysed documents, in the making: no screen yet. `visible` turns its API on (`/api/chat/…`); `hidden`, every route of it answers `503`. Chat ranks with Ask's ranker (`ASK_RANKER`) and has Ask's model write its answers (`ASK_CHAT_MODEL`): with a hosted provider, the sections read for a question are sent to it, from every document the turn kept. Without a model a turn stops at the sections read. Chat is always off on a read-only deployment. `GET /api/health` reports it as `chatMode` and `chatLevel`. |
+| `CHAT_DOCUMENTS_PER_TURN` | `4` | Documents Chat keeps and reads for a question asked over the library or a tag, 1 to 8. Up to two more are kept when the answer of the turn before cited them. |
 | `CHAT_CARD_PREFILTER` | `100` | Document cards the section ranker scores for a question. Over a perimeter of more documents, BM25 keeps this many and the ranker scores only those. |
+| `CHAT_TURN_DEADLINE_SECONDS` | `180` | How long a chat turn may take. Past it the turn ends `failed` with the code `deadline_exceeded`, and keeps the answer it had written. Past 60 % of it no new round of sections is opened: the turn ends with what it has read. A local model that is still loading can use up the first turn; the next one finds it loaded. |
 
 At least one of `RAG_PIPELINE_ENABLED` and `STUDIO_MODE_ENABLED` must be `true`.
 
