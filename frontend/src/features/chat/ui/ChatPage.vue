@@ -153,7 +153,7 @@
  * unfolded in its place, and the perimeter of a conversation that has no
  * question yet.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { AskComposer } from '@/features/ask'
 import { useFeatureFlagStore } from '@/features/feature-flags'
@@ -168,6 +168,7 @@ import ChatPageView from './ChatPageView.vue'
 import ChatPerimeterMenu from './ChatPerimeterMenu.vue'
 import ChatRail from './ChatRail.vue'
 import ChatThread from './ChatThread.vue'
+import { focusCitation, useThreadScroll } from './threadScroll'
 
 const props = defineProps<{
   /** The conversation of the address; none for a new one. */
@@ -301,13 +302,7 @@ async function fold(): Promise<void> {
   const back = opener
   page.value = null
   opener = null
-  if (!back) return
-  await nextTick()
-  const turn = scroll.value?.querySelector(`[data-e2e="chat-turn"][data-id="${back.turnId}"]`)
-  const clip = `[data-e2e="chat-clip"][data-n="${back.n}"] [data-e2e="chat-clip-open"]`
-  const mark = `[data-e2e="chat-cite"][data-n="${back.n}"]`
-  const target = turn?.querySelector<HTMLElement>(clip) ?? turn?.querySelector<HTMLElement>(mark)
-  target?.focus()
+  if (back) await focusCitation(scroll.value, back)
 }
 
 async function remove(id: string): Promise<void> {
@@ -329,35 +324,12 @@ watch(
   { immediate: true },
 )
 
-/** How near the bottom, in pixels, the reader still follows a turn as it grows. */
-const FOLLOW_SLACK = 48
-/** The reader is at the bottom of the thread: the turn that runs is kept in view. */
-const following = ref(true)
-
-function followIfAtBottom(): void {
-  const el = scroll.value
-  if (el) following.value = el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW_SLACK
-}
-
-function toBottom(): void {
-  void nextTick(() => scroll.value?.scrollTo?.({ top: scroll.value.scrollHeight }))
-}
-
-// A conversation opens on its last turn, and a question asked brings its turn in view.
-watch(
-  () => [store.loading, turns.value.length],
-  () => {
-    following.value = true
-    toBottom()
-  },
-)
-// The turn that runs stays in view as it grows, unless the reader scrolled up to read.
-watch(
-  () => store.runningTurn?.lastEventId,
-  () => {
-    if (following.value) toBottom()
-  },
-)
+// A conversation opens on its last turn, and a question asked brings its turn in
+// view; the turn that runs stays in view as it grows, unless the reader scrolled up.
+const { followIfAtBottom } = useThreadScroll(scroll, {
+  opens: () => [store.loading, turns.value.length],
+  grows: () => store.runningTurn?.lastEventId,
+})
 
 onMounted(() => {
   void store.loadConversations()
