@@ -26,7 +26,7 @@ from api.schemas import AskThreadResponse
 from domain.ask_events import CitationEvent, ReadEvent, RoundEvent
 from domain.ask_markers import format_mark
 from domain.ask_ranking import ReadingBudget
-from domain.ask_sections import list_sections
+from domain.ask_sections import list_sections, read_section
 from infra.llm.stub_chat import StubChatModel
 from infra.rankers.lexical import LexicalRanker
 from persistence import database
@@ -238,7 +238,7 @@ MANUAL_PDF, TERMS_PDF = "/files/manual.pdf", "/files/terms.pdf"
 def _build_terms() -> DoclingDocument:
     """Warranty terms laid out as the manual is: element for element the
     same refs and the same boxes, other words."""
-    terms = build_manual(2)
+    terms = build_manual(3)
     for position, text in enumerate(
         (
             "Warranty terms",
@@ -246,7 +246,9 @@ def _build_terms() -> DoclingDocument:
             "1 Cover",
             SEVEN_YEARS,
             "2 Exclusions",
-            f"{SHARED} {FROST}",
+            f"{SHARED} {FROST} Nor is damage by a fall, a power surge or a repair nobody approved.",
+            "3 Claims",
+            "Send a claim within thirty days.",
         )
     ):
         terms.texts[position].text = text
@@ -340,11 +342,16 @@ async def test_a_section_is_read_in_its_own_document():
 
     events, reading = await pooled.read(None, per_round=2)
 
+    assert all(isinstance(event, ReadEvent) for event in events)
     assert [(e.read.ref, e.read.title) for e in events] == [
         ("#/texts/4", "2 Maintenance"),
         ("#/texts/4", "2 Exclusions"),
     ]
-    assert all(isinstance(event, ReadEvent) for event in events)
+    # What was read is each document's own text: the two do not cost the same.
+    assert [e.read for e in events] == [
+        read_section(entry.document.index, entry.section, 1200).read for entry in pooled.pool
+    ]
+    assert events[0].read.tokens != events[1].read.tokens
     assert reading.opened == [0, 1]
 
 
@@ -397,6 +404,18 @@ async def test_words_under_the_wrong_handle_are_looked_for_in_the_same_document_
         # And the other way round.
         (3, "3 Warranty", "#/texts/7", False),
     ]
+
+
+async def test_a_section_read_in_another_document_does_not_widen_the_search():
+    # "3 Claims" of the terms is `#/texts/6`, as "3 Warranty" of the manual
+    # is. The manual's was not read: its words, given under a handle of the
+    # manual, are not to be found through the ref of the terms' section.
+    pooled = TwoDocuments("2 Maintenance", "3 Claims")
+    chat = ScriptedChat(f'FOUND\nFive years [E1: "{FIVE_YEARS}"].')
+
+    events, _ = await pooled.read(chat, per_round=2)
+
+    assert _citations(events) == [(1, "2 Maintenance", "#/texts/5", False)]
 
 
 async def test_the_model_reads_the_brief_and_names_an_entry_of_the_pool_by_its_number():
