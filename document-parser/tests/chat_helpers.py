@@ -88,7 +88,7 @@ def build_chat(
             current_analysis=build_current_analysis(),
             tags=SqliteTagRepository(),
             cards=SqliteDocumentCardRepository(),
-            prepare_cards=lambda: card_requests.append("asked"),
+            prepare_cards=lambda missing: card_requests.append("asked") or len(missing),
         ),
         pipeline=build_pipeline(
             ranker=ranker,

@@ -31,7 +31,7 @@ from domain.perimeter import (
 from domain.tags import fold_text
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
 
     from domain.document_card import DocumentCard
     from domain.models import Document
@@ -93,13 +93,14 @@ class PerimeterService:
         current_analysis: CurrentAnalysisReader,
         tags: TagRepository,
         cards: DocumentCardRepository,
-        prepare_cards: Callable[[], None],
+        prepare_cards: Callable[[Collection[str]], int],
     ) -> None:
         self._documents = documents
         self._current = current_analysis
         self._tags = tags
         self._cards = cards
-        # Asks for the cards that are missing to be built, without waiting.
+        # Asks for the cards that are missing to be built, without waiting:
+        # how many of them are being built.
         self._prepare_cards = prepare_cards
 
     async def label(self, perimeters: Sequence[Perimeter]) -> dict[Perimeter, str]:
@@ -210,8 +211,7 @@ class PerimeterService:
             for card in await self._cards.list_for_analyses(analysis_ids)
             if card.analysis_id not in missing and card.section_count
         }
-        if missing:
-            self._prepare_cards()
+        preparing = self._prepare_cards(missing) if missing else 0
         readable = (
             _describe(document, current[document.id], cards[document.id])
             for document in documents
@@ -221,7 +221,7 @@ class PerimeterService:
             readable=tuple(sorted(readable, key=_sort_key)),
             total=len(documents),
             analysed=len(current),
-            preparing=len(missing),
+            preparing=preparing,
         )
 
 

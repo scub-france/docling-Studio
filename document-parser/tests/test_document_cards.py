@@ -205,6 +205,7 @@ async def test_a_saved_edit_that_changes_a_heading_changes_the_card(wired: Wired
     await wired.edits.save(
         DOC, [EditCommand("replaceText", {"elementId": heading, "text": "2 Upkeep"})], 0
     )
+    await wired.cards.settle()
     after = await wired.card_of(analysis_id)
 
     assert "2 Maintenance" in before.passage
@@ -230,7 +231,47 @@ async def test_a_verified_page_still_turns_modified_since_after_a_saved_edit(wir
     assert await wired.reviews.count_verified([analysis_id]) == {analysis_id: 1}
     state = await wired.reviews.read(analysis_id)
     assert {r.page_number: r.modified_since for r in state.reviews} == {1: True, 2: False}
+    await wired.cards.settle()
     assert "1 Setting up" in (await wired.card_of(analysis_id)).passage
+
+
+async def test_saving_an_edit_does_not_wait_for_the_card(wired: Wired, monkeypatch):
+    """The card is built after the save returns; edits saved while it is
+    built make one more build, of the last state."""
+    analysis_id = await wired.complete(build_manual(sections=2))
+    gate, builds, build = asyncio.Event(), [], wired.cards.build
+
+    async def held(analysis_id: str) -> DocumentCard | None:
+        builds.append(analysis_id)
+        await gate.wait()
+        return await build(analysis_id)
+
+    monkeypatch.setattr(wired.cards, "build", held)
+    heading = await wired.id_of(analysis_id, "2 Maintenance")
+
+    for sequence, text in enumerate(("2 Upkeep", "2 Care", "2 Service")):
+        edit = EditCommand("replaceText", {"elementId": heading, "text": text})
+        await asyncio.wait_for(wired.edits.save(DOC, [edit], sequence), 10)
+    assert "2 Maintenance" in (await wired.card_of(analysis_id)).passage
+
+    gate.set()
+    await wired.cards.settle()
+
+    assert builds == [analysis_id, analysis_id]
+    card = await wired.card_of(analysis_id)
+    assert ("2 Service" in card.passage, card.applied_sequence) == (True, 3)
+
+
+async def test_a_card_that_cannot_be_built_starts_no_backfill_again(wired: Wired, monkeypatch):
+    await _insert_document("doc-broken")
+    await _insert_old_analysis("doc-broken", "broken", document_json='{"texts": 3}')
+    assert await wired.cards.backfill() == 0
+    started: list[str] = []
+    monkeypatch.setattr(wired.cards, "start_backfill", lambda: started.append("started"))
+
+    assert wired.cards.prepare(["broken"]) == 0
+    assert wired.cards.prepare(["broken", "other"]) == 1
+    assert started == ["started"]
 
 
 # --- The backfill -------------------------------------------------------------

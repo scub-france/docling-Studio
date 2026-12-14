@@ -1,9 +1,16 @@
 """Keeps the cards of analysed documents (#486).
 
 A card is built when an analysis completes and again each time an edit of it
-is saved: this service listens to both. Analyses completed before cards
-existed, and cards built by an older version of the rule, are caught up by
-the backfill, in the background and a few at a time.
+is saved: this service listens to both. The card of a saved edit is built in
+the background, so that saving does not wait for a whole document to be
+parsed again; edits saved meanwhile make one more build, of the last state.
+Analyses completed before cards existed, and cards built by an older version
+of the rule, are caught up by the backfill, in the background and a few at
+a time.
+
+An analysis whose card could not be built is not tried again by every
+backfill: it waits for its next saved edit, or completion, or the next start
+of the server (`prepare` leaves it out).
 
 The card describes the document as the reader sees it, saved edits included:
 the same projection Ask reads (`services/ask_document.py`). Nothing is
@@ -26,6 +33,8 @@ from domain.parse_index import build_index
 from services.ask_document import MAX_OUTLINE_NODES
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from domain.document_card import DocumentCard
     from domain.ports import (
         AnalysisRepository,
@@ -68,14 +77,61 @@ class DocumentCardService:
         self._results = results
         self._tree = tree_reader
         self._backfill: asyncio.Task[int] | None = None
+        # The builds that follow saved edits, by analysis, and the analyses
+        # saved again while theirs ran.
+        self._rebuilds: dict[str, asyncio.Task[None]] = {}
+        self._saved_again: set[str] = set()
+        # Analyses whose card could not be built, left out of the backfill.
+        self._unbuildable: set[str] = set()
 
     async def on_analysis_completed(self, analysis_id: str) -> None:
+        self._unbuildable.discard(analysis_id)
         await self.build(analysis_id)
 
     async def on_result_saved(self, analysis_id: str, pages_json: str) -> None:
         """A saved edit changed the result of `analysis_id`: its headings or
-        its text may read differently."""
-        await self.build(analysis_id)
+        its text may read differently. Its card is built again in the
+        background; the save does not wait for it."""
+        self._unbuildable.discard(analysis_id)
+        if analysis_id in self._rebuilds:
+            self._saved_again.add(analysis_id)
+            return
+        self._rebuilds[analysis_id] = asyncio.create_task(self._rebuild(analysis_id))
+
+    async def settle(self) -> None:
+        """Wait for the cards of the edits saved so far."""
+        while self._rebuilds:
+            await asyncio.gather(*self._rebuilds.values(), return_exceptions=True)
+
+    async def _rebuild(self, analysis_id: str) -> None:
+        try:
+            while True:
+                self._saved_again.discard(analysis_id)
+                await self._build_or_note(analysis_id)
+                if analysis_id not in self._saved_again:
+                    return
+        finally:
+            self._rebuilds.pop(analysis_id, None)
+
+    async def _build_or_note(self, analysis_id: str) -> bool:
+        """Build a card; one that cannot be built is logged and noted."""
+        try:
+            built = await self.build(analysis_id) is not None
+        except Exception:
+            logger.exception("No card could be built for analysis %s", analysis_id)
+            built = False
+        if not built:
+            self._unbuildable.add(analysis_id)
+        return built
+
+    def prepare(self, missing: Collection[str]) -> int:
+        """Have the cards of these analyses built in the background, without
+        waiting: how many of them are being prepared. One whose card could
+        not be built is not, and starts no backfill."""
+        preparing = [analysis_id for analysis_id in missing if analysis_id not in self._unbuildable]
+        if preparing:
+            self.start_backfill()
+        return len(preparing)
 
     async def build(self, analysis_id: str) -> DocumentCard | None:
         """Build and store the card of an analysis as it reads now.
@@ -119,18 +175,14 @@ class DocumentCardService:
         by this version of the rule, `BACKFILL_CONCURRENCY` at a time.
 
         Returns how many were built. An analysis whose card cannot be built
-        is logged and left for the next backfill.
+        is logged, and left out of the backfills that follow.
         """
-        missing = await self._list_missing()
+        missing = [a for a in await self._list_missing() if a not in self._unbuildable]
         slots = asyncio.Semaphore(BACKFILL_CONCURRENCY)
 
         async def build_one(analysis_id: str) -> bool:
             async with slots:
-                try:
-                    return await self.build(analysis_id) is not None
-                except Exception:
-                    logger.exception("No card could be built for analysis %s", analysis_id)
-                    return False
+                return await self._build_or_note(analysis_id)
 
         built = sum(await asyncio.gather(*(build_one(analysis_id) for analysis_id in missing)))
         if missing:

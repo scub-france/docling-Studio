@@ -47,7 +47,7 @@ def perimeters(database_file, card_requests) -> PerimeterService:
         current_analysis=build_current_analysis(),
         tags=SqliteTagRepository(),
         cards=SqliteDocumentCardRepository(),
-        prepare_cards=lambda: card_requests.append("asked"),
+        prepare_cards=lambda missing: card_requests.append("asked") or len(missing),
     )
 
 

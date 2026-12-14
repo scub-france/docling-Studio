@@ -175,7 +175,7 @@ def build_chat_backbone(parts: ChatParts) -> ChatBackbone:
             current_analysis=parts.current_analysis,
             tags=SqliteTagRepository(),
             cards=SqliteDocumentCardRepository(),
-            prepare_cards=parts.cards.start_backfill,
+            prepare_cards=parts.cards.prepare,
         ),
         runner=ChatTurnRunner(turns=turns, now=read_utc_now, budget=parts.budget),
         selector=ChatDocumentSelector(
