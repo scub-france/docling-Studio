@@ -26,6 +26,11 @@ export interface HealthResponse {
   // "Anthropic" or "OpenAI". What Ask reads is sent to them. Null for a local
   // model; missing on an older backend, which had only those.
   askRemote?: string | null
+  // CHAT_MODE (#483). Missing on an older backend, which has no Chat: read
+  // as 'hidden'.
+  chatMode?: 'hidden' | 'visible'
+  // How far Chat goes: off without a ranker or on a read-only deployment.
+  chatLevel?: AskAvailability
   // The server has an admin token: changing Settings needs it (#466).
   settingsProtected?: boolean
   // 0.6.1 — Surface master flags (#257). Optional for backward compat:
