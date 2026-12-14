@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <title>Citation</title>
 <style>
-  /* Design tokens lifted from the Studio shell (frontend/src/app/App.vue).
-     Same names, same values, so the viewer and the product do not drift into
-     two palettes. The product picks its theme with a class on <html>; an app
-     in a sandboxed iframe cannot read the host's, so the media query decides.
-     Light only (#363): the card is read off a projector, and a host in
-     dark mode still gets the same high-contrast card. */
+  /* Design tokens lifted from the Studio shell (frontend/src/app/App.vue),
+     and the first of Ask's highlighter pens (frontend/src/features/ask/
+     pens.ts): the card is one unfolded source of the sources card, which
+     reads like the Ask panel. An app in a sandboxed iframe cannot read the
+     host's theme class. Light only (#363): the card is read off a
+     projector, and a host in dark mode still gets the same high-contrast
+     card. No font is loaded: Inter and IBM Plex Mono when the system has
+     them, its own faces otherwise. */
   :root {
     color-scheme: light;
     --bg: #fafafa;
@@ -17,28 +19,36 @@
     --bg-elevated: #f4f4f5;
     --bg-hover: #e4e4e7;
     --accent: #f97316;
-    --accent-hover: #ea580c;
-    --accent-muted: rgba(249, 115, 22, 0.1);
+    --link: #c2410c;
+    --link-hover: #9a3412;
     --text: #18181b;
-    --text-secondary: #52525b;
-    --text-muted: #a1a1aa;
+    --text-secondary: #3f3f46;
+    --quote: #27272a;
+    --text-muted: #6b6b73;
+    --faint: #a1a1aa;
+    --ok: #15803d;
     --border: #e4e4e7;
     --border-light: #d4d4d8;
+    --rule: #f0f0f1;
     --radius: 8px;
     --radius-sm: 6px;
-    --radius-lg: 12px;
+    --radius-lg: 13px;
     --transition: 150ms ease;
+    /* Citation 1's pen. */
+    --pen: #ffe14d;
+    --pen-ink: #7a5a00;
     --sans: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --serif: 'STIX Two Text', 'Iowan Old Style', Georgia, 'Times New Roman', serif;
     --mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
 
   body {
     font-family: var(--sans);
-    background: var(--bg);
+    background: transparent;
     color: var(--text);
-    font-size: 15px;
-    line-height: 1.6;
+    font-size: 13px;
+    line-height: 1.45;
     -webkit-font-smoothing: antialiased;
   }
 
@@ -50,18 +60,16 @@
      and a viewport media query asked inside a 400 px iframe answers a
      question about the frame rather than about the card. */
   main {
-    max-width: 940px;
+    max-width: 820px;
     margin: 0 auto;
-    padding: clamp(10px, 4vw, 20px);
+    padding: clamp(2px, 1.5vw, 8px);
     display: grid;
     gap: 12px;
     container-type: inline-size;
   }
 
-  /* ---- the card ----------------------------------------------------- */
+  /* ---- the card: one source, unfolded on its page --------------------- */
 
-  /* One object, two halves: a rail that answers "where in the document", and
-     a body that answers "what was said, and can it be trusted". */
   .card {
     display: grid;
     /* A grid item's automatic minimum is its content unless it is told
@@ -69,111 +77,15 @@
        item — so without `min-width` the card can size the page rather than
        the page sizing the card. */
     min-width: 0;
-    grid-template-columns: clamp(150px, 34cqi, 260px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     background: var(--bg-surface);
-    border: 1px solid var(--border);
+    border: 1px solid var(--pen);
     border-radius: var(--radius-lg);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--pen) 33%, transparent);
+    margin: 3px;
     overflow: hidden;
+    animation: rise 0.5s ease-out both;
   }
-  @container (max-width: 520px) { .card { grid-template-columns: minmax(0, 1fr); } }
-
-  /* ---- rail: the page, and where the passage sits on it -------------- */
-
-  .rail {
-    background: color-mix(in srgb, var(--accent) 7%, var(--bg-surface));
-    border-right: 1px solid var(--border);
-    padding: 18px 16px;
-    display: grid;
-    gap: 10px;
-    align-content: start;
-    justify-items: center;
-    min-width: 0;
-  }
-  @container (max-width: 520px) {
-    .rail { border-right: 0; border-bottom: 1px solid var(--border); }
-  }
-  .sheet {
-    position: relative;
-    line-height: 0;
-    width: 100%;
-    background: #fff;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    overflow: hidden;
-  }
-  .sheet img { display: block; width: 100%; height: auto; }
-  /* The rail's page is a control, not an illustration: a 128px page tells you
-     *where* the passage is and nothing about what surrounds it, which is the
-     other half of "show me where this comes from". */
-  button.sheet {
-    padding: 0;
-    font: inherit;
-    color: inherit;
-    background: #fff;
-    cursor: default;
-    transition: border-color var(--transition);
-  }
-  button.sheet:hover { background: #fff; color: inherit; border-color: var(--border); }
-  button.sheet.ready { cursor: zoom-in; }
-  button.sheet.ready:hover { border-color: var(--accent); }
-  button.sheet:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .sheet .glass {
-    position: absolute;
-    right: 6px;
-    bottom: 6px;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    font-size: 12px;
-    color: #fff;
-    background: color-mix(in srgb, var(--text) 72%, transparent);
-    opacity: 0;
-    transition: opacity var(--transition);
-  }
-  button.sheet.ready:hover .glass,
-  button.sheet.ready:focus-visible .glass { opacity: 1; }
-  /* Where the passage is. A filled band, not a hairline box: at this size a
-     paragraph is four grey lines, and an outline that thin reads as noise.
-     Positioned in percentages of the raster it sits on, so the same rule
-     serves the rail's thumbnail and the expanded page. */
-  .mark {
-    position: absolute;
-    background: color-mix(in srgb, var(--accent) 34%, transparent);
-    outline: 1.5px solid var(--accent);
-    border-radius: 2px;
-  }
-  .sheet.pending { aspect-ratio: 1 / 1.35; background: var(--bg-elevated); }
-  /* A blank rectangle that never fills in is a bug the reader has to guess
-     at. When the page cannot be fetched, the rail says why instead. */
-  .sheet.failed {
-    aspect-ratio: auto;
-    display: grid;
-    place-items: center;
-    padding: 16px 12px;
-    background: var(--bg-elevated);
-  }
-  .sheet .fallback {
-    font-size: 11px;
-    line-height: 1.45;
-    color: var(--text-muted);
-    text-align: center;
-  }
-  .pager { font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; color: var(--accent); }
-  .pager b { font-weight: 600; }
-  /* Position in the document, not progress through a task: the fill is a
-     marker of where you are, which is why it is thin and never animates. */
-  .track {
-    width: 100%;
-    height: 3px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--accent) 18%, transparent);
-    overflow: hidden;
-  }
-  .track span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
-
-  /* ---- body --------------------------------------------------------- */
 
   /* `grid-template-columns`, not the implicit `auto` column it had. An `auto`
      track is `minmax(min-content, max-content)`, and an `auto` *minimum* has
@@ -189,53 +101,92 @@
      flexible `1fr` the items' own automatic minimum stops applying too. Same
      idiom `.card` already uses for this same reason. */
   .body {
-    padding: 18px 20px 20px;
+    padding: 14px 16px 4px;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
+    gap: 6px;
     align-content: start;
     min-width: 0;
   }
+  .indent { margin-left: 30px; min-width: 0; }
+
+  /* ---- the head: the pin, where, the server's word -------------------- */
+
+  .proof { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .pin {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--pen);
+    color: var(--pen-ink);
+    font: 700 11.5px/1 var(--sans);
+  }
+  .pageno { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge-ok { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--ok); }
 
   .crumbs {
     font-size: 12px;
     color: var(--text-muted);
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px 6px;
     align-items: center;
   }
   .crumbs .sep { color: var(--border-light); }
-  .crumbs b { color: var(--text-secondary); font-weight: 500; }
+  .crumbs b { font-weight: 400; }
 
   /* ---- the quote ---------------------------------------------------- */
 
-  .quote { overflow-wrap: anywhere; min-width: 0; }
-  /* A heading — or anything short enough to read as one — is the card's
-     title. A paragraph is not: 400 characters set at 25px is shouting. */
-  .quote.as-title {
-    font-size: 25px;
-    line-height: 1.25;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: var(--text);
-  }
+  .quote { overflow-wrap: anywhere; min-width: 0; font: 400 15px/1.5 var(--serif); color: var(--quote); }
+  /* A heading — or anything short enough to read as one — is set a size up.
+     A paragraph is not: 400 characters set large is shouting. */
+  .quote.as-title { font-size: 19px; line-height: 1.35; }
   .quote.as-title p { margin: 0; }
   .quote > :first-child { margin-top: 0; }
+  /* Prose is set between quotes, in the reader's typography; a table is
+     not prose. */
+  :root { quotes: "\201C" "\201D"; }
+  :root:lang(fr) { quotes: "\00AB\00A0" "\00A0\00BB"; }
+  .quote.quoted > :first-child::before { content: open-quote; }
+  .quote.quoted > :last-child::after { content: close-quote; }
   .quote > :last-child { margin-bottom: 0; }
+  /* The quoted words, passed over with the pen: uneven at both ends, the
+     words showing through, laid from left to right. */
+  .pen {
+    padding: 0.05em 0.16em;
+    border-radius: 0.5em 0.25em 0.45em 0.3em;
+    background-image: linear-gradient(
+      100deg,
+      transparent 0.8%,
+      var(--pen) 2.6%,
+      color-mix(in srgb, var(--pen) 72%, transparent) 6%,
+      color-mix(in srgb, var(--pen) 63%, transparent) 92%,
+      var(--pen) 96.5%,
+      transparent 99%
+    );
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    animation: ink 0.9s 0.35s ease-out both;
+  }
 
   /* Markdown, mirroring shared/ui/MarkdownViewer.vue. Docling hands the
      quote over as markdown — a table element arrives as a pipe table — so
      rendering it is the difference between a passage and a wall of pipes. */
   .quote h1, .quote h2, .quote h3, .quote h4, .quote h5, .quote h6 {
-    margin: 20px 0 10px; font-weight: 600; line-height: 1.3;
+    margin: 14px 0 8px; font-weight: 600; line-height: 1.3;
   }
-  .quote h1 { font-size: 22px; }
-  .quote h2 { font-size: 19px; }
-  .quote h3 { font-size: 17px; }
+  .quote h1 { font-size: 20px; }
+  .quote h2 { font-size: 18px; }
+  .quote h3 { font-size: 16px; }
   .quote h4, .quote h5, .quote h6 { font-size: 15px; }
-  .quote p { margin: 10px 0; }
-  .quote ul, .quote ol { margin: 10px 0; padding-left: 22px; }
+  .quote p { margin: 8px 0; }
+  .quote ul, .quote ol { margin: 8px 0; padding-left: 22px; }
   .quote li { margin: 4px 0; }
   .quote code {
     background: var(--bg-elevated);
@@ -255,12 +206,14 @@
   .quote pre code { background: none; padding: 0; }
 
   .md-table {
-    margin: 14px 0;
+    margin: 10px 0;
     max-width: 100%;
     overflow-x: auto;
     border: 1px solid var(--border);
+    border-left: 3px solid var(--pen);
     border-radius: var(--radius);
     background: var(--bg-surface);
+    font-family: var(--sans);
   }
   .md-table table { border-collapse: collapse; width: 100%; font-size: 13px; line-height: 1.45; }
   .md-table thead th {
@@ -272,11 +225,11 @@
     text-transform: uppercase;
     text-align: left;
     white-space: nowrap;
-    padding: 10px 14px;
+    padding: 8px 12px;
     border-bottom: 1px solid var(--border-light);
   }
   .md-table tbody td {
-    padding: 9px 14px;
+    padding: 7px 12px;
     text-align: left;
     vertical-align: top;
     border-bottom: 1px solid var(--border);
@@ -286,54 +239,10 @@
   .md-table tbody tr:hover { background: var(--bg-hover); }
   .md-table tbody tr:last-child td { border-bottom: none; }
 
-  /* ---- actions ------------------------------------------------------ */
-
-  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  button {
-    font: inherit;
-    font-size: 13px;
-    font-weight: 500;
-    padding: 9px 16px;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    border: 1px solid var(--border-light);
-    background: var(--bg-surface);
-    color: var(--text);
-    transition: color var(--transition), border-color var(--transition), background var(--transition);
-  }
-  button.primary { background: var(--text); border-color: var(--text); color: var(--bg-surface); }
-  button.primary:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-muted); }
-  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .said { font-size: 12px; color: var(--accent); }
-
-  /* ---- the proof (#363) --------------------------------------------- */
-  /* One claim the back of the room can read: this is the document's own
-     text, at the place cited. Then the passage, large. */
-  .proof { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .badge-ok {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 7px 14px;
-    border-radius: 999px;
-    background: #15803d;
-    color: #fff;
-    font-size: 13px;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
-  .pageno { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
-  .pageno .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-  .crumbs { font-size: 12.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-  .crumbs b { color: var(--text-secondary); font-weight: 700; }
-  .quote { font-size: 20px; line-height: 1.45; font-weight: 500; color: var(--text); }
-  .quote.as-title { font-size: 28px; line-height: 1.25; }
   /* A long passage stays a passage, not a wall: seven lines, faded, and the
      rest one click away. */
   .quote.clamped {
-    max-height: calc(1.45em * 7);
+    max-height: calc(1.5em * 7);
     overflow: hidden;
     -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent);
     mask-image: linear-gradient(to bottom, #000 72%, transparent);
@@ -341,17 +250,158 @@
   .more {
     justify-self: start;
     font: inherit;
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--accent-hover);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--link);
     background: none;
     border: 0;
     padding: 0;
     cursor: pointer;
   }
-  .note { font-size: 14px; color: var(--text-secondary); }
-  .row button { font-size: 15px; font-weight: 700; padding: 11px 18px; min-height: 44px; border-radius: 10px; }
-  .row button.primary { background: #111113; border-color: #111113; color: #fff; }
+  .more:hover { color: var(--link-hover); background: none; }
+
+  /* ---- the page: a window onto the passage, its number in the margin -- */
+
+  .page { position: relative; display: flex; gap: 8px; padding: 10px 16px 12px; min-width: 0; }
+  /* The margin rail sits under the pin, the page under the quote. */
+  .rail { position: relative; flex: none; width: 22px; }
+  /* The quote's number, in the margin beside its first line: never over
+     the text. */
+  .tag {
+    position: absolute;
+    left: 1px;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--pen);
+    color: var(--pen-ink);
+    font: 700 11px/1 var(--sans);
+    box-shadow: 0 1px 2px rgba(24, 24, 27, 0.12);
+  }
+  .frame { flex: 1; min-width: 0; border: 1px solid #ebe5d8; border-radius: 10px; background: #fffdf8; overflow: hidden; }
+  .sheet {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: clamp(200px, 46cqw, 340px);
+    overflow: hidden;
+    line-height: 0;
+  }
+  /* The page is a control, not an illustration: the window shows the
+     passage and its neighbours, and a click shows the whole page. */
+  button.sheet {
+    padding: 0;
+    border: 0;
+    font: inherit;
+    color: inherit;
+    background: none;
+    cursor: default;
+  }
+  button.sheet.ready { cursor: zoom-in; }
+  button.sheet:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+  /* The page fades out at the top and the bottom of the window: it goes on,
+     the reader is looking at one passage of it. */
+  .window {
+    position: absolute;
+    inset: 0;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 30px, #000 calc(100% - 30px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 30px, #000 calc(100% - 30px), transparent 100%);
+  }
+  .leaf { position: absolute; left: 0; top: 0; width: 100%; background: #fff; }
+  .leaf img { display: block; width: 100%; height: 100%; }
+  .sheet .glass {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    line-height: 1;
+    color: #fff;
+    background: color-mix(in srgb, var(--text) 72%, transparent);
+    opacity: 0;
+    transition: opacity var(--transition);
+  }
+  button.sheet.ready:hover .glass,
+  button.sheet.ready:focus-visible .glass { opacity: 1; }
+  /* Where the passage is: the pen over its block, multiplied over the ink
+     so the text stays black. Positioned in percentages of the raster it sits
+     on, so the same rule serves the window and the expanded page. */
+  .mark {
+    position: absolute;
+    border: 1px solid var(--pen);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--pen) 42%, transparent);
+    mix-blend-mode: multiply;
+    pointer-events: none;
+  }
+  .sheet.pending { background: var(--bg-elevated); }
+  /* A blank rectangle that never fills in is a bug the reader has to guess
+     at. When the page cannot be fetched, the card says why instead. */
+  .sheet.failed {
+    height: auto;
+    display: grid;
+    place-items: center;
+    padding: 14px 12px;
+    line-height: 1.45;
+  }
+  .sheet .fallback {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-muted);
+    text-align: center;
+  }
+  /* Where the page sits in the document: a marker, thin, never animated. */
+  .where { display: flex; align-items: center; gap: 10px; padding: 0 16px 0 46px; }
+  .pager { flex: none; font-family: var(--mono); font-size: 11px; color: var(--text-muted); }
+  .pager b { font-weight: 600; color: var(--text); }
+  .track {
+    flex: 1;
+    height: 3px;
+    border-radius: 999px;
+    background: var(--bg-hover);
+    overflow: hidden;
+  }
+  .track span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+
+  /* ---- actions, and whose word the text is --------------------------- */
+
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 12px 16px 0 46px; }
+  button {
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 7px 12px;
+    min-height: 34px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    border: 1px solid var(--border-light);
+    background: var(--bg-surface);
+    color: var(--text);
+    transition: color var(--transition), border-color var(--transition), background var(--transition);
+  }
+  button:hover { border-color: var(--link); color: var(--link); }
+  button.primary { background: var(--text); border-color: var(--text); color: #fff; }
+  button.primary:hover { background: var(--link); border-color: var(--link); color: #fff; }
+  button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  .said { font-size: 12px; color: var(--link); }
+  .note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 12px;
+    padding: 11px 16px 13px;
+    border-top: 1px solid var(--rule);
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .note svg { flex: none; margin-top: 1px; }
 
   /* ---- the expanded page -------------------------------------------- */
   /* Lives on <body>, not inside <main>: `main` carries the fit zoom, and an
@@ -370,7 +420,7 @@
   .lens[hidden] { display: none; }
   .lens-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .lens-title { font-family: var(--mono); font-size: 12px; color: var(--text-secondary); }
-  .lens-title b { color: var(--accent); font-weight: 600; }
+  .lens-title b { color: var(--text); font-weight: 600; }
   .lens-bar button { margin-left: auto; }
   .lens-stage { display: grid; place-items: center; min-height: 0; overflow: auto; }
   .lens-page {
@@ -389,6 +439,18 @@
   .lens-status { font-size: 13px; color: var(--text-muted); text-align: center; }
 
   .status { font-size: 13px; color: var(--text-muted); padding: 28px 20px; text-align: center; }
+
+  /* ---- motion: the card rises, the pen sweeps in --------------------- */
+  @keyframes ink { from { background-size: 0% 100%; } to { background-size: 100% 100%; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .card, .pen { animation: none; }
+    button, .sheet .glass { transition: none; }
+  }
+  @container (max-width: 520px) {
+    .indent { margin-left: 0; }
+    .row, .where { padding-left: 16px; }
+  }
 </style>
 </head>
 <body>
@@ -499,27 +561,10 @@
   document.documentElement.lang = LOCALE;
   root.innerHTML = `<p class="status">${esc(L.waiting)}</p>`;
 
-  // Element-type palette, kept byte-identical to the Studio one
-  // (frontend/src/shared/elementColors.ts) so the same element carries the
-  // same colour in both surfaces.
-  const ELEMENT_COLORS = {
-    title: "#EF4444", section_header: "#F97316", text: "#3B82F6",
-    table: "#8B5CF6", picture: "#22C55E", list: "#06B6D4",
-    formula: "#EC4899", code: "#14B8A6", caption: "#EAB308",
-    // A span is not an element type Studio draws, so it has no colour there
-    // to match. Indigo is unused by the palette, which is the point: a
-    // citation covering several blocks should not look like any one of them.
-    span: "#6366F1",
-  };
-  const UNKNOWN_ELEMENT_COLOR = "#94A3B8";
-  // Docling's leaf labels are narrower than the palette's keys: a bullet is a
-  // `list_item`, a heading a `section_header`. Fold them onto the swatch a
-  // reader already associates with that kind of block.
-  const LABEL_ALIASES = { list_item: "list", page_header: "text", page_footer: "text", footnote: "text" };
-  const colorFor = (label) => {
-    const key = LABEL_ALIASES[label] || label;
-    return ELEMENT_COLORS[key] || UNKNOWN_ELEMENT_COLOR;
-  };
+  // The card is citation 1 of the sources card: it carries Ask's first pen
+  // (frontend/src/features/ask/pens.ts), on its pin, behind its words, over
+  // its place on the page and on its number in the margin. Set in the
+  // stylesheet (`--pen`), never from the result.
 
   // ---- markdown -------------------------------------------------------
   // A deliberately small subset: what Docling actually emits in an element's
@@ -581,7 +626,7 @@
       const heading = line.match(/^(#{1,6})\s+(.*)$/);
       if (heading) {
         const level = heading[1].length;
-        out.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+        out.push(`<h${level}><span class="pen">${inline(heading[2])}</span></h${level}>`);
         i++;
         continue;
       }
@@ -593,7 +638,7 @@
           items.push(lines[i++].replace(/^\s*([-*+]|\d+[.)])\s+/, ""));
         }
         const tag = ordered ? "ol" : "ul";
-        out.push(`<${tag}>${items.map((it) => `<li>${inline(it)}</li>`).join("")}</${tag}>`);
+        out.push(`<${tag}>${items.map((it) => `<li><span class="pen">${inline(it)}</span></li>`).join("")}</${tag}>`);
         continue;
       }
 
@@ -603,12 +648,12 @@
              !/^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) {
         paragraph.push(lines[i++]);
       }
-      if (paragraph.length) { out.push(`<p>${inline(paragraph.join(" "))}</p>`); continue; }
+      if (paragraph.length) { out.push(`<p><span class="pen">${inline(paragraph.join(" "))}</span></p>`); continue; }
       // A line no branch claimed — a sentence carrying a lone pipe, say, which
       // looks like a table row until you notice there is no second one. It is
       // still the document's text: emit it rather than drop it, and advance so
       // the loop cannot spin.
-      out.push(`<p>${inline(lines[i++])}</p>`);
+      out.push(`<p><span class="pen">${inline(lines[i++])}</span></p>`);
     }
 
     return { html: out.join("") || "<p></p>", stats };
@@ -651,9 +696,10 @@
     closeLens();
 
     const { html, stats } = renderMarkdown(view.quote);
-    const color = colorFor(view.label);
     const label = String(view.label || "element");
     const kind = L.kinds[label] || label.replace(/_/g, " ");
+    // "Paragraph · page 11", as a source card of the sources card says it.
+    const where = kind.charAt(0).toUpperCase() + kind.slice(1);
     // A span always covers at least two elements, so it is a passage however
     // short it reads — never the card's title.
     const asTitle =
@@ -662,39 +708,46 @@
     const longText = !asTitle && !stats.rows && stats.chars > LONG_CHARS;
 
     const crumbs = (view.headings || []).length
-      ? `<nav class="crumbs">${(view.headings || [])
+      ? `<nav class="crumbs indent">${(view.headings || [])
           .map((h) => `<b>${esc(h)}</b>`)
           .join('<span class="sep">›</span>')}</nav>`
       : "";
 
-
-    // The rail's picture: the page thumbnail this view fetches for itself.
+    // The page: a window onto the passage, fetched by this view for itself,
+    // its number in the margin beside it.
     const sheet = `<button type="button" class="sheet pending" id="page-sheet" disabled></button>`;
 
     root.innerHTML = `
       <div class="card">
-        <aside class="rail">
-          ${sheet}
-          <div class="pager" id="pager">page <b>${esc(view.page ?? "—")}</b></div>
-          <div class="track" id="track" hidden><span style="width:0"></span></div>
-        </aside>
         <div class="body">
           <div class="proof">
-            <span class="badge-ok"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"
+            <span class="pin" aria-hidden="true">1</span>
+            <span class="pageno">${esc(where)} · page ${esc(view.page ?? "—")}</span>
+            <span class="badge-ok"><svg width="13" height="13" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"
               aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>${esc(L.exactText)}</span>
-            <span class="pageno"><span class="dot" style="background:${esc(color)}"></span>${esc(kind)} · page ${esc(view.page ?? "—")}</span>
           </div>
           ${crumbs}
-          <div class="quote${asTitle ? " as-title" : ""}${longText ? " clamped" : ""}" id="quote">${html}</div>
-          ${longText ? `<button type="button" class="more" data-act="more">${esc(L.readMore)}</button>` : ""}
-          <p class="note">${esc(L.note)}</p>
-          <div class="row">
-            <button data-act="copy">${esc(L.copyCitation)}</button>
-            ${isAbsolute(view.deep_link) ? `<button class="primary" data-act="open">${esc(L.openInStudio)}</button>` : ""}
-            <span class="said" id="said"></span>
-          </div>
+          <div class="quote indent${stats.rows ? "" : " quoted"}${asTitle ? " as-title" : ""}${longText ? " clamped" : ""}" id="quote">${html}</div>
+          ${longText ? `<button type="button" class="more indent" data-act="more">${esc(L.readMore)}</button>` : ""}
         </div>
+        <div class="page">
+          <aside class="rail" id="rail" aria-hidden="true"></aside>
+          <div class="frame">${sheet}</div>
+        </div>
+        <div class="where">
+          <div class="pager" id="pager">page <b>${esc(view.page ?? "—")}</b></div>
+          <div class="track" id="track" hidden><span style="width:0"></span></div>
+        </div>
+        <div class="row">
+          <button data-act="copy">${esc(L.copyCitation)}</button>
+          ${isAbsolute(view.deep_link) ? `<button class="primary" data-act="open">${esc(L.openInStudio)}</button>` : ""}
+          <span class="said" id="said"></span>
+        </div>
+        <p class="note"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#15803d"
+          stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"></path><path d="m9 12 2 2 4-4"></path></svg>
+          <span>${esc(L.note)}</span></p>
       </div>`;
 
     for (const button of root.querySelectorAll("button[data-act]")) {
@@ -820,7 +873,7 @@
       {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: {},
-        appInfo: { name: "docling-studio-citation", version: "1" },
+        appInfo: { name: "docling-studio-citation", version: "2" },
         appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
       },
       HANDSHAKE_MS
@@ -898,7 +951,7 @@
     try {
       const result = await call("tools/call", {
         name: "get_citation_image",
-        arguments: { uri: view.uri },
+        arguments: { uri: view.uri, max_width: WINDOW_WIDTH },
       });
       if (result && (result.isError || result.is_error)) {
         throw new Error(result?.content?.[0]?.text || L.serverRefused);
@@ -916,26 +969,16 @@
       return;
     }
 
-    // The server hands the box back in this image's own pixels, so the
-    // overlay is a percentage of the rendered size and survives whatever
-    // width the host gives the frame.
-    const box = img.highlight;
-    const mark = box
-      ? `<div class="mark" style="left:${(box[0] / img.width) * 100}%;top:${
-          (box[1] / img.height) * 100
-        }%;width:${((box[2] - box[0]) / img.width) * 100}%;height:${
-          ((box[3] - box[1]) / img.height) * 100
-        }%"></div>`
-      : "";
     thumbnail = img;
     sheet.classList.remove("pending");
     sheet.classList.add("ready");
     sheet.disabled = false;
     sheet.title = L.enlargePage;
     sheet.innerHTML =
-      `<img alt="${esc(L.pageAlt(img.page))}" src="${esc(
+      `<div class="window"><div class="leaf" id="leaf"><img alt="${esc(L.pageAlt(img.page))}" src="${esc(
         img.data_uri
-      )}">` + mark + `<span class="glass" aria-hidden="true">⤢</span>`;
+      )}">${markOf(img)}</div></div><span class="glass" aria-hidden="true">⤢</span>`;
+    placeWindow();
 
     const pager = document.getElementById("pager");
     const track = document.getElementById("track");
@@ -1052,14 +1095,7 @@
   function paintLens() {
     const img = enlarged || thumbnail;
     if (!img) return;
-    const box = img.highlight;
-    const mark = box
-      ? `<div class="mark" style="left:${(box[0] / img.width) * 100}%;top:${
-          (box[1] / img.height) * 100
-        }%;width:${((box[2] - box[0]) / img.width) * 100}%;height:${
-          ((box[3] - box[1]) / img.height) * 100
-        }%"></div>`
-      : "";
+    const mark = markOf(img);
     // The thumbnail stands in until the readable render lands, upscaled to
     // roughly where it will sit — so the page does not jump size under the
     // reader when it arrives.
@@ -1074,6 +1110,64 @@
     lens.querySelector("#lens-title").innerHTML =
       `page <b>${esc(img.page)}</b>${pages} · ${esc(current ? current.ref : "")}` +
       (enlarged ? "" : ` · ${esc(L.enlarging)}`);
+  }
+
+  // ---- the window onto the page ------------------------------------------
+  // The server hands the box back in this image's own pixels, so the mark is
+  // a percentage of the rendered size and survives whatever width the host
+  // gives the frame — the window's page and the expanded one alike.
+  function markOf(img) {
+    const box = (img.highlight || []).map(Number);
+    const width = Number(img.width);
+    const height = Number(img.height);
+    if (box.length !== 4 || !box.every(Number.isFinite) || !(width > 0 && height > 0)) return "";
+    const pc = (value) => ((value) * 100).toFixed(3);
+    return `<div class="mark" style="left:${pc(box[0] / width)}%;top:${pc(box[1] / height)}%;width:${pc(
+      (box[2] - box[0]) / width
+    )}%;height:${pc((box[3] - box[1]) / height)}%"></div>`;
+  }
+
+  // The page is drawn at the width that sets the passage's column across the
+  // window, capped so a narrow column is not blown up; then slid so the
+  // passage sits in the middle of the window, never past the page's edges.
+  // Its number goes in the margin, beside the passage's first line.
+  const WINDOW_WIDTH = 960;
+  const ZOOM_CAP = 1.5;
+  const TAG = 20;
+
+  function placeWindow() {
+    const sheet = document.getElementById("page-sheet");
+    const leaf = document.getElementById("leaf");
+    const rail = document.getElementById("rail");
+    if (!sheet || !leaf || !thumbnail) return;
+    const width = sheet.clientWidth;
+    const height = sheet.clientHeight;
+    const imageWidth = Number(thumbnail.width);
+    const imageHeight = Number(thumbnail.height);
+    if (!width || !height || !(imageWidth > 0 && imageHeight > 0)) return;
+    const box = (thumbnail.highlight || []).map(Number);
+    const boxed = box.length === 4 && box.every(Number.isFinite);
+    const column = boxed ? [box[0] / imageWidth, box[2] / imageWidth] : [0.08, 0.92];
+    const pad = Math.min(30, width * 0.06);
+    const wide = Math.max(0.05, column[1] - column[0]);
+    const scale = Math.min((width - 2 * pad) / wide, width * ZOOM_CAP);
+    const tall = (scale * imageHeight) / imageWidth;
+    const focus = boxed ? [box[1] / imageHeight, box[3] / imageHeight] : [0.4, 0.6];
+    let x = (width - wide * scale) / 2 - column[0] * scale;
+    x = scale >= width ? Math.min(0, Math.max(width - scale, x)) : (width - scale) / 2;
+    let y =
+      (focus[1] - focus[0]) * tall > height - 60
+        ? 30 - focus[0] * tall
+        : height / 2 - ((focus[0] + focus[1]) / 2) * tall;
+    y = tall >= height ? Math.min(0, Math.max(height - tall, y)) : (height - tall) / 2;
+    leaf.style.cssText = `left: ${x.toFixed(1)}px; top: ${y.toFixed(1)}px; width: ${scale.toFixed(1)}px; height: ${tall.toFixed(1)}px`;
+    if (!rail) return;
+    // Offsets, not client rects: `main` may carry the fit zoom.
+    const line = Math.min((focus[1] - focus[0]) * tall, 18);
+    const middle = y + focus[0] * tall + line / 2;
+    const top = sheet.offsetTop - rail.offsetTop + middle - TAG / 2;
+    rail.innerHTML =
+      boxed && middle >= 0 && middle <= height ? `<span class="tag" style="top: ${top.toFixed(1)}px">1</span>` : "";
   }
 
   // ---- fitting a fixed frame ------------------------------------------
@@ -1173,8 +1267,12 @@
 
   if (typeof ResizeObserver === "function") {
     // Fires again when the page image finishes decoding, which is when the
-    // height actually settles.
-    new ResizeObserver(reportSize).observe(document.querySelector("main"));
+    // height actually settles,
+    // and moves the window onto the page with the card's width.
+    new ResizeObserver(() => {
+      placeWindow();
+      reportSize();
+    }).observe(document.querySelector("main"));
   }
 
   // Host -> app. Hosts differ in how much of the JSON-RPC envelope reaches the
