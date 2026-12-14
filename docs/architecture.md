@@ -85,7 +85,8 @@ in that test until they are migrated:
 
 | Prefix | What it serves |
 |--------|----------------|
-| `/api/documents` | Documents, their PDF (`/export`, `/preview`, `/pages`), chunks (deprecated, removed in 0.8.0), versions, graph (Neo4j, deprecated), and the [analysis editor](analysis-editor.md#api) (`/analysis-editor`, `/analysis-edits/…`); the library's view of each document's analyses (`/analysis-overview`) and the choice of the active one (`PUT /{id}/current-analysis`) |
+| `/api/documents` | Documents, their PDF (`/export`, `/preview`, `/pages`), chunks (deprecated, removed in 0.8.0), versions, graph (Neo4j, deprecated), and the [analysis editor](analysis-editor.md#api) (`/analysis-editor`, `/analysis-edits/…`); the library's view of each document's analyses (`/analysis-overview`) and the choice of the active one (`PUT /{id}/current-analysis`); tags put on several documents (`POST /tags`) or taken off them (`POST /tags/remove`) |
+| `/api/tags` | Read only: the tags documents carry, with how many documents carry each |
 | `/api/analyses` | Analyses: start, import, list (in full or as light `/summaries`), read, delete; rechunk and edit its chunks (deprecated, removed in 0.8.0); the verified pages of an analysis (`/{id}/page-reviews`); Ask (`POST /{id}/ask`, a stream of server-sent events) and its conversation (`/{id}/ask/thread`) |
 | `/api/sample-document` | The sample document shipped with the app: what it is, its thumbnail, and `POST` to open it. Answers `404` when `SAMPLE_DOCUMENT_ENABLED=false` |
 | `/api/stores` | Ingestion targets (OpenSearch, Neo4j). Deprecated, removed in 0.8.0 |

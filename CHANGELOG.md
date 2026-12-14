@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+
+- **Tags on documents** (#485): in **Documents**, tick documents and click **Tag** in the bar at the bottom to put a tag on all of them: pick one, or type a new name and press Enter. **Remove**, beside a tag the selection carries, takes it off. Each row shows its tags after the file name, three then a count, and the search field finds documents by tag as well as by name. "Contrats", "contrats" and "Contrâts" are one tag, shown under the label first typed; a tag has at most 40 characters and is gone once no document carries it. A tag belongs to the document: it survives a new analysis and goes with the document. API: `GET /api/tags` gives `[{ key, label, count }]`; `POST /api/documents/tags` and `POST /api/documents/tags/remove` take `{ documentIds, tag }`, answer `204` and can be repeated, or `422` on an unknown document or a tag outside 1–40 characters; `GET /api/documents` gives each document its `tags`. A database from an earlier version gains the `document_tags` table on boot.
+
 ## [0.7.5] - 2026-12-14
 
 ### Added

@@ -69,7 +69,7 @@ To look at the pages first, open the document from **Documents** before you anal
 
 ## The documents list
 
-Each row is one document: its name and page count, where its analysis stands (**Not analysed**, **Queued**, **Running**, **Analysed** or **Failed**), how many of its pages you [verified](#mark-the-pages-you-checked), and when it was imported.
+Each row is one document: its name, [tags](#tags) and page count, where its analysis stands (**Not analysed**, **Queued**, **Running**, **Analysed** or **Failed**), how many of its pages you [verified](#mark-the-pages-you-checked), and when it was imported.
 
 Click a row to open the document on its analysis. A document that was never analysed opens on its PDF, where you can start one.
 
@@ -80,6 +80,17 @@ A document can be analysed more than once. The arrow at the start of its row unf
 - Click an analysis to open it.
 - **Make active** on a completed analysis puts it in place of the active one.
 - The bin deletes that analysis only. If it was the active one, the latest that remains takes its place.
+
+### Tags
+
+A tag is a label you put on documents to group them: a client, a call for tenders, a kind of contract.
+
+1. In **Documents**, tick the documents. The box in the header ticks every listed document.
+2. Click **Tag** in the bar at the bottom, then pick a tag, or type a new name and press Enter.
+
+Each row shows its tags after the file name: three, then a count of the others. The search field finds documents by tag as well as by name. To take a tag off, tick the documents, click **Tag**, then **Remove** beside that tag.
+
+Case and accents do not make another tag: "Contrats", "contrats" and "Contrâts" are one, shown as it was first typed. A tag has at most 40 characters, and it is gone once no document carries it.
 
 ## Run an analysis
 
