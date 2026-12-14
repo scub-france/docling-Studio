@@ -109,6 +109,7 @@ The compose files pass the `ASK_` variables to the backend. Set the model in **S
 | `CHAT_DOCUMENTS_PER_TURN` | `4` | Documents Chat keeps and reads for a question asked over the library or a tag, 1 to 8. Up to two more are kept when the answer of the turn before cited them. |
 | `CHAT_CARD_PREFILTER` | `100` | Document cards the section ranker scores for a question. Over a perimeter of more documents, BM25 keeps this many and the ranker scores only those. |
 | `CHAT_TURN_DEADLINE_SECONDS` | `180` | How long a chat turn may take. Past it the turn ends `failed` with the code `deadline_exceeded`, and keeps the answer it had written. Past 60 % of it no new round of sections is opened: the turn ends with what it has read. A local model that is still loading can use up the first turn; the next one finds it loaded. |
+| `CHAT_PROOF_RELATES` | `off` | The second check of what a citation is worth. `off`: only the figures of a sentence are checked against the passage it cites, which needs no model. `on`: the section ranker is also given each cited sentence as a question over the passages read, and a citation whose passage does not come near the top is flagged, with the passage that came first. It has 4 seconds once the answer is written, and what is not looked at in time reads `unmeasured`; so does everything with the lexical ranker. Off until it is measured. |
 
 At least one of `RAG_PIPELINE_ENABLED` and `STUDIO_MODE_ENABLED` must be `true`.
 
