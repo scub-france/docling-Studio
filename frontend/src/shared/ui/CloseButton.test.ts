@@ -49,6 +49,13 @@ describe('CloseButton', () => {
     expect(wrapper.get('svg').classes()).toEqual(['ui-icon', 'ui-icon--regular', 'ui-icon--14'])
   })
 
+  it('draws the cross at the size of the other icons of a glass bar when asked', () => {
+    const wrapper = mount(CloseButton, { props: { label: 'Close', variant: 'glass', size: 15 } })
+
+    expect(wrapper.get('button').classes()).toEqual(['ui-glass__btn', 'ui-glass__btn--icon'])
+    expect(wrapper.get('svg').classes()).toEqual(['ui-icon', 'ui-icon--regular', 'ui-icon--15'])
+  })
+
   it('passes the hook, title, extra class and click of its call site to the button', async () => {
     const onClick = vi.fn()
     const wrapper = mount(CloseButton, {

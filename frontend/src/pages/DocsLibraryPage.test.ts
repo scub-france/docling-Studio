@@ -129,7 +129,7 @@ describe('DocsLibraryPage', () => {
     document.body.innerHTML = ''
   })
 
-  it('opens a document on its active analysis, even when a later run failed', async () => {
+  it('opens a document on its current analysis, even when a later run failed', async () => {
     const wrapper = await mountLibrary(
       [doc('d1')],
       [
@@ -149,7 +149,7 @@ describe('DocsLibraryPage', () => {
     expect(link.props('to')).toEqual({ name: ROUTES.ANALYSIS_DETAIL, params: { id: 'done' } })
   })
 
-  it('opens a document with no active analysis on the run in progress', async () => {
+  it('opens a document with no current analysis on the run in progress', async () => {
     const wrapper = await mountLibrary(
       [doc('d1')],
       [entry('d1', { analysisCount: 1, latestAnalysis: summary('running', 'd1', 'RUNNING') })],
@@ -229,7 +229,7 @@ describe('DocsLibraryPage', () => {
     expect(verified('part').attributes('data-verified')).toBe('4')
     expect(verified('part').attributes('data-total')).toBe('10')
     expect(verified('part').classes()).not.toContain('verified--complete')
-    // Nothing to verify without an active analysis.
+    // Nothing to verify without a current analysis.
     expect(verified('failed').exists()).toBe(false)
 
     expect(row(wrapper, 'sample').find(hook('doc-sample-chip')).exists()).toBe(true)
@@ -268,13 +268,13 @@ describe('DocsLibraryPage', () => {
       'new',
       'old',
     ])
-    expect(versions.map((version) => version.attributes('data-active'))).toEqual(['true', 'false'])
+    expect(versions.map((version) => version.attributes('data-current'))).toEqual(['true', 'false'])
 
     await toggle.trigger('click')
     expect(wrapper.find(hook('doc-versions')).exists()).toBe(false)
   })
 
-  it('makes an older analysis the active one from its version', async () => {
+  it('makes an older analysis the current one from its version', async () => {
     vi.mocked(fetchDocumentAnalysisSummaries).mockResolvedValue([
       summary('new', 'd1'),
       summary('old', 'd1'),
@@ -303,14 +303,14 @@ describe('DocsLibraryPage', () => {
       }),
     ])
 
-    await wrapper.get(hook('doc-version-make-active')).trigger('click')
+    await wrapper.get(hook('doc-version-make-current')).trigger('click')
     await flushPromises()
 
     expect(selectCurrentAnalysis).toHaveBeenCalledWith('d1', 'old')
-    const active = wrapper
+    const current = wrapper
       .findAll(hook('doc-version'))
-      .filter((version) => version.attributes('data-active') === 'true')
-    expect(active.map((version) => version.attributes('data-analysis-id'))).toEqual(['old'])
+      .filter((version) => version.attributes('data-current') === 'true')
+    expect(current.map((version) => version.attributes('data-analysis-id'))).toEqual(['old'])
     // The document now opens on it.
     await row(wrapper, 'd1').trigger('click')
     expect(push).toHaveBeenCalledWith({ name: ROUTES.ANALYSIS_DETAIL, params: { id: 'old' } })

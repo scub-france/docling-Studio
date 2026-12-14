@@ -60,15 +60,11 @@ async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> Document
             status_code=413, detail=f"File too large (max {service.max_file_size_mb} MB)"
         )
 
-    try:
-        doc = await service.upload(
-            filename=file.filename,
-            content_type=file.content_type or "application/pdf",
-            content=file.file,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-
+    doc = await service.upload(
+        filename=file.filename,
+        content_type=file.content_type or "application/pdf",
+        content=file.file,
+    )
     return _to_response(doc)
 
 

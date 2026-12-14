@@ -247,7 +247,7 @@
                       :current-analysis-id="library.overview.get(doc.id)?.currentAnalysisId ?? null"
                       :failed="library.versionsFailed.has(doc.id)"
                       :busy="changing"
-                      @make-active="(analysisId) => makeActive(doc.id, analysisId)"
+                      @make-current="(analysisId) => makeCurrent(doc.id, analysisId)"
                       @delete="(analysisId) => deleteVersion(doc.id, analysisId)"
                     />
                   </td>
@@ -494,7 +494,7 @@ function openDoc(doc: Document): void {
 }
 
 const expanded = ref<Set<string>>(new Set())
-/** A version is being made active or deleted. */
+/** A version is being made current or deleted. */
 const changing = ref(false)
 
 function toggleVersions(documentId: string): void {
@@ -509,12 +509,12 @@ function toggleVersions(documentId: string): void {
   expanded.value = next
 }
 
-async function makeActive(documentId: string, analysisId: string): Promise<void> {
+async function makeCurrent(documentId: string, analysisId: string): Promise<void> {
   changing.value = true
   try {
-    await library.makeActive(documentId, analysisId)
+    await library.makeCurrent(documentId, analysisId)
   } catch (error) {
-    console.error('Failed to make the analysis active', error)
+    console.error('Failed to make the analysis current', error)
     window.alert(t('library.makeActiveFailed'))
   } finally {
     changing.value = false
@@ -836,7 +836,7 @@ onBeforeUnmount(() => library.stopFollowing())
   text-overflow: ellipsis;
 }
 
-/* How far the active analysis is verified (#459): a thin bar and the count. */
+/* How far the current analysis is verified (#459): a thin bar and the count. */
 .col-verified {
   width: 120px;
   white-space: nowrap;

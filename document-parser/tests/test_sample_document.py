@@ -27,7 +27,7 @@ from persistence.document_store_link_repo import SqliteDocumentStoreLinkReposito
 from persistence.store_repo import SqliteStoreRepository
 from services.analysis_service import AnalysisService
 from services.current_analysis import CurrentAnalysisResolver
-from services.document_service import DocumentConfig, DocumentService
+from services.document_service import DocumentConfig, DocumentService, UploadRefusedError
 from services.sample_document_service import SampleDocumentService, SampleUnavailableError
 
 
@@ -165,7 +165,7 @@ async def test_two_visitors_opening_at_once_create_one_document(wired):
 async def test_the_limits_on_uploads_do_not_apply_to_the_sample(wired):
     """The fixture allows 5 pages and 1 MB; the same PDF sent as an upload is
     refused, the sample is not."""
-    with BundledSampleDocument().open_pdf() as pdf, pytest.raises(ValueError):
+    with BundledSampleDocument().open_pdf() as pdf, pytest.raises(UploadRefusedError):
         await wired["documents"].upload("mine.pdf", "application/pdf", io.BytesIO(pdf.read()))
 
     opened = await wired["build"]().open()

@@ -1,7 +1,7 @@
 import { apiFetch } from '@/shared/api/http'
 import type { DocumentAnalysisOverview } from '@/shared/types'
 
-/** For each listed document: its active analysis, how many it has, the state
+/** For each listed document: its current analysis, how many it has, the state
  * of the most recent one and its verified pages (#460). No analysis content. */
 export function fetchAnalysisOverview(): Promise<DocumentAnalysisOverview[]> {
   return apiFetch<DocumentAnalysisOverview[]>('/api/documents/analysis-overview')

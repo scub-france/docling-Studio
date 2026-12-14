@@ -196,19 +196,14 @@
           </svg>
         </button>
       </template>
-      <button
-        type="button"
-        class="ui-glass__btn ui-glass__btn--icon"
+      <CloseButton
+        variant="glass"
+        :size="15"
         data-e2e="analysis-editor-clear-selection"
-        :aria-label="t('analysisEditor.clearSelection')"
+        :label="t('analysisEditor.clearSelection')"
         :title="t('analysisEditor.clearSelection')"
         @click="emit('clear')"
-      >
-        <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M6 6l12 12" />
-          <path d="M18 6L6 18" />
-        </svg>
-      </button>
+      />
     </div>
   </div>
 </template>
@@ -225,6 +220,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from '../../../shared/i18n'
+import { CloseButton } from '../../../shared/ui'
 import type { MoveTarget } from '../readingMoves'
 import { collectDescendants } from '../readingMoves'
 import { useElementLabels } from '../scene/elementLabels'

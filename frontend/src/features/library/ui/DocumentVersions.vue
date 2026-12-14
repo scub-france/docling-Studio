@@ -13,10 +13,10 @@
         v-for="analysis in analyses"
         :key="analysis.id"
         class="version"
-        :class="{ 'version--active': analysis.id === currentAnalysisId }"
+        :class="{ 'version--current': analysis.id === currentAnalysisId }"
         data-e2e="doc-version"
         :data-analysis-id="analysis.id"
-        :data-active="analysis.id === currentAnalysisId"
+        :data-current="analysis.id === currentAnalysisId"
       >
         <!-- The date is the link, stretched over the row: a click anywhere opens it. -->
         <RouterLink
@@ -30,7 +30,7 @@
         <span
           v-if="analysis.id === currentAnalysisId"
           class="ui-chip ui-chip--label ui-chip--accent"
-          data-e2e="doc-version-active"
+          data-e2e="doc-version-current"
         >
           {{ t('library.active') }}
         </span>
@@ -50,8 +50,8 @@
             type="button"
             class="ui-btn ui-btn--sm"
             :disabled="busy"
-            data-e2e="doc-version-make-active"
-            @click="emit('make-active', analysis.id)"
+            data-e2e="doc-version-make-current"
+            @click="emit('make-current', analysis.id)"
           >
             {{ t('library.makeActive') }}
           </button>
@@ -77,7 +77,7 @@
 <script setup lang="ts">
 /**
  * The analyses of one document, newest first (#460): its versions. Each
- * opens on a click; the active one, which the document itself opens on, is
+ * opens on a click; the current one, which the document itself opens on, is
  * marked, and another completed one can take its place.
  */
 import { RouterLink } from 'vue-router'
@@ -96,7 +96,7 @@ defineProps<{
   /** A change is being written: the buttons wait. */
   busy?: boolean
 }>()
-const emit = defineEmits<{ 'make-active': [analysisId: string]; delete: [analysisId: string] }>()
+const emit = defineEmits<{ 'make-current': [analysisId: string]; delete: [analysisId: string] }>()
 
 const { t } = useI18n()
 
@@ -145,8 +145,8 @@ function formatDate(value: string): string {
   background: var(--bg-elevated);
 }
 
-/* The active version carries the accent on the rail that joins them. */
-.version--active::before {
+/* The current version carries the accent on the rail that joins them. */
+.version--current::before {
   position: absolute;
   top: 8px;
   bottom: 8px;

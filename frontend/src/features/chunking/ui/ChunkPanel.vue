@@ -51,16 +51,16 @@
 
         <div class="config-toggle-row" v-if="options.chunker_type === 'hybrid'">
           <label class="toggle-label">
-            <input type="checkbox" v-model="options.merge_peers" class="toggle-input" />
-            <span class="toggle-switch" />
+            <input type="checkbox" v-model="options.merge_peers" class="ui-switch-input" />
+            <span class="ui-switch ui-switch--compact" />
             <span class="toggle-text">{{ t('chunking.mergePeers') }}</span>
           </label>
         </div>
 
         <div class="config-toggle-row" v-if="options.chunker_type === 'hybrid'">
           <label class="toggle-label">
-            <input type="checkbox" v-model="options.repeat_table_header" class="toggle-input" />
-            <span class="toggle-switch" />
+            <input type="checkbox" v-model="options.repeat_table_header" class="ui-switch-input" />
+            <span class="ui-switch ui-switch--compact" />
             <span class="toggle-text">{{ t('chunking.repeatTableHeader') }}</span>
           </label>
         </div>
@@ -464,52 +464,6 @@ async function doRechunk() {
   user-select: none;
 }
 
-/* Visually hidden but still focusable: the switch below draws its state. */
-.toggle-input {
-  position: absolute;
-  width: 0;
-  height: 0;
-  opacity: 0;
-}
-
-/* Same switch as the pipeline options: neutral off, accent on, white knob. */
-.toggle-switch {
-  position: relative;
-  flex-shrink: 0;
-  width: 30px;
-  height: 18px;
-  border-radius: var(--radius-pill);
-  background: var(--text-faint);
-  transition:
-    background-color 160ms var(--ease-out),
-    box-shadow var(--transition);
-}
-
-.toggle-switch::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--on-accent);
-  box-shadow: var(--shadow-sm);
-  transition: transform 160ms var(--ease-out);
-}
-
-.toggle-input:checked + .toggle-switch {
-  background: var(--accent);
-}
-
-.toggle-input:checked + .toggle-switch::after {
-  transform: translateX(12px);
-}
-
-.toggle-input:focus-visible + .toggle-switch {
-  box-shadow: var(--focus-ring);
-}
-
 .chunk-btn {
   width: 100%;
   margin-top: 4px;
@@ -696,8 +650,6 @@ async function doRechunk() {
 @media (prefers-reduced-motion: reduce) {
   .config-toggle,
   .config-chevron,
-  .toggle-switch,
-  .toggle-switch::after,
   .chunk-card,
   .chunk-action {
     transition: none;

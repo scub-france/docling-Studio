@@ -38,15 +38,11 @@ async def create_analysis(
     if body.chunkingOptions:
         chunking_opts = body.chunkingOptions.model_dump()
 
-    try:
-        job = await service.create(
-            body.documentId,
-            pipeline_options=pipeline_opts,
-            chunking_options=chunking_opts,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from e
-
+    job = await service.create(
+        body.documentId,
+        pipeline_options=pipeline_opts,
+        chunking_options=chunking_opts,
+    )
     return AnalysisResponse.from_job(job)
 
 
@@ -58,11 +54,7 @@ async def import_analysis(
     if not body.documentId or not body.documentId.strip():
         raise HTTPException(status_code=400, detail="documentId is required")
 
-    try:
-        job = await service.import_docling_document(body.documentId, body.document)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-
+    job = await service.import_docling_document(body.documentId, body.document)
     return AnalysisResponse.from_job(job)
 
 
@@ -131,10 +123,7 @@ async def rechunk_analysis(
     analysis_id: str, body: RechunkRequest, service: deps.AnalysisServiceDep
 ) -> list[ChunkResponse]:
     """Re-chunk a completed analysis with new chunking options."""
-    try:
-        chunks = await service.rechunk(analysis_id, body.chunkingOptions.model_dump())
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+    chunks = await service.rechunk(analysis_id, body.chunkingOptions.model_dump())
     return [
         ChunkResponse(
             text=c.text,
@@ -155,10 +144,7 @@ async def update_chunk_text(
     service: deps.AnalysisServiceDep,
 ) -> list[ChunkResponse]:
     """Update the text of a single chunk by index."""
-    try:
-        chunks = await service.update_chunk_text(analysis_id, chunk_index, body.text)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+    chunks = await service.update_chunk_text(analysis_id, chunk_index, body.text)
     return [_stored_chunk_to_response(c) for c in chunks]
 
 
@@ -167,10 +153,7 @@ async def delete_chunk(
     analysis_id: str, chunk_index: int, service: deps.AnalysisServiceDep
 ) -> list[ChunkResponse]:
     """Soft-delete a chunk by index (marks it as deleted)."""
-    try:
-        chunks = await service.delete_chunk(analysis_id, chunk_index)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+    chunks = await service.delete_chunk(analysis_id, chunk_index)
     return [_stored_chunk_to_response(c) for c in chunks]
 
 

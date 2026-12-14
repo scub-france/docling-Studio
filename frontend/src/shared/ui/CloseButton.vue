@@ -12,7 +12,7 @@
   >
     <CloseIcon
       class="ui-icon--regular"
-      :class="variant === 'glass' ? 'ui-icon--14' : 'ui-icon--15'"
+      :class="`ui-icon--${size ?? (variant === 'glass' ? 14 : 15)}`"
     />
   </button>
 </template>
@@ -26,6 +26,9 @@ withDefaults(
     label: string
     /** `ghost` on a page surface (a drawer), `glass` on a floating glass bar. */
     variant?: 'ghost' | 'glass'
+    /** The cross, in px: 15 by default, 14 on glass (a panel header). A glass
+     * bar sets 15, the size of the other icons of the bar. */
+    size?: 14 | 15
   }>(),
   { variant: 'ghost' },
 )

@@ -47,19 +47,14 @@
         <path d="M12 8h.01" />
       </svg>
     </button>
-    <button
-      type="button"
-      class="ui-glass__btn ui-glass__btn--icon"
+    <CloseButton
+      variant="glass"
+      :size="15"
       data-e2e="analysis-info-close"
-      :aria-label="t('analysisViewer.close')"
+      :label="t('analysisViewer.close')"
       :title="t('analysisViewer.close')"
       @click="emit('clear')"
-    >
-      <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M6 6l12 12" />
-        <path d="M18 6L6 18" />
-      </svg>
-    </button>
+    />
   </div>
 </template>
 
@@ -73,6 +68,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from '../../../shared/i18n'
+import { CloseButton } from '../../../shared/ui'
 import { useElementLabels } from '../scene/elementLabels'
 import { overviewTint } from '../scene/sceneModel'
 import type { SceneBarProps, SceneElement } from '../scene/types'

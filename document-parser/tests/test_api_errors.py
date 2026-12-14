@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -130,14 +133,32 @@ def test_the_studio_app_installs_the_handlers():
         assert family in app.exception_handlers
 
 
-def test_no_router_translates_errors_itself():
-    """The handlers are the one place: no router catches a family to re-raise it."""
-    from pathlib import Path
+def _raises_http_exception(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Raise)
+        and isinstance(node.exc, ast.Call)
+        and isinstance(node.exc.func, ast.Name)
+        and node.exc.func.id == "HTTPException"
+    )
 
+
+def test_no_router_translates_errors_itself():
+    """The handlers are the one place: no router catches an error to re-raise
+    it as an HTTP error, through `to_http_error` or an `HTTPException` of its
+    own. A service raises a `ServiceError` carrying the status instead."""
     api = Path(__file__).resolve().parent.parent / "api"
-    offenders = [
-        path.name
-        for path in api.glob("*.py")
-        if path.name != "errors.py" and "to_http_error" in path.read_text()
-    ]
+    offenders = []
+    for path in sorted(api.glob("*.py")):
+        if path.name == "errors.py":
+            continue
+        source = path.read_text()
+        if "to_http_error" in source:
+            offenders.append(path.name)
+        for handler in ast.walk(ast.parse(source)):
+            if isinstance(handler, ast.ExceptHandler):
+                offenders.extend(
+                    f"{path.name}:{node.lineno}"
+                    for node in ast.walk(handler)
+                    if _raises_http_exception(node)
+                )
     assert offenders == []

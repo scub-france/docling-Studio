@@ -125,9 +125,9 @@ const selectedNodeContents = computed<GraphNode[]>(() => {
 })
 
 // Only surface chips that actually have matching nodes in the current
-// payload. Keeps the legend in sync with the source (e.g. Reasoning view
-// never emits Chunk nodes, so the Chunk chip would dangle) without
-// hardcoding per-view chip lists.
+// payload. Keeps the legend in sync with the source (e.g. a document that
+// was never chunked has no Chunk nodes, so the Chunk chip would dangle)
+// without hardcoding a chip list per payload.
 const visibleChips = computed(() => {
   const nodes = payload.value?.nodes ?? []
   if (nodes.length === 0) return []

@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from api.errors import install_error_handlers
 from api.ingestion import router
 from domain.models import AnalysisJob, AnalysisOutput
 from services.ingestion_service import IngestionResult
@@ -47,6 +48,7 @@ def mock_analysis_service() -> AsyncMock:
 def client(mock_ingestion_service: AsyncMock, mock_analysis_service: AsyncMock) -> TestClient:
     app = FastAPI()
     app.include_router(router)
+    install_error_handlers(app)
     wire_state(
         app, ingestion_service=mock_ingestion_service, analysis_service=mock_analysis_service
     )
@@ -82,6 +84,14 @@ class TestIngestAnalysis:
         mock_analysis_service.find_by_id.return_value = job
         resp = client.post("/api/ingestion/job-1")
         assert resp.status_code == 400
+
+    def test_ingest_failure_is_a_server_error_that_says_why(
+        self, client: TestClient, mock_ingestion_service: AsyncMock
+    ) -> None:
+        mock_ingestion_service.ingest.side_effect = RuntimeError("index unreachable")
+        resp = client.post("/api/ingestion/job-1")
+        assert resp.status_code == 500
+        assert resp.json() == {"detail": "Ingestion failed: index unreachable"}
 
 
 class TestDeleteIngested:

@@ -181,7 +181,7 @@
           }}
         </li>
         <li class="legend">
-          <span class="legend-swatch legend-swatch--active" />{{ t('home.stacks.legendSelected') }}
+          <span class="legend-swatch legend-swatch--current" />{{ t('home.stacks.legendSelected') }}
         </li>
       </ul>
 
@@ -728,7 +728,7 @@ const pagesTotalLabel = computed(() => {
   border: 1px solid var(--verified-edge);
   background: var(--verified);
 }
-.legend-swatch--active {
+.legend-swatch--current {
   border: 2px solid var(--accent);
   border-radius: 3px;
 }

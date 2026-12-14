@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Response
 
 from api import deps
 from api.schemas import (
@@ -20,6 +20,7 @@ from domain.value_objects import StoreKind
 from services.store_service import (
     StoreChanges,
     StoreDraft,
+    StoreValidationError,
 )
 
 logger = logging.getLogger(__name__)
@@ -34,10 +35,7 @@ def _parse_kind(value: str) -> StoreKind:
         return StoreKind(value)
     except ValueError as exc:
         valid = ", ".join(k.value for k in StoreKind)
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unknown store kind '{value}'. Valid kinds: {valid}.",
-        ) from exc
+        raise StoreValidationError(f"Unknown store kind '{value}'. Valid kinds: {valid}.") from exc
 
 
 def _store_to_response(store) -> StoreResponse:

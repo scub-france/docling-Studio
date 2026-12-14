@@ -15,9 +15,9 @@ const messages: Messages = {
     'nav.expand': 'Développer la barre latérale',
     'nav.themeToLight': 'Passer au thème clair',
     'nav.themeToDark': 'Passer au thème sombre',
-    // Legacy nav labels — kept because the legacy pages (/studio, /documents,
-    // /history, /search, /reasoning) still render headings using them. They
-    // are no longer surfaced in the sidebar.
+    // Legacy nav labels — kept because the legacy pages (/documents, /history,
+    // /search) still render headings using them. They are no longer surfaced
+    // in the sidebar.
     'nav.studio': 'Studio',
     'nav.documents': 'Documents',
     'nav.history': 'Historique',
@@ -164,6 +164,8 @@ const messages: Messages = {
     'library.versionsLoading': 'Chargement des analyses…',
     'library.versionsFailed': "Les analyses de ce document n'ont pas pu être chargées.",
     'library.versionsEmpty': "Ce document n'a pas encore été analysé.",
+    // The screen says "active", the code says "current" (currentAnalysisId,
+    // makeCurrent, doc-version-current): the analysis a document opens on.
     'library.active': 'Active',
     'library.makeActive': 'Rendre active',
     'library.makeActiveFailed': "L'analyse n'a pas pu être rendue active.",

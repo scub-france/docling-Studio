@@ -13,6 +13,7 @@ from api.schemas import ChunkBboxResponse, ChunkingOptionsRequest, ChunkResponse
 from domain.models import AnalysisJob, AnalysisOutput, AnalysisStatus, Document
 from domain.value_objects import ChunkBbox, ChunkingOptions, ChunkResult
 from main import app
+from services.analysis_service import AnalysisRefusedError
 from tests.app_state import state_override
 
 # ---------------------------------------------------------------------------
@@ -317,17 +318,18 @@ class TestUpdateChunkTextEndpoint:
 
     def test_update_chunk_text_invalid_index(self, client, mock_analysis_service):
         mock_analysis_service.update_chunk_text = AsyncMock(
-            side_effect=ValueError("Chunk index out of range: 99"),
+            side_effect=AnalysisRefusedError("Chunk index out of range: 99"),
         )
         resp = client.patch(
             "/api/analyses/j1/chunks/99",
             json={"text": "new"},
         )
         assert resp.status_code == 400
+        assert resp.json() == {"detail": "Chunk index out of range: 99"}
 
     def test_update_chunk_text_not_completed(self, client, mock_analysis_service):
         mock_analysis_service.update_chunk_text = AsyncMock(
-            side_effect=ValueError("Analysis is not completed: j1"),
+            side_effect=AnalysisRefusedError("Analysis is not completed: j1"),
         )
         resp = client.patch(
             "/api/analyses/j1/chunks/0",
@@ -337,7 +339,7 @@ class TestUpdateChunkTextEndpoint:
 
     def test_update_chunk_text_not_found(self, client, mock_analysis_service):
         mock_analysis_service.update_chunk_text = AsyncMock(
-            side_effect=ValueError("Analysis not found: j1"),
+            side_effect=AnalysisRefusedError("Analysis not found: j1"),
         )
         resp = client.patch(
             "/api/analyses/j1/chunks/0",
@@ -377,14 +379,15 @@ class TestDeleteChunkEndpoint:
 
     def test_delete_chunk_invalid_index(self, client, mock_analysis_service):
         mock_analysis_service.delete_chunk = AsyncMock(
-            side_effect=ValueError("Chunk index out of range: 99"),
+            side_effect=AnalysisRefusedError("Chunk index out of range: 99"),
         )
         resp = client.delete("/api/analyses/j1/chunks/99")
         assert resp.status_code == 400
+        assert resp.json() == {"detail": "Chunk index out of range: 99"}
 
     def test_delete_chunk_not_completed(self, client, mock_analysis_service):
         mock_analysis_service.delete_chunk = AsyncMock(
-            side_effect=ValueError("Analysis is not completed: j1"),
+            side_effect=AnalysisRefusedError("Analysis is not completed: j1"),
         )
         resp = client.delete("/api/analyses/j1/chunks/0")
         assert resp.status_code == 400
@@ -415,7 +418,7 @@ class TestRechunkEndpoint:
 
     def test_rechunk_not_completed(self, client, mock_analysis_service):
         mock_analysis_service.rechunk = AsyncMock(
-            side_effect=ValueError("Analysis is not completed: j1"),
+            side_effect=AnalysisRefusedError("Analysis is not completed: j1"),
         )
 
         resp = client.post(
@@ -428,7 +431,7 @@ class TestRechunkEndpoint:
 
     def test_rechunk_no_document_json(self, client, mock_analysis_service):
         mock_analysis_service.rechunk = AsyncMock(
-            side_effect=ValueError("No document data available for re-chunking: j1"),
+            side_effect=AnalysisRefusedError("No document data available for re-chunking: j1"),
         )
 
         resp = client.post(
@@ -438,6 +441,7 @@ class TestRechunkEndpoint:
             },
         )
         assert resp.status_code == 400
+        assert resp.json() == {"detail": "No document data available for re-chunking: j1"}
 
     def test_rechunk_returns_bboxes(self, client, mock_analysis_service):
         mock_analysis_service.rechunk = AsyncMock(

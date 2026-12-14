@@ -75,6 +75,7 @@ class TestCreate:
     def test_create_invalid_kind_422(self, client):
         resp = client.post("/api/stores", json={**VALID_OS, "kind": "pinecone"})
         assert resp.status_code == 422
+        assert resp.json()["detail"].startswith("Unknown store kind 'pinecone'. Valid kinds: ")
 
     def test_create_missing_index_422(self, client):
         resp = client.post("/api/stores", json={**VALID_OS, "config": {}})

@@ -4,7 +4,7 @@ import { ROUTES } from '../../shared/routing/names'
 import type { DocumentAnalysisOverview } from '../../shared/types'
 
 /**
- * Where a document opens: on its active analysis, or on the one that is
+ * Where a document opens: on its current analysis, or on the one that is
  * running or failed when it has no other, or on the PDF itself when it was
  * never analysed, which is where an analysis starts.
  */
@@ -25,7 +25,7 @@ export interface VerifiedProgress {
   complete: boolean
 }
 
-/** How far the active analysis of a document is verified; null without one. */
+/** How far the current analysis of a document is verified; null without one. */
 export function getVerifiedProgress(
   pageCount: number | null | undefined,
   entry: DocumentAnalysisOverview | undefined,

@@ -54,7 +54,7 @@ describe('DocumentVersions', () => {
     expect(wrapper.find(hook('doc-versions-empty')).exists()).toBe(true)
   })
 
-  it('lists the analyses as given, each a link to itself, the active one marked', () => {
+  it('lists the analyses as given, each a link to itself, the current one marked', () => {
     const wrapper = mountVersions({
       analyses: [analysis('new'), analysis('old')],
       currentAnalysisId: 'old',
@@ -62,27 +62,27 @@ describe('DocumentVersions', () => {
 
     const rows = wrapper.findAll(hook('doc-version'))
     expect(rows.map((row) => row.attributes('data-analysis-id'))).toEqual(['new', 'old'])
-    expect(rows.map((row) => row.attributes('data-active'))).toEqual(['false', 'true'])
-    expect(rows[1].find(hook('doc-version-active')).exists()).toBe(true)
-    expect(rows[0].find(hook('doc-version-active')).exists()).toBe(false)
+    expect(rows.map((row) => row.attributes('data-current'))).toEqual(['false', 'true'])
+    expect(rows[1].find(hook('doc-version-current')).exists()).toBe(true)
+    expect(rows[0].find(hook('doc-version-current')).exists()).toBe(false)
     const links = wrapper.findAllComponents(RouterLinkStub)
     expect(links.map((link) => link.props('to').params.id)).toEqual(['new', 'old'])
   })
 
-  it('offers to make active a completed analysis that is not, and only that', () => {
+  it('offers to make current a completed analysis that is not, and only that', () => {
     const wrapper = mountVersions({
       analyses: [
         analysis('failed', 'FAILED', { errorMessage: 'boom' }),
         analysis('running', 'RUNNING'),
         analysis('done'),
-        analysis('active'),
+        analysis('current'),
       ],
-      currentAnalysisId: 'active',
+      currentAnalysisId: 'current',
     })
 
     const offers = wrapper
       .findAll(hook('doc-version'))
-      .filter((row) => row.find(hook('doc-version-make-active')).exists())
+      .filter((row) => row.find(hook('doc-version-make-current')).exists())
       .map((row) => row.attributes('data-analysis-id'))
     expect(offers).toEqual(['done'])
     // A failed run says why.
@@ -92,17 +92,17 @@ describe('DocumentVersions', () => {
     ).toEqual(['FAILED', 'RUNNING', 'COMPLETED', 'COMPLETED'])
   })
 
-  it('asks to make an analysis active, and to delete one', async () => {
+  it('asks to make an analysis current, and to delete one', async () => {
     const wrapper = mountVersions({
       analyses: [analysis('new'), analysis('old')],
       currentAnalysisId: 'new',
     })
     const old = wrapper.findAll(hook('doc-version'))[1]
 
-    await old.get(hook('doc-version-make-active')).trigger('click')
+    await old.get(hook('doc-version-make-current')).trigger('click')
     await old.get(hook('doc-version-delete')).trigger('click')
 
-    expect(wrapper.emitted('make-active')).toEqual([['old']])
+    expect(wrapper.emitted('make-current')).toEqual([['old']])
     expect(wrapper.emitted('delete')).toEqual([['old']])
   })
 
@@ -113,7 +113,7 @@ describe('DocumentVersions', () => {
       busy: true,
     })
 
-    expect(wrapper.get(hook('doc-version-make-active')).attributes('disabled')).toBeDefined()
+    expect(wrapper.get(hook('doc-version-make-current')).attributes('disabled')).toBeDefined()
     wrapper
       .findAll(hook('doc-version-delete'))
       .forEach((button) => expect(button.attributes('disabled')).toBeDefined())

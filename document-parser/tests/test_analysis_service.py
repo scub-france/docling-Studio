@@ -15,9 +15,10 @@ from domain.value_objects import ConversionResult, PageDetail
 from infra.pdf_inspector import PdfiumInspector
 from services.analysis_service import (
     AnalysisConfig,
+    AnalysisDocumentNotFoundError,
+    AnalysisRefusedError,
     AnalysisRun,
     AnalysisService,
-    ImportDocumentNotFoundError,
     InvalidDoclingDocumentError,
     PageBatching,
 )
@@ -240,7 +241,7 @@ class TestDoclingDocumentImport:
             analysis_repo=analysis_repo, document_repo=document_repo, docling_importer=MagicMock()
         )
 
-        with pytest.raises(ImportDocumentNotFoundError, match=r"^Document not found: d1$") as exc:
+        with pytest.raises(AnalysisDocumentNotFoundError, match=r"^Document not found: d1$") as exc:
             await service.import_docling_document("d1", {})
 
         assert exc.value.http_status == 404
@@ -673,6 +674,58 @@ class TestBatchedConversion:
         assert converter.convert.call_count == 1
 
 
+class TestCreate:
+    @pytest.mark.asyncio
+    async def test_create_rejects_a_missing_document(self):
+        analysis_repo = MagicMock()
+        analysis_repo.insert = AsyncMock()
+        document_repo = MagicMock()
+        document_repo.find_by_id = AsyncMock(return_value=None)
+        service = _make_service(analysis_repo=analysis_repo, document_repo=document_repo)
+
+        with pytest.raises(AnalysisDocumentNotFoundError, match=r"^Document not found: d9$") as exc:
+            await service.create("d9")
+
+        assert exc.value.http_status == 404
+        analysis_repo.insert.assert_not_awaited()
+
+
+class TestRechunkRefusals:
+    """What `rechunk` refuses, each a 400 carrying the reason."""
+
+    @staticmethod
+    def _completed_job(document_json: str | None = "{}") -> MagicMock:
+        job = MagicMock()
+        job.status = AnalysisStatus.COMPLETED
+        job.document_json = document_json
+        return job
+
+    @pytest.mark.asyncio
+    async def test_without_a_chunker(self):
+        repo = MagicMock()
+        repo.find_by_id = AsyncMock(return_value=self._completed_job())
+        service = _make_service(analysis_repo=repo, chunker=None)
+
+        with pytest.raises(AnalysisRefusedError, match=r"^Chunking is not available$") as exc:
+            await service.rechunk("j1", {})
+
+        assert exc.value.http_status == 400
+
+    @pytest.mark.asyncio
+    async def test_a_document_the_chunker_cannot_read(self):
+        repo = MagicMock()
+        repo.find_by_id = AsyncMock(return_value=self._completed_job())
+        repo.update_chunks = AsyncMock()
+        chunker = AsyncMock()
+        chunker.chunk.side_effect = ValueError("Malformed document JSON: boom")
+        service = _make_service(analysis_repo=repo, chunker=chunker)
+
+        with pytest.raises(AnalysisRefusedError, match=r"^Malformed document JSON: boom$"):
+            await service.rechunk("j1", {})
+
+        repo.update_chunks.assert_not_awaited()
+
+
 class TestUpdateChunkText:
     """Tests for AnalysisService.update_chunk_text."""
 
@@ -705,7 +758,7 @@ class TestUpdateChunkText:
         repo.find_by_id = AsyncMock(return_value=None)
         service = _make_service(analysis_repo=repo)
 
-        with pytest.raises(ValueError, match="Analysis not found"):
+        with pytest.raises(AnalysisRefusedError, match="Analysis not found"):
             await service.update_chunk_text("missing", 0, "text")
 
     @pytest.mark.asyncio
@@ -717,7 +770,7 @@ class TestUpdateChunkText:
         repo.find_by_id = AsyncMock(return_value=job)
         service = _make_service(analysis_repo=repo)
 
-        with pytest.raises(ValueError, match="not completed"):
+        with pytest.raises(AnalysisRefusedError, match="not completed"):
             await service.update_chunk_text("j1", 0, "text")
 
     @pytest.mark.asyncio
@@ -733,7 +786,7 @@ class TestUpdateChunkText:
         repo.find_by_id = AsyncMock(return_value=job)
         service = _make_service(analysis_repo=repo)
 
-        with pytest.raises(ValueError, match="out of range"):
+        with pytest.raises(AnalysisRefusedError, match="out of range"):
             await service.update_chunk_text("j1", 5, "text")
 
     @pytest.mark.asyncio
@@ -746,8 +799,23 @@ class TestUpdateChunkText:
         repo.find_by_id = AsyncMock(return_value=job)
         service = _make_service(analysis_repo=repo)
 
-        with pytest.raises(ValueError, match="No chunks available"):
+        with pytest.raises(AnalysisRefusedError, match="No chunks available"):
             await service.update_chunk_text("j1", 0, "text")
+
+    @pytest.mark.asyncio
+    async def test_update_chunk_text_unreadable_chunks(self):
+        job = MagicMock()
+        job.status = AnalysisStatus.COMPLETED
+        job.chunks_json = "not json"
+
+        repo = MagicMock()
+        repo.find_by_id = AsyncMock(return_value=job)
+        service = _make_service(analysis_repo=repo)
+
+        with pytest.raises(AnalysisRefusedError, match="Expecting value") as exc:
+            await service.update_chunk_text("j1", 0, "text")
+
+        assert exc.value.http_status == 400
 
 
 class TestDeleteChunk:
@@ -780,7 +848,7 @@ class TestDeleteChunk:
         repo.find_by_id = AsyncMock(return_value=None)
         service = _make_service(analysis_repo=repo)
 
-        with pytest.raises(ValueError, match="Analysis not found"):
+        with pytest.raises(AnalysisRefusedError, match="Analysis not found"):
             await service.delete_chunk("missing", 0)
 
     @pytest.mark.asyncio
@@ -794,7 +862,7 @@ class TestDeleteChunk:
         repo.find_by_id = AsyncMock(return_value=job)
         service = _make_service(analysis_repo=repo)
 
-        with pytest.raises(ValueError, match="out of range"):
+        with pytest.raises(AnalysisRefusedError, match="out of range"):
             await service.delete_chunk("j1", 5)
 
     @pytest.mark.asyncio
@@ -807,7 +875,7 @@ class TestDeleteChunk:
         repo.find_by_id = AsyncMock(return_value=job)
         service = _make_service(analysis_repo=repo)
 
-        with pytest.raises(ValueError, match="No chunks available"):
+        with pytest.raises(AnalysisRefusedError, match="No chunks available"):
             await service.delete_chunk("j1", 0)
 
 

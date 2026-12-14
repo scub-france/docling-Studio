@@ -86,12 +86,12 @@ export const useLibraryStore = defineStore('library', () => {
   }
 
   /** Make an analysis the one its document opens on. */
-  async function makeActive(documentId: string, analysisId: string): Promise<void> {
+  async function makeCurrent(documentId: string, analysisId: string): Promise<void> {
     await api.selectCurrentAnalysis(documentId, analysisId)
     await load()
   }
 
-  /** Delete one analysis of a document; the server picks the next active one. */
+  /** Delete one analysis of a document; the server picks the next current one. */
   async function removeVersion(documentId: string, analysisId: string): Promise<void> {
     await deleteAnalysis(analysisId)
     await Promise.all([load(), loadVersions(documentId)])
@@ -107,7 +107,7 @@ export const useLibraryStore = defineStore('library', () => {
     stopFollowing,
     loadVersions,
     forgetVersions,
-    makeActive,
+    makeCurrent,
     removeVersion,
   }
 })

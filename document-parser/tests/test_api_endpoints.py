@@ -14,6 +14,12 @@ from infra.pdf_inspector import PdfiumInspector
 from infra.preview_cache import PreviewCache
 from infra.settings import settings
 from main import app
+from services.analysis_service import (
+    AnalysisDocumentNotFoundError,
+    AnalysisRefusedError,
+    InvalidDoclingDocumentError,
+)
+from services.document_service import UploadRefusedError
 from services.preview_service import PreviewService
 from tests.app_state import state_override
 
@@ -284,7 +290,7 @@ class TestDocumentEndpoints:
 
     def test_upload_too_large(self, client, mock_document_service):
         mock_document_service.upload = AsyncMock(
-            side_effect=ValueError("File too large (max 5 MB)")
+            side_effect=UploadRefusedError("File too large (max 5 MB)")
         )
 
         resp = client.post(
@@ -292,6 +298,7 @@ class TestDocumentEndpoints:
             files={"file": ("big.pdf", b"x", "application/pdf")},
         )
         assert resp.status_code == 400
+        assert resp.json() == {"detail": "File too large (max 5 MB)"}
 
     @pytest.mark.skipif(
         shutil.which("pdfinfo") is None,
@@ -881,10 +888,13 @@ class TestAnalysisEndpoints:
         assert opts["do_code_enrichment"] is False
 
     def test_create_analysis_document_not_found(self, client, mock_analysis_service):
-        mock_analysis_service.create = AsyncMock(side_effect=ValueError("Document not found: d99"))
+        mock_analysis_service.create = AsyncMock(
+            side_effect=AnalysisDocumentNotFoundError("Document not found: d99")
+        )
 
         resp = client.post("/api/analyses", json={"documentId": "d99"})
         assert resp.status_code == 404
+        assert resp.json() == {"detail": "Document not found: d99"}
 
     def test_create_analysis_empty_document_id(self, client, mock_analysis_service):
         resp = client.post("/api/analyses", json={"documentId": ""})
@@ -917,10 +927,8 @@ class TestAnalysisEndpoints:
         assert resp.json() == {"detail": "documentId is required"}
 
     def test_import_analysis_rejects_missing_document(self, client, mock_analysis_service):
-        from services.analysis_service import ImportDocumentNotFoundError
-
         mock_analysis_service.import_docling_document = AsyncMock(
-            side_effect=ImportDocumentNotFoundError("Document not found: missing")
+            side_effect=AnalysisDocumentNotFoundError("Document not found: missing")
         )
 
         resp = client.post("/api/analyses/import", json={"documentId": "missing", "document": {}})
@@ -931,8 +939,6 @@ class TestAnalysisEndpoints:
     def test_import_analysis_rejects_an_invalid_docling_document(
         self, client, mock_analysis_service
     ):
-        from services.analysis_service import InvalidDoclingDocumentError
-
         mock_analysis_service.import_docling_document = AsyncMock(
             side_effect=InvalidDoclingDocumentError("Invalid Docling document: bad payload")
         )
@@ -946,7 +952,7 @@ class TestAnalysisEndpoints:
         self, client, mock_analysis_service
     ):
         mock_analysis_service.import_docling_document = AsyncMock(
-            side_effect=ValueError("Analysis not found: j1")
+            side_effect=AnalysisRefusedError("Analysis not found: j1")
         )
 
         resp = client.post("/api/analyses/import", json={"documentId": "d1", "document": {}})

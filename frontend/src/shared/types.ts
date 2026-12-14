@@ -49,7 +49,7 @@ export interface Document {
   /** Per-store state detail (#224). Present when backend returns storeLinks. */
   storeLinks?: DocStoreLink[]
   chunksStale?: boolean
-  /** The analysis every document feature reads by default: its active selection.
+  /** The analysis every document feature reads by default: the current one.
    * Only on `GET /api/documents/{id}`; null when the document has none. */
   currentAnalysisId?: string | null
   /** The sample document shipped with the application (#458). */

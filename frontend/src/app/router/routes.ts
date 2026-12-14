@@ -58,8 +58,8 @@ export const routes: RouteRecordRaw[] = [
     name: ROUTES.SEARCH,
     component: () => import('../../pages/SearchPage.vue'),
   },
-  // #303 — the standalone /reasoning workspace was retired; reasoning now
-  // lives inside the doc workspace's Parse view. Redirect circulating deep
+  // #303 — the standalone /reasoning workspace is gone; questions are asked
+  // from Ask, the panel of an analysis (#462). Redirect circulating deep
   // links so shared URLs don't 404 (mode defaults to parse on /docs/:id).
   {
     path: '/reasoning',

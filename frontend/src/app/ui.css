@@ -495,7 +495,8 @@
   box-shadow: var(--focus-ring);
 }
 
-/* An on/off switch: a button with role="switch" and aria-checked. */
+/* An on/off switch: a button with role="switch" and aria-checked, or a span
+   right after a visually hidden checkbox (.ui-switch-input), in its label. */
 .ui-switch {
   position: relative;
   width: 32px;
@@ -520,19 +521,43 @@
   content: '';
   transition: transform 160ms var(--ease-out);
 }
-.ui-switch[aria-checked='true'] {
+.ui-switch[aria-checked='true'],
+.ui-switch-input:checked + .ui-switch {
   background: var(--accent);
 }
-.ui-switch[aria-checked='true']::after {
+.ui-switch[aria-checked='true']::after,
+.ui-switch-input:checked + .ui-switch::after {
   transform: translateX(14px);
 }
-.ui-switch:focus-visible {
+.ui-switch:focus-visible,
+.ui-switch-input:focus-visible + .ui-switch {
   outline: none;
   box-shadow: var(--focus-ring);
 }
 .ui-switch:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+/* Still focusable: the switch after it draws its state. */
+.ui-switch-input {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+}
+/* Narrower, on a darker off track: the option switches of the Studio panels. */
+.ui-switch--compact {
+  width: 30px;
+  background: var(--text-faint);
+  transition:
+    background-color 160ms var(--ease-out),
+    box-shadow var(--transition);
+}
+.ui-switch--compact::after {
+  box-shadow: var(--shadow-sm);
+}
+.ui-switch-input:checked + .ui-switch--compact::after {
+  transform: translateX(12px);
 }
 
 /* ------------------------------------------------------------ page chrome */
