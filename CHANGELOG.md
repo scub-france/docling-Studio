@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Fixed
 
 - **A source of Ask without a page**: when the element quoted has no position in the document, its source reads its type alone instead of "page null", and pointing at it no longer tries to open a page that does not exist.
+- **The images no longer carry uv's download cache**: `uv sync` left a second copy of every Python package under `/root/.cache/uv`, which made the images bigger and failed the release gate's secret scan (a docstring of the `anthropic` SDK reads like a GCP key). The images now build with `UV_NO_CACHE=1`.
 
 ### BREAKING CHANGES
 

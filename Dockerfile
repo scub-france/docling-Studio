@@ -38,6 +38,10 @@ RUN pip install --no-cache-dir uv==0.13.6
 # Python deps (common)
 WORKDIR /app
 ENV UV_PROJECT_ENVIRONMENT=/usr/local
+# No download cache in the image: it doubled every installed package under
+# /root/.cache/uv, and Trivy's secret scan reads it (docstrings of the
+# anthropic SDK look like a GCP key). Covers the `local` stage's sync too.
+ENV UV_NO_CACHE=1
 COPY document-parser/pyproject.toml document-parser/uv.lock ./
 RUN uv sync --frozen --no-dev
 
