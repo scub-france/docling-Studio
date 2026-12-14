@@ -1,0 +1,395 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import axe from 'axe-core'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import { ROUTES } from '@/shared/routing/names'
+import {
+  cancelTurn,
+  createConversation,
+  fetchPerimeters,
+  listConversations,
+  openTurnEvents,
+  readConversation,
+  startTurn,
+  updateConversation,
+} from '../api'
+import { turnOf } from '../fixtures/streams'
+import { asWire, closedStream, conversationOf, framesOf, openStream } from '../fixtures/wire'
+import type { ChatTurn, ConversationDetail } from '../types'
+import ChatPage from './ChatPage.vue'
+
+vi.mock('../api', async (original) => ({
+  ...(await original<typeof import('../api')>()),
+  listConversations: vi.fn(),
+  createConversation: vi.fn(),
+  readConversation: vi.fn(),
+  updateConversation: vi.fn(),
+  deleteConversation: vi.fn(),
+  fetchPerimeters: vi.fn(),
+  startTurn: vi.fn(),
+  cancelTurn: vi.fn(),
+  openTurnEvents: vi.fn(),
+}))
+
+const hook = (name: string) => `[data-e2e="${name}"]`
+const TURN = '00000000-0000-4000-8000-000000000001'
+const CONV = '00000000-0000-0000-0000-000000000001'
+const Stub = { template: '<div />' }
+
+let wrapper: VueWrapper
+let router: Router
+
+/** The page at an address, as a reload of that address gives it. */
+async function load(path: string): Promise<VueWrapper> {
+  setActivePinia(createPinia())
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      {
+        path: '/chat/:conversationId?',
+        name: ROUTES.CHAT,
+        component: ChatPage,
+        props: (route) => ({
+          conversationId: route.params.conversationId
+            ? String(route.params.conversationId)
+            : undefined,
+        }),
+      },
+      { path: '/settings', name: ROUTES.SETTINGS, component: Stub },
+      { path: '/analyses/:id', name: ROUTES.ANALYSIS_DETAIL, component: Stub },
+    ],
+  })
+  await router.push(path)
+  await router.isReady()
+  wrapper = mount(
+    { template: '<RouterView />' },
+    { global: { plugins: [router] }, attachTo: document.body },
+  )
+  await flushPromises()
+  return wrapper
+}
+
+const serve = (detail: ConversationDetail) => vi.mocked(readConversation).mockResolvedValue(detail)
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 0))
+  await flushPromises()
+}
+const turnStatus = () =>
+  wrapper.findAll(hook('chat-turn')).map((turn) => turn.attributes('data-status'))
+const barsRead = () => wrapper.findAll(`${hook('chat-bar')}[data-read="true"]`).length
+const second = (turn: ChatTurn): ChatTurn => ({ ...turn, id: 'turn-2', position: 2 })
+
+async function ask(question: string): Promise<void> {
+  await wrapper.get(hook('chat-composer-input')).setValue(question)
+  await wrapper.get(hook('chat-run')).trigger('click')
+  await wrapper.get('form').trigger('submit')
+  await settle()
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(listConversations).mockResolvedValue({ items: [], nextBefore: null })
+  vi.mocked(fetchPerimeters).mockResolvedValue({
+    library: { size: 12, preparing: 0 },
+    tags: [{ key: 'heat-pump', label: 'heat-pump', size: 2 }],
+    documents: [],
+  })
+  vi.stubGlobal('crypto', { randomUUID: () => TURN })
+})
+afterEach(() => wrapper?.unmount())
+
+describe('ChatPage, before any question', () => {
+  it('invites to ask over the whole library, and opens no conversation yet', async () => {
+    await load('/chat')
+    expect(wrapper.find(hook('chat-page')).exists()).toBe(true)
+    expect(wrapper.find(hook('chat-invitation')).exists()).toBe(true)
+    const menu = wrapper.get(hook('chat-perimeter-menu'))
+    expect(menu.attributes('data-kind')).toBe('library')
+    expect(menu.attributes('data-size')).toBe('12')
+    expect(wrapper.findAll(hook('chat-staff'))).toHaveLength(0)
+    expect(createConversation).not.toHaveBeenCalled()
+    expect(readConversation).not.toHaveBeenCalled()
+  })
+
+  it('opens the conversation with the first question, gives it its address, and draws the turn as its events come', async () => {
+    await load('/chat')
+    vi.mocked(createConversation).mockResolvedValue({
+      id: CONV,
+      title: '',
+      perimeter: { kind: 'library' },
+      perimeterLabel: '',
+      createdAt: '2026-12-14T09:00:00Z',
+      updatedAt: '2026-12-14T09:00:00Z',
+    })
+    vi.mocked(startTurn).mockResolvedValue(asWire(turnOf('find_library', 1)))
+    const stream = openStream()
+    vi.mocked(openTurnEvents).mockResolvedValue(stream.response)
+    const frames = framesOf('find_library')
+
+    await ask('How often should the water filter be replaced?')
+    expect(createConversation).toHaveBeenCalledWith({ kind: 'library' })
+    expect(router.currentRoute.value.params.conversationId).toBe(CONV)
+    expect(readConversation).not.toHaveBeenCalled()
+    expect(turnStatus()).toEqual(['running'])
+    expect(wrapper.find(hook('chat-invitation')).exists()).toBe(false)
+    expect(wrapper.find(hook('chat-stop')).exists()).toBe(true)
+
+    stream.send(...frames.slice(1, 5))
+    await settle()
+    expect(wrapper.findAll(hook('chat-staff')).map((s) => s.attributes('data-label'))).toEqual([
+      'D1',
+      'D3',
+      'D2',
+    ])
+    expect(barsRead()).toBe(2)
+
+    stream.send(...frames.slice(5))
+    stream.end()
+    await settle()
+    expect(turnStatus()).toEqual(['completed'])
+    expect(barsRead()).toBe(4)
+    expect(wrapper.get(hook('chat-not-shown')).attributes('data-count')).toBe('4')
+    expect(wrapper.find(hook('chat-run')).exists()).toBe(true)
+    // Without a model, the sections read are the result, each a way into its analysis.
+    expect(wrapper.findAll(hook('chat-found-section'))).toHaveLength(4)
+    expect(wrapper.find(hook('chat-find-note')).exists()).toBe(true)
+  })
+})
+
+describe('ChatPage, reloaded during a turn', () => {
+  it('shows the turn still running, then finished', async () => {
+    serve(conversationOf([turnOf('one_document', 3)]))
+    const stream = openStream()
+    vi.mocked(openTurnEvents).mockResolvedValue(stream.response)
+    await load(`/chat/${CONV}`)
+
+    expect(turnStatus()).toEqual(['running'])
+    expect(wrapper.get(hook('chat-question')).text()).toContain('water filter')
+    expect(wrapper.find(hook('chat-status')).exists()).toBe(true)
+    expect(wrapper.find(hook('chat-stop')).exists()).toBe(true)
+    expect(wrapper.findAll(hook('chat-staff'))).toHaveLength(1)
+    expect(barsRead()).toBe(0)
+    expect(vi.mocked(openTurnEvents).mock.calls[0].slice(0, 2)).toEqual([TURN, 3])
+    // The perimeter cannot change under a turn that runs.
+    expect(wrapper.get(hook('chat-perimeter-menu')).attributes('disabled')).toBeDefined()
+    expect(wrapper.get(hook('chat-perimeter-echo')).attributes('disabled')).toBeDefined()
+
+    stream.send(...framesOf('one_document').slice(3))
+    stream.end()
+    await settle()
+    expect(turnStatus()).toEqual(['completed'])
+    expect(barsRead()).toBe(3)
+    expect(wrapper.find(hook('chat-status')).exists()).toBe(false)
+    expect(wrapper.find(hook('chat-stop')).exists()).toBe(false)
+    expect(wrapper.get(hook('chat-perimeter-menu')).attributes('disabled')).toBeUndefined()
+    expect(wrapper.get(hook('chat-summary')).text()).toContain('3')
+  })
+
+  it('leaving the page stops listening, and never stops the turn', async () => {
+    serve(conversationOf([turnOf('one_document', 3)]))
+    vi.mocked(openTurnEvents).mockResolvedValue(openStream().response)
+    await load(`/chat/${CONV}`)
+    const signal = vi.mocked(openTurnEvents).mock.calls[0][2]!
+    wrapper.unmount()
+    expect(signal.aborted).toBe(true)
+    expect(cancelTurn).not.toHaveBeenCalled()
+  })
+})
+
+describe('ChatPage, stopping a turn', () => {
+  it('leaves the partial answer on screen, marked stopped, after a reload too', async () => {
+    serve(conversationOf([turnOf('cancelled_answer', 6)]))
+    const stream = openStream()
+    vi.mocked(openTurnEvents).mockResolvedValue(stream.response)
+    vi.mocked(cancelTurn).mockResolvedValue('running')
+    await load(`/chat/${CONV}`)
+    expect(wrapper.get(hook('chat-answer')).text()).toContain('covered for five years')
+
+    await wrapper.get(hook('chat-stop')).trigger('click')
+    expect(cancelTurn).toHaveBeenCalledWith(TURN)
+    stream.send(...framesOf('cancelled_answer').slice(6))
+    stream.end()
+    await settle()
+    expect(turnStatus()).toEqual(['cancelled'])
+    expect(wrapper.find(hook('chat-stopped')).exists()).toBe(true)
+    expect(wrapper.get(hook('chat-answer')).text()).toContain('Other parts are')
+    expect(wrapper.findAll(hook('chat-cite'))).toHaveLength(1)
+    expect(wrapper.get(hook('chat-answer')).attributes('aria-busy')).toBe('false')
+
+    // The reload: the server returns the turn it stored when it was stopped.
+    wrapper.unmount()
+    serve(conversationOf([turnOf('cancelled_answer')]))
+    await load(`/chat/${CONV}`)
+    expect(turnStatus()).toEqual(['cancelled'])
+    expect(wrapper.find(hook('chat-stopped')).exists()).toBe(true)
+    expect(wrapper.get(hook('chat-answer')).text()).toContain('Other parts are')
+    expect(wrapper.find(hook('chat-stop')).exists()).toBe(false)
+  })
+})
+
+describe('ChatPage, a finished answer', () => {
+  it('makes an uncertain citation recognisable with no margin: hollow in the answer and on its staff, counted in the summary', async () => {
+    serve(conversationOf([turnOf('mismatch_and_figures')]))
+    await load(`/chat/${CONV}`)
+    const certainty = (name: string) =>
+      wrapper.findAll(hook(name)).map((cite) => cite.attributes('data-certainty'))
+    expect(certainty('chat-cite')).toEqual(['solid', 'uncertain', 'uncertain'])
+    expect(certainty('chat-staff-cite')).toEqual(['solid', 'uncertain', 'uncertain'])
+    for (const name of ['chat-cite', 'chat-staff-cite']) {
+      const hollow = wrapper.findAll(`${hook(name)}[data-certainty="uncertain"]`)
+      expect(hollow.every((cite) => cite.classes().includes('cite--uncertain'))).toBe(true)
+      expect(hollow.map((cite) => cite.text())).toEqual(['2?', '3?'])
+    }
+    const summary = wrapper.get(hook('chat-summary'))
+    expect(summary.attributes('data-solid')).toBe('1')
+    expect(summary.attributes('data-uncertain')).toBe('2')
+    expect(summary.attributes('data-unsourced')).toBe('1')
+    expect(wrapper.get(hook('chat-summary-check')).text()).toContain('2')
+    expect(wrapper.findAll(hook('chat-unsourced'))).toHaveLength(1)
+    expect(wrapper.get(hook('chat-sent')).text()).toContain('Anthropic')
+    expect(wrapper.find(hook('chat-margin-toggle')).exists()).toBe(false)
+  })
+
+  it('points at a citation from either side: its mark in the answer, its number on the staff', async () => {
+    serve(conversationOf([turnOf('mismatch_and_figures')]))
+    await load(`/chat/${CONV}`)
+    const pressed = (name: string) =>
+      wrapper.findAll(hook(name)).map((cite) => cite.attributes('aria-pressed'))
+    await wrapper.findAll(hook('chat-staff-cite'))[1].trigger('click')
+    expect(pressed('chat-cite')).toEqual(['false', 'true', 'false'])
+    expect(pressed('chat-staff-cite')).toEqual(['false', 'true', 'false'])
+    await wrapper.findAll(hook('chat-cite'))[1].trigger('click')
+    expect(pressed('chat-cite')).toEqual(['false', 'false', 'false'])
+    // The count of citations to check leads to the first of them.
+    await wrapper.get(hook('chat-summary-check')).trigger('click')
+    expect(pressed('chat-staff-cite')).toEqual(['false', 'true', 'false'])
+  })
+
+  it('says how the question was understood, and who wrote', async () => {
+    serve(conversationOf([turnOf('answer_two_documents')]))
+    await load(`/chat/${CONV}`)
+    expect(wrapper.get(hook('chat-understood-as')).text()).toContain(
+      'How long is the heat pump compressor covered',
+    )
+    expect(wrapper.get('.chat-model').text()).toBe('qwen3:4b')
+    expect(wrapper.findAll(hook('chat-staff')).map((s) => s.attributes('data-reason'))).toEqual([
+      'ranked',
+      'previous',
+    ])
+  })
+
+  it('says "not found" as an outcome, with what was read of each document', async () => {
+    serve(conversationOf([turnOf('not_found_two_rounds')]))
+    await load(`/chat/${CONV}`)
+    const miss = wrapper.get(hook('chat-not-found'))
+    const rows = miss.findAll(hook('chat-not-found-document'))
+    expect(rows.map((row) => row.attributes('data-label'))).toEqual(['D1', 'D2'])
+    expect(rows[0].text()).toMatch(/2\D+5\D+36/)
+    expect(miss.text()).toContain('scan.pdf')
+    expect(wrapper.find(hook('chat-answer')).exists()).toBe(false)
+  })
+
+  it('keeps what a failed turn wrote, says why it failed, and asks again on demand', async () => {
+    serve(conversationOf([turnOf('failed_model')]))
+    await load(`/chat/${CONV}`)
+    expect(turnStatus()).toEqual(['failed'])
+    expect(wrapper.get(hook('chat-answer')).text()).toContain('covered for five years')
+    expect(wrapper.get(hook('chat-failure')).attributes('data-code')).toBe('model_unavailable')
+    vi.mocked(startTurn).mockResolvedValue(asWire(second(turnOf('one_document', 1))))
+    vi.mocked(openTurnEvents).mockResolvedValue(closedStream())
+    await wrapper.get(hook('chat-retry')).trigger('click')
+    await flushPromises()
+    expect(vi.mocked(startTurn).mock.calls[0][2]).toBe('How long is the compressor covered?')
+  })
+
+  it('says a refusal under the composer, in words of its own when it knows the code', async () => {
+    serve(conversationOf([], { id: CONV }))
+    await load(`/chat/${CONV}`)
+    const { ChatApiError } = await import('../api')
+    vi.mocked(startTurn).mockRejectedValue(
+      new ChatApiError(409, 'perimeter_empty', 'Nothing to read', { reason: 'tag_gone' }),
+    )
+    await ask('Anything?')
+    const refusal = wrapper.get(hook('chat-refusal'))
+    expect(refusal.attributes('data-code')).toBe('perimeter_empty')
+    expect(refusal.text()).not.toBe('Nothing to read')
+    expect(turnStatus()).toEqual([])
+  })
+})
+
+describe('ChatPage, the perimeter between two turns', () => {
+  const overLibrary = turnOf('find_library')
+  const overManual = second(turnOf('mismatch_and_figures'))
+
+  it('draws a divider naming the change where two turns asked over different perimeters', async () => {
+    serve(conversationOf([overLibrary, overManual]))
+    await load(`/chat/${CONV}`)
+    const dividers = wrapper.findAll(hook('chat-perimeter-divider'))
+    expect(dividers).toHaveLength(1)
+    expect(dividers[0].text()).toMatch(/12 documents/)
+    expect(dividers[0].text()).toContain('manual.pdf')
+    // It stands between the two turns.
+    const order = wrapper
+      .findAll(`${hook('chat-turn')}, ${hook('chat-perimeter-divider')}`)
+      .map((node) => node.attributes('data-e2e'))
+    expect(order).toEqual(['chat-turn', 'chat-perimeter-divider', 'chat-turn'])
+  })
+
+  it('draws none between two turns over the same perimeter', async () => {
+    serve(conversationOf([turnOf('one_document'), second(turnOf('mismatch_and_figures'))]))
+    await load(`/chat/${CONV}`)
+    expect(wrapper.findAll(hook('chat-perimeter-divider'))).toHaveLength(0)
+  })
+
+  it('writes the change in the thread as soon as the perimeter is chosen, before the next question', async () => {
+    const detail = conversationOf([turnOf('one_document')])
+    serve(detail)
+    await load(`/chat/${CONV}`)
+    expect(wrapper.findAll(hook('chat-perimeter-divider'))).toHaveLength(0)
+    vi.mocked(updateConversation).mockResolvedValue({
+      id: detail.id,
+      title: detail.title,
+      perimeter: { kind: 'tag', tag: 'heat-pump' },
+      perimeterLabel: 'heat-pump',
+      createdAt: detail.createdAt,
+      updatedAt: detail.updatedAt,
+    })
+    await wrapper.get(hook('chat-perimeter-menu')).trigger('click')
+    await flushPromises()
+    await wrapper.get(hook('chat-perimeter-tag')).trigger('click')
+    await flushPromises()
+    expect(updateConversation).toHaveBeenCalledWith(CONV, {
+      perimeter: { kind: 'tag', tag: 'heat-pump' },
+    })
+    const divider = wrapper.get(hook('chat-perimeter-divider'))
+    expect(divider.attributes('data-pending')).toBe('true')
+    expect(divider.text()).toContain('manual.pdf')
+    expect(divider.text()).toContain('heat-pump · 2 documents')
+    expect(wrapper.get(hook('chat-perimeter-menu')).attributes('data-kind')).toBe('tag')
+    expect(wrapper.get(hook('chat-perimeter-menu')).attributes('data-size')).toBe('2')
+  })
+
+  it('shows in the rail the turn whose question is picked', async () => {
+    serve(conversationOf([overLibrary, overManual]))
+    await load(`/chat/${CONV}`)
+    const labels = () => wrapper.findAll(hook('chat-staff')).map((s) => s.attributes('data-label'))
+    expect(labels()).toEqual(['D1'])
+    const questions = wrapper.findAll(hook('chat-question'))
+    expect(questions.map((q) => q.attributes('aria-pressed'))).toEqual(['false', 'true'])
+    await questions[0].trigger('click')
+    expect(labels()).toEqual(['D1', 'D3', 'D2'])
+  })
+})
+
+describe('ChatPage, accessibility', () => {
+  it('has no violation on a finished answer with citations to check', async () => {
+    serve(conversationOf([turnOf('mismatch_and_figures')]))
+    await load(`/chat/${CONV}`)
+    const results = await axe.run(wrapper.element, {
+      rules: { 'color-contrast': { enabled: false } },
+    })
+    expect(results.violations).toEqual([])
+  })
+})

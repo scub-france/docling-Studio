@@ -101,4 +101,17 @@ describe('router', () => {
       expect(router.resolve(path).name, path).toBe(ROUTES.NOT_FOUND)
     }
   })
+  it('serves Chat at /chat and at the address of a conversation, on one page (#483)', () => {
+    const router = buildRouter()
+    const fresh = router.resolve('/chat')
+    const reopened = router.resolve('/chat/abc')
+    expect(fresh.name).toBe(ROUTES.CHAT)
+    expect(reopened.name).toBe(ROUTES.CHAT)
+    expect(reopened.params.conversationId).toBe('abc')
+    // One record for both: the page stays mounted when a conversation gets its address.
+    expect(reopened.matched[0]).toBe(fresh.matched[0])
+    const props = fresh.matched[0].props.default as (route: typeof fresh) => unknown
+    expect(props(fresh)).toEqual({ conversationId: undefined })
+    expect(props(reopened)).toEqual({ conversationId: 'abc' })
+  })
 })
