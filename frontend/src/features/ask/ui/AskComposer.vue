@@ -6,11 +6,11 @@
         v-model="question"
         class="composer-input"
         rows="1"
-        :placeholder="t('ask.placeholder')"
-        :aria-label="t('ask.placeholder')"
+        :placeholder="placeholder ?? t('ask.placeholder')"
+        :aria-label="placeholder ?? t('ask.placeholder')"
         :disabled="disabled"
         maxlength="2000"
-        data-e2e="ask-composer-input"
+        :data-e2e="hooks.input"
         @input="grow"
         @keydown="onKeydown"
       />
@@ -20,7 +20,7 @@
         class="composer-send composer-send--stop"
         :aria-label="t('ask.stop')"
         :title="t('ask.stop')"
-        data-e2e="ask-stop"
+        :data-e2e="hooks.stop"
         @click="emit('stop')"
       >
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -34,38 +34,41 @@
         :disabled="!canSend"
         :aria-label="t('ask.send')"
         :title="t('ask.send')"
-        data-e2e="ask-run-btn"
+        :data-e2e="hooks.run"
       >
         <svg class="ui-icon ui-icon--bold" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 19V5M6 11l6-6 6 6" />
         </svg>
       </button>
     </div>
-    <!-- Where the question is asked: the section of the selected block, or the whole document. -->
+    <!-- Where the question is asked: the section of the selected block, or the whole
+         document. Another feature says its own scope there (slot `scope`). -->
     <div class="composer-scope">
-      <span
-        class="scope-chip"
-        :class="{ 'scope-chip--section': scope }"
-        :data-scope="scope ? scope.ref : 'document'"
-        data-e2e="ask-scope"
-      >
-        <svg class="ui-icon ui-icon--12 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
-          <path v-if="scope" d="M4 6h16M4 12h10M4 18h13" />
-          <path v-else d="M7 3h8l4 4v14H7zM15 3v4h4" />
-        </svg>
-        <span class="scope-chip__label">{{ scope ? scope.title : t('ask.scope.document') }}</span>
-        <button
-          v-if="scope"
-          type="button"
-          class="scope-chip__clear"
-          :aria-label="t('ask.scope.clear')"
-          :title="t('ask.scope.clear')"
-          data-e2e="ask-scope-clear"
-          @click="emit('clear-scope')"
+      <slot name="scope">
+        <span
+          class="scope-chip"
+          :class="{ 'scope-chip--section': scope }"
+          :data-scope="scope ? scope.ref : 'document'"
+          data-e2e="ask-scope"
         >
-          <CloseIcon class="scope-chip__clear-icon" />
-        </button>
-      </span>
+          <svg class="ui-icon ui-icon--12 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+            <path v-if="scope" d="M4 6h16M4 12h10M4 18h13" />
+            <path v-else d="M7 3h8l4 4v14H7zM15 3v4h4" />
+          </svg>
+          <span class="scope-chip__label">{{ scope ? scope.title : t('ask.scope.document') }}</span>
+          <button
+            v-if="scope"
+            type="button"
+            class="scope-chip__clear"
+            :aria-label="t('ask.scope.clear')"
+            :title="t('ask.scope.clear')"
+            data-e2e="ask-scope-clear"
+            @click="emit('clear-scope')"
+          >
+            <CloseIcon class="scope-chip__clear-icon" />
+          </button>
+        </span>
+      </slot>
     </div>
   </form>
 </template>
@@ -74,19 +77,37 @@
 /**
  * Where a question is written: one rounded field with its send button, and
  * under it the scope of the question. While a turn runs, the button stops it.
+ * Chat (#483) writes its questions here too, under its own test hooks and
+ * with its own scope line.
  */
 import { computed, nextTick, ref } from 'vue'
 import { useI18n } from '@/shared/i18n'
 import { CloseIcon } from '@/shared/ui/icons'
 import type { AskScope } from '../types'
 
-const props = defineProps<{
-  /** The section the question is asked inside; null for the whole document. */
-  scope: AskScope | null
-  running: boolean
-  /** The document is not there yet: nothing can be asked. */
-  disabled: boolean
-}>()
+/** The `data-e2e` names of the field and its two buttons. */
+export interface ComposerHooks {
+  input: string
+  run: string
+  stop: string
+}
+
+const props = withDefaults(
+  defineProps<{
+    /** The section the question is asked inside; null for the whole document. */
+    scope: AskScope | null
+    running: boolean
+    /** The document is not there yet: nothing can be asked. */
+    disabled: boolean
+    /** What the empty field says; Ask's own words by default. */
+    placeholder?: string
+    hooks?: ComposerHooks
+  }>(),
+  {
+    placeholder: undefined,
+    hooks: () => ({ input: 'ask-composer-input', run: 'ask-run-btn', stop: 'ask-stop' }),
+  },
+)
 const emit = defineEmits<{ ask: [question: string]; stop: []; 'clear-scope': [] }>()
 
 const { t } = useI18n()
