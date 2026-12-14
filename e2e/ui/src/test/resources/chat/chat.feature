@@ -31,8 +31,14 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
   # (chat-proof-passage, chat-proof-relation, chat-proof-extraction, each
   # with data-status), with the reasons it is to check for (chat-reason,
   # data-reason), each explained in the key (chat-key-reason, data-reason).
-  # Clicking it unfolds its page (chat-page-unfolded, with chat-page-cite,
+  # In the sentence, the words the model pointed with are marked
+  # (chat-clip-pointed), when the document holds them. Clicking the clipping
+  # unfolds its page (chat-page-unfolded, with chat-page-cite,
   # chat-page-next, chat-page-close).
+  # A citation whose document moved since says so on its clipping
+  # (chat-anchor, data-state = edited | superseded | gone, data-status = the
+  # state, or what a re-check found: unchanged | moved | changed) and offers
+  # to look for its passage again (chat-recheck).
   #
   # Chat is hidden by default. Three backends, three sets of scenarios:
   # - @env=chat: started with CHAT_MODE=visible, ASK_RANKER=lexical and
@@ -337,9 +343,14 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
     * waitFor('[data-e2e=chat-clip] [data-e2e=chat-clip-image]')
     * match text('[data-e2e=chat-clip] [data-e2e=chat-clip-quote]') contains 'water filter'
     * match text('[data-e2e=chat-clip] [data-e2e=chat-clip-where]') contains 'Maintenance'
+    # The model gave the words of that sentence: they are marked in it.
+    * match text('[data-e2e=chat-clip] [data-e2e=chat-clip-pointed]') contains 'water filter'
+    # Read just now: nothing to say of what became of the document since.
+    * match count('[data-e2e=chat-anchor]') == 0
+    * match count('[data-e2e=chat-recheck]') == 0
     # …and one line per link of its proof, each with its status.
     * match attribute('[data-e2e=chat-clip] [data-e2e=chat-proof-passage]', 'data-status') == '#regex exact|relocated|selected|mismatch'
-    * match attribute('[data-e2e=chat-clip] [data-e2e=chat-proof-relation]', 'data-status') == '#regex pending|figure_mismatch|weak|match|related|unmeasured'
+    * match attribute('[data-e2e=chat-clip] [data-e2e=chat-proof-relation]', 'data-status') == '#regex pending|figure_mismatch|weak|unchecked|match|related|unmeasured'
     * match attribute('[data-e2e=chat-clip] [data-e2e=chat-proof-extraction]', 'data-status') == '#regex checked|corrected|sound|fragile|unmeasured'
     # Every reason a clipping carries has its entry in the key.
     * def shown = scriptAll('[data-e2e=chat-reason]', '_.dataset.reason')
@@ -354,9 +365,11 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
     * waitFor('[data-e2e=chat-answer]')
     * def apart = script("(function(){ var a = document.querySelector('[data-e2e=chat-answer]').getBoundingClientRect(); var p = document.querySelector('[data-e2e=chat-page-unfolded]').getBoundingClientRect(); return a.right <= p.left })()")
     * match apart == true
-    # The page is the analysis itself, with the words of the citation marked on it, in view.
-    * waitFor('[data-e2e=chat-page-unfolded] [data-e2e=ask-mark]')
-    * def inView = script("(function(){ var m = document.querySelector('[data-e2e=chat-page-unfolded] [data-e2e=ask-mark]').getBoundingClientRect(); var p = document.querySelector('[data-e2e=chat-page-unfolded]').getBoundingClientRect(); return m.top >= p.top && m.bottom <= p.bottom })()")
+    # The page is the analysis itself, with the citation flagged on it by its
+    # number, in view. The PDF under this imported document does not hold its
+    # words, so no word is passed over (ask-mark): the block is lit instead.
+    * waitFor("[data-e2e=chat-page-unfolded] [data-e2e=ask-flag][data-n='" + n + "']")
+    * def inView = script("(function(){ var m = document.querySelector('[data-e2e=chat-page-unfolded] [data-e2e=ask-flag]').getBoundingClientRect(); var p = document.querySelector('[data-e2e=chat-page-unfolded]').getBoundingClientRect(); return m.top >= p.top && m.bottom <= p.bottom })()")
     * match inView == true
 
     # Folded back, the clippings return where the page was.

@@ -10,8 +10,12 @@ Feature: Chat — an answer across documents, each citation the document's own t
   #   relocated  they are in another passage read of the same document
   #   selected   no words were given: the sentence closest to the answer's
   #   mismatch   the document does not hold the words: they are not sent
-  # Each citation carries its anchor: analysisId, ref, the saved-edit
-  # sequence and the hash of the passage.
+  # When the document holds the words given, `proof.passage.pointed` says
+  # where they stand in the quote: the place of the first character and one
+  # past the last. Each citation carries its anchor: analysisId, ref, the
+  # saved-edit sequence and the hash of the passage; and `anchorState`,
+  # where it stands against its document: `current` when it is sent (what
+  # becomes of it afterwards is chat-stale.feature).
   #
   # A citation is trusted as far as its proof (#490): `proof.extraction`
   # says how far the reading of its page can be trusted (checked, corrected,
@@ -52,7 +56,7 @@ Feature: Chat — an answer across documents, each citation the document's own t
     * def of = function(stream, name){ return karate.map(karate.filter(stream.events, function(e){ return e.event == name }), function(e){ return e.data }) }
     * def about = function(list, docId){ return karate.filter(list, function(d){ return d.documentId == docId }) }
     * def spell = function(stream){ return karate.map(of(stream, 'answer.delta'), function(d){ return d.text }).join('') }
-    * def citationShape = { n: '#number', label: '#regex D[0-9]+', documentId: '#string', analysisId: '#string', documentTitle: '#string', ref: '#string', elementLabel: '#string', sectionRef: '#string', sectionTitle: '#string', sectionPosition: '#number', page: '##number', bbox: '##[4] #number', quote: '#string', marks: '#[]', anchor: { appliedSequence: '#number', passageHash: '#regex sha256:[0-9a-f]{64}' }, proof: { passage: { anchoring: '#regex exact|relocated|selected|mismatch', onPage: '#boolean' }, extraction: { status: '#regex checked|corrected|sound|fragile|unmeasured', reasons: '#[] #string', ocr: '#boolean', scores: '#object', block: '##number' }, figures: '##regex none|match|mismatch|unchecked', missingFigures: '#[] #string', relates: '##object' }, certainty: { level: '#regex solid|uncertain', reasons: '#[] #string' } }
+    * def citationShape = { n: '#number', label: '#regex D[0-9]+', documentId: '#string', analysisId: '#string', documentTitle: '#string', ref: '#string', elementLabel: '#string', sectionRef: '#string', sectionTitle: '#string', sectionPosition: '#number', page: '##number', bbox: '##[4] #number', quote: '#string', marks: '#[]', anchor: { appliedSequence: '#number', passageHash: '#regex sha256:[0-9a-f]{64}' }, proof: { passage: { anchoring: '#regex exact|relocated|selected|mismatch', onPage: '#boolean', pointed: '##[2] #number' }, extraction: { status: '#regex checked|corrected|sound|fragile|unmeasured', reasons: '#[] #string', ocr: '#boolean', scores: '#object', block: '##number' }, figures: '##regex none|match|mismatch|unchecked', missingFigures: '#[] #string', relates: '##object' }, certainty: { level: '#regex solid|uncertain', reasons: '#[] #string' }, anchorState: { state: 'current', recheck: '#null' } }
     * def ask =
       """
       function(conversationId, question){
@@ -107,6 +111,9 @@ Feature: Chat — an answer across documents, each citation the document's own t
     * match citations[0] contains { n: 1, label: 'D1', documentId: '#(manualId)', analysisId: '#(manual.analysisId)', quote: 'Replace the water filter every six months.' }
     * match citations[0].sectionTitle contains 'Maintenance'
     * match citations[0].proof.passage.anchoring == 'exact'
+    # The model gave the sentence: its words are the quote, but for the full stop it left out.
+    * def pointed = citations[0].proof.passage.pointed
+    * match citations[0].quote.substring(pointed[0], pointed[1]) == 'Replace the water filter every six months'
     * match citations[0].anchor.appliedSequence == 0
 
     * def completed = of(stream, 'turn.completed')[0]
@@ -123,7 +130,7 @@ Feature: Chat — an answer across documents, each citation the document's own t
     * match citations[0].certainty == { level: 'solid', reasons: [] }
     * def reads = of(stream, 'section.read')
     * match completed.sent == { provider: '#null', sections: '#(reads.length)', documents: 1 }
-    * match completed.durationsMs == { selection: '#number', ranking: '#number', reading: '#number', answering: '#number', total: '#number' }
+    * match completed.durationsMs == { selection: '#number', ranking: '#number', reading: '#number', answering: '#number', proving: '#number', total: '#number' }
     * def sources = of(stream, 'sources.summarised')[0]
     * match sources.byDocument[0] contains { cited: [1] }
     * match sources.byDocument[0].readUncited == '#[] #string'
@@ -184,7 +191,7 @@ Feature: Chat — an answer across documents, each citation the document's own t
     * def citations = of(asked.stream, 'citation.added')
     * match citations == '#[1]'
     * match citations[0] contains { quote: 'Replace the water filter every six months.' }
-    * match citations[0].proof.passage.anchoring == 'selected'
+    * match citations[0].proof.passage == { anchoring: 'selected', onPage: '#boolean', pointed: '#null' }
 
   @env=chat-stub
   Scenario: Words the document does not hold are flagged, and are sent nowhere
@@ -194,7 +201,8 @@ Feature: Chat — an answer across documents, each citation the document's own t
     * def asked = ask(conversationId, 'How often should the water filter be replaced? Please misquote it.')
     * def citations = of(asked.stream, 'citation.added')
     * match citations == '#[1]'
-    * match citations[0].proof.passage.anchoring == 'mismatch'
+    # No place is given in the quote: the words are not the document's.
+    * match citations[0].proof.passage == { anchoring: 'mismatch', onPage: '#boolean', pointed: '#null' }
     # What is shown is the passage pointed at, in the document's words.
     * match citations[0].quote == 'Replace the water filter every six months.'
     * def invented = 'These words are in none of the passages.'
