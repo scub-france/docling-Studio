@@ -9,6 +9,7 @@ that handle, and says how the passage was found.
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -22,10 +23,12 @@ from domain.untrusted import CONTENT_CLOSE, UNTRUSTED_NOTE
 from infra.llm.stub_chat import MISQUOTED, StubChatModel
 from persistence import database
 from persistence.database import get_connection
+from services.chat_live_turn import describe_turn
 from tests.ask_helpers import PrintedPages
 from tests.chat_answers import PointingChat, ask, cite, read_element_text, read_wire
 from tests.chat_helpers import TURN_1, build_chat, read_events
 from tests.chat_library import MANUAL, MANUAL_ANALYSIS, add_document, build_cards, read_manual
+from tests.chat_samples import make_turn
 from tests.chat_shelf import (
     CONTRACT,
     CONTRACT_ANALYSIS,
@@ -375,3 +378,24 @@ async def test_a_document_cannot_put_a_passage_under_a_handle_or_a_document_of_i
     assert [text for _, text in handles if "owes nothing" in text] == []
     assert len({number for number, _ in handles}) == len(handles)
     assert "\n\\Document D2 > Section: Waiver" in prompt
+
+
+async def test_the_log_line_of_a_turn_has_its_closed_schema_and_no_text(shelf, caplog):
+    caplog.set_level(logging.INFO, logger="services.chat_turn_runner")
+
+    await _answer(PointingChat(_two_documents, remote="anthropic"))
+
+    (line,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("chat.turn ")]
+    fields = dict(pair.split("=", 1) for pair in line.removeprefix("chat.turn ").split())
+    assert list(fields) == [key for key, _ in describe_turn(make_turn())]
+    assert (fields["status"], fields["contract"], fields["ranker"], fields["hosted"]) == (
+        "completed",
+        "1",
+        "bm25",
+        "anthropic",
+    )
+    assert int(fields["rounds"]) >= 1 and int(fields["cards_ranked"]) >= 2
+    assert fields["dropped_markers"] == "0"
+    assert all(fields[f"{stage}_ms"].isdigit() for stage in ("ranking", "answering", "total"))
+    for text in (QUESTION, FROST, NOTICE, "Frost", "notice", "contrats"):
+        assert text not in line

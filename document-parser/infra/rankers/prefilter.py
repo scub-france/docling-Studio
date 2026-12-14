@@ -30,6 +30,11 @@ class PrefilteredRanker:
         self._prefilter = prefilter
         self._limit = limit
 
+    @property
+    def model_id(self) -> str | None:
+        """The ranker that has the last word."""
+        return getattr(self._ranker, "model_id", None)
+
     def rank(self, question: str, passages: list[str]) -> Ranking:
         if len(passages) <= self._limit:
             return self._ranker.rank(question, passages)

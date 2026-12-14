@@ -242,6 +242,7 @@ class ChatConversationService:
             created_at=at,
             model_id=self._pipeline.model_id,
             remote_provider=self._pipeline.remote_provider,
+            ranker_id=self._pipeline.ranker_id,
         )
         return await self._runner.start(
             turn, conversation, lambda: self._run(conversation.id, question, scope)

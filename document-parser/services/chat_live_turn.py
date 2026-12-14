@@ -8,6 +8,8 @@ import logging
 from collections import Counter
 from typing import TYPE_CHECKING
 
+from domain.chat_events import PROTOCOL
+
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
@@ -52,30 +54,41 @@ class LiveTurn:
 
 
 def log_turn(turn: ChatTurn) -> None:
-    """One line per turn that ended: counts and times, never a question, a
-    title or the text of a document."""
+    """One line per turn that ended, of a closed schema (docs/design/
+    chat-tab.md §11.4): counts, ids and times, never a question, a title, a
+    tag or the text of a document."""
+    logger.info("chat.turn %s", " ".join(f"{key}={value}" for key, value in describe_turn(turn)))
+
+
+def describe_turn(turn: ChatTurn) -> list[tuple[str, object]]:
+    """The fields of the `chat.turn` line, in their order."""
     view = turn.view
     anchorings = Counter(citation.proof.passage.anchoring for citation in view.citations)
-    uncertain = sum(1 for citation in view.citations if citation.certainty.level == "uncertain")
-    logger.info(
-        "chat.turn id=%s status=%s failure=%s level=%s model=%s perimeter=%s size=%d "
-        "documents=%d sections=%d citations=%d relocated=%d selected=%d mismatch=%d "
-        "uncertain=%d unsourced=%d events=%d total_ms=%s",
-        turn.id,
-        turn.status,
-        turn.failure.code if turn.failure else None,
-        turn.level,
-        turn.model_id,
-        turn.perimeter.kind,
-        turn.perimeter.size,
-        len(turn.pins),
-        len(view.reads),
-        len(view.citations),
-        anchorings["relocated"],
-        anchorings["selected"],
-        anchorings["mismatch"],
-        uncertain,
-        sum(1 for claim in view.claims if not claim.cites),
-        view.last_event_id,
-        turn.durations.total if turn.durations else None,
-    )
+    durations = turn.durations
+    stages = ("selection", "ranking", "reading", "answering", "proving", "total")
+    return [
+        ("id", turn.id),
+        ("status", turn.status),
+        ("failure", turn.failure.code if turn.failure else None),
+        ("level", turn.level),
+        ("contract", PROTOCOL),
+        ("model", turn.model_id),
+        ("ranker", turn.ranker_id),
+        ("hosted", view.sent.provider if view.sent else None),
+        ("perimeter", turn.perimeter.kind),
+        ("size", turn.perimeter.size),
+        ("cards_ranked", view.ranked),
+        ("documents", len(turn.pins)),
+        ("documents_read", len({read.document_id for read in view.reads})),
+        ("sections", len(view.reads)),
+        ("rounds", max((read.round for read in view.reads), default=0)),
+        ("citations", len(view.citations)),
+        ("relocated", anchorings["relocated"]),
+        ("selected", anchorings["selected"]),
+        ("mismatch", anchorings["mismatch"]),
+        ("uncertain", sum(1 for c in view.citations if c.certainty.level == "uncertain")),
+        ("unsourced", sum(1 for claim in view.claims if not claim.cites)),
+        ("dropped_markers", view.summary.dropped_markers if view.summary else 0),
+        ("events", view.last_event_id),
+        *((f"{stage}_ms", getattr(durations, stage) if durations else None) for stage in stages),
+    ]

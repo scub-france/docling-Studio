@@ -36,6 +36,11 @@ class FallbackRanker:
         self._fallback = fallback
 
     @property
+    def model_id(self) -> str | None:
+        """The ranker that ranks now."""
+        return getattr(self._preferred or self._fallback, "model_id", None)
+
+    @property
     def is_degraded(self) -> bool:
         """Whether the preferred ranker failed and the fallback took over."""
         return self._preferred is None

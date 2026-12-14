@@ -159,6 +159,8 @@ class ChatTurn:
     # machine; None at level "find", where no model writes.
     model_id: str | None = None
     remote_provider: str | None = None
+    # What ranked its sections, for the log; not stored.
+    ranker_id: str | None = field(default=None, compare=False)
     status: TurnStatus = "running"
     view: TurnView = EMPTY_VIEW
     failure: TurnFailure | None = None

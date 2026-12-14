@@ -35,6 +35,11 @@ class TurnRanker:
         # None: the default executor of the loop.
         self._executor = executor
 
+    @property
+    def ranker_id(self) -> str:
+        """What ranks: the model it runs, or the kind of ranker it is."""
+        return name_ranker(self._ranker)
+
     async def rank(self, wordings: Sequence[str], passages: list[str]) -> Ranking:
         """One score per passage: its best under the wordings of a question.
 
@@ -50,3 +55,8 @@ class TurnRanker:
         except Exception as exc:
             raise TurnAbortedError(TurnFailure("ranker_failed", RANKER_FAILED)) from exc
         return reduce(merge_rankings, rankings)
+
+
+def name_ranker(ranker: SectionRanker) -> str:
+    """The model a ranker runs, when it says one (`model_id`), else its kind."""
+    return getattr(ranker, "model_id", None) or type(ranker).__name__

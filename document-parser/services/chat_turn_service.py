@@ -102,6 +102,11 @@ class ChatTurnService:
         return chat.model_id if chat is not None else None
 
     @property
+    def ranker_id(self) -> str | None:
+        """What ranks the sections of a turn; None where Chat is off."""
+        return self._ranker.ranker_id if self._ranker is not None else None
+
+    @property
     def remote_provider(self) -> str | None:
         """Who writes the answers, when it is outside this machine: the
         excerpts of a turn are sent to them."""
