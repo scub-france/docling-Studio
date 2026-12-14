@@ -106,6 +106,93 @@ def test_layer_scanner_detects_a_forbidden_import(tmp_path, monkeypatch):
     assert ("api/probe.py", "infra.preview_cache") in _layer_violations("api")
 
 
+# ---------------------------------------------------------------------------
+# Ask and Chat share the reading core and never import each other (#484)
+# ---------------------------------------------------------------------------
+
+# Ask, and the reading core under it: neither may know that Chat exists.
+_ASK_SIDE_PATTERNS = (
+    "domain/ask*.py",
+    "services/ask*.py",
+    "services/reading_*.py",
+    "api/ask.py",
+    "persistence/ask*.py",
+)
+# What a chat module may not reach into: Ask's use case, its turn and its
+# thread. The rest of `ask_*` is the reading core, shared on purpose.
+_ASK_ONLY_MODULES = {"services.ask_service", "services.ask_turn", "persistence.ask_thread_repo"}
+
+
+def _is_chat_module(name: str) -> bool:
+    """`domain.chat`, `services.chat_turn_service`... but not `infra.llm.stub_chat`,
+    which is a chat model, as Ask has one."""
+    return any(part == "chat" or part.startswith("chat_") for part in name.split("."))
+
+
+def _imported_modules(tree: ast.AST) -> set[str]:
+    """Every module an import may name: `from api import chat` names `api`
+    and `api.chat`."""
+    modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            modules.add(node.module)
+            if not _is_chat_module(node.module) and node.module not in _ASK_ONLY_MODULES:
+                modules.update(f"{node.module}.{alias.name}" for alias in node.names)
+    return modules
+
+
+def _ask_chat_violations() -> set[tuple[str, str]]:
+    violations: set[tuple[str, str]] = set()
+    for py_file in _PROJECT_ROOT.rglob("*.py"):
+        source = py_file.relative_to(_PROJECT_ROOT)
+        if source.parts[0] == "tests" or any(part in _SKIP_PATH_PARTS for part in source.parts):
+            continue
+        imported = _imported_modules(ast.parse(py_file.read_text(), filename=str(source)))
+        if any(source.match(pattern) for pattern in _ASK_SIDE_PATTERNS):
+            forbidden = {module for module in imported if _is_chat_module(module)}
+        elif _is_chat_module(".".join(source.with_suffix("").parts)):
+            forbidden = imported & _ASK_ONLY_MODULES
+        else:
+            continue
+        violations.update((str(source), module) for module in forbidden)
+    return violations
+
+
+def test_ask_and_chat_do_not_import_each_other():
+    violations = _ask_chat_violations()
+    assert not violations, f"Ask and Chat meet in the reading core only: {sorted(violations)}"
+
+
+def test_ask_chat_scanner_detects_an_import_either_way(tmp_path, monkeypatch):
+    """Guard against a green suite while no chat module exists yet."""
+    sources = {
+        "services/ask_service.py": "from services.chat_turn_service import ChatTurnService\n",
+        "domain/ask_events.py": "import domain.chat\n",
+        "api/ask.py": "from api import chat_schemas\n",
+        "services/reading_rounds.py": "from services.chat_prompt import ChatBrief\n",
+        "api/chat_turns.py": "from services.ask_service import AskService\n",
+        "persistence/chat_turn_repo.py": "from persistence import ask_thread_repo\n",
+        # Allowed: Chat runs the reading core, and Ask has a chat model.
+        "services/chat_turn_service.py": "from services.reading_rounds import ReadingRounds\n",
+        "services/ask_answer.py": "from infra.llm.stub_chat import StubChatModel\n",
+    }
+    for source, line in sources.items():
+        path = tmp_path / source
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(line)
+    monkeypatch.setattr(sys.modules[__name__], "_PROJECT_ROOT", tmp_path)
+    assert _ask_chat_violations() == {
+        ("services/ask_service.py", "services.chat_turn_service"),
+        ("domain/ask_events.py", "domain.chat"),
+        ("api/ask.py", "api.chat_schemas"),
+        ("services/reading_rounds.py", "services.chat_prompt"),
+        ("api/chat_turns.py", "services.ask_service"),
+        ("persistence/chat_turn_repo.py", "persistence.ask_thread_repo"),
+    }
+
+
 class TestDocumentAgentServicesAreFrameworkFree:
     """The document-agent services reach infrastructure through ports only.
 
