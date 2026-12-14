@@ -302,14 +302,14 @@ Feature: Chat — conversations, turns that run on the server, a stream that can
 
   @env=chat
   Scenario: A perimeter with nothing to read refuses the question, and no turn is made
-    # The library is chosen from by the cards of its documents: none is built yet.
-    * def opened = call read('classpath:common/helpers/chat-open.feature') { perimeter: { kind: 'library' } }
+    # A tag no document carries.
+    * def opened = call read('classpath:common/helpers/chat-open.feature') { perimeter: { kind: 'tag', tag: '#(newId())' } }
     * def conversationId = opened.conversationId
     Given path '/api/chat/conversations', conversationId, 'turns'
     And request { turnId: '#(newId())', question: '#(question)' }
     When method POST
     Then status 409
-    And match response == { detail: '#string', code: 'perimeter_empty', reason: 'preparing' }
+    And match response == { detail: '#string', code: 'perimeter_empty', reason: 'tag_gone' }
 
     # A document that no longer exists.
     Given path '/api/chat/conversations', conversationId

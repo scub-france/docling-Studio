@@ -173,7 +173,7 @@ Never `waitFor()` an element that might not appear, such as a spinner that shows
 | `@env=sample-off` | API and UI scenarios that need a backend started with `SAMPLE_DOCUMENT_ENABLED=false` | No CI job. Karate skips them unless you pass `-Dkarate.env=sample-off`. Run them against that backend, naming the feature in `-Dkarate.options`. |
 | `@demo` | `demo/ask-demo.feature`, a video script of the Ask of 0.7 (its hooks are gone since #462: to be rewritten before the next take) | `DemoRunner` only |
 | `@env=ask-find`, `@env=ask-stub` | `analyses/ask.feature`: Ask without a model, and with the test model (`ASK_CHAT_MODEL=stub`) | Run by hand with `-Dkarate.env=ask-find` or `-Dkarate.env=ask-stub`, against a backend started that way, with `ASK_MODE=visible` and `ASK_RANKER=lexical` |
-| `@env=chat` | `chat/chat.feature`: Chat where it runs. Its `@envnot=chat` scenario checks that Chat is off by default, in the usual suite | Run by hand with `-Dkarate.env=chat`, against a backend started with `CHAT_MODE=visible` and `ASK_RANKER=lexical` |
+| `@env=chat` | `chat/chat.feature` and `chat/chat-perimeter.feature`: Chat where it runs. The `@envnot=chat` scenario of `chat.feature` checks that Chat is off by default, in the usual suite | Run by hand with `-Dkarate.env=chat`, against a backend started with `CHAT_MODE=visible` and `ASK_RANKER=lexical` |
 | `@ignore` | Helpers | Never on their own: Karate skips them, and features call them. |
 
 Tag every UI feature `@ui`. Add `@critical` only to a core journey, since it runs on every pull request to `main` and every push to `main` or `release/*`. A feature can carry it on one scenario only, as `analyses/analysis-editor.feature` does.
