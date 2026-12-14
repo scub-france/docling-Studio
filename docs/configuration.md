@@ -106,6 +106,8 @@ The compose files pass the `ASK_` variables to the backend. Set the model in **S
 | `INSPECT_MODE_ENABLED` | `true` | The document page opened from **Documents** (`/docs/{id}`). `false` sends that page back to the **Documents** list. Only with `RAG_PIPELINE_ENABLED=true`. |
 | `LINKED_MODE_ENABLED` | `true` | `/api/health` reports it, but no screen reads it. |
 | `CHAT_MODE` | `hidden` | Chat, the conversation over the analysed documents, in the making: no screen yet. `visible` turns its API on (`/api/chat/…`); `hidden`, every route of it answers `503`. Chat ranks with Ask's ranker (`ASK_RANKER`), and is always off on a read-only deployment. `GET /api/health` reports it as `chatMode` and `chatLevel`. |
+| `CHAT_DOCUMENTS_PER_TURN` | `4` | Documents Chat keeps and reads for a question asked over the library or a tag, 1 to 8. Up to two more are kept when the turn before read them. |
+| `CHAT_CARD_PREFILTER` | `100` | Document cards the section ranker scores for a question. Over a perimeter of more documents, BM25 keeps this many and the ranker scores only those. |
 
 At least one of `RAG_PIPELINE_ENABLED` and `STUDIO_MODE_ENABLED` must be `true`.
 
