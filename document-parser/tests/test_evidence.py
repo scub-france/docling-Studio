@@ -22,13 +22,13 @@ from domain.evidence import (
 from domain.sentences import UNIT_MAX_CHARS, split_units
 from tests.ask_helpers import _intervals, index_of
 
-NBSP = " "
+NBSP = "\u00a0"
 UPKEEP = (
     "Replace the water filter every six months. Clean the fins with a soft brush. "
     "The pump was fitted in 2023 and runs 20 hours a week."
 )
-FRENCH = f"L’appareil est «{NBSP}eﬃcace{NBSP}» à 95{NBSP}%. Il se règle sans outil."
-WRAPPED = "The infor­mation is on the rating plate. The serial num-\nber is under it."
+FRENCH = f"L\u2019appareil est \u00ab{NBSP}e\ufb03cace{NBSP}\u00bb \u00e0 95{NBSP}%. Il se r\u00e8gle sans outil."
+WRAPPED = "The infor\u00admation is on the rating plate. The serial num-\nber is under it."
 TWICE = "Drain the tank. Check the seal. Drain the tank. Then refill it."
 COVER = "The compressor is covered for five years. Other parts are covered for two years."
 CLAIMS = "A claim is sent within thirty days."
@@ -111,10 +111,10 @@ CASES = [
     pytest.param(
         Case(
             "french",
-            'L\'appareil est "efficace" à 95 %',
+            'L\'appareil est "efficace" \u00e0 95 %',
             "exact",
             "french",
-            f"L’appareil est «{NBSP}eﬃcace{NBSP}» à 95{NBSP}%.",
+            f"L\u2019appareil est \u00ab{NBSP}e\ufb03cace{NBSP}\u00bb \u00e0 95{NBSP}%.",
         ),
         id="straight quotes for typographic ones, a ligature, non-breaking spaces",
     ),
@@ -124,7 +124,7 @@ CASES = [
             "The information is on the rating plate",
             "exact",
             "wrapped",
-            "The infor­mation is on the rating plate.",
+            "The infor\u00admation is on the rating plate.",
         ),
         id="a soft hyphen the model did not copy",
     ),
@@ -207,7 +207,7 @@ CASES = [
         id="no words: a number counts twice",
     ),
     pytest.param(
-        Case("upkeep", "", "selected", "upkeep", UPKEEP, answer="Rien à voir."),
+        Case("upkeep", "", "selected", "upkeep", UPKEEP, answer="Rien \u00e0 voir."),
         id="no words and nothing in common: the opening of the element",
     ),
     pytest.param(
@@ -336,8 +336,8 @@ def test_the_proof_of_a_passage_binds_it_to_the_text_of_its_element():
         ("", ""),
         ("The filter lasts six months", "The filter lasts six months"),
         ("The filter lasts six months. ", "The filter lasts six months."),
-        ("It lasts.⟦1⟧ The fins are brushed", "The fins are brushed"),
-        ("It lasts. The fins are brushed.⟦2⟧ ", "The fins are brushed."),
+        ("It lasts.\u27e61\u27e7 The fins are brushed", "The fins are brushed"),
+        ("It lasts. The fins are brushed.\u27e62\u27e7 ", "The fins are brushed."),
     ],
 )
 def test_the_sentence_a_marker_backs_is_the_last_of_the_answer_so_far(answer: str, claim: str):

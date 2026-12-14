@@ -7,7 +7,7 @@ import pytest
 
 from domain.sentences import UNIT_MAX_CHARS, TextUnit, join_units, split_units
 
-NBSP = " "
+NBSP = "\u00a0"
 
 SENTENCES = [
     pytest.param(
@@ -16,8 +16,8 @@ SENTENCES = [
         id="two sentences",
     ),
     pytest.param(
-        "Is it covered? Yes! Five years… And two for the rest.",
-        ["Is it covered?", "Yes!", "Five years…", "And two for the rest."],
+        "Is it covered? Yes! Five years\u2026 And two for the rest.",
+        ["Is it covered?", "Yes!", "Five years\u2026", "And two for the rest."],
         id="question, exclamation, ellipsis",
     ),
     pytest.param(
@@ -41,17 +41,23 @@ SENTENCES = [
         id="initials",
     ),
     pytest.param(
-        f"Il a dit{NBSP}: «{NBSP}Oui.{NBSP}» Ensuite il est parti. « Non ! » dit-elle.",
+        f"Il a dit{NBSP}: \u00ab{NBSP}Oui.{NBSP}\u00bb Ensuite il est parti. \u00ab Non ! \u00bb dit-elle.",
         [
-            f"Il a dit{NBSP}: «{NBSP}Oui.{NBSP}»",
+            f"Il a dit{NBSP}: \u00ab{NBSP}Oui.{NBSP}\u00bb",
             "Ensuite il est parti.",
-            "« Non ! » dit-elle.",
+            "\u00ab Non ! \u00bb dit-elle.",
         ],
         id="French guillemets and non-breaking spaces",
     ),
     pytest.param(
-        'He wrote "Stop." Then he left. "Come back" she said. “Never.” She meant it.',
-        ['He wrote "Stop."', "Then he left.", '"Come back" she said.', "“Never.”", "She meant it."],
+        'He wrote "Stop." Then he left. "Come back" she said. \u201cNever.\u201d She meant it.',
+        [
+            'He wrote "Stop."',
+            "Then he left.",
+            '"Come back" she said.',
+            "\u201cNever.\u201d",
+            "She meant it.",
+        ],
         id="straight and typographic quotes",
     ),
     pytest.param(
@@ -70,8 +76,8 @@ SENTENCES = [
         id="a hyphenated word wrapped on two lines",
     ),
     pytest.param(
-        "The eﬃcient ﬁlter is ﬂat. It lasts.",
-        ["The eﬃcient ﬁlter is ﬂat.", "It lasts."],
+        "The e\ufb03cient \ufb01lter is \ufb02at. It lasts.",
+        ["The e\ufb03cient \ufb01lter is \ufb02at.", "It lasts."],
         id="ligatures are kept as written",
     ),
     pytest.param("   ", [], id="nothing but spaces"),
