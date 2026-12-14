@@ -8,5 +8,5 @@ data: {"confidence":"ok","ranked":0,"notShown":0,"documents":[],"skipped":[{"doc
 
 id: 3
 event: turn.failed
-data: {"code":"nothing_readable","message":"None of the documents of this perimeter could be read.","retryable":false,"finishedAt":"2026-12-14T09:00:00.750000Z"}
+data: {"code":"nothing_readable","message":"None of the documents of this perimeter could be read.","retryable":false,"finishedAt":"2026-12-14T09:00:00.750000Z","sent":null}
 

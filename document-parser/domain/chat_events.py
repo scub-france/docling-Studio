@@ -185,11 +185,15 @@ class TurnCompleted:
 class TurnFailed:
     failure: TurnFailure
     finished_at: datetime
+    # What it had sent to its model by then; None when it sent nothing.
+    sent: Sent | None = None
 
 
 @dataclass(frozen=True)
 class TurnCancelled:
     finished_at: datetime
+    # What it had sent to its model by then; None when it sent nothing.
+    sent: Sent | None = None
 
 
 ProgressEvent = (
@@ -279,7 +283,9 @@ def reduce_turn(view: TurnView, record: EventRecord) -> TurnView:
             return _count_proof(counted, event)
         case TurnCompleted():
             return replace(counted, found=event.found, summary=event.summary, sent=event.sent)
-        case TurnStarted() | RoundStarted() | TurnFailed() | TurnCancelled():
+        case TurnFailed() | TurnCancelled():
+            return replace(counted, sent=event.sent)
+        case TurnStarted() | RoundStarted():
             # They change the turn itself, not what it shows.
             return counted
         case _:

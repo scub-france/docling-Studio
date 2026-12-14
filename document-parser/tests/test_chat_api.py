@@ -386,7 +386,7 @@ async def test_cancel_ends_the_stream_with_turn_cancelled_and_the_turn_is_stored
         "documents.selected",
         "turn.cancelled",
     ]
-    assert list(frames[-1][2]) == ["finishedAt"]
+    assert list(frames[-1][2]) == ["finishedAt", "sent"]
     assert (again.status_code, again.json()) == (200, {"status": "cancelled"})
     (turn,) = (await served.client.get(f"{CONVERSATIONS}/{conversation_id}")).json()["turns"]
     assert (turn["status"], turn["lastEventId"], turn["finishedAt"]) == (

@@ -60,5 +60,5 @@ data: {"n":1,"label":"D1","documentId":"doc-manual","analysisId":"analysis-manua
 
 id: 16
 event: turn.failed
-data: {"code":"model_unavailable","message":"The model stub stopped answering.","retryable":true,"finishedAt":"2026-12-14T09:00:04.250000Z"}
+data: {"code":"model_unavailable","message":"The model stub stopped answering.","retryable":true,"finishedAt":"2026-12-14T09:00:04.250000Z","sent":{"provider":null,"sections":3,"documents":1}}
 

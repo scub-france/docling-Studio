@@ -226,7 +226,11 @@
  "sources": null,
  "found": null,
  "summary": null,
- "sent": null,
+ "sent": {
+  "provider": null,
+  "sections": 3,
+  "documents": 1
+ },
  "failure": {
   "code": "model_unavailable",
   "message": "The model stub stopped answering.",

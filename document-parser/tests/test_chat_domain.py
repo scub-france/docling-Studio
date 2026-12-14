@@ -20,7 +20,7 @@ from domain.chat import (
     check_turn_id,
 )
 from domain.chat_events import SectionOpened, TurnStarted
-from domain.chat_view import EMPTY_VIEW
+from domain.chat_view import EMPTY_VIEW, Sent
 from domain.perimeter import Perimeter, PerimeterError
 from tests.chat_samples import (
     ANSWER,
@@ -91,6 +91,32 @@ def test_a_turn_a_model_answers_says_who_writes_and_who_the_excerpts_go_to():
         "anthropic",
     )
     assert (make_turn().model_id, make_turn().remote_provider) == (None, None)
+
+
+@pytest.mark.parametrize("ending", [FAILED, CANCELLED], ids=["failed", "cancelled"])
+def test_a_turn_cut_short_says_what_it_had_sent_its_model(ending):
+    """A hosted provider had the excerpts all the same: the reader is told."""
+    turn = replace(make_turn(), level="answer", model_id="claude", remote_provider="anthropic")
+    turn.open()
+    for event in (SELECTED, OPENED, SectionOpened(make_read(2))):
+        turn.advance(event)
+
+    last = turn.close(ending).event
+
+    assert last.sent == Sent("anthropic", 2, 1)
+    assert turn.view.sent == Sent("anthropic", 2, 1)
+
+
+@pytest.mark.parametrize("level", ["find", "answer"])
+def test_a_turn_cut_short_that_sent_nothing_says_nothing_was_sent(level):
+    turn = replace(make_turn(), level=level, remote_provider="anthropic")
+    turn.open()
+    turn.advance(SELECTED)
+    if level == "find":
+        turn.advance(OPENED)
+
+    assert turn.close(FAILED).event.sent is None
+    assert turn.view.sent is None
 
 
 def test_a_turn_cut_short_keeps_the_answer_and_the_citations_it_had_shown():

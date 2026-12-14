@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from domain.chat_events import ChatEvent, EventRecord, TerminalEvent
+    from domain.chat_view import Sent
 
 
 class TurnStartedData(_CamelModel):
@@ -115,10 +116,14 @@ class TurnCompletedData(_CamelModel):
 
 class TurnFailedData(TurnFailureResponse):
     finished_at: datetime
+    # What the turn had sent to its model by then; null when nothing.
+    sent: SentResponse | None = None
 
 
 class TurnCancelledData(_CamelModel):
     finished_at: datetime
+    # What the turn had sent to its model by then; null when nothing.
+    sent: SentResponse | None = None
 
 
 def to_wire(event: ChatEvent) -> tuple[str, BaseModel]:
@@ -165,12 +170,18 @@ def _end_to_wire(event: TerminalEvent) -> tuple[str, BaseModel]:
         case TurnFailed():
             failure = TurnFailureResponse.from_failure(event.failure)
             return "turn.failed", TurnFailedData(
-                **failure.model_dump(), finished_at=event.finished_at
+                **failure.model_dump(), finished_at=event.finished_at, sent=_sent(event.sent)
             )
         case TurnCancelled():
-            return "turn.cancelled", TurnCancelledData(finished_at=event.finished_at)
+            return "turn.cancelled", TurnCancelledData(
+                finished_at=event.finished_at, sent=_sent(event.sent)
+            )
         case _:
             assert_never(event)
+
+
+def _sent(sent: Sent | None) -> dict | None:
+    return asdict(sent) if sent is not None else None
 
 
 def encode_record(record: EventRecord) -> str:

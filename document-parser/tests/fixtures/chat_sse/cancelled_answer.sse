@@ -88,5 +88,5 @@ data: {"text":"damage "}
 
 id: 23
 event: turn.cancelled
-data: {"finishedAt":"2026-12-14T09:00:06Z"}
+data: {"finishedAt":"2026-12-14T09:00:06Z","sent":{"provider":null,"sections":3,"documents":2}}
 

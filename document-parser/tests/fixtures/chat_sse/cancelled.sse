@@ -8,5 +8,5 @@ data: {"confidence":"ok","ranked":0,"notShown":0,"documents":[{"label":"D1","doc
 
 id: 3
 event: turn.cancelled
-data: {"finishedAt":"2026-12-14T09:00:01Z"}
+data: {"finishedAt":"2026-12-14T09:00:01Z","sent":null}
 

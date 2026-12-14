@@ -16,7 +16,7 @@ nothing more.
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
 from domain.ask import QUESTION_MAX_CHARS
@@ -27,7 +27,7 @@ from domain.chat_events import (
     TurnStarted,
     reduce_turn,
 )
-from domain.chat_view import EMPTY_VIEW
+from domain.chat_view import EMPTY_VIEW, Sent
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -210,16 +210,29 @@ class ChatTurn:
         return self._count(event)
 
     def close(self, event: TerminalEvent) -> EventRecord:
-        """Its last event. What it showed until then stays."""
+        """Its last event. What it showed until then stays; a turn that
+        fails or is stopped says what it had sent its model by then."""
         self._require_running()
         if isinstance(event, TurnCompleted):
             self.status, self.durations = "completed", event.durations
         elif isinstance(event, TurnFailed):
             self.status, self.failure = "failed", event.failure
+            event = replace(event, sent=event.sent or self._sent_so_far())
         else:
             self.status = "cancelled"
+            event = replace(event, sent=event.sent or self._sent_so_far())
         self.finished_at = event.finished_at
         return self._count(event)
+
+    def _sent_so_far(self) -> Sent | None:
+        """The sections opened to be sent to the model that writes the
+        answer, from the documents they are in; None at level "find", and
+        before any was opened. Each section is sent as soon as its round is
+        read: an opened one is counted as sent."""
+        reads = self.view.reads
+        if self.level != "answer" or not reads:
+            return None
+        return Sent(self.remote_provider, len(reads), len({read.document_id for read in reads}))
 
     def _require_running(self) -> None:
         if self.is_over:
