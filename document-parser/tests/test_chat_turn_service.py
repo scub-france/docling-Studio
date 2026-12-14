@@ -5,14 +5,15 @@ from __future__ import annotations
 
 import pytest
 
-from domain.chat import TurnAbortedError
 from domain.chat_events import (
     DocumentsSelected,
     SectionOpened,
     SectionsRanked,
     SourcesSummarised,
     TurnCompleted,
+    TurnDurations,
 )
+from domain.chat_failures import TurnAbortedError
 from domain.chat_view import SkippedDocument
 from domain.perimeter import PerimeterDocument, PerimeterScope, PerimeterSnapshot
 from persistence import database
@@ -157,15 +158,14 @@ async def test_a_turn_says_what_it_read_then_completes(library):
 async def test_the_durations_and_the_end_are_read_on_the_clock_given(library):
     *_, completed = await _run(build_pipeline(), _plan(IN_MANUAL))
 
-    # The clock of the tests moves 250 ms each time it is read: four readings.
-    durations = completed.durations
-    assert (durations.selection, durations.ranking, durations.reading, durations.total) == (
-        250,
-        250,
-        250,
-        750,
+    # The clock of the tests moves 250 ms each time it is read, and a turn
+    # reads it at each of its steps: when it starts, once its documents are
+    # selected, once their sections are ranked, at each of the three sections
+    # it opens, and at its end.
+    assert completed.durations == TurnDurations(
+        selection=250, ranking=250, reading=1000, answering=0, total=1500
     )
-    assert (completed.finished_at - T0).total_seconds() == 0.75
+    assert (completed.finished_at - T0).total_seconds() == 1.5
 
 
 @pytest.mark.parametrize(

@@ -7,6 +7,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from domain.chat_budget import DEFAULT_BUDGET
 from domain.perimeter import Perimeter
 from persistence.chat_conversation_repo import SqliteConversationRepository
 from persistence.chat_turn_repo import SqliteChatTurnRepository
@@ -20,6 +21,7 @@ from tests.chat_library import LEXICAL, MANUAL, build_current_analysis, build_pi
 from tests.chat_samples import TickingClock
 
 if TYPE_CHECKING:
+    from domain.chat_budget import ChatBudget
     from services.chat_documents import SelectionConfig
 
 TURN_1 = "00000000-0000-4000-8000-000000000001"
@@ -53,11 +55,18 @@ def build_chat(
     ranker: Any = LEXICAL,
     log_retention: float = 120.0,
     selection: SelectionConfig | None = None,
+    chat: Any = None,
+    budget: ChatBudget = DEFAULT_BUDGET,
+    clock: TickingClock | None = None,
+    **reading: Any,
 ) -> ChatRig:
-    clock = TickingClock()
+    """Chat over the database of the test. `chat` is the model that writes
+    the answers: without one, a turn stops at what it read. `reading` goes
+    to `build_pipeline`: `sections_per_round`, `page_text`."""
+    clock = clock or TickingClock()
     card_requests: list[str] = []
     turns, conversations = SqliteChatTurnRepository(), SqliteConversationRepository()
-    runner = ChatTurnRunner(turns=turns, now=clock, log_retention=log_retention)
+    runner = ChatTurnRunner(turns=turns, now=clock, log_retention=log_retention, budget=budget)
     service = ChatConversationService(
         conversations=conversations,
         turns=turns,
@@ -68,7 +77,14 @@ def build_chat(
             cards=SqliteDocumentCardRepository(),
             prepare_cards=lambda: card_requests.append("asked"),
         ),
-        pipeline=build_pipeline(ranker=ranker, clock=clock, selection=selection),
+        pipeline=build_pipeline(
+            ranker=ranker,
+            clock=clock,
+            selection=selection,
+            chat=chat,
+            budget=budget,
+            **reading,
+        ),
         runner=runner,
         now=clock,
         new_id=CountedIds(),

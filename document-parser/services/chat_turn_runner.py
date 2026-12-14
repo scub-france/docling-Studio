@@ -11,8 +11,10 @@ Watching is reading the log from a number on (`subscribe`): what was
 already sent, then what comes, through the same code. So a reader who comes
 late, one who comes back, and two readers at once all get the same events.
 
-A turn ends once: when its pipeline completes, when it fails, or when
-`cancel` is asked. The end is stored before it is announced, so what a
+A turn ends once: when its pipeline completes, when it fails, when it runs
+past its hard deadline (`domain.chat_budget`), or when `cancel` is asked. A
+pipeline marks its own time as it goes; the limit set here is for one that
+no longer moves at all, a model that never answers. The end is stored before it is announced, so what a
 reader is told is what a reload shows. The log is kept a little while for
 those still reading, then dropped: the stored turn holds what it showed.
 
@@ -26,24 +28,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import Counter
 from contextlib import aclosing
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from domain.chat import (
-    Admission,
-    TurnAbortedError,
-    TurnFailure,
-    TurnFinishedError,
-    TurnNotFoundError,
-)
+from domain.chat import Admission, TurnFinishedError, TurnNotFoundError
+from domain.chat_budget import DEFAULT_BUDGET
 from domain.chat_events import TurnCancelled, TurnCompleted, TurnFailed
+from domain.chat_failures import TurnAbortedError, TurnFailure
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
     from datetime import datetime
 
     from domain.chat import ChatTurn, Conversation, TurnStatus
+    from domain.chat_budget import ChatBudget
     from domain.chat_events import EventRecord, ProgressEvent, TerminalEvent
     from domain.ports import ChatTurnRepository
 
@@ -95,10 +95,12 @@ class ChatTurnRunner:
         turns: ChatTurnRepository,
         now: Callable[[], datetime],
         log_retention: float = LOG_RETENTION_SECONDS,
+        budget: ChatBudget = DEFAULT_BUDGET,
     ) -> None:
         self._turns = turns
         self._now = now
         self._log_retention = log_retention
+        self._budget = budget
         self._live: dict[str, _LiveTurn] = {}
 
     async def recover(self) -> int:
@@ -181,12 +183,21 @@ class ChatTurnRunner:
 
     async def _follow(self, live: _LiveTurn, pipeline: Pipeline) -> TurnCompleted:
         """Publish each event of the pipeline; its last is returned, not
-        published: the turn is not over until it is stored."""
-        async with aclosing(pipeline()) as events:
-            async for event in events:
-                if isinstance(event, TurnCompleted):
-                    return event
-                live.publish(live.turn.advance(event))
+        published: the turn is not over until it is stored. A pipeline still
+        running at the hard deadline is stopped there."""
+        try:
+            async with (
+                asyncio.timeout(self._budget.deadline_seconds) as limit,
+                aclosing(pipeline()) as events,
+            ):
+                async for event in events:
+                    if isinstance(event, TurnCompleted):
+                        return event
+                    live.publish(live.turn.advance(event))
+        except TimeoutError:
+            if not limit.expired():
+                raise
+            raise self._budget.fail() from None
         raise RuntimeError("The pipeline stopped without completing its turn")
 
     async def _supervise(self, live: _LiveTurn) -> None:
@@ -235,17 +246,24 @@ def _log_turn(turn: ChatTurn) -> None:
     """One line per turn that ended: counts and times, never a question, a
     title or the text of a document."""
     view = turn.view
+    anchorings = Counter(citation.passage.anchoring for citation in view.citations)
     logger.info(
-        "chat.turn id=%s status=%s failure=%s level=%s perimeter=%s size=%d "
-        "documents=%d sections=%d events=%d total_ms=%s",
+        "chat.turn id=%s status=%s failure=%s level=%s model=%s perimeter=%s size=%d "
+        "documents=%d sections=%d citations=%d relocated=%d selected=%d mismatch=%d "
+        "events=%d total_ms=%s",
         turn.id,
         turn.status,
         turn.failure.code if turn.failure else None,
         turn.level,
+        turn.model_id,
         turn.perimeter.kind,
         turn.perimeter.size,
         len(turn.pins),
         len(view.reads),
+        len(view.citations),
+        anchorings["relocated"],
+        anchorings["selected"],
+        anchorings["mismatch"],
         view.last_event_id,
         turn.durations.total if turn.durations else None,
     )

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from docling_core.types.doc import DoclingDocument, Size
 
+from domain.chat_budget import DEFAULT_BUDGET
 from domain.models import AnalysisJob, AnalysisStatus, Document
 from infra.docling_analysis_engine import DoclingAnalysisEngine
 from infra.docling_pages import extract_pages_detail
@@ -30,6 +31,7 @@ from services.ask_document import AskDocumentLoader
 from services.ask_turn import AskConfig
 from services.chat_documents import ChatDocumentSelector, SelectionConfig
 from services.chat_ranking import TurnRanker
+from services.chat_rounds import AnsweringParts, build_answering
 from services.chat_turn_service import ChatTurnService
 from services.current_analysis import CurrentAnalysisResolver
 from services.document_card_service import DocumentCardService
@@ -38,6 +40,7 @@ from tests.chat_samples import TickingClock
 
 if TYPE_CHECKING:
     from domain.ask import Ranking
+    from domain.chat_budget import ChatBudget
 
 MANUAL_JSON = (
     Path(__file__).resolve().parents[2]
@@ -144,9 +147,14 @@ def build_pipeline(
     clock: Any = None,
     sections_per_round: int = 3,
     selection: SelectionConfig | None = None,
+    chat: Any = None,
+    budget: ChatBudget = DEFAULT_BUDGET,
+    page_text: Any = None,
 ) -> ChatTurnService:
     """The pipeline of a turn over the database of the test, its two rankers
-    built around `ranker` as the application builds them."""
+    built around `ranker` as the application builds them. `chat` is the
+    model that writes the answers: without one, a turn stops at what it read;
+    `page_text` reads the characters of a page, to place a quote on it."""
     loader = AskDocumentLoader(
         analysis_repo=SqliteAnalysisRepository(),
         document_repo=SqliteDocumentRepository(),
@@ -163,6 +171,14 @@ def build_pipeline(
             config=selection,
         ),
         ranker=TurnRanker(ranker) if ranker else None,
-        reading=AskConfig(sections_per_round=sections_per_round).reading,
+        answering=build_answering(
+            AnsweringParts(
+                reading=AskConfig(sections_per_round=sections_per_round).reading,
+                budget=budget,
+                chat=chat,
+                page_text=page_text,
+                ranker=ranker or None,
+            )
+        ),
         now=clock or TickingClock(),
     )

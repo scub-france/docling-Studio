@@ -88,6 +88,9 @@ class Settings:
     # Document cards the section ranker scores for a question; past it, BM25
     # narrows them first.
     chat_card_prefilter: int = 100
+    # The hard deadline of a chat turn, in seconds: past it the turn fails,
+    # keeping what it had shown. Past 60 % of it no new round is started.
+    chat_turn_deadline_seconds: float = 180.0
     # What ranks the sections for a question (#462): "auto" (the cross-encoder
     # when torch is installed and the model loads, lexical otherwise),
     # "cross-encoder" or "lexical" (BM25, no dependency).
@@ -268,11 +271,11 @@ class Settings:
             errors.append(f"ask_mode must be 'hidden' or 'visible' (got '{self.ask_mode}')")
         if self.chat_mode not in ("hidden", "visible"):
             errors.append(f"chat_mode must be 'hidden' or 'visible' (got '{self.chat_mode}')")
-        errors.extend(self._check_chat_selection())
+        errors.extend(self._check_chat())
         errors.extend(self._check_ask())
         return errors
 
-    def _check_chat_selection(self) -> list[str]:
+    def _check_chat(self) -> list[str]:
         errors: list[str] = []
         if not (1 <= self.chat_documents_per_turn <= CHAT_DOCUMENTS_PER_TURN_MAX):
             errors.append(
@@ -283,6 +286,11 @@ class Settings:
             errors.append(
                 "chat_card_prefilter must be at least chat_documents_per_turn "
                 f"(got {self.chat_card_prefilter})"
+            )
+        if self.chat_turn_deadline_seconds <= 0:
+            errors.append(
+                "chat_turn_deadline_seconds must be positive "
+                f"(got {self.chat_turn_deadline_seconds})"
             )
         return errors
 
@@ -472,6 +480,9 @@ def _read_ask_env() -> dict[str, Any]:
         ),
         "chat_card_prefilter": int(
             os.environ.get("CHAT_CARD_PREFILTER") or _default("chat_card_prefilter")
+        ),
+        "chat_turn_deadline_seconds": float(
+            os.environ.get("CHAT_TURN_DEADLINE_SECONDS") or _default("chat_turn_deadline_seconds")
         ),
         "ask_ranker": _word("ASK_RANKER", "ask_ranker"),
         "ask_ranker_model": _text("ASK_RANKER_MODEL", "ask_ranker_model"),

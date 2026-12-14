@@ -3,7 +3,8 @@ document cards, then the conversations, built from what the application
 already has.
 
 Called by `bootstrap.builder`. Chat ranks with Ask's ranker, on Ask's rank
-thread, and reads through Ask's document loader: one of each in the process.
+thread, reads through Ask's document loader and has Ask's model write its
+answers: one of each in the process.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from persistence.tag_repo import SqliteTagRepository
 from services.chat_conversation_service import ChatConversationService
 from services.chat_documents import ChatDocumentSelector
 from services.chat_ranking import TurnRanker
+from services.chat_rounds import AnsweringParts, build_answering
 from services.chat_turn_runner import ChatTurnRunner
 from services.chat_turn_service import ChatTurnService
 from services.document_card_service import DocumentCardService
@@ -31,12 +33,15 @@ from services.perimeter_service import PerimeterService
 if TYPE_CHECKING:
     from concurrent.futures import Executor
 
+    from domain.chat_budget import ChatBudget
     from domain.ports import (
         AnalysisRepository,
+        ChatModel,
         ChatTurnRepository,
         ConversationRepository,
         CurrentAnalysisReader,
         DocumentRepository,
+        PageTextReader,
         SectionRanker,
     )
     from services.analysis_edit_service import AnalysisEditService
@@ -102,13 +107,25 @@ class ChatReaders:
 @dataclass(frozen=True)
 class ChatParts:
     """What Chat is built from: the library, what it shares with Ask, the
-    cards its documents are chosen by, and how many it keeps."""
+    cards its documents are chosen by, how many it keeps, and the bounds of
+    a turn."""
 
     document_repo: DocumentRepository
     current_analysis: CurrentAnalysisReader
     readers: ChatReaders
     cards: DocumentCardService
     selection: SelectionConfig
+    budget: ChatBudget
+
+
+@dataclass(frozen=True)
+class ChatWriting:
+    """What follows Settings: the bounds of Ask's rounds, and the model
+    that writes the answers, with what places a quote on its page."""
+
+    reading: ReadingConfig
+    chat: ChatModel | None
+    page_text: PageTextReader | None
 
 
 @dataclass(frozen=True)
@@ -123,6 +140,8 @@ class ChatBackbone:
     selector: ChatDocumentSelector
     # Scores the sections of the documents kept; None: Chat is off.
     ranker: TurnRanker | None
+    readers: ChatReaders
+    budget: ChatBudget
 
 
 def build_chat_backbone(parts: ChatParts) -> ChatBackbone:
@@ -141,13 +160,15 @@ def build_chat_backbone(parts: ChatParts) -> ChatBackbone:
             cards=SqliteDocumentCardRepository(),
             prepare_cards=parts.cards.start_backfill,
         ),
-        runner=ChatTurnRunner(turns=turns, now=read_utc_now),
+        runner=ChatTurnRunner(turns=turns, now=read_utc_now, budget=parts.budget),
         selector=ChatDocumentSelector(
             documents=readers.documents,
             card_ranker=_build_card_ranker(readers, parts.selection.card_prefilter),
             config=parts.selection,
         ),
         ranker=TurnRanker(readers.ranker, readers.rank_executor) if readers.ranker else None,
+        readers=readers,
+        budget=parts.budget,
     )
 
 
@@ -162,16 +183,29 @@ def _build_card_ranker(readers: ChatReaders, limit: int) -> TurnRanker | None:
 
 
 def wire_chat_conversations(
-    backbone: ChatBackbone, reading: ReadingConfig
+    backbone: ChatBackbone, writing: ChatWriting
 ) -> ChatConversationService:
-    """The conversations, reading within `reading`: the bounds of Ask, which
-    change in Settings. Built again whenever they do."""
+    """The conversations, read and answered as `writing` says: the bounds of
+    Ask and its model, which change in Settings. Built again whenever they do."""
+    answering = build_answering(
+        AnsweringParts(
+            reading=writing.reading,
+            budget=backbone.budget,
+            chat=writing.chat,
+            page_text=writing.page_text,
+            ranker=backbone.readers.ranker,
+            rank_executor=backbone.readers.rank_executor,
+        )
+    )
     return ChatConversationService(
         conversations=backbone.conversations,
         turns=backbone.turns,
         perimeters=backbone.perimeters,
         pipeline=ChatTurnService(
-            selector=backbone.selector, ranker=backbone.ranker, reading=reading, now=read_utc_now
+            selector=backbone.selector,
+            ranker=backbone.ranker,
+            answering=answering,
+            now=read_utc_now,
         ),
         runner=backbone.runner,
         now=read_utc_now,

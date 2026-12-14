@@ -23,10 +23,12 @@ import pytest
 
 from api.ask import encode_event
 from api.schemas import AskThreadResponse
+from domain.anchors import hash_quote
 from domain.ask_events import CitationEvent, ReadEvent, RoundEvent
 from domain.ask_markers import format_mark
 from domain.ask_ranking import ReadingBudget
 from domain.ask_sections import list_sections, read_section
+from domain.element_reader import resolve
 from infra.llm.stub_chat import StubChatModel
 from infra.rankers.lexical import LexicalRanker
 from persistence import database
@@ -415,6 +417,28 @@ async def test_words_under_the_wrong_handle_are_looked_for_in_the_same_document_
         # And the other way round.
         (3, "3 Warranty", "#/texts/7", False),
     ]
+
+
+async def test_each_citation_says_its_document_and_how_its_passage_was_obtained():
+    pooled = TwoDocuments("2 Maintenance", "1 Cover", "3 Warranty")
+    chat = ScriptedChat(
+        f'FOUND\nFive years [E1: "{FIVE_YEARS}"], not [E2: "{FIVE_YEARS}"]. Covered [E3] [E9].'
+    )
+
+    events, reading = await pooled.read(chat, per_round=3)
+
+    cited = [event for event in events if isinstance(event, CitationEvent)]
+    assert [(event.analysis_id, event.passage.anchoring) for event in cited] == [
+        ("manual", "relocated"),
+        ("terms", "mismatch"),
+        ("manual", "selected"),
+    ]
+    # Each bound to the text of the element cited, in its own document.
+    warranty = pooled.pool[2].document.index
+    assert cited[0].passage.passage_hash == hash_quote(resolve(warranty, "#/texts/7").text)
+    assert cited[0].passage.passage_hash == cited[2].passage.passage_hash
+    # A handle that names nothing cites nothing, and is counted.
+    assert reading.answer.dropped_markers == 1
 
 
 async def test_a_section_read_in_another_document_does_not_widen_the_search():

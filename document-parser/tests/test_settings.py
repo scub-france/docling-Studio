@@ -300,6 +300,25 @@ class TestChatSelection:
             Settings(chat_documents_per_turn=4, chat_card_prefilter=3)
 
 
+class TestChatTurnDeadline:
+    """How long a chat turn may take before it is stopped."""
+
+    def test_default(self, monkeypatch):
+        monkeypatch.delenv("CHAT_TURN_DEADLINE_SECONDS", raising=False)
+        assert Settings.from_env().chat_turn_deadline_seconds == 180.0
+
+    def test_from_env_and_an_empty_value_keeps_the_default(self, monkeypatch):
+        monkeypatch.setenv("CHAT_TURN_DEADLINE_SECONDS", "45.5")
+        assert Settings.from_env().chat_turn_deadline_seconds == 45.5
+        monkeypatch.setenv("CHAT_TURN_DEADLINE_SECONDS", "")
+        assert Settings.from_env().chat_turn_deadline_seconds == 180.0
+
+    @pytest.mark.parametrize("seconds", [0, -5])
+    def test_a_turn_is_given_some_time(self, seconds: float):
+        with pytest.raises(ValueError, match="chat_turn_deadline_seconds must be positive"):
+            Settings(chat_turn_deadline_seconds=seconds)
+
+
 class TestAsk:
     """#462 — what ranks the sections, how many are read a round, and the
     model that writes the answer."""

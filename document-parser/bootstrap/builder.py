@@ -26,6 +26,7 @@ from api.state import AppState
 from bootstrap.chat_wiring import (
     ChatParts,
     ChatReaders,
+    ChatWriting,
     DocumentCardParts,
     build_chat_backbone,
     wire_chat_conversations,
@@ -52,6 +53,7 @@ from bootstrap.factories import (
 )
 from bootstrap.mcp_mount import describe_mcp_server
 from domain.app_config import AskModelConfig, AskModelDiagnostics
+from domain.chat_budget import ChatBudget
 from infra.docling_analysis_engine import DoclingAnalysisEngine
 from infra.docling_doclang import DoclingDocLangSerializer
 from infra.docling_tree import DoclingTreeReader
@@ -255,6 +257,7 @@ class AppStateBuilder:
                     documents_per_turn=settings.chat_documents_per_turn,
                     card_prefilter=settings.chat_card_prefilter,
                 ),
+                budget=ChatBudget(deadline_seconds=settings.chat_turn_deadline_seconds),
             )
         )
         await self._chat.runner.recover()
@@ -319,7 +322,9 @@ class AppStateBuilder:
                 rank_executor=parts.rank_executor,
                 config=config,
             ),
-            chat_service=wire_chat_conversations(self._chat, config.reading),
+            chat_service=wire_chat_conversations(
+                self._chat, ChatWriting(config.reading, parts.chat, parts.page_text)
+            ),
         )
 
     def _read_ask_diagnostics(self) -> AskModelDiagnostics:

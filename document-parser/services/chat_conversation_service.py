@@ -26,6 +26,7 @@ from domain.chat import (
     check_turn_id,
 )
 from domain.chat_selection import list_previous_documents
+from services.ask_prompt import HISTORY_TURNS
 from services.chat_documents import TurnPlan
 
 if TYPE_CHECKING:
@@ -185,6 +186,8 @@ class ChatConversationService:
             level=level,
             perimeter=scope.snapshot,
             created_at=at,
+            model_id=self._pipeline.model_id,
+            remote_provider=self._pipeline.remote_provider,
         )
         return await self._runner.start(turn, conversation, lambda: self._pipeline.run(plan))
 
@@ -199,6 +202,7 @@ class ChatConversationService:
             scope=scope,
             labels=dict(conversation.labels),
             previous=list_previous_documents(last.view) if last else (),
+            history=tuple(await self._turns.list_history(conversation.id, HISTORY_TURNS)),
         )
 
     async def search_perimeters(self, text: str) -> PerimeterMenu:

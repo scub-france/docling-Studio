@@ -9,6 +9,7 @@ import pytest
 
 from domain.chat import PerimeterEmptyError
 from domain.perimeter import Perimeter
+from infra.llm.stub_chat import StubChatModel
 from infra.rankers.lexical import LexicalRanker
 from persistence import database
 from persistence.tag_repo import SqliteTagRepository
@@ -155,12 +156,12 @@ async def test_under_the_prefilter_every_card_is_scored_and_the_turn_says_so(dat
     await rig.runner.shutdown()
 
 
-async def test_the_document_read_the_turn_before_is_kept_while_the_perimeter_holds_it(
+async def test_the_document_cited_the_turn_before_is_kept_while_the_perimeter_holds_it(
     database_file,
 ):
     await seed_shelf()
     await tag(MANUAL, CONTRACT, WARRANTY)
-    rig = build_chat(selection=SelectionConfig(documents_per_turn=1))
+    rig = build_chat(selection=SelectionConfig(documents_per_turn=1), chat=StubChatModel())
     conversation_id = await _open(rig, IN_CONTRATS)
 
     first = await _ask(rig, conversation_id, TURN_1, FROST_QUESTION)
@@ -170,6 +171,7 @@ async def test_the_document_read_the_turn_before_is_kept_while_the_perimeter_hol
     third = await _ask(rig, conversation_id, TURN_3, FILTER_QUESTION)
 
     assert _kept(first) == [(WARRANTY, "ranked")]
+    assert {citation.document_id for citation in first.citations} == {WARRANTY}
     assert _kept(second) == [(CONTRACT, "ranked"), (WARRANTY, "previous")]
     assert WARRANTY in {read.document_id for read in second.reads}
     assert _kept(third) == [(MANUAL, "ranked"), (CONTRACT, "previous")]
@@ -177,11 +179,25 @@ async def test_the_document_read_the_turn_before_is_kept_while_the_perimeter_hol
     await rig.runner.shutdown()
 
 
+async def test_a_document_read_and_not_cited_the_turn_before_is_not_kept_for_it(database_file):
+    """Without a model nothing is cited: a follow-up keeps what ranks."""
+    await seed_shelf()
+    rig = build_chat(selection=SelectionConfig(documents_per_turn=1))
+    conversation_id = await _open(rig, LIBRARY)
+
+    first = await _ask(rig, conversation_id, TURN_1, FROST_QUESTION)
+    second = await _ask(rig, conversation_id, TURN_2, NOTICE_QUESTION)
+
+    assert {read.document_id for read in first.reads} == {WARRANTY}
+    assert _kept(second) == [(CONTRACT, "ranked")]
+    await rig.runner.shutdown()
+
+
 async def test_a_document_keeps_its_label_from_a_turn_to_the_next_kept_or_set_aside(
     database_file,
 ):
     await seed_shelf()
-    rig = build_chat(selection=SelectionConfig(documents_per_turn=1))
+    rig = build_chat(selection=SelectionConfig(documents_per_turn=1), chat=StubChatModel())
     conversation_id = await _open(rig, LIBRARY)
 
     first = await _ask(rig, conversation_id, TURN_1, FROST_QUESTION)

@@ -1,49 +1,58 @@
-"""One turn of Chat (#483), as the events it sends.
+"""One turn of Chat (#483, #489), as the events it sends.
 
 The pipeline is fixed code, as Ask's is: a few documents of the perimeter
 are kept and loaded (`services/chat_documents.py`), their sections are
-ranked in one pool, the best are read, and the turn says what it read.
+ranked in one pool, the best are read round after round, and, when a model
+is configured, it writes one answer from them. Each citation of that answer
+is pointed evidence (`domain.evidence`): the document's own text.
 
+    follow-up → rewritten to stand alone (model) ────▶ question.rewritten
     perimeter → keep, load, pin (analysis, sequence) ▶ documents.selected
               → rank every section in one pool ──────▶ sections.ranked
               → read a round ────────────────────────▶ section.read, n times
+              → answer from the excerpts ────────────▶ answer.delta, citation.added
+                  not found, sections left → next ───▶ round.started
               → what was read, per document ─────────▶ sources.summarised
                                                        turn.completed
 
-The round opens the best section of each document kept before it opens a
-second one of any (`domain.chat_selection.order_first_round`).
+The first round opens the best section of each document kept before it
+opens a second one of any (`domain.chat_selection.order_first_round`).
+Without a model a turn stops at the sections of that round (level "find").
 
-No model writes here yet: a turn stops at the sections read (level "find").
+The model only ever produces text. It cannot widen the reading (a section it
+asks for is a line of the shortlist it was shown), cannot write a mark, and
+cannot put words on screen as a quotation.
 
 `run` is a generator of events and nothing else: it stores nothing and knows
 no conversation. Who runs it (`ChatTurnRunner`) numbers the events, keeps
-them, and ends the turn. A turn that cannot go on raises `TurnAbortedError` with
-the reason the reader is given.
+them, and ends the turn. A turn that cannot go on raises `TurnAbortedError`
+with the reason the reader is given.
 """
 
 from __future__ import annotations
 
+from contextlib import aclosing
 from typing import TYPE_CHECKING
 
-from domain.ask_ranking import build_standing, take_round
-from domain.ask_sections import read_section
-from domain.chat import TurnAbortedError, TurnFailure
+from domain.ask_ranking import build_standing
 from domain.chat_events import (
-    SectionOpened,
+    QuestionRewritten,
     SectionsRanked,
     SourcesSummarised,
     TurnCompleted,
-    TurnDurations,
 )
+from domain.chat_failures import TurnAbortedError, TurnFailure
 from domain.chat_reading import (
-    OpenedSection,
-    describe_read,
     lay_out_pool,
     select_section_candidates,
     summarise_reading,
     summarise_turn,
 )
 from domain.chat_selection import order_first_round
+from domain.chat_view import Sent
+from services.chat_prompt import ChatBrief
+from services.chat_rounds import ChatRounds, TurnPool, TurnReadings
+from services.reading_rounds import PoolEntry, Reading, ReadingRequest
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Sequence
@@ -51,12 +60,12 @@ if TYPE_CHECKING:
 
     from domain.ask_ranking import Standing
     from domain.chat import ChatLevel
+    from domain.chat_budget import TurnWatch
     from domain.chat_events import ProgressEvent
-    from domain.chat_reading import PoolPlace
     from domain.chat_view import ChatSources
     from services.chat_documents import ChatDocumentSelector, LoadedDocument, TurnPlan
     from services.chat_ranking import TurnRanker
-    from services.reading_rounds import ReadingConfig
+    from services.chat_rounds import ChatAnswering
 
 NOTHING_READABLE = "None of the documents of this perimeter could be read."
 
@@ -67,91 +76,127 @@ class ChatTurnService:
         *,
         selector: ChatDocumentSelector,
         ranker: TurnRanker | None,
-        reading: ReadingConfig,
+        answering: ChatAnswering,
         now: Callable[[], datetime],
     ) -> None:
         self._selector = selector
         # Scores sections; None where Chat is off.
         self._ranker = ranker
-        self._reading = reading
+        self._answering = answering
+        self._rounds = ChatRounds(answering=answering, now=now)
+        self._budget = answering.budget
         self._now = now
 
     @property
     def level(self) -> ChatLevel:
-        return "off" if self._ranker is None else "find"
+        if self._ranker is None:
+            return "off"
+        return "answer" if self._answering.chat is not None else "find"
+
+    @property
+    def model_id(self) -> str | None:
+        chat = self._answering.chat
+        return chat.model_id if chat is not None else None
+
+    @property
+    def remote_provider(self) -> str | None:
+        """Who writes the answers, when it is outside this machine: the
+        excerpts of a turn are sent to them."""
+        chat = self._answering.chat
+        return chat.remote_provider if chat is not None else None
 
     async def run(self, plan: TurnPlan) -> AsyncIterator[ProgressEvent | TurnCompleted]:
         """The events of the turn after its first, in order, ending with
         `turn.completed`.
 
         Raises:
-            TurnAbortedError: nothing could be read, or the ranker failed.
+            TurnAbortedError: nothing could be read, the ranker or the model
+                failed, or the turn passed its hard deadline.
         """
-        started = self._now()
-        documents = await self._selector.select(plan)
+        watch = self._budget.start_watch(self._now())
+        wordings = await self._understand(plan)
+        if len(wordings) > 1:
+            yield QuestionRewritten(wordings[-1])
+        documents = await self._selector.select(plan, wordings)
         yield documents.announced
-        loaded = documents.loaded
-        if not loaded:
+        if not documents.loaded:
             raise TurnAbortedError(TurnFailure("nothing_readable", NOTHING_READABLE))
-        selected = self._now()
-        pool = lay_out_pool([entry.readable for entry in loaded])
-        passages = [place.section.passage for place in pool]
-        standing = build_standing(await self._ranker.rank(plan.question, passages))
+        watch.mark("selection", self._now())
+        pool = _pool(documents.loaded)
+        passages = [place.section.passage for place in pool.places]
+        standing = build_standing(await self._ranker.rank(wordings, passages))
         yield SectionsRanked(
-            section_count=len(pool),
-            unreadable_sections=sum(entry.readable.unreadable_sections for entry in loaded),
-            candidates=select_section_candidates(pool, standing),
+            section_count=len(pool.places),
+            unreadable_sections=sum(d.unreadable_sections for d in pool.documents.values()),
+            candidates=select_section_candidates(pool.places, standing),
         )
-        ranked = self._now()
-        opened = self._read_round(loaded, pool, standing)
-        for order, section in enumerate(opened, start=1):
-            yield SectionOpened(describe_read(section, order))
-        sources = summarise_reading([entry.readable for entry in loaded], opened)
+        watch.mark("ranking", self._now())
+        async with aclosing(self._read(plan, pool, standing, watch)) as events:
+            async for event in events:
+                yield event
+
+    async def _understand(self, plan: TurnPlan) -> tuple[str, ...]:
+        """The wordings the question is ranked under: as asked, and, for a
+        follow-up a model could rewrite, as it stands alone."""
+        rewriter = self._answering.rewriter
+        if rewriter is None:
+            return (plan.question,)
+        standalone = await rewriter.make_standalone(plan.question, list(plan.history))
+        return (plan.question,) if standalone == plan.question else (plan.question, standalone)
+
+    async def _read(
+        self, plan: TurnPlan, pool: TurnPool, standing: Standing, watch: TurnWatch
+    ) -> AsyncIterator[ProgressEvent | TurnCompleted]:
+        """The rounds over the pool as ranked, then what was read and the end."""
+        owners = [place.document.document_id for place in pool.places]
+        queue = order_first_round(standing.order, owners)
+        first_round = self._answering.rounds.take_first_round(pool.entries, queue, 0)
+        told = TurnReadings(Reading(queue=queue, batch=first_round))
+        request = ReadingRequest(
+            pool=pool.entries,
+            question=plan.question,
+            history=list(plan.history),
+            brief=ChatBrief(
+                documents=tuple(pool.documents.values()),
+                order=tuple(standing.order),
+                shortlist_lines=self._budget.shortlist_lines,
+            ),
+        )
+        async with aclosing(self._rounds.run(pool, request, told, watch)) as events:
+            async for event in events:
+                yield event
+        sources = summarise_reading(list(pool.documents.values()), told.opened, told.citations)
         yield SourcesSummarised(sources)
-        yield _complete(opened, sources, (started, selected, ranked, self._now()))
+        yield self._complete(told, sources, watch)
 
-    def _read_round(
-        self, loaded: Sequence[LoadedDocument], pool: tuple[PoolPlace, ...], standing: Standing
-    ) -> list[OpenedSection]:
-        """The first sections in line, opened: one round, since no model
-        says whether to read on."""
-        indexes = {entry.readable.document_id: entry.document.index for entry in loaded}
-        queue = order_first_round(standing.order, [place.document.document_id for place in pool])
-        opened: list[OpenedSection] = []
-        for at in take_round(queue, 0, self._reading.budget):
-            place = pool[at]
-            section = read_section(
-                indexes[place.document.document_id], place.section, self._reading.read_tokens
-            )
-            if section is not None:
-                opened.append(OpenedSection(place=place, round=1, read=section.read))
-        return opened
-
-
-def _complete(
-    opened: Sequence[OpenedSection],
-    sources: ChatSources,
-    marks: tuple[datetime, datetime, datetime, datetime],
-) -> TurnCompleted:
-    """The end of a turn that read `opened`, at the last of its four moments."""
-    return TurnCompleted(
-        found=bool(opened),
-        summary=summarise_turn(sources),
-        durations=_time(marks),
-        finished_at=marks[-1],
-    )
+    def _complete(
+        self, told: TurnReadings, sources: ChatSources, watch: TurnWatch
+    ) -> TurnCompleted:
+        """The end of a turn: with a model, whether it answered and what it
+        was sent; without one, whether anything was read."""
+        answered = self._answering.chat is not None
+        read = {opened.place.document.document_id for opened in told.opened}
+        return TurnCompleted(
+            found=told.answer.found if answered else bool(told.opened),
+            answer=told.answer.text if answered else None,
+            summary=summarise_turn(sources, dropped_markers=told.answer.dropped_markers),
+            sent=Sent(self.remote_provider, len(told.opened), len(read))
+            if answered
+            else Sent(None, 0, 0),
+            durations=watch.read(),
+            finished_at=watch.marked_at,
+        )
 
 
-def _time(marks: tuple[datetime, datetime, datetime, datetime]) -> TurnDurations:
-    """The stages between the four moments of a turn, in milliseconds."""
-
-    def between(start: datetime, end: datetime) -> int:
-        return int((end - start).total_seconds() * 1000)
-
-    started, selected, ranked, finished = marks
-    return TurnDurations(
-        selection=between(started, selected),
-        ranking=between(selected, ranked),
-        reading=between(ranked, finished),
-        total=between(started, finished),
+def _pool(loaded: Sequence[LoadedDocument]) -> TurnPool:
+    """Every section of the documents loaded, document after document."""
+    places = lay_out_pool([entry.readable for entry in loaded])
+    by_analysis = {entry.readable.analysis_id: entry for entry in loaded}
+    return TurnPool(
+        places=places,
+        entries=tuple(
+            PoolEntry(by_analysis[place.document.analysis_id].document, place.section)
+            for place in places
+        ),
+        documents={analysis_id: entry.readable for analysis_id, entry in by_analysis.items()},
     )

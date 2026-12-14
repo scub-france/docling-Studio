@@ -47,6 +47,39 @@ async def test_chat_is_wired_with_the_ranker_of_ask_and_a_question_runs_to_its_e
     await state.chat_turn_runner.shutdown()
 
 
+async def test_with_the_model_of_ask_chat_answers_and_cites_the_document_s_text(
+    tmp_path, monkeypatch
+):
+    builder, _ = await _boot_with_the_manual(tmp_path, monkeypatch, ask_provider="stub")
+    state = builder.state
+
+    conversation_id = await _ask(state)
+    await state.chat_turn_runner.settle(TURN_1)
+
+    assert state.chat_service.level == "answer"
+    (turn,) = (await state.chat_service.read(conversation_id)).turns
+    assert (turn.status, turn.level, turn.model_id) == ("completed", "answer", "stub")
+    (citation,) = turn.view.citations
+    assert citation.quote == "Replace the water filter every six months."
+    assert citation.passage.anchoring == "exact"
+    await state.chat_turn_runner.shutdown()
+
+
+async def test_a_turn_is_stopped_at_the_deadline_the_settings_give(tmp_path, monkeypatch):
+    """A millionth of a second: gone before the documents are selected."""
+    builder, _ = await _boot_with_the_manual(
+        tmp_path, monkeypatch, ask_provider="stub", chat_turn_deadline_seconds=0.000001
+    )
+    state = builder.state
+
+    conversation_id = await _ask(state)
+    await state.chat_turn_runner.settle(TURN_1)
+
+    (turn,) = (await state.chat_service.read(conversation_id)).turns
+    assert (turn.status, turn.failure.code) == ("failed", "deadline_exceeded")
+    await state.chat_turn_runner.shutdown()
+
+
 async def test_the_first_question_over_the_library_has_its_cards_built_and_the_next_is_read(
     tmp_path, monkeypatch
 ):

@@ -12,12 +12,13 @@ import pytest
 
 from domain.chat import (
     Conversation,
-    TurnAbortedError,
     TurnFinishedError,
     TurnNotFoundError,
     TurnRunningError,
 )
+from domain.chat_budget import DEADLINE_EXCEEDED, ChatBudget
 from domain.chat_events import TurnCancelled, TurnCompleted, TurnFailed, TurnStarted
+from domain.chat_failures import TurnAbortedError
 from domain.perimeter import Perimeter
 from persistence import database
 from persistence.chat_conversation_repo import SqliteConversationRepository
@@ -25,6 +26,7 @@ from persistence.chat_turn_repo import SqliteChatTurnRepository
 from services.chat_turn_runner import INTERNAL_FAILURE, ChatTurnRunner
 from tests.chat_samples import (
     COMPLETED,
+    DELTA,
     FAILURE,
     OPENED,
     PROGRESS,
@@ -344,6 +346,36 @@ async def test_a_turn_that_cannot_go_on_fails_with_the_reason_given(runner, turn
     stored = await turns.find("turn-1")
     assert (stored.status, stored.failure) == ("failed", FAILURE)
     assert stored.view.documents == SELECTED.documents
+
+
+async def test_a_pipeline_that_no_longer_moves_is_stopped_at_the_hard_deadline(turns):
+    """A model that never answers: nothing marks the time of the turn any
+    more, and the runner ends it. A deadline of no time at all falls at the
+    first moment the pipeline waits."""
+    never = asyncio.Event()
+    runner = ChatTurnRunner(turns=turns, now=TickingClock(), budget=ChatBudget(deadline_seconds=0))
+    await _start(runner, Script(SELECTED, DELTA, never, SUMMARISED))
+
+    records = await _read(runner)
+
+    assert _kinds(records) == ["TurnStarted", "DocumentsSelected", "AnswerDelta", "TurnFailed"]
+    failure = records[-1].event.failure
+    assert (failure.code, failure.message, failure.retryable) == (
+        "deadline_exceeded",
+        DEADLINE_EXCEEDED,
+        True,
+    )
+    stored = await turns.find("turn-1")
+    assert (stored.status, stored.view.answer) == ("failed", DELTA.text)
+    await runner.shutdown()
+
+
+async def test_a_time_out_of_the_pipeline_s_own_is_not_taken_for_the_deadline(runner, turns):
+    await _start(runner, Script(SELECTED, TimeoutError("a call inside timed out")))
+
+    records = await _read(runner)
+
+    assert records[-1].event.failure.code == "internal"
 
 
 @pytest.mark.parametrize(

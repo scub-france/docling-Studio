@@ -24,8 +24,9 @@ from domain.chat_selection import Choice, allocate_labels, keep_documents
 from domain.chat_view import DocumentCandidate, SkippedDocument
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
+    from domain.ask import AskHistoryEntry
     from domain.chat_view import SelectionConfidence
     from domain.perimeter import PerimeterDocument, PerimeterScope
     from services.ask_document import AskDocument, AskDocumentLoader
@@ -50,9 +51,11 @@ class TurnPlan:
     scope: PerimeterScope
     # Document id → the label the conversation has given it so far.
     labels: Mapping[str, str]
-    # The documents the turn before read: kept again while the perimeter
+    # The documents the turn before cited: kept again while the perimeter
     # still holds them.
     previous: tuple[str, ...] = ()
+    # The last turns a model answered, question then answer, oldest first.
+    history: tuple[AskHistoryEntry, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -94,14 +97,15 @@ class ChatDocumentSelector:
         self._card_ranker = card_ranker
         self._config = config
 
-    async def select(self, plan: TurnPlan) -> TurnDocuments:
-        """Choose the documents of the perimeter the turn reads, and load them.
+    async def select(self, plan: TurnPlan, wordings: Sequence[str]) -> TurnDocuments:
+        """Choose the documents of the perimeter the turn reads, for the
+        question under its `wordings`, and load them.
 
         Raises:
             TurnAbortedError: the ranker failed.
         """
         sources = plan.scope.documents
-        ranked = await self._rank(plan)
+        ranked = await self._rank(plan, wordings)
         read = {c.position: await self._load(sources[c.position]) for c in ranked.choices if c.kept}
         loaded = {at: found for at, found in read.items() if not isinstance(found, SkippedDocument)}
         skipped = tuple(found for found in read.values() if isinstance(found, SkippedDocument))
@@ -112,7 +116,7 @@ class ChatDocumentSelector:
         )
         return TurnDocuments(
             loaded=tuple(
-                LoadedDocument(loaded[c.position], _lay_out(loaded[c.position], candidate.label))
+                LoadedDocument(loaded[c.position], _lay_out(loaded[c.position], candidate))
                 for c, candidate in zip(shown, candidates, strict=True)
                 if c.kept
             ),
@@ -125,7 +129,7 @@ class ChatDocumentSelector:
             ),
         )
 
-    async def _rank(self, plan: TurnPlan) -> _Ranked:
+    async def _rank(self, plan: TurnPlan, wordings: Sequence[str]) -> _Ranked:
         sources = plan.scope.documents
         if plan.scope.snapshot.kind == "document":
             # Nothing ranks the documents of a perimeter that names its own.
@@ -133,7 +137,7 @@ class ChatDocumentSelector:
                 "ok", 0, tuple(Choice(at, at + 1, 1.0, "perimeter") for at in range(len(sources)))
             )
         ranking = await self._card_ranker.rank(
-            plan.question, [source.card.passage for source in sources]
+            wordings, [source.card.passage for source in sources]
         )
         sticky = [at for at, source in enumerate(sources) if source.document_id in plan.previous]
         return _Ranked(
@@ -154,12 +158,17 @@ class ChatDocumentSelector:
             return SkippedDocument(source.document_id, source.title, "load_failed")
 
 
-def _lay_out(document: AskDocument, label: str) -> ReadableDocument:
+def _lay_out(document: AskDocument, shown: DocumentCandidate) -> ReadableDocument:
+    """A document loaded, under the label and the names it is shown with."""
     outline = document.outline
     return ReadableDocument(
-        label=label,
+        label=shown.label,
         document_id=document.document_id,
         analysis_id=document.analysis_id,
+        applied_sequence=document.applied_sequence,
+        title=shown.title,
+        filename=shown.filename,
+        page_count=shown.page_count,
         sections=outline.sections,
         total_tokens=outline.total_tokens,
         unreadable_sections=outline.unreadable_sections,
