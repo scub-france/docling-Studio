@@ -294,6 +294,31 @@ describe('stopping', () => {
     expect(openTurnEvents).toHaveBeenCalledTimes(1)
   })
 
+  it('stops a turn asked for while the server had not accepted it yet, once it has', async () => {
+    vi.mocked(readConversation).mockResolvedValue(empty())
+    const store = useChatStore()
+    await store.open(CONV)
+    let accept!: (turn: ReturnType<typeof asWire>) => void
+    vi.mocked(startTurn).mockReturnValue(new Promise((resolve) => (accept = resolve)))
+    const stream = openStream()
+    vi.mocked(openTurnEvents).mockResolvedValue(stream.response)
+    vi.mocked(cancelTurn).mockResolvedValue('running')
+
+    const asked = store.ask('How often should the water filter be replaced?')
+    await store.stop()
+    // The server does not know the turn yet: nothing is asked of it, nothing refused.
+    expect(cancelTurn).not.toHaveBeenCalled()
+    expect(store.refusal).toBeNull()
+
+    accept(asWire(turnOf('one_document', 1)))
+    await settle()
+    expect(cancelTurn).toHaveBeenCalledWith(TURN)
+    expect(cancelTurn).toHaveBeenCalledTimes(1)
+    stream.send(...FRAMES.slice(1))
+    stream.end()
+    await asked
+  })
+
   it('reads the conversation when the turn was over already', async () => {
     vi.mocked(readConversation).mockResolvedValue(conversationOf([turnOf('one_document', 3)]))
     vi.mocked(openTurnEvents).mockRejectedValue(new TypeError('Failed to fetch'))

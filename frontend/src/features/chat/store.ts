@@ -36,6 +36,8 @@ export const useChatStore = defineStore('chat', () => {
   /** Changes with the conversation on screen: what arrives for another is dropped. */
   let epoch = 0
   let listening: AbortController | null = null
+  /** The turn asked for and not yet accepted, and whether the reader stopped it meanwhile. */
+  const admitting = { turnId: null as string | null, stopped: false }
 
   const { rechecking, recheck } = createRecheck({
     active,
@@ -217,25 +219,39 @@ export const useChatStore = defineStore('chat', () => {
     const turnId = crypto.randomUUID()
     const size = perimeter.value?.size ?? 0
     open.turns.push(pendingTurn(turnId, open, text, size, new Date().toISOString()))
+    Object.assign(admitting, { turnId, stopped: false })
     try {
       const accepted = await submitTurn(open.conversation.id, turnId, text)
       if (mine !== epoch) return
       replaceTurn(turnId, () => accepted)
+      // Stopped before the server had it: it is stopped now that it does.
+      const stopped = admitting.stopped
+      Object.assign(admitting, { turnId: null, stopped: false })
+      if (stopped) void stop()
     } catch (e) {
       if (mine !== epoch) return
       replaceTurn(turnId, () => null)
       if (e instanceof ChatApiError && e.code === 'turn_running') await reload()
       else refusal.value = toRefusal(e)
       return
+    } finally {
+      if (admitting.turnId === turnId) Object.assign(admitting, { turnId: null, stopped: false })
     }
     void syncList()
     await follow(turnId)
   }
 
-  /** Ask the running turn to stop. What it wrote stays; its stream says when it stopped. */
+  /**
+   * Ask the running turn to stop. What it wrote stays; its stream says when
+   * it stopped. One the server has not accepted yet is stopped once it has.
+   */
   async function stop(): Promise<void> {
     const turn = runningTurn.value
     if (!turn) return
+    if (admitting.turnId === turn.id) {
+      admitting.stopped = true
+      return
+    }
     const mine = epoch
     try {
       const status = await cancelTurn(turn.id)
