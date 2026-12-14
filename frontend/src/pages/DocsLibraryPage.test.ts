@@ -22,6 +22,9 @@ vi.mock('../features/document/api', () => ({
 vi.mock('../features/library/api', () => ({
   fetchAnalysisOverview: vi.fn(),
   selectCurrentAnalysis: vi.fn(),
+  fetchTags: vi.fn(),
+  tagDocuments: vi.fn(),
+  untagDocuments: vi.fn(),
 }))
 vi.mock('../features/analysis/api', () => ({
   createAnalysis: vi.fn(),
@@ -39,7 +42,14 @@ import {
 } from '../features/analysis/api'
 import { deleteDocument, fetchDocuments, fetchSampleDocument } from '../features/document/api'
 import { useFeatureFlagStore } from '../features/feature-flags'
-import { fetchAnalysisOverview, selectCurrentAnalysis } from '../features/library/api'
+import {
+  fetchAnalysisOverview,
+  fetchTags,
+  selectCurrentAnalysis,
+  tagDocuments,
+  untagDocuments,
+} from '../features/library/api'
+import type { TagCount } from '../features/library/tags'
 import { ROUTES } from '../shared/routing/names'
 import type {
   AnalysisStatus,
@@ -101,9 +111,11 @@ let pinia: Pinia
 async function mountLibrary(
   documents: Document[],
   overview: DocumentAnalysisOverview[],
+  tags: TagCount[] = [],
 ): Promise<VueWrapper> {
   vi.mocked(fetchDocuments).mockResolvedValue(documents)
   vi.mocked(fetchAnalysisOverview).mockResolvedValue(overview)
+  vi.mocked(fetchTags).mockResolvedValue(tags)
   const wrapper = mount(DocsLibraryPage, {
     global: {
       plugins: [pinia],
@@ -428,6 +440,122 @@ describe('DocsLibraryPage', () => {
       true,
     )
     expect(alert).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  const chipsOf = (wrapper: VueWrapper, id: string) =>
+    row(wrapper, id)
+      .findAll(hook('doc-tag-chip'))
+      .map((chip) => chip.attributes('data-tag'))
+
+  it('shows the tags of each document on its row, three then a count', async () => {
+    const wrapper = await mountLibrary(
+      [doc('d1', { tags: ['Annexes', 'Contrats', 'Marché', 'Pénalités', 'Sécurité'] }), doc('d2')],
+      [entry('d1'), entry('d2')],
+    )
+
+    expect(chipsOf(wrapper, 'd1')).toEqual(['Annexes', 'Contrats', 'Marché'])
+    const more = row(wrapper, 'd1').get(hook('doc-tag-more'))
+    expect(more.text()).toBe('+2')
+    expect(more.attributes('title')).toBe('Pénalités, Sécurité')
+    expect(chipsOf(wrapper, 'd2')).toEqual([])
+    expect(row(wrapper, 'd2').find(hook('doc-tag-more')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('finds documents by the label of a tag from the search field', async () => {
+    vi.useFakeTimers()
+    const wrapper = await mountLibrary(
+      [doc('d1', { tags: ['Contrâts'] }), doc('d2'), doc('contrats-types', { tags: [] })],
+      [],
+    )
+
+    await wrapper.get('input[type="search"]').setValue('contrats')
+    await vi.advanceTimersByTimeAsync(300)
+
+    const listed = wrapper.findAll(hook('doc-row')).map((r) => r.attributes('data-doc-id'))
+    expect(listed).toEqual(['d1', 'contrats-types'])
+    wrapper.unmount()
+  })
+
+  it('tags the selected documents from the bulk bar and shows the chips', async () => {
+    const wrapper = await mountLibrary([doc('d1'), doc('d2'), doc('d3')], [])
+    await row(wrapper, 'd1').get(hook('doc-select')).setValue(true)
+    await row(wrapper, 'd3').get(hook('doc-select')).setValue(true)
+    vi.mocked(tagDocuments).mockResolvedValue(null)
+    vi.mocked(fetchDocuments).mockResolvedValue([
+      doc('d1', { tags: ['Pénalités'] }),
+      doc('d2'),
+      doc('d3', { tags: ['Pénalités'] }),
+    ])
+    vi.mocked(fetchTags).mockResolvedValue([{ key: 'penalites', label: 'Pénalités', count: 2 }])
+
+    await wrapper.get(hook('docs-tag-btn')).trigger('click')
+    const input = wrapper.get(hook('tag-popover-input'))
+    await input.setValue('Pénalités')
+    await input.trigger('keydown', { key: 'Enter' })
+    // The list is read again behind the table: no loading state in between.
+    expect(wrapper.find(hook('docs-table')).exists()).toBe(true)
+    await flushPromises()
+
+    expect(vi.mocked(tagDocuments).mock.calls).toEqual([[['d1', 'd3'], 'Pénalités']])
+    expect(wrapper.find(hook('tag-popover')).exists()).toBe(false)
+    expect(chipsOf(wrapper, 'd1')).toEqual(['Pénalités'])
+    expect(chipsOf(wrapper, 'd2')).toEqual([])
+    expect(chipsOf(wrapper, 'd3')).toEqual(['Pénalités'])
+    // The selection is kept: another tag can follow.
+    expect(wrapper.find(hook('docs-bulk-bar')).exists()).toBe(true)
+
+    // The tag now exists: it is offered with its count.
+    await wrapper.get(hook('docs-tag-btn')).trigger('click')
+    const option = wrapper.get(hook('tag-popover-option'))
+    expect(option.attributes('data-tag')).toBe('Pénalités')
+    expect(option.text()).toContain('2')
+    wrapper.unmount()
+  })
+
+  it('takes a tag off the selected documents, offered only for a tag they carry', async () => {
+    const wrapper = await mountLibrary(
+      [doc('d1', { tags: ['Contrats'] }), doc('d2', { tags: ['Annexes'] })],
+      [],
+      [
+        { key: 'annexes', label: 'Annexes', count: 1 },
+        { key: 'contrats', label: 'Contrats', count: 1 },
+      ],
+    )
+    await row(wrapper, 'd1').get(hook('doc-select')).setValue(true)
+    vi.mocked(untagDocuments).mockResolvedValue(null)
+    vi.mocked(fetchDocuments).mockResolvedValue([doc('d1'), doc('d2', { tags: ['Annexes'] })])
+
+    await wrapper.get(hook('docs-tag-btn')).trigger('click')
+    const removable = wrapper
+      .findAll(hook('tag-popover-remove'))
+      .map((b) => b.attributes('data-tag'))
+    expect(removable).toEqual(['Contrats'])
+    await wrapper.get(hook('tag-popover-remove')).trigger('click')
+    await flushPromises()
+
+    expect(vi.mocked(untagDocuments).mock.calls).toEqual([[['d1'], 'Contrats']])
+    expect(chipsOf(wrapper, 'd1')).toEqual([])
+    expect(chipsOf(wrapper, 'd2')).toEqual(['Annexes'])
+    wrapper.unmount()
+  })
+
+  it('says so when a tag could not be put on, and leaves the rows as they were', async () => {
+    const alert = vi.fn()
+    vi.stubGlobal('alert', alert)
+    const wrapper = await mountLibrary([doc('d1', { tags: ['Annexes'] })], [])
+    await row(wrapper, 'd1').get(hook('doc-select')).setValue(true)
+    vi.mocked(tagDocuments).mockRejectedValue(new Error('422: Unknown document: d1'))
+
+    await wrapper.get(hook('docs-tag-btn')).trigger('click')
+    await wrapper.get(hook('tag-popover-input')).setValue('Contrats')
+    await wrapper.get(hook('tag-popover-option')).trigger('click')
+    await flushPromises()
+
+    expect(alert).toHaveBeenCalledTimes(1)
+    expect(chipsOf(wrapper, 'd1')).toEqual(['Annexes'])
+    expect(vi.mocked(fetchDocuments)).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 

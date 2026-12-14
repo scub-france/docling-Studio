@@ -147,6 +147,7 @@
                       >
                         {{ t('sample.chip') }}
                       </span>
+                      <TagChips :labels="doc.tags ?? []" />
                       <span v-if="doc.pageCount" class="ui-mono doc-pages">
                         {{ t('library.pages', { n: doc.pageCount }) }}
                       </span>
@@ -297,6 +298,10 @@
       :count="selected.size"
       :launching="launching"
       :deleting="deleting"
+      :tags="library.tags"
+      :carried="carriedLabels"
+      @tag="(label) => retagSelected(library.tagDocuments, label)"
+      @untag="(label) => retagSelected(library.untagDocuments, label)"
       @clear="clearSelection"
       @delete="deleteSelected"
       @analyze="analyzeSelected"
@@ -310,7 +315,6 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-rout
 
 import {
   ImportButton,
-  matchesFilename,
   SampleDocumentCard,
   useDocumentStore,
   useSampleOffer,
@@ -324,12 +328,20 @@ import {
   getOpenTarget,
   getVerifiedProgress,
   LibraryBulkBar,
+  listCarriedLabels,
+  TagChips,
   useLibraryStore,
   type VerifiedProgress,
 } from '../features/library'
 import { useAnalysisStore } from '../features/analysis/store'
 import type { BatchLaunch } from '../features/analysis/store'
-import { keepListed, getSelectionState, toggleListed, toggleOne } from './DocsLibraryPage.logic'
+import {
+  getSelectionState,
+  keepListed,
+  matchesSearch,
+  toggleListed,
+  toggleOne,
+} from './DocsLibraryPage.logic'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import type { AnalysisSummary, Document, OpenedSample } from '../shared/types'
@@ -380,7 +392,7 @@ function clearFilters(): void {
 // Filtered documents
 // ---------------------------------------------------------------------------
 const filteredDocs = computed(() =>
-  docStore.documents.filter((doc) => matchesFilename(doc, debouncedSearch.value)),
+  docStore.documents.filter((doc) => matchesSearch(doc, debouncedSearch.value)),
 )
 
 // ---------------------------------------------------------------------------
@@ -429,6 +441,26 @@ async function analyzeSelected(): Promise<void> {
     library.follow()
   } finally {
     launching.value = false
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tags (#485): put on the selected documents, or taken off them
+// ---------------------------------------------------------------------------
+const carriedLabels = computed(() =>
+  listCarriedLabels(filteredDocs.value.filter((doc) => selected.value.has(doc.id))),
+)
+
+async function retagSelected(
+  change: (documentIds: string[], label: string) => Promise<void>,
+  label: string,
+): Promise<void> {
+  try {
+    await change([...selected.value], label)
+    await docStore.refresh()
+  } catch (error) {
+    console.error('Failed to change the tag of the selected documents', error)
+    window.alert(t('tags.failed'))
   }
 }
 
@@ -574,7 +606,7 @@ async function deleteSelected(): Promise<void> {
 // Lifecycle
 // ---------------------------------------------------------------------------
 onMounted(async () => {
-  await Promise.all([docStore.load(), library.load()])
+  await Promise.all([docStore.load(), library.load(), library.loadTags()])
   // An analysis left running, here or from another page, is followed to its end.
   library.follow()
 })
@@ -729,7 +761,9 @@ onBeforeUnmount(() => library.stopFollowing())
   stroke: var(--text-muted);
 }
 
+/* A tagged row keeps a readable part of its name beside the chips. */
 .doc-filename {
+  min-width: 60px;
   overflow: hidden;
   border-radius: 4px;
   color: var(--text);

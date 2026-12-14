@@ -1,8 +1,10 @@
 <template>
-  <!-- Floats over the list while rows are selected: batch analysis (#354) and deletion. -->
+  <!-- Floats over the list while rows are selected: tags (#485), deletion and
+       batch analysis (#354). -->
   <Transition name="bulk">
     <div
       v-if="count"
+      ref="bar"
       class="bulk-bar ui-glass"
       role="region"
       :aria-label="t('docs.selectedCount', { n: count })"
@@ -18,6 +20,23 @@
         @click="emit('clear')"
       >
         {{ t('docs.clearSelection') }}
+      </button>
+      <button
+        ref="tagButton"
+        type="button"
+        class="ui-glass__btn"
+        :class="{ 'bulk-open': tagging }"
+        :disabled="busy"
+        aria-haspopup="true"
+        :aria-expanded="tagging"
+        data-e2e="docs-tag-btn"
+        @click="tagging = !tagging"
+      >
+        <svg class="ui-icon ui-icon--14" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 4h7l9 9-7 7-9-9z" />
+          <circle cx="8.5" cy="8.5" r="1.2" />
+        </svg>
+        {{ t('tags.action') }}
       </button>
       <button
         type="button"
@@ -37,14 +56,24 @@
       >
         {{ launching ? t('docs.analyzeStarting') : t('docs.analyzeSelected') }}
       </button>
+      <TagPopover
+        v-if="tagging"
+        :tags="tags"
+        :carried="carried"
+        @tag="(label) => choose('tag', label)"
+        @untag="(label) => choose('untag', label)"
+        @close="closeTags"
+      />
     </div>
   </Transition>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { useI18n } from '@/shared/i18n'
+import type { TagCount } from '../tags'
+import TagPopover from './TagPopover.vue'
 
 const props = defineProps<{
   /** How many documents are selected; the bar shows while there are some. */
@@ -53,12 +82,52 @@ const props = defineProps<{
   launching: boolean
   /** The selection is being deleted. */
   deleting: boolean
+  /** Every tag of the library, offered to the selection. */
+  tags: TagCount[]
+  /** The labels the selected documents carry. */
+  carried: string[]
 }>()
 
-const emit = defineEmits<{ clear: []; delete: []; analyze: [] }>()
+const emit = defineEmits<{
+  clear: []
+  delete: []
+  analyze: []
+  tag: [label: string]
+  untag: [label: string]
+}>()
 
 const { t } = useI18n()
 const busy = computed(() => props.launching || props.deleting)
+
+// The tag popover: open from its button, closed by a choice, Escape, a
+// click elsewhere, or the end of the selection.
+const tagging = ref(false)
+const bar = ref<HTMLElement | null>(null)
+const tagButton = ref<HTMLButtonElement | null>(null)
+
+function choose(change: 'tag' | 'untag', label: string): void {
+  tagging.value = false
+  if (change === 'tag') emit('tag', label)
+  else emit('untag', label)
+}
+
+function closeTags(): void {
+  tagging.value = false
+  tagButton.value?.focus()
+}
+
+function closeOnOutsidePress(event: PointerEvent): void {
+  if (tagging.value && !bar.value?.contains(event.target as Node)) tagging.value = false
+}
+
+watch(
+  () => props.count,
+  (count) => {
+    if (!count) tagging.value = false
+  },
+)
+onMounted(() => document.addEventListener('pointerdown', closeOnOutsidePress))
+onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOnOutsidePress))
 </script>
 
 <style scoped>
@@ -92,6 +161,10 @@ const busy = computed(() => props.launching || props.deleting)
 
 .bulk-go:hover:not(:disabled) {
   opacity: 0.9;
+}
+
+.bulk-open {
+  background: var(--glass-hover);
 }
 
 .bulk-delete:hover:not(:disabled),
