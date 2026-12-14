@@ -13,6 +13,7 @@ is pointed evidence (`domain.evidence`): the document's own text.
               → answer from the excerpts ────────────▶ answer.delta, citation.added
                   not found, sections left → next ───▶ round.started
               → what was read, per document ─────────▶ sources.summarised
+              → each sentence against what it cites ─▶ proof.updated
                                                        turn.completed
 
 The first round opens the best section of each document kept before it
@@ -40,6 +41,7 @@ from domain.chat_events import (
     SectionsRanked,
     SourcesSummarised,
     TurnCompleted,
+    apply_proof,
 )
 from domain.chat_failures import TurnAbortedError, TurnFailure
 from domain.chat_reading import (
@@ -51,7 +53,7 @@ from domain.chat_reading import (
 from domain.chat_selection import order_first_round
 from domain.chat_view import Sent
 from services.chat_prompt import ChatBrief
-from services.chat_rounds import ChatRounds, TurnPool, TurnReadings
+from services.chat_rounds import ChatRounds, TurnPool, TurnReadings, gather_proof_material
 from services.reading_rounds import PoolEntry, Reading, ReadingRequest
 
 if TYPE_CHECKING:
@@ -61,8 +63,9 @@ if TYPE_CHECKING:
     from domain.ask_ranking import Standing
     from domain.chat import ChatLevel
     from domain.chat_budget import TurnWatch
-    from domain.chat_events import ProgressEvent
-    from domain.chat_view import ChatSources
+    from domain.chat_events import ProgressEvent, ProofUpdated
+    from domain.chat_view import ChatSources, TurnSummary
+    from domain.extraction import ExtractionSignals
     from services.chat_documents import ChatDocumentSelector, LoadedDocument, TurnPlan
     from services.chat_ranking import TurnRanker
     from services.chat_rounds import ChatAnswering
@@ -122,7 +125,7 @@ class ChatTurnService:
         if not documents.loaded:
             raise TurnAbortedError(TurnFailure("nothing_readable", NOTHING_READABLE))
         watch.mark("selection", self._now())
-        pool = _pool(documents.loaded)
+        pool = _pool(documents.loaded, await self._read_signals(documents.loaded))
         passages = [place.section.passage for place in pool.places]
         standing = build_standing(await self._ranker.rank(wordings, passages))
         yield SectionsRanked(
@@ -167,10 +170,23 @@ class ChatTurnService:
                 yield event
         sources = summarise_reading(list(pool.documents.values()), told.opened, told.citations)
         yield SourcesSummarised(sources)
-        yield self._complete(told, sources, watch)
+        proved = None
+        if told.answer.found:
+            # An answer that found: its sentences are read against what they cite.
+            proved = await self._answering.proof.prove(gather_proof_material(pool, told))
+            yield proved
+            watch.mark("proving", self._now())
+        yield self._complete(told, _summarise(sources, told, proved), watch)
+
+    async def _read_signals(self, loaded: Sequence[LoadedDocument]) -> dict[str, ExtractionSignals]:
+        """What is known of the reading of the documents kept, for the
+        proof of what a model will cite of them."""
+        if self._answering.chat is None:
+            return {}
+        return await self._answering.proof.read_signals([entry.readable for entry in loaded])
 
     def _complete(
-        self, told: TurnReadings, sources: ChatSources, watch: TurnWatch
+        self, told: TurnReadings, summary: TurnSummary, watch: TurnWatch
     ) -> TurnCompleted:
         """The end of a turn: with a model, whether it answered and what it
         was sent; without one, whether anything was read."""
@@ -179,7 +195,7 @@ class ChatTurnService:
         return TurnCompleted(
             found=told.answer.found if answered else bool(told.opened),
             answer=told.answer.text if answered else None,
-            summary=summarise_turn(sources, dropped_markers=told.answer.dropped_markers),
+            summary=summary,
             sent=Sent(self.remote_provider, len(told.opened), len(read))
             if answered
             else Sent(None, 0, 0),
@@ -188,7 +204,20 @@ class ChatTurnService:
         )
 
 
-def _pool(loaded: Sequence[LoadedDocument]) -> TurnPool:
+def _summarise(
+    sources: ChatSources, told: TurnReadings, proved: ProofUpdated | None
+) -> TurnSummary:
+    """The line under a turn, its citations counted as their proof leaves them."""
+    citations = apply_proof(told.citations, proved.citations if proved else ())
+    return summarise_turn(
+        sources,
+        citations,
+        proved.claims if proved else (),
+        dropped_markers=told.answer.dropped_markers,
+    )
+
+
+def _pool(loaded: Sequence[LoadedDocument], signals: dict[str, ExtractionSignals]) -> TurnPool:
     """Every section of the documents loaded, document after document."""
     places = lay_out_pool([entry.readable for entry in loaded])
     by_analysis = {entry.readable.analysis_id: entry for entry in loaded}
@@ -199,4 +228,6 @@ def _pool(loaded: Sequence[LoadedDocument]) -> TurnPool:
             for place in places
         ),
         documents={analysis_id: entry.readable for analysis_id, entry in by_analysis.items()},
+        indexes={analysis_id: entry.document.index for analysis_id, entry in by_analysis.items()},
+        signals=signals,
     )

@@ -49,6 +49,7 @@ from bootstrap.factories import (
     check_store_secret_key,
     describe_section_ranker,
     init_neo4j,
+    ranks_by_meaning,
     warn_if_settings_exposed,
 )
 from bootstrap.mcp_mount import describe_mcp_server
@@ -89,6 +90,7 @@ from services.ask_document import AskDocumentLoader
 from services.ask_service import AskService
 from services.ask_turn import AskConfig
 from services.chat_documents import SelectionConfig
+from services.chat_proof_service import RelatesCheck
 from services.chunk_push_service import ChunkPushService
 from services.chunk_service import ChunkService
 from services.current_analysis import CurrentAnalysisResolver
@@ -258,6 +260,8 @@ class AppStateBuilder:
                     card_prefilter=settings.chat_card_prefilter,
                 ),
                 budget=ChatBudget(deadline_seconds=settings.chat_turn_deadline_seconds),
+                analysis_repo=repos.analysis_repo,
+                relates=_build_relates_check(ask),
             )
         )
         await self._chat.runner.recover()
@@ -393,6 +397,19 @@ class _AskParts:
     page_text: PageTextReader
     chat: ChatModel | None = None
     budgets: NavigationConfig = field(default_factory=NavigationConfig)
+
+
+def _build_relates_check(ask: _AskParts) -> RelatesCheck | None:
+    """The second signal of the relation of a sentence to its passage: Ask's
+    ranker, on its thread, where CHAT_PROOF_RELATES turns it on."""
+    if settings.chat_proof_relates != "on" or ask.ranker is None:
+        return None
+    ranker = ask.ranker
+    return RelatesCheck(
+        ranker=ranker,
+        scores_meaning=lambda: ranks_by_meaning(ranker),
+        executor=ask.rank_executor,
+    )
 
 
 def _build_ask_parts(repos: Repositories, edit_service: AnalysisEditService) -> _AskParts:

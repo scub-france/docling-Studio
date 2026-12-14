@@ -96,8 +96,12 @@ async def test_an_answer_cites_each_document_in_its_own_text(shelf):
         f"The notice is sixty days {MARK_OPEN}2{MARK_CLOSE}."
     )
     frost, notice = view.citations
-    assert (frost.document_id, frost.quote, frost.passage.anchoring) == (WARRANTY, FROST, "exact")
-    assert (notice.document_id, notice.quote, notice.passage.anchoring) == (
+    assert (frost.document_id, frost.quote, frost.proof.passage.anchoring) == (
+        WARRANTY,
+        FROST,
+        "exact",
+    )
+    assert (notice.document_id, notice.quote, notice.proof.passage.anchoring) == (
         CONTRACT,
         NOTICE,
         "selected",
@@ -136,7 +140,10 @@ async def test_words_given_under_the_wrong_handle_of_a_document_cite_the_right_e
     turn = (await _answer(chat, IN_MANUAL, "How often is the water filter replaced?")).turn
 
     (citation,) = turn.view.citations
-    assert (citation.passage.anchoring, citation.section_title) == ("relocated", "2 Maintenance")
+    assert (citation.proof.passage.anchoring, citation.section_title) == (
+        "relocated",
+        "2 Maintenance",
+    )
     assert citation.quote == FILTER
     assert FILTER in await read_element_text(MANUAL_ANALYSIS, citation.ref)
     assert INTRO not in await read_element_text(MANUAL_ANALYSIS, citation.ref)
@@ -148,7 +155,7 @@ async def test_a_handle_without_words_selects_the_sentence_closest_to_the_one_ci
     turn = (await _answer(chat)).turn
 
     (citation,) = turn.view.citations
-    assert citation.passage.anchoring == "selected"
+    assert citation.proof.passage.anchoring == "selected"
     assert citation.quote == "A power surge is excluded too."
 
 
@@ -159,7 +166,10 @@ async def test_words_the_document_does_not_hold_are_never_sent_to_a_client(shelf
     answered = await _answer(chat)
 
     (citation,) = answered.turn.view.citations
-    assert (citation.passage.anchoring, citation.passage.claimed) == ("mismatch", invented)
+    assert (citation.proof.passage.anchoring, citation.proof.passage.claimed) == (
+        "mismatch",
+        invented,
+    )
     # What is shown is the passage pointed at, in the document's words.
     assert citation.quote == FROST
     assert '"anchoring":"mismatch"' in answered.wire
@@ -168,13 +178,13 @@ async def test_words_the_document_does_not_hold_are_never_sent_to_a_client(shelf
     # Kept with the turn, for who audits it.
     async with get_connection() as db:
         row = await (await db.execute("SELECT view_json FROM chat_turns")).fetchone()
-    assert json.loads(row["view_json"])["citations"][0]["passage"]["claimed"] == invented
+    assert json.loads(row["view_json"])["citations"][0]["proof"]["passage"]["claimed"] == invented
 
 
 async def test_the_stub_misquoting_gives_a_mismatch_whose_words_are_not_sent(shelf):
     answered = await _answer(StubChatModel(), question="Is frost excluded? misquote")
 
-    assert {c.passage.anchoring for c in answered.turn.view.citations} == {"mismatch"}
+    assert {c.proof.passage.anchoring for c in answered.turn.view.citations} == {"mismatch"}
     assert MISQUOTED not in answered.wire
 
 
@@ -211,7 +221,7 @@ async def test_a_sentence_two_documents_hold_is_cited_in_the_document_of_its_han
     assert {read.document_id for read in turn.view.reads} == {POLICY_A, POLICY_B}
     (citation,) = turn.view.citations
     assert (citation.document_id, citation.quote) == (cited, SHARED)
-    assert (citation.passage.anchoring, citation.section_title) == ("relocated", "Cover")
+    assert (citation.proof.passage.anchoring, citation.section_title) == ("relocated", "Cover")
 
 
 async def test_each_citation_stores_what_binds_it_to_the_text_the_turn_read(shelf):
@@ -224,7 +234,7 @@ async def test_each_citation_stores_what_binds_it_to_the_text_the_turn_read(shel
     assert [c["analysis_id"] for c in stored] == [WARRANTY_ANALYSIS, CONTRACT_ANALYSIS]
     for citation in stored:
         text = await read_element_text(citation["analysis_id"], citation["ref"])
-        assert citation["passage"]["passage_hash"] == hash_quote(text)
+        assert citation["proof"]["passage"]["passage_hash"] == hash_quote(text)
         assert citation["applied_sequence"] == pins[citation["analysis_id"]]
 
 
@@ -250,7 +260,7 @@ async def test_the_events_of_an_answer_come_in_the_order_a_client_relies_on(shel
         3,
         2,
     )
-    by_label = {d.document_id: d for d in events[-2].sources.by_document}
+    by_label = {d.document_id: d for d in events[-3].sources.by_document}
     assert by_label[WARRANTY].cited == (1,)
     assert by_label[CONTRACT].cited == (2,)
     assert [len(d.read_uncited) for d in by_label.values()] == [1, 0]
@@ -294,7 +304,7 @@ async def test_a_passage_is_placed_on_its_page_when_the_page_holds_its_text(shel
     ).turn
 
     (citation,) = turn.view.citations
-    assert (citation.passage.anchoring, citation.passage.on_page) == ("selected", True)
+    assert (citation.proof.passage.anchoring, citation.proof.passage.on_page) == ("selected", True)
     assert citation.marks
     assert citation.marks[0].page == citation.page
 
@@ -332,6 +342,6 @@ async def test_a_document_that_gives_orders_is_quoted_as_data_and_cannot_break_o
     # The model's mark is taken out, its words are not shown as a quote.
     (citation,) = turn.view.citations
     assert turn.view.answer == f"Done 9 {MARK_OPEN}1{MARK_CLOSE}."
-    assert (citation.passage.anchoring, citation.n) == ("mismatch", 1)
+    assert (citation.proof.passage.anchoring, citation.n) == ("mismatch", 1)
     assert "I obey" not in answered.wire
     assert citation.quote in await read_element_text("analysis-hostile", citation.ref)

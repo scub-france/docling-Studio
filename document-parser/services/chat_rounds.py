@@ -22,13 +22,19 @@ from typing import TYPE_CHECKING, assert_never
 
 from domain.ask import ChatModelError
 from domain.ask_events import CitationEvent, DeltaEvent, ReadEvent, RoundEvent
+from domain.ask_sections import has_words
 from domain.chat_events import AnswerDelta, CitationAdded, RoundStarted, SectionOpened
 from domain.chat_failures import TurnAbortedError, TurnFailure
 from domain.chat_reading import OpenedSection, describe_citation, describe_read
+from domain.element_reader import resolve
 from domain.evidence import resolve_pointed
+from domain.extraction import ExtractionSignals, judge_extraction
+from domain.navigation import is_heading
+from domain.proof import CitationProof
 from services.ask_answer import NOT_FOUND_SENTENCE, AnswerWriter
 from services.ask_cite import CitationBuilder, CitationRules
 from services.chat_prompt import CHAT_REWRITE_RULES, size_chat_window
+from services.chat_proof_service import ChatProofService, ProofMaterial, ReadPassage
 from services.reading_rank import QuestionRanker, RewriteCall
 from services.reading_rounds import ReadingRounds
 
@@ -42,8 +48,10 @@ if TYPE_CHECKING:
     from domain.chat_events import ProgressEvent
     from domain.chat_reading import PoolPlace, ReadableDocument
     from domain.chat_view import ChatCitation
-    from domain.ports import ChatModel, PageTextReader, SectionRanker
+    from domain.parse_index import DocumentIndex
+    from domain.ports import ChatModel, ExtractionSignalsReader, PageTextReader, SectionRanker
     from services.ask_answer import TurnAnswer
+    from services.chat_proof_service import RelatesCheck
     from services.reading_rounds import PoolEntry, Reading, ReadingConfig, ReadingRequest
 
 MODEL_EMPTY = "The model returned an empty answer. Ask again."
@@ -57,6 +65,8 @@ class ChatAnswering:
 
     rounds: ReadingRounds
     budget: ChatBudget
+    # Says what each citation of an answer is worth.
+    proof: ChatProofService
     # Makes a follow-up stand alone before it is ranked; None where Chat is off.
     rewriter: QuestionRanker | None = None
     chat: ChatModel | None = None
@@ -73,7 +83,11 @@ class AnsweringParts:
     chat: ChatModel | None
     page_text: PageTextReader | None
     ranker: SectionRanker | None
+    # What is known of the reading of an analysis, for the proof.
+    signals: ExtractionSignalsReader
     rank_executor: Executor | None = None
+    # The relation of a sentence to its passage, where it is looked at.
+    relates: RelatesCheck | None = None
 
 
 def build_answering(parts: AnsweringParts) -> ChatAnswering:
@@ -97,6 +111,7 @@ def build_answering(parts: AnsweringParts) -> ChatAnswering:
     return ChatAnswering(
         rounds=ReadingRounds(writer=writer, config=window.reading),
         budget=budget,
+        proof=ChatProofService(signals=parts.signals, relates=parts.relates, budget=budget),
         rewriter=rewriter,
         chat=chat,
     )
@@ -109,8 +124,11 @@ class TurnPool:
 
     places: tuple[PoolPlace, ...]
     entries: tuple[PoolEntry, ...]
-    # The documents read, by the id of the analysis read.
+    # The documents read, their index and what is known of their reading,
+    # each by the id of the analysis read.
     documents: Mapping[str, ReadableDocument]
+    indexes: Mapping[str, DocumentIndex]
+    signals: Mapping[str, ExtractionSignals]
 
 
 @dataclass
@@ -120,6 +138,8 @@ class TurnReadings:
     reading: Reading
     opened: list[OpenedSection] = field(default_factory=list)
     citations: list[ChatCitation] = field(default_factory=list)
+    # The element each citation is in, by its number.
+    cited: dict[int, ReadPassage] = field(default_factory=dict)
     round: int = 1
 
     @property
@@ -177,9 +197,34 @@ def _tell(pool: TurnPool, told: TurnReadings, event: ReadingEvent) -> ProgressEv
         case DeltaEvent():
             return AnswerDelta(event.text)
         case CitationEvent():
-            document = pool.documents[event.analysis_id]
-            citation = describe_citation(document, event.citation, event.passage)
+            citation = _cite(pool, event)
+            element = resolve(pool.indexes[event.analysis_id], citation.ref)
             told.citations.append(citation)
+            told.cited[citation.n] = ReadPassage(citation.label, citation.ref, element.text)
             return CitationAdded(citation)
         case _:
             assert_never(event)
+
+
+def _cite(pool: TurnPool, event: CitationEvent) -> ChatCitation:
+    """A citation of the reading core in its document, with the two links
+    of its proof that are known as it is sent: its passage, and how far the
+    reading of its page can be trusted."""
+    signals = pool.signals.get(event.analysis_id, ExtractionSignals())
+    extraction = judge_extraction(signals, event.citation, event.passage)
+    proof = CitationProof(passage=event.passage, extraction=extraction)
+    return describe_citation(pool.documents[event.analysis_id], event.citation, proof)
+
+
+def gather_proof_material(pool: TurnPool, told: TurnReadings) -> ProofMaterial:
+    """What the answer of a turn is proved from: its citations, and every
+    passage the model was given, under the label of its document."""
+    read = [
+        ReadPassage(pool.documents[opened.document.analysis_id].label, element.ref, element.text)
+        for opened in told.answer.readings
+        for element in opened.reading.elements
+        if has_words(element.text) and not is_heading(element.label)
+    ]
+    return ProofMaterial(
+        answer=told.answer.text, citations=tuple(told.citations), cited=told.cited, read=read
+    )

@@ -91,6 +91,9 @@ class Settings:
     # The hard deadline of a chat turn, in seconds: past it the turn fails,
     # keeping what it had shown. Past 60 % of it no new round is started.
     chat_turn_deadline_seconds: float = 180.0
+    # Whether the ranker looks at the relation of each sentence of an answer
+    # to the passage it cites: "off" (default, until it is measured) or "on".
+    chat_proof_relates: str = "off"
     # What ranks the sections for a question (#462): "auto" (the cross-encoder
     # when torch is installed and the model loads, lexical otherwise),
     # "cross-encoder" or "lexical" (BM25, no dependency).
@@ -287,6 +290,10 @@ class Settings:
                 "chat_card_prefilter must be at least chat_documents_per_turn "
                 f"(got {self.chat_card_prefilter})"
             )
+        if self.chat_proof_relates not in ("off", "on"):
+            errors.append(
+                f"chat_proof_relates must be 'off' or 'on' (got '{self.chat_proof_relates}')"
+            )
         if self.chat_turn_deadline_seconds <= 0:
             errors.append(
                 "chat_turn_deadline_seconds must be positive "
@@ -481,6 +488,7 @@ def _read_ask_env() -> dict[str, Any]:
         "chat_card_prefilter": int(
             os.environ.get("CHAT_CARD_PREFILTER") or _default("chat_card_prefilter")
         ),
+        "chat_proof_relates": _word("CHAT_PROOF_RELATES", "chat_proof_relates"),
         "chat_turn_deadline_seconds": float(
             os.environ.get("CHAT_TURN_DEADLINE_SECONDS") or _default("chat_turn_deadline_seconds")
         ),

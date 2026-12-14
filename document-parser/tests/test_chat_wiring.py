@@ -11,9 +11,12 @@ import pytest
 
 import main
 from api.state import get_app_state
+from bootstrap.factories import ranks_by_meaning
 from domain.chat import PerimeterEmptyError
 from domain.mcp_config import McpRuntimeConfig
 from domain.perimeter import Perimeter
+from infra.rankers.fallback import FallbackRanker
+from infra.rankers.lexical import LexicalRanker
 from persistence import database
 from tests.chat_helpers import IN_MANUAL, TURN_1, TURN_2
 from tests.chat_library import FILTER_QUESTION, MANUAL, MANUAL_ANALYSIS, add_document, read_manual
@@ -61,8 +64,42 @@ async def test_with_the_model_of_ask_chat_answers_and_cites_the_document_s_text(
     assert (turn.status, turn.level, turn.model_id) == ("completed", "answer", "stub")
     (citation,) = turn.view.citations
     assert citation.quote == "Replace the water filter every six months."
-    assert citation.passage.anchoring == "exact"
+    assert citation.proof.passage.anchoring == "exact"
     await state.chat_turn_runner.shutdown()
+
+
+@pytest.mark.parametrize(("relates", "method"), [("off", "off"), ("on", "unmeasured")])
+async def test_the_relation_is_looked_at_where_the_settings_say_and_the_ranker_can(
+    tmp_path, monkeypatch, relates: str, method: str
+):
+    """The ranker of these tests is lexical: turned on, the relation is
+    still not measured by it."""
+    builder, _ = await _boot_with_the_manual(
+        tmp_path, monkeypatch, ask_provider="stub", chat_proof_relates=relates
+    )
+    state = builder.state
+
+    conversation_id = await _ask(state)
+    await state.chat_turn_runner.settle(TURN_1)
+
+    (turn,) = (await state.chat_service.read(conversation_id)).turns
+    assert (turn.status, turn.view.relates_method) == ("completed", method)
+    (citation,) = turn.view.citations
+    assert (citation.proof.extraction.status, citation.proof.figures) == ("unmeasured", "none")
+    assert (turn.view.summary.citations.solid, turn.view.summary.claims.total) == (1, 1)
+    await state.chat_turn_runner.shutdown()
+
+
+def test_only_a_ranker_that_is_a_model_scores_meaning():
+    lexical, encoder = LexicalRanker(), object()
+
+    assert not ranks_by_meaning(None)
+    assert not ranks_by_meaning(lexical)
+    assert ranks_by_meaning(encoder)
+    fallen = FallbackRanker(encoder, lexical)
+    assert ranks_by_meaning(fallen)
+    fallen._preferred = None
+    assert not ranks_by_meaning(fallen)
 
 
 async def test_a_turn_is_stopped_at_the_deadline_the_settings_give(tmp_path, monkeypatch):

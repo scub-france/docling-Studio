@@ -62,7 +62,7 @@ def build_chat(
 ) -> ChatRig:
     """Chat over the database of the test. `chat` is the model that writes
     the answers: without one, a turn stops at what it read. `reading` goes
-    to `build_pipeline`: `sections_per_round`, `page_text`."""
+    to `build_pipeline`: `sections_per_round`, `page_text`, `relates`."""
     clock = clock or TickingClock()
     card_requests: list[str] = []
     turns, conversations = SqliteChatTurnRepository(), SqliteConversationRepository()

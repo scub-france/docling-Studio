@@ -529,3 +529,19 @@ class TestSettingsFromEnv:
         s = Settings.from_env()
         assert len(s.cors_origins) == 3
         assert s.cors_origins[2] == "http://c.com"
+
+
+class TestChatProofRelates:
+    """Whether the ranker looks at the relation of a sentence to its passage."""
+
+    def test_off_by_default_and_read_from_env(self, monkeypatch):
+        monkeypatch.delenv("CHAT_PROOF_RELATES", raising=False)
+        assert Settings.from_env().chat_proof_relates == "off"
+        monkeypatch.setenv("CHAT_PROOF_RELATES", "on")
+        assert Settings.from_env().chat_proof_relates == "on"
+        monkeypatch.setenv("CHAT_PROOF_RELATES", "")
+        assert Settings.from_env().chat_proof_relates == "off"
+
+    def test_an_unknown_value_is_rejected(self):
+        with pytest.raises(ValueError, match="chat_proof_relates must be 'off' or 'on'"):
+            Settings(chat_proof_relates="maybe")

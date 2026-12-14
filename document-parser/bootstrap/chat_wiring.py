@@ -17,9 +17,11 @@ from typing import TYPE_CHECKING
 from infra.docling_tree import DoclingTreeReader
 from infra.rankers.lexical import LexicalRanker
 from infra.rankers.prefilter import PrefilteredRanker
+from persistence.analysis_edit_repo import SqliteAnalysisEditRepository
 from persistence.chat_conversation_repo import SqliteConversationRepository
 from persistence.chat_turn_repo import SqliteChatTurnRepository
 from persistence.document_card_repo import SqliteDocumentCardRepository
+from persistence.page_review_repo import SqlitePageReviewRepository
 from persistence.tag_repo import SqliteTagRepository
 from services.chat_conversation_service import ChatConversationService
 from services.chat_documents import ChatDocumentSelector
@@ -28,6 +30,7 @@ from services.chat_rounds import AnsweringParts, build_answering
 from services.chat_turn_runner import ChatTurnRunner
 from services.chat_turn_service import ChatTurnService
 from services.document_card_service import DocumentCardService
+from services.extraction_signals import ExtractionSignalsService
 from services.perimeter_service import PerimeterService
 
 if TYPE_CHECKING:
@@ -48,6 +51,7 @@ if TYPE_CHECKING:
     from services.analysis_service import AnalysisService
     from services.ask_document import AskDocumentLoader
     from services.chat_documents import SelectionConfig
+    from services.chat_proof_service import RelatesCheck
     from services.reading_rounds import ReadingConfig
 
 
@@ -116,6 +120,12 @@ class ChatParts:
     cards: DocumentCardService
     selection: SelectionConfig
     budget: ChatBudget
+    # Where the confidence of an analysis is read, for the proof of what
+    # is cited of it.
+    analysis_repo: AnalysisRepository
+    # The relation of a sentence to its passage, where the ranker looks at
+    # it (CHAT_PROOF_RELATES); None: it does not.
+    relates: RelatesCheck | None = None
 
 
 @dataclass(frozen=True)
@@ -142,6 +152,8 @@ class ChatBackbone:
     ranker: TurnRanker | None
     readers: ChatReaders
     budget: ChatBudget
+    signals: ExtractionSignalsService
+    relates: RelatesCheck | None
 
 
 def build_chat_backbone(parts: ChatParts) -> ChatBackbone:
@@ -169,6 +181,12 @@ def build_chat_backbone(parts: ChatParts) -> ChatBackbone:
         ranker=TurnRanker(readers.ranker, readers.rank_executor) if readers.ranker else None,
         readers=readers,
         budget=parts.budget,
+        signals=ExtractionSignalsService(
+            analyses=parts.analysis_repo,
+            reviews=SqlitePageReviewRepository(),
+            edits=SqliteAnalysisEditRepository(),
+        ),
+        relates=parts.relates,
     )
 
 
@@ -194,7 +212,9 @@ def wire_chat_conversations(
             chat=writing.chat,
             page_text=writing.page_text,
             ranker=backbone.readers.ranker,
+            signals=backbone.signals,
             rank_executor=backbone.readers.rank_executor,
+            relates=backbone.relates,
         )
     )
     return ChatConversationService(

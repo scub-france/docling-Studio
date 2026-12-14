@@ -246,11 +246,12 @@ def _log_turn(turn: ChatTurn) -> None:
     """One line per turn that ended: counts and times, never a question, a
     title or the text of a document."""
     view = turn.view
-    anchorings = Counter(citation.passage.anchoring for citation in view.citations)
+    anchorings = Counter(citation.proof.passage.anchoring for citation in view.citations)
+    uncertain = sum(1 for citation in view.citations if citation.certainty.level == "uncertain")
     logger.info(
         "chat.turn id=%s status=%s failure=%s level=%s model=%s perimeter=%s size=%d "
         "documents=%d sections=%d citations=%d relocated=%d selected=%d mismatch=%d "
-        "events=%d total_ms=%s",
+        "uncertain=%d unsourced=%d events=%d total_ms=%s",
         turn.id,
         turn.status,
         turn.failure.code if turn.failure else None,
@@ -264,6 +265,8 @@ def _log_turn(turn: ChatTurn) -> None:
         anchorings["relocated"],
         anchorings["selected"],
         anchorings["mismatch"],
+        uncertain,
+        sum(1 for claim in view.claims if not claim.cites),
         view.last_event_id,
         turn.durations.total if turn.durations else None,
     )

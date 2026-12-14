@@ -163,7 +163,7 @@ async def test_the_durations_and_the_end_are_read_on_the_clock_given(library):
     # selected, once their sections are ranked, at each of the three sections
     # it opens, and at its end.
     assert completed.durations == TurnDurations(
-        selection=250, ranking=250, reading=1000, answering=0, total=1500
+        selection=250, ranking=250, reading=1000, answering=0, proving=0, total=1500
     )
     assert (completed.finished_at - T0).total_seconds() == 1.5
 
