@@ -1571,6 +1571,7 @@ Each has a default; work proceeds on the default unless changed.
 9. **Default ranker on a French library.** Granite is English. *Default: keep Granite; bench R and S decide on Qwen3-Reranker-0.6B.*
 10. **English label of the door.** *Default: "Chat".* Mockup D says "Discuter".
 11. **Vocabulary of certainty in the UI.** *Default: "solid" / "to check" in English, "solide" / "à vérifier" in French; never "verified", which keeps meaning "a human verified this page".*
+12. **Known deviation, recorded by #495.** §11.2 calls "reads per turn 8" Ask's and shared; as built, Chat holds its own bound of 8 (`ChatBudget.max_reads`) and Ask's stays `MCP_MAX_ROUNDS` (5 by default).
 
 ## 15. Alternatives considered
 
