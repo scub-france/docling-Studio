@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.errors import to_http_error
 from api.schemas import (
     StoreCreateRequest,
@@ -25,6 +25,9 @@ from services.store_service import (
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/stores", tags=["stores"])
+
+# Writes, and the connection test that reaches the backend with its credentials.
+_ADMIN_ONLY = [Depends(deps.require_store_admin)]
 
 
 def _parse_kind(value: str) -> StoreKind:
@@ -86,7 +89,7 @@ async def list_stores(service: deps.StoreServiceDep) -> list[StoreInfoResponse]:
     return [_info_to_response(v) for v in views]
 
 
-@router.post("", response_model=StoreResponse, status_code=201)
+@router.post("", response_model=StoreResponse, status_code=201, dependencies=_ADMIN_ONLY)
 async def create_store(
     payload: StoreCreateRequest,
     service: deps.StoreServiceDep,
@@ -120,7 +123,7 @@ async def get_store(slug: str, service: deps.StoreServiceDep) -> StoreResponse:
     return _store_to_response(store)
 
 
-@router.patch("/{slug}", response_model=StoreResponse)
+@router.patch("/{slug}", response_model=StoreResponse, dependencies=_ADMIN_ONLY)
 async def update_store(
     slug: str,
     payload: StoreUpdateRequest,
@@ -147,7 +150,9 @@ async def update_store(
     return _store_to_response(store)
 
 
-@router.post("/{slug}/test-connection", response_model=StoreTestConnectionResponse)
+@router.post(
+    "/{slug}/test-connection", response_model=StoreTestConnectionResponse, dependencies=_ADMIN_ONLY
+)
 async def test_store_connection(
     slug: str,
     service: deps.StoreServiceDep,
@@ -171,7 +176,7 @@ async def test_store_connection(
     return StoreTestConnectionResponse(ok=ok, error_message=error_message)
 
 
-@router.delete("/{slug}", status_code=204)
+@router.delete("/{slug}", status_code=204, dependencies=_ADMIN_ONLY)
 async def delete_store(slug: str, service: deps.StoreServiceDep) -> Response:
     try:
         await service.delete_store(slug)
@@ -192,7 +197,7 @@ async def list_store_documents(
     return [_doc_entry_to_response(e) for e in entries]
 
 
-@router.delete("/{slug}/documents/{doc_id}", status_code=204)
+@router.delete("/{slug}/documents/{doc_id}", status_code=204, dependencies=_ADMIN_ONLY)
 async def remove_store_document(
     slug: str,
     doc_id: str,

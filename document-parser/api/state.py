@@ -69,6 +69,8 @@ class AppState:
     analysis_editor_enabled: bool = True
     # The token writes to the runtime settings need (#466); None: they need none.
     admin_token: str | None = field(default=None, repr=False)
+    # A deployment where nothing is configured at runtime (the Hugging Face Space).
+    read_only: bool = False
     export_service: ExportService | None = None
     # The documents list's view of each document's analyses (#460).
     library_service: LibraryService | None = None

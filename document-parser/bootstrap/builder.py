@@ -124,6 +124,7 @@ class AppStateBuilder:
             analysis_editor_enabled=settings.analysis_editor_enabled,
             sample_document_enabled=settings.sample_document_enabled,
             admin_token=settings.admin_token or None,
+            read_only=settings.deployment_mode == "huggingface",
         )
         warn_if_settings_exposed(
             settings.admin_token,

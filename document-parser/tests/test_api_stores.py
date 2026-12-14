@@ -358,3 +358,46 @@ class TestTestConnectionEndpoint:
     def test_returns_404_when_slug_unknown(self, client):
         resp = client.post("/api/stores/ghost/test-connection")
         assert resp.status_code == 404
+
+
+TOKEN = "test-admin-token-0123456789"
+
+# Every route that changes a store, or reaches its backend with its credentials.
+GUARDED = [
+    ("post", "/api/stores", VALID_OS),
+    ("patch", "/api/stores/default", {"name": "renamed"}),
+    ("post", "/api/stores/default/test-connection", None),
+    ("delete", "/api/stores/default", None),
+    ("delete", "/api/stores/default/documents/doc-1", None),
+]
+
+
+def _send(client, method, url, body, headers=None):
+    kwargs = {"headers": headers or {}}
+    if body is not None:
+        kwargs["json"] = body
+    return getattr(client, method)(url, **kwargs)
+
+
+class TestGuard:
+    @pytest.mark.parametrize(("method", "url", "body"), GUARDED)
+    def test_a_write_needs_the_admin_token(self, client, method, url, body):
+        with state_override(app, admin_token=TOKEN):
+            assert _send(client, method, url, body).status_code == 401
+            wrong = _send(client, method, url, body, {"X-Admin-Token": "nope"})
+            assert wrong.status_code == 401
+
+    @pytest.mark.parametrize(("method", "url", "body"), GUARDED)
+    def test_nothing_changes_on_a_read_only_deployment(self, client, method, url, body):
+        with state_override(app, read_only=True):
+            assert _send(client, method, url, body).status_code == 403
+
+    def test_the_token_opens_the_writes(self, client):
+        with state_override(app, admin_token=TOKEN):
+            resp = _send(client, "post", "/api/stores", VALID_OS, {"X-Admin-Token": TOKEN})
+        assert resp.status_code == 201
+
+    def test_reading_stays_open(self, client):
+        with state_override(app, admin_token=TOKEN, read_only=True):
+            assert client.get("/api/stores").status_code == 200
+            assert client.get("/api/stores/default").status_code == 200
