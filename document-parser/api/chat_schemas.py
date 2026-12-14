@@ -1,5 +1,5 @@
-"""Wire models of the Chat API (#487): conversations and their turns
-(docs/design/chat-tab.md §9.3, §9.4).
+"""Wire models of the turns of the Chat API (#487, docs/design/chat-tab.md
+§9.4). The conversations they belong to are `api/chat_conversation_schemas.py`.
 
 A stored turn and the events of a running one (`api/chat_event_schemas.py`)
 carry the same objects under the same names: a client that applies the
@@ -24,47 +24,16 @@ from api.schemas import _CamelModel
 from domain.chat import TurnLevel, TurnStatus
 from domain.chat_failures import FailureCode
 from domain.chat_view import KeptReason, SelectionConfidence, SkippedReason
-from domain.perimeter import Perimeter, PerimeterKind
+from domain.perimeter import PerimeterKind
 from domain.proof import JUST_READ, RelatesMethod
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from domain.chat import ChatTurn, Conversation
+    from domain.chat import ChatTurn
     from domain.chat_failures import TurnFailure
     from domain.chat_standing import StandingTurn
     from domain.proof import AnchorCheck
-    from services.chat_conversation_service import (
-        ConversationDetail,
-        ConversationPage,
-        DescribedConversation,
-    )
-
-
-class PerimeterBody(_CamelModel):
-    """`{kind: "library"}`, `{kind: "tag", tag}` or `{kind: "document", documentId}`."""
-
-    kind: str
-    # The key of the tag, as `GET /api/tags` gives it.
-    tag: str | None = None
-    document_id: str | None = None
-
-    def to_domain(self) -> Perimeter:
-        return Perimeter(kind=self.kind, tag_key=self.tag, document_id=self.document_id)
-
-    @classmethod
-    def from_domain(cls, perimeter: Perimeter) -> PerimeterBody:
-        return cls(kind=perimeter.kind, tag=perimeter.tag_key, document_id=perimeter.document_id)
-
-
-class CreateConversationRequest(_CamelModel):
-    perimeter: PerimeterBody
-    title: str | None = None
-
-
-class UpdateConversationRequest(_CamelModel):
-    title: str | None = None
-    perimeter: PerimeterBody | None = None
 
 
 class AskTurnRequest(_CamelModel):
@@ -276,72 +245,3 @@ class TurnAdmissionResponse(_CamelModel):
 
 class TurnStatusResponse(_CamelModel):
     status: TurnStatus
-
-
-class ConversationResponse(_CamelModel):
-    id: str
-    title: str
-    perimeter: PerimeterBody
-    perimeter_label: str
-    created_at: datetime
-    updated_at: datetime
-
-    @classmethod
-    def describe(cls, conversation: Conversation, perimeter_label: str) -> dict:
-        """The fields every form of a conversation carries."""
-        return {
-            "id": conversation.id,
-            "title": conversation.title,
-            "perimeter": PerimeterBody.from_domain(conversation.perimeter),
-            "perimeter_label": perimeter_label,
-            "created_at": conversation.created_at,
-            "updated_at": conversation.updated_at,
-        }
-
-    @classmethod
-    def from_described(cls, described: DescribedConversation) -> ConversationResponse:
-        return cls(**cls.describe(described.conversation, described.perimeter_label))
-
-
-class ConversationSummaryResponse(ConversationResponse):
-    turn_count: int
-    running_turn_id: str | None
-
-
-class ConversationPageResponse(_CamelModel):
-    items: list[ConversationSummaryResponse]
-    # Pass them as `before` and `beforeId` for the next page; null on the last.
-    next_before: datetime | None
-    next_before_id: str | None = None
-
-    @classmethod
-    def from_page(cls, page: ConversationPage) -> ConversationPageResponse:
-        return cls(
-            items=[
-                ConversationSummaryResponse(
-                    **ConversationResponse.describe(
-                        item.summary.conversation, item.perimeter_label
-                    ),
-                    turn_count=item.summary.turn_count,
-                    running_turn_id=item.summary.running_turn_id,
-                )
-                for item in page.items
-            ],
-            next_before=page.next_before,
-            next_before_id=page.next_before_id,
-        )
-
-
-class ConversationDetailResponse(ConversationResponse):
-    running_turn_id: str | None
-    turns: list[TurnResponse]
-
-    @classmethod
-    def from_detail(cls, detail: ConversationDetail) -> ConversationDetailResponse:
-        return cls(
-            **cls.describe(detail.conversation, detail.perimeter_label),
-            running_turn_id=detail.running_turn_id,
-            turns=[
-                TurnResponse.from_turn(turn, detail.anchors.get(turn.id)) for turn in detail.turns
-            ],
-        )

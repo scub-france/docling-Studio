@@ -19,14 +19,14 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Response
 
 from api import deps  # noqa: TC001
-from api.chat_perimeter_schemas import PerimeterMenuResponse
-from api.chat_schemas import (
+from api.chat_conversation_schemas import (
     ConversationDetailResponse,
     ConversationPageResponse,
     ConversationResponse,
     CreateConversationRequest,
     UpdateConversationRequest,
 )
+from api.chat_perimeter_schemas import PerimeterMenuResponse
 from services.chat_conversation_service import PAGE_SIZE
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
