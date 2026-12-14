@@ -20,6 +20,7 @@ from domain.chat import (
     QuestionInvalidError,
     TurnRunningError,
 )
+from domain.chat_events import apply_proof
 from domain.chat_view import EMPTY_VIEW
 from domain.evidence import PassageProof
 from domain.perimeter import Perimeter, PerimeterSnapshot
@@ -38,6 +39,7 @@ from tests.chat_samples import (
     FAILED,
     FAILURE,
     PROGRESS,
+    PROVED,
     REWRITTEN,
     T0,
     make_citation,
@@ -384,7 +386,10 @@ async def test_an_answered_turn_is_read_back_with_its_answer_and_its_citations(t
     assert stored == ended
     assert (stored.level, stored.model_id) == ("answer", "stub")
     assert (stored.view.answer, stored.view.standalone) == (ANSWER, REWRITTEN.standalone)
-    assert stored.view.citations == (CITED.citation,)
+    # Each citation as its proof left it, and the sentences of the answer.
+    assert stored.view.citations == apply_proof((CITED.citation,), PROVED.citations)
+    assert stored.view.citations[0].certainty.reasons == ("figure_mismatch",)
+    assert (stored.view.claims, stored.view.relates_method) == (PROVED.claims, "off")
     assert stored.view.sent == ANSWER_COMPLETED.sent
     # The answer and the question as understood are columns too.
     assert _query("SELECT answer, standalone, model_id FROM chat_turns") == [
@@ -401,7 +406,7 @@ async def test_a_citation_is_stored_with_the_words_the_document_did_not_hold(tur
 
     assert stored.status == "failed"
     assert stored.view.citations == (citation,)
-    assert stored.view.citations[0].passage.claimed == "words of the model"
+    assert stored.view.citations[0].proof.passage.claimed == "words of the model"
     assert stored.view.answer == DELTA.text
 
 
@@ -565,7 +570,10 @@ async def test_a_row_with_keys_missing_and_keys_unknown_is_still_a_turn(turns):
     # A citation whose proof cannot be read is not taken for a sound one.
     (citation,) = stored.view.citations
     assert (citation.n, citation.quote, citation.marks, citation.bbox) == (1, "", (), None)
-    assert citation.passage == PassageProof("mismatch", "", on_page=False)
+    assert citation.proof.passage == PassageProof("mismatch", "", on_page=False)
+    assert (citation.proof.extraction.status, citation.proof.figures) == ("unmeasured", None)
+    assert citation.certainty.reasons == ("words_not_in_document",)
+    assert stored.view.claims == ()
     assert (stored.view.answer, stored.view.standalone, stored.view.sent) == ("", None, None)
     assert (stored.failure.code, stored.failure.message) == ("ranker_failed", "")
     assert stored.durations.total == 0

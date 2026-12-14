@@ -22,6 +22,8 @@ from domain.chat_view import (
     EMPTY_VIEW,
     ChatCitation,
     ChatSources,
+    CitationCounts,
+    ClaimCounts,
     Coverage,
     DocumentCandidate,
     DocumentCoverage,
@@ -32,8 +34,8 @@ from domain.chat_view import (
     TurnSummary,
     TurnView,
 )
-from domain.evidence import PassageProof
 from domain.perimeter import Perimeter, PerimeterSnapshot
+from persistence.chat_proof_codec import load_certainty, load_claims, load_proof
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -91,16 +93,24 @@ _CITATION = {
     "page": None,
     "quote": "",
 }
-# A citation whose proof cannot be read is not a sound one.
-_PASSAGE = {"anchoring": "mismatch", "passage_hash": "", "on_page": False, "claimed": ""}
 _SENT = {"provider": None, "sections": 0, "documents": 0}
 _SUMMARY = {"documents_read": 0, "sections_read": 0, "sections_total": 0, "dropped_markers": 0}
-_DURATIONS = {"selection": 0, "ranking": 0, "reading": 0, "answering": 0, "total": 0}
+_COUNTS = {"total": 0, "solid": 0, "uncertain": 0}
+_CLAIM_COUNTS = {"total": 0, "unsourced": 0}
+_DURATIONS = {
+    "selection": 0,
+    "ranking": 0,
+    "reading": 0,
+    "answering": 0,
+    "proving": 0,
+    "total": 0,
+}
 _SNAPSHOT = {"kind": "library", "label": "", "size": 0, "preparing": 0}
 _VIEW_SCALARS = {
     "last_event_id": 0,
     "standalone": None,
     "answer": "",
+    "relates_method": None,
     "confidence": None,
     "ranked": 0,
     "not_shown": 0,
@@ -157,13 +167,27 @@ def _to_box(value: Any) -> tuple[float, float, float, float] | None:
 
 
 def _to_citation(data: dict[str, Any]) -> ChatCitation:
-    passage = data.get("passage")
+    proof = load_proof(data.get("proof"))
     marks = [(mark.get("page"), _to_box(mark.get("rect"))) for mark in _objects(data.get("marks"))]
     return ChatCitation(
         **_pick(data, _CITATION),
         bbox=_to_box(data.get("bbox")),
         marks=tuple(AskMark(page, rect) for page, rect in marks if page and rect),
-        passage=PassageProof(**_pick(passage if isinstance(passage, dict) else {}, _PASSAGE)),
+        proof=proof,
+        certainty=load_certainty(data.get("certainty"), proof),
+    )
+
+
+def _to_summary(data: Any) -> TurnSummary | None:
+    if not isinstance(data, dict):
+        return None
+    citations, claims = data.get("citations"), data.get("claims")
+    return TurnSummary(
+        **_pick(data, _SUMMARY),
+        citations=CitationCounts(
+            **_pick(citations if isinstance(citations, dict) else {}, _COUNTS)
+        ),
+        claims=ClaimCounts(**_pick(claims if isinstance(claims, dict) else {}, _CLAIM_COUNTS)),
     )
 
 
@@ -192,7 +216,8 @@ def load_view(text: str | None) -> TurnView:
         reads=tuple(_to_read(item) for item in _objects(data.get("reads"))),
         citations=tuple(_to_citation(item) for item in _objects(data.get("citations"))),
         sources=_to_sources(data.get("sources")),
-        summary=TurnSummary(**_pick(summary, _SUMMARY)) if isinstance(summary, dict) else None,
+        claims=load_claims(data.get("claims")),
+        summary=_to_summary(summary),
         sent=Sent(**_pick(sent, _SENT)) if isinstance(sent, dict) else None,
     )
 
