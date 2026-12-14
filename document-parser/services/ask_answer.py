@@ -39,10 +39,11 @@ from domain.ask_markers import (
     read_wanted,
     strip_mark_characters,
 )
+from domain.untrusted import neutralise
 from services.ask_prompt import AnswerPrompt, RoundKind, assign_handles, build_answer_messages
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
 
     from domain.ask import AskCitation, AskHistoryEntry, ChatMessage
     from domain.ask_events import AskEvent
@@ -128,18 +129,23 @@ class AnswerWriter:
         citations: CitationBuilder,
         context_tokens: int | None = None,
         drop_unclosed_markers: bool = False,
+        excerpt_text: Callable[[str], str] = neutralise,
     ) -> None:
         self._chat = chat
         self._context_tokens = context_tokens
         self._citations = citations
         # A marker the reply ends inside is dropped, not shown (Chat).
         self._drop_unclosed = drop_unclosed_markers
+        # What makes the text of an element safe to show the model.
+        self._excerpt_text = excerpt_text
 
     async def write(self, request: AnswerRound, answer: TurnAnswer) -> AsyncIterator[AskEvent]:
         """Ask the model about the sections just read. `answer.found` says
         afterwards whether it answered; after the last round, a "not found"
         is the answer of the turn."""
-        excerpts, handles = assign_handles(request.readings, first=answer.next_handle)
+        excerpts, handles = assign_handles(
+            request.readings, first=answer.next_handle, text_of=self._excerpt_text
+        )
         answer.next_handle += len(handles)
         answer.readings.extend(request.readings)
         state = _RoundState(

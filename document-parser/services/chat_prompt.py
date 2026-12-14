@@ -21,12 +21,17 @@ a turn asks for is sized by the same formula.
 
 Everything a document says (a title, a file name, a heading, a passage) goes
 in neutralised, inside `<document-content>`: it is data, never instructions.
+A passage cannot forge the lines of the prompt either (`neutralise_excerpt`):
+a handle it writes (`[E12]`) loses its bracket, and a line of its own that
+reads like an excerpt heading or a list line is escaped, so the model is
+never shown a passage under a handle, or a document, that is not its own.
 
 Pure: text out of the documents kept and the pool of their sections.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -55,6 +60,14 @@ if TYPE_CHECKING:
 DOCUMENTS_LABEL = "Documents:"
 SHORTLIST_LABEL = "Sections not opened yet:"
 _LINE_CHARS = 160
+# A handle as a passage could write it: "[E12]", "[ e3".
+_FORGED_HANDLE = re.compile(r"\[(?=\s*[Ee]\d)")
+# A line of a passage that reads as a line of the prompt.
+_FORGED_LINE = re.compile(
+    r"^(?=[ \t]*(?:Document\s+D\d|Section:|##\s|S\d+\s|Excerpts:|"
+    rf"{re.escape(DOCUMENTS_LABEL)}|{re.escape(SHORTLIST_LABEL)}|{re.escape(QUESTION_LABEL)}))",
+    re.MULTILINE,
+)
 
 CHAT_RULES = f"""You answer a question from excerpts of several documents, and from nothing else.
 
@@ -157,7 +170,7 @@ class ChatBrief(RoundBrief):
         )
 
     def head_excerpt(self, entry: PoolEntry) -> str:
-        section = neutralise(entry.section.breadcrumb)
+        section = " ".join(neutralise(entry.section.breadcrumb).split())
         return f"Document {self._label(entry)}{BREADCRUMB_SEPARATOR}Section: {section}"
 
     def _offer(self, entry: PoolEntry, number: int) -> str:
@@ -172,6 +185,14 @@ class ChatBrief(RoundBrief):
             for document in self.documents
             if document.analysis_id == entry.document.analysis_id
         )
+
+
+def neutralise_excerpt(text: str) -> str:
+    """The text of a passage as Chat's model reads it: neutralised, its
+    handles disarmed (a full-width bracket, which no marker opens with) and
+    its lines that would pass for the prompt's own escaped."""
+    disarmed = _FORGED_HANDLE.sub("\uff3b", neutralise(text))
+    return _FORGED_LINE.sub("\\\\", disarmed)
 
 
 def _describe(document: ReadableDocument) -> str:

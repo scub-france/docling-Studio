@@ -33,7 +33,7 @@ from domain.navigation import is_heading
 from domain.proof import CitationProof
 from services.ask_answer import NOT_FOUND_SENTENCE, AnswerWriter
 from services.ask_cite import CitationBuilder, CitationRules
-from services.chat_prompt import CHAT_REWRITE_RULES, size_chat_window
+from services.chat_prompt import CHAT_REWRITE_RULES, neutralise_excerpt, size_chat_window
 from services.chat_proof_service import ChatProofService, ProofMaterial, ReadPassage
 from services.reading_rank import QuestionRanker, RewriteCall
 from services.reading_rounds import ReadingRounds
@@ -102,6 +102,7 @@ def build_answering(parts: AnsweringParts) -> ChatAnswering:
             citations=CitationBuilder(page_text=parts.page_text, rules=citing),
             context_tokens=window.context_tokens,
             drop_unclosed_markers=True,
+            excerpt_text=neutralise_excerpt,
         )
     rewriter = None
     if parts.ranker is not None:

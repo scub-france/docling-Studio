@@ -40,6 +40,8 @@ from domain.navigation import estimate_tokens, is_heading
 from domain.untrusted import CONTENT_CLOSE, CONTENT_TAG, UNTRUSTED_NOTE, neutralise
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from domain.ask import AskHistoryEntry
     from domain.ask_sections import AskSection, SectionReading
     from domain.navigation import ResolvedElement
@@ -133,14 +135,15 @@ class CitableElement:
 
 
 def assign_handles(
-    opened: list[OpenedSection], *, first: int
+    opened: list[OpenedSection], *, first: int, text_of: Callable[[str], str] = neutralise
 ) -> tuple[str, dict[int, CitableElement]]:
     """The excerpts of a round as the model reads them, and what each handle
     names. Handles go on from `first`, so one is never given twice in a turn.
 
     A heading gets no handle: it says where a passage is, it is not a passage
     to quote. Neither does a picture or a chart without caption: its place is
-    marked, and it has no words to quote.
+    marked, and it has no words to quote. `text_of` makes the text of an
+    element safe to show the model.
     """
     handles: dict[int, CitableElement] = {}
     blocks: list[str] = []
@@ -149,7 +152,7 @@ def assign_handles(
         reading = section.reading
         lines = [section.heading]
         for position, element in enumerate(reading.elements):
-            text = neutralise(element.text.strip())
+            text = text_of(element.text.strip())
             if is_heading(element.label):
                 # The section's own heading is its breadcrumb, already given.
                 if position:
