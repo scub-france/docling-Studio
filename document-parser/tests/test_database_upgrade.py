@@ -232,6 +232,32 @@ async def test_upgrade_adds_the_tags_table_and_leaves_the_documents_untagged(db_
 
 
 @pytest.mark.asyncio
+async def test_upgrade_adds_the_cards_table_empty_and_touches_no_document(db_path):
+    """Cards (#486) are built later, in the background: the upgrade writes none."""
+    await database.init_db()
+    documents = _documents(db_path)
+    assert _columns(db_path, "document_cards") == [
+        "analysis_id",
+        "document_id",
+        "applied_sequence",
+        "builder_version",
+        "title",
+        "passage",
+        "page_count",
+        "section_count",
+        "est_tokens",
+        "unreadable_sections",
+        "built_at",
+    ]
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM document_cards").fetchone() == (0,)
+
+    await database.init_db()
+
+    assert _documents(db_path) == documents
+
+
+@pytest.mark.asyncio
 async def test_fresh_database_needs_no_upgrade(tmp_path, monkeypatch):
     path = str(tmp_path / "fresh.db")
     monkeypatch.setattr(database, "DB_PATH", path)

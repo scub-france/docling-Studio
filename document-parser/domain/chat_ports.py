@@ -42,3 +42,36 @@ class TagRepository(Protocol):
         A document without a tag is absent from the mapping.
         """
         ...
+
+
+# --- Document cards (#486) ---------------------------------------------------
+
+if TYPE_CHECKING:
+    from domain.document_card import DocumentCard
+
+
+class DocumentCardRepository(Protocol):
+    """Port for the cards of analysed documents (#486): one per analysis,
+    gone with it."""
+
+    async def upsert(self, card: DocumentCard) -> None:
+        """Store the card of its analysis, in place of an older one. A card
+        built at an earlier saved-edit sequence than the one stored is left
+        out: two builds may finish out of order."""
+        ...
+
+    async def list_for_analyses(self, analysis_ids: Sequence[str]) -> list[DocumentCard]:
+        """The cards of these analyses, in the order asked; an analysis
+        without a card is absent."""
+        ...
+
+    async def list_missing(self, analysis_ids: Sequence[str], builder_version: int) -> list[str]:
+        """Those of these analyses that have no card built by this version of
+        the rule, in the order asked."""
+        ...
+
+
+class AnalysisCompletionListener(Protocol):
+    """Told when an analysis has completed and is its document's current one (#486)."""
+
+    async def on_analysis_completed(self, analysis_id: str) -> None: ...
