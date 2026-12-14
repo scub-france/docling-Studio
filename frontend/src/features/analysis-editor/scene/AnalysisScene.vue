@@ -161,6 +161,8 @@ const props = withDefaults(
     loading?: boolean
     /** A structure drawer can open beside the scene: the dock shows its button. */
     hasStructure?: boolean
+    /** The zoom the scene opens at, one of `ZOOM_LEVELS`: a narrow host asks for a smaller page. */
+    initialZoom?: number
   }>(),
   {
     selectedIds: () => [],
@@ -175,6 +177,7 @@ const props = withDefaults(
     readonly: false,
     loading: false,
     hasStructure: false,
+    initialZoom: DEFAULT_ZOOM,
   },
 )
 /** The view; local to the scene unless bound. */
@@ -208,7 +211,7 @@ const pageScroller = ref<HTMLElement | null>(null)
 const twin = ref<InstanceType<typeof TwinView> | null>(null)
 const overview = ref<InstanceType<typeof OverviewGrid> | null>(null)
 
-const zoom = ref<number>(DEFAULT_ZOOM)
+const zoom = ref<number>(props.initialZoom)
 /** Index of the page in view: followed from the scroll in Page, stepped in Side by side. */
 const currentPage = ref(0)
 // What sits beside the scene may follow the page in view (the confidence panel).
