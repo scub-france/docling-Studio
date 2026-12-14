@@ -15,6 +15,7 @@ from domain.chat_ports import AnalysisCompletionListener as AnalysisCompletionLi
 from domain.chat_ports import ChatTurnRepository as ChatTurnRepository
 from domain.chat_ports import ConversationRepository as ConversationRepository
 from domain.chat_ports import DocumentCardRepository as DocumentCardRepository
+from domain.chat_ports import ExtractionSignalsReader as ExtractionSignalsReader
 from domain.chat_ports import TagRepository as TagRepository
 
 if TYPE_CHECKING:
@@ -439,6 +440,11 @@ class AnalysisRepository(Protocol):
         ...
 
     async def find_by_id(self, analysis_id: str) -> AnalysisJob | None: ...
+
+    async def find_confidence_json(self, analysis_id: str) -> str | None:
+        """Docling's confidence report of an analysis as stored, without
+        its content; None when it has none, or does not exist."""
+        ...
 
     async def find_summary_by_id(self, analysis_id: str) -> AnalysisJob | None:
         """Like `find_by_id`, without the content: to know an analysis is

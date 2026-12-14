@@ -26,6 +26,7 @@ from persistence.analysis_repo import SqliteAnalysisRepository
 from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
 from persistence.document_card_repo import SqliteDocumentCardRepository
 from persistence.document_repo import SqliteDocumentRepository
+from persistence.page_review_repo import SqlitePageReviewRepository
 from services.analysis_edit_service import AnalysisEditService
 from services.ask_document import AskDocumentLoader
 from services.ask_turn import AskConfig
@@ -35,6 +36,7 @@ from services.chat_rounds import AnsweringParts, build_answering
 from services.chat_turn_service import ChatTurnService
 from services.current_analysis import CurrentAnalysisResolver
 from services.document_card_service import DocumentCardService
+from services.extraction_signals import ExtractionSignalsService
 from tests.analysis_state_helpers import set_selection
 from tests.chat_samples import TickingClock
 
@@ -116,7 +118,7 @@ def build_current_analysis() -> CurrentAnalysisResolver:
     )
 
 
-def _build_edits() -> AnalysisEditService:
+def build_edits() -> AnalysisEditService:
     return AnalysisEditService(
         analysis_repo=SqliteAnalysisRepository(),
         document_repo=SqliteDocumentRepository(),
@@ -135,7 +137,7 @@ async def build_cards() -> int:
         analysis_repo=SqliteAnalysisRepository(),
         document_repo=SqliteDocumentRepository(),
         current_analysis=build_current_analysis(),
-        results=_build_edits(),
+        results=build_edits(),
         tree_reader=DoclingTreeReader(),
     )
     return await cards.backfill()
@@ -150,15 +152,17 @@ def build_pipeline(
     chat: Any = None,
     budget: ChatBudget = DEFAULT_BUDGET,
     page_text: Any = None,
+    relates: Any = None,
 ) -> ChatTurnService:
     """The pipeline of a turn over the database of the test, its two rankers
     built around `ranker` as the application builds them. `chat` is the
     model that writes the answers: without one, a turn stops at what it read;
-    `page_text` reads the characters of a page, to place a quote on it."""
+    `page_text` reads the characters of a page, to place a quote on it;
+    `relates` is the `RelatesCheck` of the proof, off without one."""
     loader = AskDocumentLoader(
         analysis_repo=SqliteAnalysisRepository(),
         document_repo=SqliteDocumentRepository(),
-        results=_build_edits(),
+        results=build_edits(),
         tree_reader=DoclingTreeReader(),
     )
     ranker = LexicalRanker() if ranker == LEXICAL else ranker
@@ -178,6 +182,12 @@ def build_pipeline(
                 chat=chat,
                 page_text=page_text,
                 ranker=ranker or None,
+                signals=ExtractionSignalsService(
+                    analyses=SqliteAnalysisRepository(),
+                    reviews=SqlitePageReviewRepository(),
+                    edits=SqliteAnalysisEditRepository(),
+                ),
+                relates=relates,
             )
         ),
         now=clock or TickingClock(),

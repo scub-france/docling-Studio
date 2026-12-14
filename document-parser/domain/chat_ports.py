@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from domain.ask import AskHistoryEntry
     from domain.chat import Admission, ChatTurn, Conversation, ConversationSummary
     from domain.document_card import DocumentCard
+    from domain.extraction import ExtractionSignals
     from domain.tags import Tag, TagCount
 
 
@@ -161,4 +162,20 @@ class ChatTurnRepository(Protocol):
 
     async def interrupt_running(self, at: datetime) -> int:
         """Mark every running turn interrupted: how many there were."""
+        ...
+
+
+# --- The proof of a citation (#490) --------------------------------------------
+
+
+class ExtractionSignalsReader(Protocol):
+    """Port for what Studio knows of the reading of an analysis (#490):
+    Docling's confidence, the pages a reader verified, the elements a reader
+    corrected."""
+
+    async def read_signals(self, analysis_id: str, applied_sequence: int) -> ExtractionSignals:
+        """The signals of an analysis as it stood at the saved edit
+        `applied_sequence`. What is not known is left empty, never guessed:
+        an analysis without scores has no page, and the corrected elements
+        are given only when they are known for that very sequence."""
         ...
