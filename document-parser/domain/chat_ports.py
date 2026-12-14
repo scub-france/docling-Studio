@@ -119,8 +119,9 @@ class ChatTurnRepository(Protocol):
 
     async def start(self, turn: ChatTurn, conversation: Conversation) -> Admission:
         """Store the turn as running, at the next position of its
-        conversation, with the conversation as the question leaves it (its
-        title, its labels, when it changed). All of it, or nothing.
+        conversation, with what the question changes of the conversation:
+        when it changed, and its title where it has none yet. Its labels
+        and a title it has are left as stored. All of it, or nothing.
 
         A turn of that id already in the conversation is returned as it is
         stored, and nothing is written.

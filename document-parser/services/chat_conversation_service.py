@@ -17,6 +17,7 @@ asks for a passage to be looked for again.
 
 from __future__ import annotations
 
+from contextlib import aclosing
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -37,10 +38,11 @@ from services.ask_prompt import HISTORY_TURNS
 from services.chat_documents import TurnPlan
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import AsyncIterator, Callable, Mapping
     from datetime import datetime
 
     from domain.chat import ChatLevel, ConversationSummary
+    from domain.chat_events import ProgressEvent, TurnCompleted
     from domain.chat_standing import StandingTurn
     from domain.perimeter import Perimeter, PerimeterMenu, PerimeterScope
     from domain.ports import ChatTurnRepository, ConversationRepository
@@ -222,7 +224,6 @@ class ChatConversationService:
             return Admission(asked, created=False)
         await self._release_running(conversation.id)
         scope = await self._perimeters.resolve(conversation.perimeter)
-        plan = await self._plan(conversation, question, scope)
         at = self._now()
         conversation.record_question(question, at)
         turn = ChatTurn(
@@ -235,20 +236,32 @@ class ChatConversationService:
             model_id=self._pipeline.model_id,
             remote_provider=self._pipeline.remote_provider,
         )
-        return await self._runner.start(turn, conversation, lambda: self._pipeline.run(plan))
+        return await self._runner.start(
+            turn, conversation, lambda: self._run(conversation.id, question, scope)
+        )
 
-    async def _plan(
-        self, conversation: Conversation, question: str, scope: PerimeterScope
-    ) -> TurnPlan:
+    async def _run(
+        self, conversation_id: str, question: str, scope: PerimeterScope
+    ) -> AsyncIterator[ProgressEvent | TurnCompleted]:
+        """The pipeline of a turn admitted: what it carries of its
+        conversation is read once it is the conversation's running turn, so
+        a turn that ended just before it is part of it (its labels above all)."""
+        plan = await self._plan(conversation_id, question, scope)
+        async with aclosing(self._pipeline.run(plan)) as events:
+            async for event in events:
+                yield event
+
+    async def _plan(self, conversation_id: str, question: str, scope: PerimeterScope) -> TurnPlan:
         """What the turn of a question reads: the perimeter as it is now,
         and what the conversation carries from its turns so far."""
-        last = await self._turns.find_last_completed(conversation.id)
+        conversation = await self._require(conversation_id)
+        last = await self._turns.find_last_completed(conversation_id)
         return TurnPlan(
             question=question,
             scope=scope,
             labels=dict(conversation.labels),
             previous=list_previous_documents(last.view) if last else (),
-            history=tuple(await self._turns.list_history(conversation.id, HISTORY_TURNS)),
+            history=tuple(await self._turns.list_history(conversation_id, HISTORY_TURNS)),
         )
 
     async def search_perimeters(self, text: str) -> PerimeterMenu:

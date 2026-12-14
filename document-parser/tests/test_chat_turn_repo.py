@@ -217,8 +217,7 @@ async def test_a_turn_starts_running_at_the_next_position(turns):
 
 
 async def test_starting_a_turn_stores_the_conversation_as_the_question_leaves_it(turns):
-    conversation = await _conversation()
-    conversation.labels = {"doc-1": "D1"}
+    conversation = await _conversation(labels={"doc-1": "D1"})
     conversation.record_question("How often should the filter be replaced?", LATER)
 
     await turns.start(make_turn("turn-1"), conversation)
@@ -229,6 +228,24 @@ async def test_starting_a_turn_stores_the_conversation_as_the_question_leaves_it
         {"doc-1": "D1"},
         LATER,
     )
+
+
+async def test_starting_a_turn_writes_only_what_the_question_changes(turns):
+    """The conversation was read before a rename and before a turn that
+    ended gave its labels: neither is lost, and no label is given twice."""
+    read_earlier = await _conversation()
+    renamed = await conversations.find("conv-1")
+    renamed.rename("Heat pump", LATER)
+    await conversations.save(renamed)
+    await _run_to_the_end(turns, "turn-0", read_earlier)
+    labelled = (await conversations.find("conv-1")).labels
+    read_earlier.record_question("How often should the filter be replaced?", LATER)
+
+    await turns.start(make_turn("turn-1"), read_earlier)
+
+    stored = await conversations.find("conv-1")
+    assert labelled
+    assert (stored.title, stored.labels, stored.updated_at) == ("Heat pump", labelled, LATER)
 
 
 async def test_the_same_turn_id_posted_twice_starts_one_turn(turns):

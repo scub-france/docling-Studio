@@ -101,16 +101,15 @@ async def _require_room(db: aiosqlite.Connection, conversation_id: str) -> int:
 
 
 async def _record_question(db: aiosqlite.Connection, conversation: Conversation) -> None:
-    """The conversation as the question leaves it: named, its documents
-    labelled, changed now."""
+    """What a question changes of its conversation, and nothing else: its
+    title, only where it has none yet, and when it changed. The rest may
+    have changed since `conversation` was read: a rename, the labels a turn
+    that just ended gave."""
     await db.execute(
-        "UPDATE chat_conversations SET title = ?, labels_json = ?, updated_at = ? WHERE id = ?",
-        (
-            conversation.title,
-            json.dumps(conversation.labels),
-            write_time(conversation.updated_at),
-            conversation.id,
-        ),
+        """UPDATE chat_conversations
+              SET title = CASE WHEN title = '' THEN ? ELSE title END, updated_at = ?
+            WHERE id = ?""",
+        (conversation.title, write_time(conversation.updated_at), conversation.id),
     )
 
 
