@@ -286,8 +286,7 @@ onBeforeUnmount(() => store.close())
   background:
     radial-gradient(
       90% 240px at 70% -80px,
-      rgba(255, 225, 77, 0.22),
-      rgba(255, 158, 196, 0.1) 45%,
+      color-mix(in srgb, var(--highlighter) 24%, transparent),
       transparent 75%
     ),
     var(--bg-surface);

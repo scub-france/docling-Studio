@@ -378,6 +378,17 @@ describe('the conversations', () => {
     expect(listConversations).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps the conversation on screen when the list cannot be read', async () => {
+    vi.mocked(readConversation).mockResolvedValue(conversationOf([turnOf('one_document')]))
+    const store = useChatStore()
+    await store.open(CONV)
+    vi.mocked(listConversations).mockRejectedValue(new ChatApiError(503, 'chat_off', 'Chat is off'))
+    await store.loadConversations()
+    expect(store.error).toBeNull()
+    expect(store.refusal?.code).toBe('chat_off')
+    expect(store.active?.turns).toHaveLength(1)
+  })
+
   it('creates one over a perimeter and puts it on screen', async () => {
     vi.mocked(createConversation).mockResolvedValue(conversationRow(empty()))
     const store = useChatStore()

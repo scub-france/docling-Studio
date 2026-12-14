@@ -13,7 +13,7 @@ import {
   updateConversation,
 } from './api'
 import { sizeOfPerimeter } from './perimeter'
-import { applyChatEvent, blankTurn, turnFromWire } from './turnReducer'
+import { applyChatEvent, pendingTurn, turnFromWire } from './turnReducer'
 import { followTurn, submitTurn } from './turnStream'
 import type {
   ChatTurn,
@@ -36,7 +36,7 @@ export const useChatStore = defineStore('chat', () => {
   /** The readable documents of the library; null until the server said. */
   const librarySize = ref<number | null>(null)
   const loading = ref(false)
-  /** The conversation, or the list, could not be read. */
+  /** The conversation could not be read. */
   const error = ref<string | null>(null)
   const refusal = ref<ChatRefusal | null>(null)
   /** The stream of the running turn could not be kept; the turn may still run. */
@@ -85,7 +85,8 @@ export const useChatStore = defineStore('chat', () => {
       conversations.value = more ? [...conversations.value, ...page.items] : page.items
       nextBefore.value = page.nextBefore
     } catch (e) {
-      error.value = toRefusal(e).message
+      // The list on screen stays; the conversation that is open is not hidden by it.
+      refusal.value = toRefusal(e)
     }
   }
 
@@ -256,21 +257,8 @@ export const useChatStore = defineStore('chat', () => {
     refusal.value = null
     connectionLost.value = false
     const turnId = crypto.randomUUID()
-    open.turns.push({
-      ...blankTurn(),
-      id: turnId,
-      conversationId: open.conversation.id,
-      position: open.turns.length + 1,
-      question: text,
-      level: open.turns[open.turns.length - 1]?.level ?? 'find',
-      perimeter: {
-        kind: open.conversation.perimeter.kind,
-        label: open.conversation.perimeterLabel,
-        size: perimeter.value?.size ?? 0,
-        preparing: 0,
-      },
-      createdAt: new Date().toISOString(),
-    })
+    const size = perimeter.value?.size ?? 0
+    open.turns.push(pendingTurn(turnId, open, text, size, new Date().toISOString()))
     try {
       const accepted = await submitTurn(open.conversation.id, turnId, text)
       if (mine !== epoch) return

@@ -69,7 +69,7 @@
     <ul class="rail-key" :aria-label="t('chat.key.label')" data-e2e="chat-rail-key">
       <li><i class="key-bar" />{{ t('chat.key.section') }}</li>
       <li><i class="key-bar key-bar--offered" />{{ t('chat.key.offered') }}</li>
-      <li><i class="key-bar key-bar--read" />{{ t('chat.key.read') }}</li>
+      <li><i class="key-bar" :style="{ background: READ_KEY }" />{{ t('chat.key.read') }}</li>
       <li><i class="key-line" />{{ t('chat.key.order') }}</li>
       <li><b class="key-cite">1</b>{{ t('chat.key.solid') }}</li>
       <li><b class="key-cite key-cite--uncertain">2?</b>{{ t('chat.key.uncertain') }}</li>
@@ -85,6 +85,7 @@
  */
 import { computed, ref } from 'vue'
 import { useI18n } from '@/shared/i18n'
+import { penOfDocument } from '../colours'
 import { sameSaid } from '../perimeter'
 import { useChatWords } from '../words'
 import { buildStaffs } from '../railModel'
@@ -103,6 +104,11 @@ const props = defineProps<{
   focus: number | null
 }>()
 const emit = defineEmits<{ choose: [choice: PerimeterChoice]; cite: [n: number] }>()
+
+/** "Read" in the key: the colours of the first three documents, since each has its own. */
+const READ_KEY = `linear-gradient(90deg, ${['D1', 'D2', 'D3']
+  .map((label, index) => `${penOfDocument(label).color} ${index * 33.4}% ${(index + 1) * 33.4}%`)
+  .join(', ')})`
 
 const { t } = useI18n()
 const { count, name, plural } = useChatWords()
@@ -239,10 +245,6 @@ const hint = computed(() => {
 }
 html.light .key-bar--offered {
   background: var(--text-faint);
-}
-/* Read: the colour of the document, whichever it is. */
-.key-bar--read {
-  background: linear-gradient(90deg, #d9b92e 0 33%, #e06a9c 33% 66%, #5fbf48 66%);
 }
 .key-line {
   width: 14px;

@@ -235,6 +235,11 @@ onBeforeUnmount(() => close(false))
   display: flex;
   min-width: 0;
 }
+/* Under the composer the sentence keeps its width: the note beside it gives way first. */
+.peri--sentence {
+  max-width: 100%;
+  flex: none;
+}
 .peri--echo {
   margin: 8px 8px 0;
 }

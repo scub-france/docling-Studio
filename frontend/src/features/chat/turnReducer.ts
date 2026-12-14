@@ -6,7 +6,7 @@
  * network or the screen.
  */
 import type { ChatEvent, ChatEventRecord, ProofUpdatedData } from './events'
-import type { AnswerFields, ChatCitation, ChatTurn, WireTurn } from './types'
+import type { AnswerFields, ChatCitation, ChatTurn, OpenConversation, WireTurn } from './types'
 
 /** The answer fields of a turn no model has written to yet. */
 export function emptyAnswer(): AnswerFields {
@@ -49,6 +49,35 @@ export function blankTurn(): ChatTurn {
     failure: null,
     finishedAt: null,
     ...emptyAnswer(),
+  }
+}
+
+/**
+ * A question just asked, as it shows before the server answers: a running
+ * turn that holds no event yet, under the id the client made for it.
+ */
+export function pendingTurn(
+  id: string,
+  open: OpenConversation,
+  question: string,
+  size: number,
+  createdAt: string,
+): ChatTurn {
+  const { conversation, turns } = open
+  return {
+    ...blankTurn(),
+    id,
+    conversationId: conversation.id,
+    position: turns.length + 1,
+    question,
+    level: turns[turns.length - 1]?.level ?? 'find',
+    perimeter: {
+      kind: conversation.perimeter.kind,
+      label: conversation.perimeterLabel,
+      size,
+      preparing: 0,
+    },
+    createdAt,
   }
 }
 
