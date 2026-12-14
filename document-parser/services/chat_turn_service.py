@@ -153,7 +153,9 @@ class ChatTurnService:
         """The rounds over the pool as ranked, then what was read and the end."""
         owners = [place.document.document_id for place in pool.places]
         queue = order_first_round(standing.order, owners)
-        first_round = self._answering.rounds.take_first_round(pool.entries, queue, 0)
+        # The best section of each document kept, whatever the size of a round.
+        best_of_each = len(set(owners))
+        first_round = self._answering.rounds.take_first_round(pool.entries, queue, best_of_each)
         told = TurnReadings(Reading(queue=queue, batch=first_round))
         request = ReadingRequest(
             pool=pool.entries,

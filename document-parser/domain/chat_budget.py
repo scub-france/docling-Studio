@@ -1,10 +1,11 @@
 """The bounds of a chat turn (#489), and the time it has.
 
 A turn reads and writes within fixed bounds, whatever the library holds and
-whatever the model does. `ChatBudget` is those that are Chat's own; how many
-documents are kept is the selection's (`services.chat_documents`), how many
-sections are read and how much of each is the reading core's, shared with
-Ask on purpose.
+whatever the model does. `ChatBudget` is those that are Chat's own, the
+sections a turn reads in all among them: it reads across several documents,
+where Ask reads one. How many documents are kept is the selection's
+(`services.chat_documents`); how many sections a round opens and how much
+of each is read is the reading core's, shared with Ask on purpose.
 
 Time is one of the bounds, and it has two marks:
 
@@ -34,6 +35,9 @@ DEADLINE_EXCEEDED = "The answer took too long and was stopped. Ask again."
 
 @dataclass(frozen=True)
 class ChatBudget:
+    # Sections a turn reads, all rounds together (docs/design/chat-tab.md
+    # §11.2); Ask's is the MCP one, for one document.
+    max_reads: int = 8
     # Sections the model is offered to open next, at most.
     shortlist_lines: int = 24
     # Citations kept in one answer: one across documents cites more than Ask's.

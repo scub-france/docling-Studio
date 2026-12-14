@@ -13,6 +13,7 @@ import main
 from api.state import get_app_state
 from bootstrap.factories import ranks_by_meaning
 from domain.chat import PerimeterEmptyError
+from domain.chat_budget import DEFAULT_BUDGET
 from domain.mcp_config import McpRuntimeConfig
 from domain.perimeter import Perimeter
 from infra.rankers.fallback import FallbackRanker
@@ -166,12 +167,13 @@ async def test_chat_follows_the_reading_budgets_and_keeps_its_runner(tmp_path, m
     assert after.chat_service is not before.chat_service
     assert after.chat_turn_runner is before.chat_turn_runner
     assert published[-1].chat_service is after.chat_service
-    # The turn the first service started is still served, and the next one
-    # reads within the new bound.
+    # The turn the first service started is still served. The next one reads
+    # as many sections as Chat's own budget says, whatever MCP's rounds.
     assert (await after.chat_service.read(first)).turns[0].view.last_event_id == 8
     second = await _ask(after, TURN_2)
     await after.chat_turn_runner.settle(TURN_2)
-    assert len((await after.chat_service.read(second)).turns[0].view.reads) == 1
+    reads = (await after.chat_service.read(second)).turns[0].view.reads
+    assert 1 < len(reads) <= DEFAULT_BUDGET.max_reads
     await after.chat_turn_runner.shutdown()
 
 

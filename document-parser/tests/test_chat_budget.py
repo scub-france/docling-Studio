@@ -20,6 +20,7 @@ def _after(seconds: float):
 def test_the_bounds_of_a_turn_are_those_the_design_fixed():
     assert (
         ChatBudget(
+            max_reads=8,
             shortlist_lines=24,
             max_citations=16,
             rewrite_timeout=15.0,

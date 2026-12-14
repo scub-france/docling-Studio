@@ -17,7 +17,7 @@ which is how a turn knows where its time went and when it has none left:
 from __future__ import annotations
 
 from contextlib import aclosing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, assert_never
 
 from domain.ask import ChatModelError
@@ -91,9 +91,14 @@ class AnsweringParts:
 
 
 def build_answering(parts: AnsweringParts) -> ChatAnswering:
-    """The rounds of Chat in the window its prompt needs. Its citations are
-    pointed evidence: the document's own text, never the model's."""
-    window, budget, chat = size_chat_window(parts.reading), parts.budget, parts.chat
+    """The rounds of Chat in the window its prompt needs, reading as many
+    sections in a turn as its budget says. Its citations are pointed
+    evidence: the document's own text, never the model's."""
+    budget, chat = parts.budget, parts.chat
+    reading = replace(
+        parts.reading, budget=replace(parts.reading.budget, max_reads=budget.max_reads)
+    )
+    window = size_chat_window(reading)
     writer = None
     if chat is not None:
         citing = CitationRules(locate=resolve_pointed, max_citations=budget.max_citations)

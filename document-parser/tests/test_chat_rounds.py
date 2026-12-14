@@ -14,7 +14,7 @@ import pytest
 
 from domain.ask import ChatModelError
 from domain.ask_markers import MARK_CLOSE, MARK_OPEN
-from domain.chat_budget import ChatBudget
+from domain.chat_budget import DEFAULT_BUDGET, ChatBudget
 from domain.chat_events import QuestionRewritten, RoundStarted, SectionOpened, TurnFailed
 from domain.perimeter import Perimeter
 from infra.rankers.lexical import LexicalRanker
@@ -82,7 +82,7 @@ def _opened(events: list, round_number: int) -> list[tuple[str, str]]:
 
 
 async def test_read_s3_opens_the_third_line_of_the_shortlist_the_model_was_shown(shelf, rigs):
-    chat = PointingChat("NOT FOUND\nREAD S3", NOT_THERE)
+    chat = PointingChat("NOT FOUND\nREAD S3", NOT_THERE, NOT_THERE)
     rig = rigs(chat=chat, selection=SelectionConfig(documents_per_turn=3))
 
     await ask(rig, LIBRARY, FILTER_QUESTION)
@@ -96,9 +96,25 @@ async def test_read_s3_opens_the_third_line_of_the_shortlist_the_model_was_shown
     assert _opened(events, 2)[0] != shown[0][1:]
     # The next round is shown what is still closed, numbered again from 1.
     again = SHORTLIST_LINE.findall(chat.prompts[1][-1].content)
-    assert [number for number, _, _ in again] == ["1", "2", "3", "4"]
+    assert [number for number, _, _ in again] == ["1", "2", "3"]
     assert not {line[1:] for line in again} & {*_opened(events, 1), *_opened(events, 2)}
-    assert [e.round for e in events if isinstance(e, RoundStarted)] == [2]
+    assert [e.round for e in events if isinstance(e, RoundStarted)] == [2, 3]
+
+
+async def test_a_turn_reads_eight_sections_at_most_and_opens_each_document_kept_first(shelf, rigs):
+    """Chat's own budget (8), not the MCP rounds (5); and a first round of
+    two sections still opens the best section of each of the three
+    documents kept."""
+    chat = PointingChat(*[NOT_THERE] * 8)
+    rig = rigs(chat=chat, sections_per_round=2, selection=SelectionConfig(documents_per_turn=3))
+
+    await ask(rig, LIBRARY, FILTER_QUESTION)
+
+    turn = await rig.turns.find(TURN_1)
+    kept = {d.label for d in turn.view.documents if d.kept}
+    first = [read for read in turn.view.reads if read.round == 1]
+    assert (len(kept), {read.label for read in first}, len(first)) == (3, kept, 3)
+    assert len(turn.view.reads) == DEFAULT_BUDGET.max_reads == 8
 
 
 async def test_a_model_cannot_open_a_section_of_a_document_that_was_not_kept(shelf, rigs):
