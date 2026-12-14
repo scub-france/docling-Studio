@@ -7,26 +7,12 @@
   >
     <header class="legend-head">
       <h2>{{ t('analysisEditor.legend.title') }}</h2>
-      <button
-        type="button"
-        class="ui-glass__btn ui-glass__btn--icon"
+      <CloseButton
+        variant="glass"
         data-e2e="analysis-reading-legend-close"
-        :aria-label="t('analysisEditor.legend.close')"
+        :label="t('analysisEditor.legend.close')"
         @click="emit('close')"
-      >
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          aria-hidden="true"
-        >
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
-      </button>
+      />
     </header>
     <ul class="legend-kinds">
       <li>
@@ -77,6 +63,7 @@
  * reader chose, and closes with its cross or the dock button.
  */
 import { useI18n } from '../../../shared/i18n'
+import { CloseButton } from '../../../shared/ui'
 
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()

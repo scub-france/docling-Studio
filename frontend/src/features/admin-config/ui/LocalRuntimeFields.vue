@@ -60,7 +60,9 @@
       :data-e2e="`reasoning-local-${provider}-download`"
     >
       {{ t('settings.reasoning.localDownload', { name }) }}
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" /></svg>
+      <svg class="ui-icon ui-icon--12 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M7 17 17 7M9 7h8v8" />
+      </svg>
     </a>
     <template v-if="runtime.installCommand">
       <p class="guide-text">{{ t('settings.reasoning.localOrInstall') }}</p>
@@ -273,16 +275,6 @@ onMounted(() => {
   align-items: center;
   gap: 4px;
   text-decoration: none;
-}
-
-.guide-download svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .guide-command {

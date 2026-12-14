@@ -9,7 +9,12 @@
     :data-total="reviews.pageCount"
     :title="t('pageReview.progressHint')"
   >
-    <svg v-if="reviews.complete" class="review-check" viewBox="0 0 24 24" aria-hidden="true">
+    <svg
+      v-if="reviews.complete"
+      class="ui-icon ui-icon--14 ui-icon--bold"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
       <path d="m5 12.5 4.5 4.5L19 7.5" />
     </svg>
     <span v-else class="ui-progress review-bar" :style="{ '--value': ratio }" aria-hidden="true" />
@@ -65,15 +70,5 @@ const ratio = computed(() =>
   background: var(--success-muted);
   color: var(--success);
   font-weight: 600;
-}
-
-.review-check {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 </style>

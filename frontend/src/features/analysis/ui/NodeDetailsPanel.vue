@@ -19,17 +19,7 @@
         :title="t('graph.close')"
         @click="$emit('close')"
       >
-        <svg
-          class="nd-close-icon"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          aria-hidden="true"
-        >
-          <path d="M6 6l12 12M18 6 6 18" />
-        </svg>
+        <CloseIcon class="ui-icon--15 ui-icon--thin" />
       </button>
     </header>
 
@@ -109,6 +99,7 @@
 import { computed } from 'vue'
 
 import { useI18n } from '../../../shared/i18n'
+import { CloseIcon } from '../../../shared/ui/icons'
 import type { GraphNode, GraphProvenance } from '../graphApi'
 import { GRAPH_INK, graphNodeColor } from '../graphColors'
 
@@ -207,11 +198,6 @@ function formatPreviewText(n: GraphNode): string {
 
 .nd-kind-chip {
   color: var(--text);
-}
-
-.nd-close-icon {
-  width: 15px;
-  height: 15px;
 }
 
 /* Field names are the graph's own keys (self_ref, docling_label): mono. */

@@ -1,10 +1,10 @@
 <template>
   <section
-    class="editor-drawer editor-drawer--right"
+    class="ui-drawer ui-drawer--right"
     :aria-label="t('analysisEditor.blockPanel')"
     data-e2e="analysis-editor-text-panel"
   >
-    <header class="drawer-head">
+    <header class="ui-drawer__head">
       <h2 class="ui-section-title">
         <template v-if="element">
           <span class="type-dot" :style="{ background: tint }" aria-hidden="true" />
@@ -12,28 +12,13 @@
         </template>
         <template v-else>{{ t('analysisEditor.blockPanel') }}</template>
       </h2>
-      <button
-        type="button"
-        class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+      <CloseButton
         data-e2e="analysis-editor-text-done"
-        :aria-label="t('analysisEditor.blockPanelClose')"
+        :label="t('analysisEditor.blockPanelClose')"
         @click="emit('close')"
-      >
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          aria-hidden="true"
-        >
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
-      </button>
+      />
     </header>
-    <div class="drawer-body">
+    <div class="ui-drawer__body">
       <p v-if="!element" class="panel-note" data-e2e="analysis-editor-panel-empty">
         {{
           selectedCount > 1
@@ -126,6 +111,7 @@ export interface PanelElement {
  */
 import { computed, nextTick, ref, useId } from 'vue'
 import { useI18n } from '../../../shared/i18n'
+import { CloseButton } from '../../../shared/ui'
 import { useElementLabels } from '../scene/elementLabels'
 import { overviewTint } from '../scene/sceneModel'
 import TwinField from '../scene/TwinField.vue'
@@ -167,41 +153,7 @@ defineExpose({
 </script>
 
 <style scoped>
-.editor-drawer {
-  position: relative;
-  z-index: 8;
-  display: flex;
-  flex: none;
-  width: 340px;
-  max-width: 100%;
-  box-sizing: border-box;
-  flex-direction: column;
-  background: var(--bg-surface);
-}
-.editor-drawer--right {
-  border-left: 1px solid var(--border);
-}
-/* Narrow screens: the drawer covers the page instead of squeezing it. */
-@media (max-width: 960px) {
-  .editor-drawer--right {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    box-shadow: var(--shadow-lg);
-  }
-}
-.drawer-head {
-  display: flex;
-  height: 48px;
-  flex: none;
-  box-sizing: border-box;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 10px 0 18px;
-  border-bottom: 1px solid var(--border);
-}
-.drawer-head h2 {
+.ui-drawer__head h2 {
   display: inline-flex;
   min-width: 0;
   align-items: center;
@@ -213,11 +165,8 @@ defineExpose({
   flex: none;
   border-radius: 50%;
 }
-.drawer-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 16px 18px 18px;
+.ui-drawer__body {
+  padding-top: 16px;
 }
 .panel-note {
   margin: 0;

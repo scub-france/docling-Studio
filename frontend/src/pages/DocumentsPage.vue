@@ -14,7 +14,7 @@
       <div class="header-actions">
         <label class="ui-search search-field">
           <span class="ui-sr-only">{{ t('ingestion.search') }}</span>
-          <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="6" />
             <path d="m16 16 4 4" />
           </svg>
@@ -58,7 +58,7 @@
       </div>
       <ul v-else class="doc-items ui-card">
         <li v-for="doc in filteredDocs" :key="doc.id" class="doc-row ui-row">
-          <svg class="doc-row-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <svg class="ui-icon ui-icon--thin doc-row-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
             <path d="M14 3v5h5" />
           </svg>
@@ -91,7 +91,7 @@
               :aria-label="t('ingestion.openInStudio')"
               @click="openInStudio(doc)"
             >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
+              <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" />
                 <circle cx="12" cy="12" r="2.5" />
               </svg>
@@ -104,7 +104,7 @@
               :aria-label="t('newAnalysis.title')"
               @click="startAnalysis(doc.id)"
             >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
+              <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="11" cy="11" r="6" />
                 <path d="m16 16 5 5" />
               </svg>
@@ -118,7 +118,7 @@
               :aria-label="t('ingestion.deleteIndex')"
               @click="confirmRemoveFromIndex(doc.id)"
             >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
+              <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M4 7h16M4 12h10M4 17h7M16 15l5 5m0-5-5 5" />
               </svg>
             </button>
@@ -129,7 +129,7 @@
               :aria-label="t('docs.delete')"
               @click="handleDelete(doc.id)"
             >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
+              <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
               </svg>
             </button>
@@ -257,16 +257,6 @@ onMounted(() => {
   width: 220px;
 }
 
-.search-icon {
-  width: 15px;
-  height: 15px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
-
 .page-content {
   flex: 1;
   min-height: 0;
@@ -284,14 +274,7 @@ onMounted(() => {
 }
 
 .doc-row-icon {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  fill: none;
   stroke: var(--text-muted);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .doc-row-meta {
@@ -349,14 +332,8 @@ onMounted(() => {
   color: var(--warning);
 }
 
-.action-btn svg,
 .doc-row-actions :deep(.analysis-import-button svg) {
   width: 16px;
   height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 </style>

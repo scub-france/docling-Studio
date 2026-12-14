@@ -14,7 +14,7 @@
     <span class="tile-logo" aria-hidden="true">
       <img v-if="logo" :src="logo" alt="" />
       <!-- A server of one's own has no logo: a plug. -->
-      <svg v-else viewBox="0 0 24 24" class="tile-plug">
+      <svg v-else viewBox="0 0 24 24" class="ui-icon ui-icon--thin tile-plug">
         <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />
       </svg>
     </span>
@@ -122,11 +122,7 @@ const emit = defineEmits<{ show: [] }>()
 .tile-plug {
   width: 20px;
   height: 20px;
-  fill: none;
   stroke: var(--logo-tile-ink);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .tile-name {

@@ -10,15 +10,10 @@
         @click="configOpen = !configOpen"
       >
         <svg
-          class="config-chevron"
+          class="ui-icon ui-icon--regular config-chevron"
           data-e2e="config-chevron"
           :class="{ open: configOpen }"
           viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
           aria-hidden="true"
         >
           <path d="m9 6 6 6-6 6" />
@@ -89,13 +84,8 @@
         <!-- Batch mode notice -->
         <div v-if="isBatchedAnalysis" class="batch-notice" data-e2e="batch-notice">
           <svg
-            class="batch-notice-icon"
+            class="ui-icon ui-icon--thin batch-notice-icon"
             viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
             aria-hidden="true"
           >
             <circle cx="12" cy="12" r="9" />
@@ -153,13 +143,8 @@
                 @click.stop="startEdit(toGlobalIndex(localIdx), chunk.text)"
               >
                 <svg
-                  class="chunk-action-icon"
+                  class="ui-icon ui-icon--thin chunk-action-icon"
                   viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
                   aria-hidden="true"
                 >
                   <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
@@ -175,13 +160,8 @@
                 @click.stop="confirmDelete(toGlobalIndex(localIdx))"
               >
                 <svg
-                  class="chunk-action-icon"
+                  class="ui-icon ui-icon--thin chunk-action-icon"
                   viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
                   aria-hidden="true"
                 >
                   <path

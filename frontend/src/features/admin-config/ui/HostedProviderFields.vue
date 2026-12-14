@@ -44,7 +44,9 @@
         :data-e2e="`reasoning-config-${provider}-key-link`"
       >
         {{ t('settings.reasoning.getKey') }}
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8" /></svg>
+        <svg class="ui-icon ui-icon--12 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M7 17 17 7M9 7h8v8" />
+        </svg>
       </a>
     </div>
     <div class="field-row">
@@ -217,16 +219,6 @@ const canTest = computed(() => store.canUse(props.provider))
   outline: none;
   border-radius: 4px;
   box-shadow: var(--focus-ring);
-}
-
-.key-link svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .field-row {

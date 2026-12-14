@@ -29,14 +29,8 @@
           >
             <span class="starter-text">{{ starter }}</span>
             <svg
-              width="14"
-              height="14"
+              class="ui-icon ui-icon--14 ui-icon--regular"
               viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
               aria-hidden="true"
             >
               <path d="M5 12h14M13 6l6 6-6 6" />

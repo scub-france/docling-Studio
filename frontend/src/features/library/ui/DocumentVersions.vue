@@ -64,7 +64,7 @@
             data-e2e="doc-version-delete"
             @click="emit('delete', analysis.id)"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
+            <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
             </svg>
           </button>
@@ -199,16 +199,6 @@ function formatDate(value: string): string {
   align-items: center;
   gap: 4px;
   margin-left: auto;
-}
-
-.version-actions svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 @media (prefers-reduced-motion: reduce) {

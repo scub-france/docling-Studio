@@ -18,14 +18,8 @@
           <span class="source-where">{{ whereOf(citation) }}</span>
           <span v-if="citation.verified" class="source-check source-check--ok">
             <svg
-              width="11"
-              height="11"
+              class="ui-icon ui-icon--11 source-check-icon"
               viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="3"
-              stroke-linecap="round"
-              stroke-linejoin="round"
               aria-hidden="true"
             >
               <path d="M5 12.5l4.5 4.5L19 7.5" />
@@ -159,6 +153,9 @@ function whereOf(citation: AskCitation): string {
   gap: 4px;
   font-size: 12px;
   font-weight: 600;
+}
+.source-check-icon {
+  stroke-width: 3;
 }
 .source-check--ok {
   color: var(--success);

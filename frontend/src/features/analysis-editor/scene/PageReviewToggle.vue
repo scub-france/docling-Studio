@@ -12,7 +12,7 @@
     :disabled="unsaved || reviews.busy.has(pageNumber)"
     @click="emit('toggle')"
   >
-    <svg viewBox="0 0 24 24" aria-hidden="true">
+    <svg class="ui-icon ui-icon--13" viewBox="0 0 24 24" aria-hidden="true">
       <circle v-if="mark === 'todo'" cx="12" cy="12" r="8.5" />
       <path v-else-if="mark === 'verified'" d="m5 12.5 4.5 4.5L19 7.5" />
       <path v-else d="M12 7.5v5.5M12 16.5h.01" />
@@ -63,17 +63,6 @@ const hint = computed(() => t(`pageReview.hint.${mark.value}`))
     border-color var(--transition),
     background-color var(--transition),
     color var(--transition);
-}
-
-.review-toggle svg {
-  width: 13px;
-  height: 13px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .review-toggle:hover:not(:disabled) {

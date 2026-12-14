@@ -82,7 +82,11 @@
           :aria-pressed="mode === 'configure'"
           @click="mode = 'configure'"
         >
-          <svg class="toggle-icon" v-bind="STROKE_ICON">
+          <svg
+            class="ui-icon ui-icon--15 ui-icon--thin toggle-icon"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
             <path d="M3 6h11M18 6h3M3 12h3M10 12h11M3 18h13M20 18h1" />
             <circle cx="16" cy="6" r="2" />
             <circle cx="8" cy="12" r="2" />
@@ -99,7 +103,11 @@
           @click="mode = 'verify'"
           :disabled="!analysisStore.currentAnalysis"
         >
-          <svg class="toggle-icon" v-bind="STROKE_ICON">
+          <svg
+            class="ui-icon ui-icon--15 ui-icon--thin toggle-icon"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
             <circle cx="12" cy="12" r="9" />
             <path d="m8.5 12 2.5 2.5 4.5-5" />
           </svg>
@@ -115,7 +123,11 @@
           @click="mode = 'prepare'"
           :disabled="!analysisStore.currentAnalysis"
         >
-          <svg class="toggle-icon" v-bind="STROKE_ICON">
+          <svg
+            class="ui-icon ui-icon--15 ui-icon--thin toggle-icon"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
             <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
             <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
             <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
@@ -134,7 +146,11 @@
           :disabled="!canIngest"
           :title="!canIngest ? t('ingestion.unavailable') : ''"
         >
-          <svg class="toggle-icon" v-bind="STROKE_ICON">
+          <svg
+            class="ui-icon ui-icon--15 ui-icon--thin toggle-icon"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
             <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
           </svg>
           {{ t('studio.ingest') }}
@@ -149,7 +165,11 @@
           @click="mode = 'maintain'"
           :disabled="!analysisStore.currentAnalysis"
         >
-          <svg class="toggle-icon" v-bind="STROKE_ICON">
+          <svg
+            class="ui-icon ui-icon--15 ui-icon--thin toggle-icon"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
             <circle cx="6" cy="6" r="2.5" />
             <circle cx="18" cy="8" r="2.5" />
             <circle cx="10" cy="18" r="2.5" />
@@ -161,7 +181,9 @@
 
       <div class="studio-actions">
         <button type="button" class="ui-btn" @click="addMore">
-          <svg class="btn-icon" v-bind="STROKE_ICON"><path d="M12 5v14M5 12h14" /></svg>
+          <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
           {{ t('studio.addFiles') }}
         </button>
         <!-- The one orange button of the screen. -->
@@ -178,7 +200,12 @@
             class="ui-spinner ui-spinner--ink"
             aria-hidden="true"
           />
-          <svg v-else class="btn-icon" v-bind="STROKE_ICON">
+          <svg
+            v-else
+            class="ui-icon ui-icon--15 ui-icon--thin"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
             <path
               d="M8 5.6v12.8a.8.8 0 0 0 1.2.7l10-6.4a.8.8 0 0 0 0-1.4l-10-6.4a.8.8 0 0 0-1.2.7Z"
             />
@@ -201,7 +228,9 @@
             :disabled="currentPage <= 1"
             @click="currentPage--"
           >
-            <svg class="btn-icon" v-bind="STROKE_ICON"><path d="m15 6-6 6 6 6" /></svg>
+            <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m15 6-6 6 6 6" />
+            </svg>
           </button>
           <input
             type="number"
@@ -221,7 +250,9 @@
             :disabled="!selectedDoc.pageCount || currentPage >= selectedDoc.pageCount"
             @click="currentPage++"
           >
-            <svg class="btn-icon" v-bind="STROKE_ICON"><path d="m9 6 6 6-6 6" /></svg>
+            <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m9 6 6 6-6 6" />
+            </svg>
           </button>
           <span class="pdf-separator" aria-hidden="true" />
           <span class="pdf-zoom">100%</span>
@@ -234,7 +265,7 @@
               :aria-pressed="visualMode"
               @click="visualMode = !visualMode"
             >
-              <svg class="btn-icon" v-bind="STROKE_ICON">
+              <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
                 <circle cx="12" cy="12" r="2.8" />
               </svg>
@@ -439,18 +470,6 @@ import { IngestPanel } from '../features/ingestion'
 import { useFeatureFlag } from '../features/feature-flags'
 import { useI18n } from '../shared/i18n'
 import type { ChunkBbox, PipelineOptions } from '../shared/types'
-
-// Attributes shared by the inline stroke icons of the page (Studio look:
-// 24px grid, 1.8 stroke, current colour, hidden from assistive tech).
-const STROKE_ICON = {
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
-  'stroke-width': 1.8,
-  'stroke-linecap': 'round',
-  'stroke-linejoin': 'round',
-  'aria-hidden': 'true',
-} as const
 
 const route = useRoute()
 const router = useRouter()
@@ -690,12 +709,6 @@ onBeforeUnmount(() => {
 
 /* The modes: the shared segmented control, with an icon that lights up on
    the active mode and a disabled state. */
-.toggle-icon {
-  width: 15px;
-  height: 15px;
-  flex-shrink: 0;
-}
-
 .toggle-btn.active .toggle-icon {
   color: var(--accent-text);
 }
@@ -709,12 +722,6 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.btn-icon {
-  width: 15px;
-  height: 15px;
-  flex-shrink: 0;
 }
 
 /* --- Main content --- */

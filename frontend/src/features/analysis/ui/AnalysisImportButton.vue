@@ -10,16 +10,7 @@
       :aria-label="t('analysisImport.button')"
       @click="openPicker"
     >
-      <svg
-        v-if="iconOnly"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.8"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
+      <svg v-if="iconOnly" class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M5 12V5h7M8.5 8.5 12 5l3.5 3.5M12 5v10" />
         <circle cx="16.5" cy="16.5" r="4" />
         <path d="m19.5 19.5 2.5 2.5" />

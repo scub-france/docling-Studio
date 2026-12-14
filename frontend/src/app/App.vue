@@ -10,7 +10,7 @@
         :title="sidebarOpen ? t('nav.collapse') : t('nav.expand')"
         @click="sidebarOpen = !sidebarOpen"
       >
-        <svg class="topbar-icon" v-bind="STROKE_ICON">
+        <svg class="ui-icon ui-icon--thin topbar-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 6h16M4 12h16M4 18h16" />
         </svg>
       </button>
@@ -32,10 +32,20 @@
         @click="toggleTheme"
       >
         <!-- The icon shows where the click leads: a moon in the light theme. -->
-        <svg v-if="settings.theme === 'light'" class="topbar-icon" v-bind="STROKE_ICON">
+        <svg
+          v-if="settings.theme === 'light'"
+          class="ui-icon ui-icon--thin topbar-icon"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
           <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
         </svg>
-        <svg v-else class="topbar-icon" v-bind="STROKE_ICON">
+        <svg
+          v-else
+          class="ui-icon ui-icon--thin topbar-icon"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
           <circle cx="12" cy="12" r="4" />
           <path
             d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
@@ -53,9 +63,7 @@
         :title="t('disclaimer.close')"
         @click="dismissDisclaimer"
       >
-        <svg width="14" height="14" v-bind="STROKE_ICON">
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
+        <CloseIcon class="ui-icon--14 ui-icon--thin" />
       </button>
     </div>
 
@@ -79,23 +87,13 @@
 import { ref, computed } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { AppSidebar } from '@/shared/ui'
+import { CloseIcon } from '@/shared/ui/icons'
 import { useSettingsStore } from '../features/settings/store'
 import { useFeatureFlag } from '../features/feature-flags'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import { getRouteLabel } from '../shared/routing/routeLabel'
-
-/** Attributes of the decorative stroke icons of the shell. */
-const STROKE_ICON = {
-  'aria-hidden': true,
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
-  'stroke-width': 1.8,
-  'stroke-linecap': 'round',
-  'stroke-linejoin': 'round',
-} as const
 
 const settings = useSettingsStore()
 const flagStore = useFeatureFlagStore()

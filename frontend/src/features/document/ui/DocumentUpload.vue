@@ -23,7 +23,7 @@
     </div>
     <div v-else class="upload-state">
       <span class="upload-badge" aria-hidden="true">
-        <svg viewBox="0 0 24 24" class="upload-icon">
+        <svg viewBox="0 0 24 24" class="ui-icon ui-icon--thin upload-icon">
           <path d="M12 15V4m0 0L8 8m4-4 4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
         </svg>
       </span>
@@ -170,11 +170,6 @@ async function onCombinedSelect(event: Event): Promise<void> {
 .upload-icon {
   width: 18px;
   height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .upload-text {

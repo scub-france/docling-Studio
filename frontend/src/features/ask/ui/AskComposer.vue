@@ -36,17 +36,7 @@
         :title="t('ask.send')"
         data-e2e="ask-run-btn"
       >
-        <svg
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.4"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
+        <svg class="ui-icon ui-icon--bold" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 19V5M6 11l6-6 6 6" />
         </svg>
       </button>
@@ -59,17 +49,7 @@
         :data-scope="scope ? scope.ref : 'document'"
         data-e2e="ask-scope"
       >
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
+        <svg class="ui-icon ui-icon--12 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
           <path v-if="scope" d="M4 6h16M4 12h10M4 18h13" />
           <path v-else d="M7 3h8l4 4v14H7zM15 3v4h4" />
         </svg>
@@ -83,18 +63,7 @@
           data-e2e="ask-scope-clear"
           @click="emit('clear-scope')"
         >
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.6"
-            stroke-linecap="round"
-            aria-hidden="true"
-          >
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
+          <CloseIcon class="scope-chip__clear-icon" />
         </button>
       </span>
     </div>
@@ -108,6 +77,7 @@
  */
 import { computed, nextTick, ref } from 'vue'
 import { useI18n } from '@/shared/i18n'
+import { CloseIcon } from '@/shared/ui/icons'
 import type { AskScope } from '../types'
 
 const props = defineProps<{
@@ -275,9 +245,6 @@ defineExpose({
   font-size: 12px;
   font-weight: 500;
 }
-.scope-chip > svg {
-  flex: none;
-}
 .scope-chip--section {
   padding-right: 4px;
   background: var(--accent-muted);
@@ -301,6 +268,11 @@ defineExpose({
   background: transparent;
   color: inherit;
   cursor: pointer;
+}
+.scope-chip__clear-icon {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.6;
 }
 .scope-chip__clear:hover {
   background: color-mix(in srgb, var(--accent) 22%, transparent);

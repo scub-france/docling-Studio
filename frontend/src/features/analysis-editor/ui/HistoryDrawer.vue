@@ -1,33 +1,18 @@
 <template>
   <section
-    class="editor-drawer editor-drawer--right"
+    class="ui-drawer ui-drawer--right"
     :aria-label="t('analysisEditor.historyTitle')"
     data-e2e="analysis-edit-history"
   >
-    <header class="drawer-head">
+    <header class="ui-drawer__head">
       <h2 class="ui-section-title">{{ t('analysisEditor.historyTitle') }}</h2>
-      <button
-        type="button"
-        class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+      <CloseButton
         data-e2e="analysis-editor-history-close"
-        :aria-label="t('analysisEditor.closeHistory')"
+        :label="t('analysisEditor.closeHistory')"
         @click="emit('close')"
-      >
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          aria-hidden="true"
-        >
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
-      </button>
+      />
     </header>
-    <div class="drawer-body">
+    <div class="ui-drawer__body">
       <p v-if="history.length && !canChange" class="history-note">
         {{ t('analysisEditor.resolveDraftFirst') }}
       </p>
@@ -79,6 +64,7 @@
 /** The saved edits of the analysis, newest first, each one revertible or reapplicable. */
 import { computed } from 'vue'
 import { useI18n } from '../../../shared/i18n'
+import { CloseButton } from '../../../shared/ui'
 import type { AnalysisEditHistoryEntry } from '../types'
 import { columnName, slotName } from '../tableGrid'
 
@@ -164,46 +150,6 @@ function formatDate(value: string): string {
 </script>
 
 <style scoped>
-.editor-drawer {
-  position: relative;
-  z-index: 8;
-  display: flex;
-  flex: none;
-  width: 340px;
-  max-width: 100%;
-  box-sizing: border-box;
-  flex-direction: column;
-  background: var(--bg-surface);
-}
-.editor-drawer--right {
-  border-left: 1px solid var(--border);
-}
-/* Narrow screens: the drawer covers the page instead of squeezing it. */
-@media (max-width: 960px) {
-  .editor-drawer--right {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    box-shadow: var(--shadow-lg);
-  }
-}
-.drawer-head {
-  display: flex;
-  height: 48px;
-  flex: none;
-  box-sizing: border-box;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 10px 0 18px;
-  border-bottom: 1px solid var(--border);
-}
-.drawer-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 6px 18px 18px;
-}
 .history-note {
   margin: 12px 0 4px;
   padding: 10px 12px;

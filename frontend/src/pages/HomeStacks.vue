@@ -125,7 +125,11 @@
                 data-e2e="home-view"
               >
                 {{ t('home.stacks.view') }}
-                <svg class="sign-open-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <svg
+                  class="ui-icon ui-icon--14 ui-icon--bold"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
                   <path d="M5 12h14M13 6l6 6-6 6" />
                 </svg>
               </RouterLink>
@@ -633,15 +637,6 @@ const pagesTotalLabel = computed(() => {
 .sign-open:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
-}
-.sign-open-icon {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 2.4;
 }
 .sign-pages {
   color: var(--glass-muted);

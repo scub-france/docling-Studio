@@ -19,11 +19,16 @@
       @keydown.enter.prevent="toggle"
       @keydown.esc.prevent="close"
     >
-      <svg v-if="iconOnly" viewBox="0 0 24 24" aria-hidden="true">
+      <svg
+        v-if="iconOnly"
+        class="ui-icon ui-icon--15 ui-icon--thin"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
         <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14" />
       </svg>
       <template v-else>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
+        <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14" />
         </svg>
         <span>{{ t('docs.download') }}</span>
@@ -238,17 +243,6 @@ onUnmounted(() => {
 .download-dropdown {
   position: relative;
   display: inline-block;
-}
-
-.download-btn svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .download-btn[aria-expanded='true'] {

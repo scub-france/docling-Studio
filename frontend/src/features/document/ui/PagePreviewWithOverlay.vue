@@ -38,7 +38,7 @@
           data-e2e="page-prev"
           @click="onPageChange(currentPage - 1)"
         >
-          <svg class="page-nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
             <path d="m15 6-6 6 6 6" />
           </svg>
         </button>
@@ -68,7 +68,7 @@
           data-e2e="page-next"
           @click="onPageChange(currentPage + 1)"
         >
-          <svg class="page-nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
             <path d="m9 6 6 6-6 6" />
           </svg>
         </button>
@@ -601,16 +601,6 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-
-.page-nav-icon {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .page-input-group {

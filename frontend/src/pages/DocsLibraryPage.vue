@@ -14,7 +14,7 @@
       <!-- Filter bar (#212) -->
       <label v-if="docStore.documents.length" class="ui-search filter-field">
         <span class="ui-sr-only">{{ t('docs.filterSearch') }}</span>
-        <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="6" />
           <path d="m16 16 4 4" />
         </svg>
@@ -111,12 +111,22 @@
                       data-e2e="doc-versions-toggle"
                       @click="toggleVersions(doc.id)"
                     >
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                      <svg
+                        class="ui-icon ui-icon--15 ui-icon--regular"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path d="m9 6 6 6-6 6" />
+                      </svg>
                     </button>
                   </td>
                   <td class="col-name">
                     <div class="name-cell">
-                      <svg class="doc-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <svg
+                        class="ui-icon ui-icon--thin doc-icon"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
                         <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
                         <path d="M14 3v5h5" />
                       </svg>
@@ -202,7 +212,7 @@
                         data-e2e="doc-analyze"
                         @click="startAnalysis(doc.id)"
                       >
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
                           <circle cx="11" cy="11" r="6" />
                           <path d="m16 16 5 5" />
                         </svg>
@@ -221,7 +231,7 @@
                         data-e2e="doc-delete-row"
                         @click="deleteDoc(doc.id, doc.filename)"
                       >
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
                           <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
                         </svg>
                       </button>
@@ -271,7 +281,7 @@
         />
         <div class="ui-empty empty-import" :class="{ 'ui-well': sampleOffer.offered.value }">
           <span class="ui-empty__icon empty-badge" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
+            <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24">
               <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
               <path d="M14 3v5h5" />
             </svg>
@@ -620,16 +630,6 @@ onBeforeUnmount(() => library.stopFollowing())
   width: min(260px, 100%);
 }
 
-.filter-icon {
-  width: 15px;
-  height: 15px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
-
 /* Banners */
 .flash {
   flex-shrink: 0;
@@ -757,14 +757,7 @@ onBeforeUnmount(() => library.stopFollowing())
 }
 
 .doc-icon {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  fill: none;
   stroke: var(--text-muted);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .doc-filename {
@@ -800,13 +793,6 @@ onBeforeUnmount(() => library.stopFollowing())
 }
 
 .versions-toggle svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
   transition: transform 180ms var(--ease-out);
 }
 
@@ -919,15 +905,9 @@ onBeforeUnmount(() => library.stopFollowing())
   color: var(--text);
 }
 
-.icon-button svg,
 .row-actions :deep(.analysis-import-button svg) {
   width: 16px;
   height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 /* Empty corpus: alone, the way in sits in the middle of the page; with the
@@ -954,11 +934,6 @@ onBeforeUnmount(() => library.stopFollowing())
 .empty-badge svg {
   width: 19px;
   height: 19px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 /* Batch analysis (#354): the floating bar and its one bright action. */

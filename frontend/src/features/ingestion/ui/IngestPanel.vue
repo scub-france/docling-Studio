@@ -3,15 +3,7 @@
     <!-- Unavailable state -->
     <div v-if="!ingestionStore.available" class="ui-empty ingest-empty">
       <span class="ui-empty__icon" aria-hidden="true">
-        <svg
-          class="empty-icon"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
+        <svg class="ui-icon ui-icon--thin empty-icon" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="9" />
           <path d="M12 7.5v5M12 16h.01" />
         </svg>
@@ -83,16 +75,7 @@
 
       <!-- Success -->
       <div v-if="ingestionStore.currentStep === 'done'" class="ingest-banner ingest-success">
-        <svg
-          class="success-icon"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
+        <svg class="ui-icon ui-icon--thin success-icon" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="9" />
           <path d="m8.5 12 2.5 2.5 4.5-5" />
         </svg>
@@ -112,17 +95,7 @@
           class="ui-spinner ui-spinner--ink"
           aria-hidden="true"
         />
-        <svg
-          v-else
-          class="btn-icon"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
+        <svg v-else class="ui-icon ui-icon--thin btn-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
         </svg>
         {{ ingestionStore.ingesting ? t('ingestion.ingesting') : t('ingestion.ingest') }}

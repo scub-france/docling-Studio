@@ -26,17 +26,7 @@
         }}
       </span>
       <span v-else-if="justSaved" class="status-line" data-e2e="analysis-editor-saved">
-        <svg
-          width="13"
-          height="13"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.5"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
+        <svg class="ui-icon ui-icon--13 saved-check" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M5 12l5 5 9-10" />
         </svg>
         {{ t('analysisEditor.savedShort') }}
@@ -51,7 +41,7 @@
       :title="t('analysisEditor.undoHint')"
       @click="store.undo()"
     >
-      <svg v-bind="icon" aria-hidden="true">
+      <svg class="ui-icon ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M9 14L4 9l5-5" />
         <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
       </svg>
@@ -65,7 +55,7 @@
       :title="t('analysisEditor.redoHint')"
       @click="store.redo()"
     >
-      <svg v-bind="icon" aria-hidden="true">
+      <svg class="ui-icon ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M15 14l5-5-5-5" />
         <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
       </svg>
@@ -77,7 +67,7 @@
       :aria-expanded="historyOpen"
       @click="emit('toggle-history')"
     >
-      <svg v-bind="icon" aria-hidden="true">
+      <svg class="ui-icon ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="9" />
         <path d="M12 7v5l3 2" />
       </svg>
@@ -130,17 +120,6 @@ let savedTimer: ReturnType<typeof setTimeout> | null = null
 const pendingCount = computed(() => store.pendingCommands.length)
 /** Nothing pending, nothing being saved, nothing just saved: the pill has nothing to say. */
 const idle = computed(() => !store.saving && !store.hasUnsavedChanges && !justSaved.value)
-const icon = {
-  width: 16,
-  height: 16,
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
-  'stroke-width': 2,
-  'stroke-linecap': 'round',
-  'stroke-linejoin': 'round',
-} as const
-
 async function save(): Promise<void> {
   await store.save()
   if (store.saveError || store.conflict) return
@@ -200,6 +179,9 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+.saved-check {
+  stroke-width: 2.5;
 }
 .status-dot {
   width: 7px;

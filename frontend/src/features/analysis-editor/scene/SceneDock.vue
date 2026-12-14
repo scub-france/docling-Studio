@@ -11,7 +11,7 @@
         :title="t('analysisEditor.structure.show')"
         @click="structureOpen = !structureOpen"
       >
-        <svg v-bind="icon" stroke-width="1.8" aria-hidden="true">
+        <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 6h10M8 12h12M8 18h8M4 12h.01M4 18h.01" />
         </svg>
         <span class="dock-label">{{ t('analysisEditor.structure') }}</span>
@@ -38,7 +38,9 @@
         :data-e2e="`analysis-view-${option.id}`"
         @click="view = option.id"
       >
-        <svg v-bind="icon" stroke-width="1.8" aria-hidden="true"><path :d="option.icon" /></svg>
+        <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
+          <path :d="option.icon" />
+        </svg>
         <span class="dock-label">{{ t(option.label) }}</span>
       </button>
     </div>
@@ -52,7 +54,9 @@
         :aria-label="t('workspace.pagePrev')"
         @click="emit('step', -1)"
       >
-        <svg v-bind="icon" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+        <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M15 6l-6 6 6 6" />
+        </svg>
       </button>
       <span class="dock-value dock-value--page" data-e2e="analysis-editor-page-number">{{
         t('analysisEditor.pageCount', { n: pageIndex + 1, total: pageCount })
@@ -65,7 +69,9 @@
         :aria-label="t('workspace.pageNext')"
         @click="emit('step', 1)"
       >
-        <svg v-bind="icon" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 6l6 6-6 6" />
+        </svg>
       </button>
       <!-- The verified mark of the page in view (#459). -->
       <button
@@ -81,7 +87,7 @@
         :disabled="reviewUnsaved || reviewBusy"
         @click="emit('toggle-review')"
       >
-        <svg v-bind="icon" stroke-width="2" aria-hidden="true">
+        <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
           <circle v-if="reviewMark === 'todo'" cx="12" cy="12" r="8.5" />
           <path v-else-if="reviewMark === 'verified'" d="m5 12.5 4.5 4.5L19 7.5" />
           <path v-else d="M12 7.5v5.5M12 16.5h.01" />
@@ -98,7 +104,9 @@
         :aria-label="t('analysisEditor.zoomOut')"
         @click="emit('zoom', stepZoom(zoom, -1))"
       >
-        <svg v-bind="icon" aria-hidden="true"><path d="M5 12h14" /></svg>
+        <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 12h14" />
+        </svg>
       </button>
       <span class="dock-value">{{ zoom }}%</span>
       <button
@@ -108,7 +116,9 @@
         :aria-label="t('analysisEditor.zoomIn')"
         @click="emit('zoom', stepZoom(zoom, 1))"
       >
-        <svg v-bind="icon" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
       </button>
     </template>
     <span class="ui-glass__sep" aria-hidden="true" />
@@ -136,7 +146,7 @@
       :title="t('analysisEditor.legend')"
       @click="legendOpen = !legendOpen"
     >
-      <svg v-bind="icon" aria-hidden="true">
+      <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="9" />
         <path d="M9.6 9.3a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2 1-1.2 1.9" />
         <path d="M12 17h.01" />
@@ -216,17 +226,6 @@ const VIEWS: readonly { id: SceneView; label: string; icon: string }[] = [
   },
   { id: 'twin', label: 'analysisEditor.viewTwin', icon: 'M4 4h6v16H4zM14 4h6v16h-6zM10 12h4' },
 ]
-const icon = {
-  width: 15,
-  height: 15,
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
-  'stroke-width': 2,
-  'stroke-linecap': 'round',
-  'stroke-linejoin': 'round',
-} as const
-
 // The indicator follows the active view button, measured once laid out: the
 // labels change width with the language and the font.
 const viewGroup = ref<HTMLElement | null>(null)

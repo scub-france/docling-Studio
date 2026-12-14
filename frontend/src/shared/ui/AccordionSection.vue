@@ -13,17 +13,10 @@
         <span v-if="!open && summary" class="acc-summary">{{ summary }}</span>
         <slot name="status" />
         <svg
-          class="acc-chevron"
+          class="ui-icon ui-icon--15 ui-icon--thin acc-chevron"
           :class="{ open }"
-          aria-hidden="true"
-          width="15"
-          height="15"
           viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
+          aria-hidden="true"
         >
           <path d="m9 18 6-6-6-6" />
         </svg>
