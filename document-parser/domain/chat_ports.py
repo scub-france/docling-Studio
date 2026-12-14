@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import datetime
 
+    from domain.ask import AskHistoryEntry
     from domain.chat import Admission, ChatTurn, Conversation, ConversationSummary
     from domain.document_card import DocumentCard
     from domain.tags import Tag, TagCount
@@ -149,6 +150,13 @@ class ChatTurnRepository(Protocol):
 
     async def list_for_conversation(self, conversation_id: str) -> list[ChatTurn]:
         """The turns of a conversation, oldest first."""
+        ...
+
+    async def list_history(self, conversation_id: str, turns: int) -> list[AskHistoryEntry]:
+        """What a model is given back of a conversation: the question and
+        the answer of its last `turns` turns that completed with an answer
+        written by a model, oldest first. A turn that failed, was cancelled
+        or interrupted is never one of them."""
         ...
 
     async def interrupt_running(self, at: datetime) -> int:

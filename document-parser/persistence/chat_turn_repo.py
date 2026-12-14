@@ -4,6 +4,10 @@ A turn is written twice: when its question is accepted (`start`: a row,
 `running`) and when it ends (`finish`: how, and what it showed). Between the
 two the row says only that it runs; what it has shown so far is with whoever
 runs it.
+
+What a turn showed is one JSON value, `view_json`. Its answer and the
+question as it was understood are columns too, so that the history a model
+is given back is read without opening a view.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ import json
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from domain.ask import AskHistoryEntry
 from domain.chat import (
     MAX_TURNS,
     Admission,
@@ -59,6 +64,7 @@ def _to_turn(row) -> ChatTurn:
         perimeter=load_snapshot(row["perimeter_json"]),
         created_at=require_iso(row["created_at"]),
         position=row["position"],
+        model_id=row["model_id"],
         status=row["status"],
         view=load_view(row["view_json"]),
         failure=load_failure(row["failure_json"]),
@@ -109,8 +115,9 @@ async def _admit(db: aiosqlite.Connection, turn: ChatTurn, conversation: Convers
     started = replace(turn, position=await _require_room(db, turn.conversation_id))
     await db.execute(
         """INSERT INTO chat_turns
-           (id, conversation_id, position, status, level, question, perimeter_json, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+           (id, conversation_id, position, status, level, question, perimeter_json, model_id,
+            created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             started.id,
             started.conversation_id,
@@ -119,6 +126,7 @@ async def _admit(db: aiosqlite.Connection, turn: ChatTurn, conversation: Convers
             started.level,
             started.question,
             dump(started.perimeter),
+            started.model_id,
             write_time(started.created_at),
         ),
     )
@@ -162,12 +170,14 @@ class SqliteChatTurnRepository:
         async with get_connection() as db:
             cursor = await db.execute(
                 """UPDATE chat_turns
-                      SET status = ?, found = ?, view_json = ?, pins_json = ?,
-                          failure_json = ?, durations_json = ?, finished_at = ?
+                      SET status = ?, found = ?, answer = ?, standalone = ?, view_json = ?,
+                          pins_json = ?, failure_json = ?, durations_json = ?, finished_at = ?
                     WHERE id = ? AND status = 'running'""",
                 (
                     turn.status,
                     turn.view.found,
+                    turn.view.answer,
+                    turn.view.standalone,
                     dump(turn.view),
                     dump_pins(turn.pins),
                     dump(turn.failure) if turn.failure else None,
@@ -213,6 +223,24 @@ class SqliteChatTurnRepository:
                 (conversation_id,),
             )
             return [_to_turn(row) for row in await cursor.fetchall()]
+
+    async def list_history(self, conversation_id: str, turns: int) -> list[AskHistoryEntry]:
+        async with get_connection() as db:
+            cursor = await db.execute(
+                """SELECT question, answer FROM chat_turns
+                    WHERE conversation_id = ? AND status = 'completed' AND level = 'answer'
+                    ORDER BY position DESC LIMIT ?""",
+                (conversation_id, turns),
+            )
+            rows = list(await cursor.fetchall())
+        return [
+            entry
+            for row in reversed(rows)
+            for entry in (
+                AskHistoryEntry("user", row["question"], level="answer"),
+                AskHistoryEntry("assistant", row["answer"], level="answer"),
+            )
+        ]
 
     async def interrupt_running(self, at: datetime) -> int:
         async with get_connection() as db:

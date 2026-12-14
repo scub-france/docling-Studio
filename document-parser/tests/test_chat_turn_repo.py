@@ -10,6 +10,7 @@ from datetime import timedelta
 
 import pytest
 
+from domain.ask import AskHistoryEntry
 from domain.chat import (
     MAX_TURNS,
     Conversation,
@@ -20,18 +21,26 @@ from domain.chat import (
     TurnRunningError,
 )
 from domain.chat_view import EMPTY_VIEW
+from domain.evidence import PassageProof
 from domain.perimeter import Perimeter, PerimeterSnapshot
 from persistence import database
 from persistence.chat_conversation_repo import SqliteConversationRepository
 from persistence.chat_turn_repo import SqliteChatTurnRepository
 from tests.chat_samples import (
+    ANSWER,
+    ANSWER_COMPLETED,
+    ANSWERED,
     CANCELLED,
+    CITED,
     COMPLETED,
+    DELTA,
     DURATIONS,
     FAILED,
     FAILURE,
     PROGRESS,
+    REWRITTEN,
     T0,
+    make_citation,
     make_turn,
 )
 
@@ -65,6 +74,21 @@ async def _run_to_the_end(turns, turn_id: str, conversation: Conversation, endin
     turn = (await turns.start(make_turn(turn_id, conversation.id), conversation)).turn
     turn.open()
     for event in PROGRESS:
+        turn.advance(event)
+    turn.close(ending)
+    assert await turns.finish(turn) is True
+    return turn
+
+
+async def _answer(turns, turn_id: str, conversation: Conversation, *events, question: str = ""):
+    """A turn a model answers, played through `events` and stored: the
+    whole of an answered turn unless the test gives its own."""
+    asked = replace(make_turn(turn_id, conversation.id), level="answer", model_id="stub")
+    asked = replace(asked, question=question or asked.question)
+    turn = (await turns.start(asked, conversation)).turn
+    turn.open()
+    *progress, ending = events or (*ANSWERED, ANSWER_COMPLETED)
+    for event in progress:
         turn.advance(event)
     turn.close(ending)
     assert await turns.finish(turn) is True
@@ -352,6 +376,61 @@ async def test_a_turn_cut_short_is_stored_with_what_it_had_shown(turns, ending):
     assert stored.view.found is None
 
 
+async def test_an_answered_turn_is_read_back_with_its_answer_and_its_citations(turns):
+    ended = await _answer(turns, "turn-1", await _conversation())
+
+    stored = await turns.find("turn-1")
+
+    assert stored == ended
+    assert (stored.level, stored.model_id) == ("answer", "stub")
+    assert (stored.view.answer, stored.view.standalone) == (ANSWER, REWRITTEN.standalone)
+    assert stored.view.citations == (CITED.citation,)
+    assert stored.view.sent == ANSWER_COMPLETED.sent
+    # The answer and the question as understood are columns too.
+    assert _query("SELECT answer, standalone, model_id FROM chat_turns") == [
+        (ANSWER, REWRITTEN.standalone, "stub")
+    ]
+
+
+async def test_a_citation_is_stored_with_the_words_the_document_did_not_hold(turns):
+    citation = make_citation(anchoring="mismatch", claimed="words of the model")
+    events = (*PROGRESS[:3], DELTA, replace(CITED, citation=citation), FAILED)
+    await _answer(turns, "turn-1", await _conversation(), *events)
+
+    stored = await turns.find("turn-1")
+
+    assert stored.status == "failed"
+    assert stored.view.citations == (citation,)
+    assert stored.view.citations[0].passage.claimed == "words of the model"
+    assert stored.view.answer == DELTA.text
+
+
+async def test_the_history_given_to_a_model_is_the_turns_it_answered_to_the_end(turns):
+    conversation = await _conversation()
+    other = await _conversation("conv-2")
+    await _answer(turns, "t1", conversation, question="First?")
+    await _run_to_the_end(turns, "t2", conversation)
+    await _answer(turns, "t3", conversation, *PROGRESS[:3], DELTA, FAILED, question="Failed?")
+    await _answer(turns, "t4", conversation, *PROGRESS[:3], DELTA, CANCELLED, question="Stopped?")
+    await _answer(turns, "t5", conversation, question="Fifth?")
+    await _answer(turns, "t6", other, question="Elsewhere?")
+    await turns.start(
+        replace(make_turn("t7", "conv-1"), level="answer", question="Cut?"), conversation
+    )
+    await turns.interrupt_running(LATER)
+
+    history = await turns.list_history("conv-1", 3)
+
+    assert history == [
+        AskHistoryEntry("user", "First?", level="answer"),
+        AskHistoryEntry("assistant", ANSWER, level="answer"),
+        AskHistoryEntry("user", "Fifth?", level="answer"),
+        AskHistoryEntry("assistant", ANSWER, level="answer"),
+    ]
+    assert [entry.content for entry in await turns.list_history("conv-1", 1)] == ["Fifth?", ANSWER]
+    assert await turns.list_history("conv-3", 3) == []
+
+
 async def test_what_a_turn_read_is_also_stored_as_its_pins(turns):
     await _run_to_the_end(turns, "turn-1", await _conversation())
 
@@ -483,6 +562,11 @@ async def test_a_row_with_keys_missing_and_keys_unknown_is_still_a_turn(turns):
     assert stored.view.sources.totals.sections_total == 0
     assert stored.view.sources.by_document[0].label == "D1"
     assert (stored.view.candidates, stored.view.summary) == ((), None)
+    # A citation whose proof cannot be read is not taken for a sound one.
+    (citation,) = stored.view.citations
+    assert (citation.n, citation.quote, citation.marks, citation.bbox) == (1, "", (), None)
+    assert citation.passage == PassageProof("mismatch", "", on_page=False)
+    assert (stored.view.answer, stored.view.standalone, stored.view.sent) == ("", None, None)
     assert (stored.failure.code, stored.failure.message) == ("ranker_failed", "")
     assert stored.durations.total == 0
 

@@ -15,20 +15,24 @@ import logging
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
-from domain.chat import TurnFailure
+from domain.ask import AskMark
 from domain.chat_events import TurnDurations
+from domain.chat_failures import TurnFailure
 from domain.chat_view import (
     EMPTY_VIEW,
+    ChatCitation,
     ChatSources,
     Coverage,
     DocumentCandidate,
     DocumentCoverage,
     SectionCandidate,
     SectionRead,
+    Sent,
     SkippedDocument,
     TurnSummary,
     TurnView,
 )
+from domain.evidence import PassageProof
 from domain.perimeter import Perimeter, PerimeterSnapshot
 
 if TYPE_CHECKING:
@@ -72,11 +76,31 @@ _DOCUMENT_COVERAGE = {
     "analysis_id": "",
     "unreadable_sections": 0,
 }
-_SUMMARY = {"documents_read": 0, "sections_read": 0, "sections_total": 0}
-_DURATIONS = {"selection": 0, "ranking": 0, "reading": 0, "total": 0}
+_CITATION = {
+    "n": 0,
+    "label": "",
+    "document_id": "",
+    "analysis_id": "",
+    "applied_sequence": 0,
+    "document_title": "",
+    "ref": "",
+    "element_label": "",
+    "section_ref": "",
+    "section_title": "",
+    "section_position": 0,
+    "page": None,
+    "quote": "",
+}
+# A citation whose proof cannot be read is not a sound one.
+_PASSAGE = {"anchoring": "mismatch", "passage_hash": "", "on_page": False, "claimed": ""}
+_SENT = {"provider": None, "sections": 0, "documents": 0}
+_SUMMARY = {"documents_read": 0, "sections_read": 0, "sections_total": 0, "dropped_markers": 0}
+_DURATIONS = {"selection": 0, "ranking": 0, "reading": 0, "answering": 0, "total": 0}
 _SNAPSHOT = {"kind": "library", "label": "", "size": 0, "preparing": 0}
 _VIEW_SCALARS = {
     "last_event_id": 0,
+    "standalone": None,
+    "answer": "",
     "confidence": None,
     "ranked": 0,
     "not_shown": 0,
@@ -118,9 +142,28 @@ def _to_sources(data: Any) -> ChatSources | None:
     return ChatSources(
         totals=Coverage(**_pick(totals if isinstance(totals, dict) else {}, _COVERAGE)),
         by_document=tuple(
-            DocumentCoverage(**_pick(item, _DOCUMENT_COVERAGE))
+            DocumentCoverage(
+                **_pick(item, _DOCUMENT_COVERAGE),
+                cited=tuple(item.get("cited") or ()),
+                read_uncited=tuple(item.get("read_uncited") or ()),
+            )
             for item in _objects(data.get("by_document"))
         ),
+    )
+
+
+def _to_box(value: Any) -> tuple[float, float, float, float] | None:
+    return tuple(value) if isinstance(value, list) and len(value) == 4 else None
+
+
+def _to_citation(data: dict[str, Any]) -> ChatCitation:
+    passage = data.get("passage")
+    marks = [(mark.get("page"), _to_box(mark.get("rect"))) for mark in _objects(data.get("marks"))]
+    return ChatCitation(
+        **_pick(data, _CITATION),
+        bbox=_to_box(data.get("bbox")),
+        marks=tuple(AskMark(page, rect) for page, rect in marks if page and rect),
+        passage=PassageProof(**_pick(passage if isinstance(passage, dict) else {}, _PASSAGE)),
     )
 
 
@@ -133,7 +176,7 @@ def load_view(text: str | None) -> TurnView:
     data = _load(text)
     if not isinstance(data, dict):
         return EMPTY_VIEW
-    summary = data.get("summary")
+    summary, sent = data.get("summary"), data.get("sent")
     return TurnView(
         **_pick(data, _VIEW_SCALARS),
         documents=tuple(
@@ -147,8 +190,10 @@ def load_view(text: str | None) -> TurnView:
             for item in _objects(data.get("candidates"))
         ),
         reads=tuple(_to_read(item) for item in _objects(data.get("reads"))),
+        citations=tuple(_to_citation(item) for item in _objects(data.get("citations"))),
         sources=_to_sources(data.get("sources")),
         summary=TurnSummary(**_pick(summary, _SUMMARY)) if isinstance(summary, dict) else None,
+        sent=Sent(**_pick(sent, _SENT)) if isinstance(sent, dict) else None,
     )
 
 
