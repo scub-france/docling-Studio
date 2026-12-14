@@ -18,7 +18,12 @@
           <circle cx="11" cy="11" r="6" />
           <path d="m16 16 4 4" />
         </svg>
-        <input v-model="searchInput" type="search" :placeholder="t('docs.filterSearch')" />
+        <input
+          v-model="searchInput"
+          type="search"
+          :placeholder="t('docs.filterSearch')"
+          data-e2e="docs-search"
+        />
       </label>
       <ImportButton :label="t('docs.import')" primary icon hook="docs-import" message-align="end" />
     </header>
