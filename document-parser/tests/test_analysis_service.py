@@ -464,7 +464,6 @@ class TestBatchedConversion:
         )
 
         result = await service._run_batched_conversion(
-            converter,
             "job-1",
             "/fake.pdf",
             MagicMock(),
@@ -538,7 +537,6 @@ class TestBatchedConversion:
 
         with pytest.raises(RuntimeError, match=r"Batch 2/2 \(pages 6-8\) failed: OOM"):
             await service._run_batched_conversion(
-                converter,
                 "job-fail",
                 "/fake.pdf",
                 MagicMock(),
@@ -664,7 +662,6 @@ class TestBatchedConversion:
         )
 
         result = await service._run_batched_conversion(
-            converter,
             "job-del",
             "/fake.pdf",
             MagicMock(),

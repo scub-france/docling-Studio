@@ -96,6 +96,19 @@ class _Collected:
     unreadable: int = 0
 
 
+@dataclass(frozen=True)
+class _Draft:
+    """A candidate as the outline names it, before its text is read: the
+    elements it holds, its body from `body_from` on (past its heading)."""
+
+    ref: str
+    title: str
+    breadcrumb: str
+    kind: str
+    refs: list[str]
+    body_from: int
+
+
 def list_sections(index: DocumentIndex, *, max_nodes: int = 200) -> AskOutline:
     """The candidates of a document, in reading order."""
     outline = build_outline(index, depth=_ALL_LEVELS, max_nodes=max_nodes)
@@ -117,7 +130,7 @@ def _collect(
         refs = list_section_refs(index, node.ref)
         title = _name_preamble(index, refs) if node.kind == "preamble" else node.title
         breadcrumb = f"Page {node.page}" if node.kind == "page" else title
-        _append(index, out, node.ref, title, breadcrumb, node.kind, refs, body_from=0)
+        _append(index, out, _Draft(node.ref, title, breadcrumb, node.kind, refs, body_from=0))
         return
     # The document title wraps every section without being a level a reader
     # names: it is no crumb of the sections under it.
@@ -125,7 +138,7 @@ def _collect(
     breadcrumb = BREADCRUMB_SEPARATOR.join(crumbs) or node.title
     if not node.children:
         refs = list_section_refs(index, node.ref)
-        _append(index, out, node.ref, node.title, breadcrumb, "section", refs, body_from=1)
+        _append(index, out, _Draft(node.ref, node.title, breadcrumb, "section", refs, body_from=1))
         return
     # What the heading holds before its first subsection: read alone, as a
     # span, so the subsections are not read twice.
@@ -133,7 +146,7 @@ def _collect(
     own = index.order[start : index.position[node.children[0].ref]]
     if len(own) > 1:
         ref = build_span_ref(own[0], own[-1])
-        _append(index, out, ref, node.title, breadcrumb, "section", own, body_from=1)
+        _append(index, out, _Draft(ref, node.title, breadcrumb, "section", own, body_from=1))
     for child in node.children:
         _collect(index, child, crumbs, out)
 
@@ -169,18 +182,9 @@ def _name_preamble(index: DocumentIndex, refs: list[str]) -> str:
     return truncate_title(read_element_text(index, refs[0])) if refs else ""
 
 
-def _append(
-    index: DocumentIndex,
-    out: _Collected,
-    ref: str,
-    title: str,
-    breadcrumb: str,
-    kind: str,
-    refs: list[str],
-    *,
-    body_from: int,
-) -> None:
+def _append(index: DocumentIndex, out: _Collected, draft: _Draft) -> None:
     """Add the candidate, unless it holds no text to read under its heading."""
+    refs, body_from, breadcrumb = draft.refs, draft.body_from, draft.breadcrumb
     texts = {r: read_element_text(index, r) for r in refs}
     unreadable = {r for r, text in texts.items() if is_unreadable(text)}
     body = flatten(
@@ -195,16 +199,16 @@ def _append(
     first_page = index.page_numbers[0] if index.page_numbers else 1
     out.sections.append(
         AskSection(
-            ref=ref,
-            title=title,
+            ref=draft.ref,
+            title=draft.title,
             breadcrumb=breadcrumb,
-            kind=kind,
+            kind=draft.kind,
             refs=tuple(refs),
             page_start=pages[0] if pages else first_page,
             page_end=pages[-1] if pages else first_page,
             # What reading it costs: the elements a read leaves out are free.
             est_tokens=sum(read_cost(texts[r]) for r in refs if r not in unreadable),
-            passage=build_passage(breadcrumb if kind == "section" else "", body),
+            passage=build_passage(breadcrumb if draft.kind == "section" else "", body),
             snippet=clip(body, SNIPPET_CHARS),
         )
     )

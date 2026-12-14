@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 from domain.anchors import normalise_quote
 from domain.ask import ANSWER_MAX_CHARS, MAX_CITATIONS, CitationEvent, DeltaEvent
 from domain.ask_citations import (
+    LocatedQuote,
     build_citation,
     find_marks,
     locate_cited,
@@ -43,6 +44,8 @@ from domain.ask_markers import (
 )
 from services.ask_prompt import (
     OUTLINE_MAX_ENTRIES,
+    AnswerPrompt,
+    RoundKind,
     assign_handles,
     build_answer_messages,
     build_outline,
@@ -51,7 +54,7 @@ from services.ask_prompt import (
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from domain.ask import AskCitation, AskEvent, AskHistoryEntry, AskMark
+    from domain.ask import AskCitation, AskEvent, AskHistoryEntry, AskMark, ChatMessage
     from domain.ask_sections import AskSection, SectionReading
     from domain.navigation import ResolvedElement
     from domain.ports import ChatModel, PageTextReader
@@ -83,6 +86,33 @@ class TurnAnswer:
     glyphs: dict[int, list[Glyph]] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class AnswerRound:
+    """One round to answer: the question, asked of the sections just read.
+    `kind` says whether sections are left to open after it."""
+
+    document: AskDocument
+    question: str
+    history: list[AskHistoryEntry]
+    readings: list[SectionReading]
+    kind: RoundKind
+
+
+@dataclass
+class _RoundState:
+    """What one round reads the model's reply with: the handles it may cite,
+    the verdict and the markers as they come, and what it says aside."""
+
+    document: AskDocument
+    handles: dict[int, CitableElement]
+    answer: TurnAnswer
+    gate: VerdictGate = field(default_factory=VerdictGate)
+    parser: MarkerParser = field(default_factory=MarkerParser)
+    # What follows a "not found" while sections are left: where the model
+    # would look next.
+    aside: str = ""
+
+
 class AnswerWriter:
     def __init__(
         self,
@@ -95,37 +125,35 @@ class AnswerWriter:
         self._page_text = page_text
         self._context_tokens = context_tokens
 
-    async def write(
-        self,
-        document: AskDocument,
-        question: str,
-        readings: list[SectionReading],
-        history: list[AskHistoryEntry],
-        answer: TurnAnswer,
-        *,
-        last: bool,
-    ) -> AsyncIterator[AskEvent]:
+    async def write(self, request: AnswerRound, answer: TurnAnswer) -> AsyncIterator[AskEvent]:
         """Ask the model about the sections just read. `answer.found` says
-        afterwards whether it answered; `last` means no section is left to
-        open, so a "not found" is the answer of the turn."""
-        excerpts, handles = assign_handles(readings, first=answer.next_handle)
+        afterwards whether it answered; after the last round, a "not found"
+        is the answer of the turn."""
+        excerpts, handles = assign_handles(request.readings, first=answer.next_handle)
         answer.next_handle += len(handles)
-        answer.readings.extend(readings)
-        gate, parser = VerdictGate(), MarkerParser()
-        messages = build_answer_messages(
-            question,
-            build_outline(document.outline.sections),
-            excerpts,
-            history,
-            more_to_read=not last,
+        answer.readings.extend(request.readings)
+        state = _RoundState(document=request.document, handles=handles, answer=answer)
+        prompt = AnswerPrompt(
+            question=request.question,
+            outline=build_outline(request.document.outline.sections),
+            excerpts=excerpts,
+            kind=request.kind,
         )
+        messages = build_answer_messages(prompt, request.history)
+        async with aclosing(self._read_reply(messages, state, request.kind)) as events:
+            async for event in events:
+                yield event
+        async with aclosing(self._close_round(state, request.kind)) as events:
+            async for event in events:
+                yield event
+
+    async def _read_reply(
+        self, messages: list[ChatMessage], state: _RoundState, kind: RoundKind
+    ) -> AsyncIterator[AskEvent]:
+        """The reply as it streams. Closed on the way out, whatever the way:
+        the model stops writing when the round has its verdict, when the
+        reply runs too long, and when the reader has gone."""
         received = 0
-        # What follows a "not found" while sections are left: where the model
-        # would look next.
-        aside = ""
-        # Closed on the way out, whatever the way: the model stops writing
-        # when the round has its verdict, when the reply runs too long, and
-        # when the reader has gone.
         async with aclosing(
             self._chat.stream(messages, context_tokens=self._context_tokens)
         ) as stream:
@@ -133,15 +161,13 @@ class AnswerWriter:
                 # A mark is the server's: the model cannot write one.
                 piece = strip_mark_characters(piece)
                 received += len(piece)
-                text = gate.feed(piece)
-                if gate.found is False and not last:
-                    aside += text
-                    # Enough once the line naming the sections has ended.
-                    named = aside.partition(READ_WORD)[2]
-                    if len(aside) >= WANTED_MAX_CHARS or "\n" in named.lstrip("\n"):
+                text = state.gate.feed(piece)
+                if state.gate.found is False and kind is RoundKind.MORE_TO_READ:
+                    state.aside += text
+                    if _names_next_sections(state.aside):
                         break
                     continue
-                async for event in self._send(document, parser.feed(text), handles, gate, answer):
+                async for event in self._send(state, state.parser.feed(text)):
                     yield event
                 if received > ANSWER_MAX_CHARS:
                     logger.warning(
@@ -150,14 +176,17 @@ class AnswerWriter:
                         ANSWER_MAX_CHARS,
                     )
                     break
-        # A reply that ended before its verdict could be told is decided now.
-        held = gate.close()
-        answer.found = bool(gate.found)
-        if not answer.found and not last:
-            answer.wanted = self._read_wanted(document, aside + held)
+
+    async def _close_round(self, state: _RoundState, kind: RoundKind) -> AsyncIterator[AskEvent]:
+        """A reply that ended before its verdict could be told is decided now."""
+        answer = state.answer
+        held = state.gate.close()
+        answer.found = bool(state.gate.found)
+        if not answer.found and kind is RoundKind.MORE_TO_READ:
+            answer.wanted = self._read_wanted(state.document, state.aside + held)
             return
-        tail = [*parser.feed(held), *parser.close()]
-        async for event in self._send(document, tail, handles, gate, answer):
+        tail = [*state.parser.feed(held), *state.parser.close()]
+        async for event in self._send(state, tail):
             yield event
         if not answer.found and not answer.text.strip():
             answer.text = NOT_FOUND_SENTENCE
@@ -170,37 +199,27 @@ class AnswerWriter:
         return [sections[n - 1].ref for n in read_wanted(reply, sections=len(sections))]
 
     async def _send(
-        self,
-        document: AskDocument,
-        pieces: list[str | Marker],
-        handles: dict[int, CitableElement],
-        gate: VerdictGate,
-        answer: TurnAnswer,
+        self, state: _RoundState, pieces: list[str | Marker]
     ) -> AsyncIterator[AskEvent]:
+        answer = state.answer
         for piece in pieces:
             if isinstance(piece, str):
                 answer.text += piece
                 yield DeltaEvent(piece)
                 continue
-            cited = handles.get(piece.handle)
+            cited = state.handles.get(piece.handle)
             # A handle the model made up names nothing; and a reply that says
             # the excerpts do not answer has nothing to cite.
-            if cited is None or gate.found is False:
+            if cited is None or state.gate.found is False:
                 continue
             key = (cited.element.ref, normalise_quote(piece.quote))
             number = answer.numbers.get(key)
             citation = None
             if number is None:
-                # An answer is a few sentences: past the cap a marker is a
-                # model that cites without end, and leaves no mark.
-                if len(answer.citations) >= MAX_CITATIONS:
+                citation = await self._cite_new(state, cited, piece.quote)
+                if citation is None:
                     continue
-                number = len(answer.citations) + 1
-                citation = await self._cite(document, number, cited, piece.quote, answer)
-                # Words the document does not hold and the answer does: the
-                # model quoted itself. Nothing is cited.
-                if not citation.verified and quotes_itself(answer.text, citation.quote):
-                    continue
+                number = citation.n
                 answer.numbers[key] = number
                 answer.citations.append(citation)
             mark = format_mark(number)
@@ -209,46 +228,51 @@ class AnswerWriter:
             if citation is not None:
                 yield CitationEvent(citation)
 
+    async def _cite_new(
+        self, state: _RoundState, cited: CitableElement, quote: str
+    ) -> AskCitation | None:
+        """The next citation, or None when there is to be none."""
+        answer = state.answer
+        # An answer is a few sentences: past the cap a marker is a model that
+        # cites without end, and leaves no mark.
+        if len(answer.citations) >= MAX_CITATIONS:
+            return None
+        citation = await self._cite(state, len(answer.citations) + 1, cited, quote)
+        # Words the document does not hold and the answer does: the model
+        # quoted itself. Nothing is cited.
+        if not citation.verified and quotes_itself(answer.text, citation.quote):
+            return None
+        return citation
+
     async def _cite(
-        self,
-        document: AskDocument,
-        number: int,
-        cited: CitableElement,
-        quote: str,
-        answer: TurnAnswer,
+        self, state: _RoundState, number: int, cited: CitableElement, quote: str
     ) -> AskCitation:
         # A handle given without words cites the passage itself: its opening
         # words stand for it, and they are in it by construction.
         quote = quote.strip() or open_passage(cited.element.text)
         own = cited.reading.section
-        others = [r.section for r in answer.readings if r.section is not own]
+        others = [r.section for r in state.answer.readings if r.section is not own]
         # Looking for the words in the document, then on the page, is CPU
         # work and pdfium: one trip off the event loop for both.
-        element, elsewhere, verified, marks = await asyncio.to_thread(
-            self._locate, document, cited.element, quote, [own, *others], answer
-        )
-        return build_citation(
-            n=number,
-            element=element,
-            section=elsewhere or own,
-            quote=quote.strip(),
-            verified=verified,
-            marks=marks,
-        )
+        located = await asyncio.to_thread(self._locate, state, cited.element, quote, [own, *others])
+        return build_citation(n=number, quote=quote.strip(), located=located)
 
     def _locate(
         self,
-        document: AskDocument,
+        state: _RoundState,
         cited: ResolvedElement,
         quote: str,
         sections: list[AskSection],
-        answer: TurnAnswer,
-    ) -> tuple[ResolvedElement, AskSection | None, bool, tuple[AskMark, ...]]:
-        """Where the document holds the quote, and its lines on the page.
-        Blocking: run in a thread."""
+    ) -> LocatedQuote:
+        """Where the document holds the quote, and its lines on the page: in
+        the section it was read in, the first of `sections`, else in another
+        one read. Blocking: run in a thread."""
+        document = state.document
         element, elsewhere, verified = locate_cited(document.index, cited, quote, sections)
-        marks = self._find_marks(document, element, quote, answer) if verified else ()
-        return element, elsewhere, verified, marks
+        marks = self._find_marks(document, element, quote, state.answer) if verified else ()
+        return LocatedQuote(
+            element=element, section=elsewhere or sections[0], verified=verified, marks=marks
+        )
 
     def _find_marks(
         self, document: AskDocument, element: ResolvedElement, quote: str, answer: TurnAnswer
@@ -269,3 +293,10 @@ class AnswerWriter:
             return answer.glyphs[page]
 
         return find_marks(document.index, element, quote, read_glyphs)
+
+
+def _names_next_sections(aside: str) -> bool:
+    """Whether a "not found" has said enough: once the line naming the
+    sections has ended, or it runs too long."""
+    named = aside.partition(READ_WORD)[2]
+    return len(aside) >= WANTED_MAX_CHARS or "\n" in named.lstrip("\n")

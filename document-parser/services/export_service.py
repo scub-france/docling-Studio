@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import PurePath
@@ -14,7 +15,7 @@ from domain.analysis_editing import AnalysisEditUnavailableError
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Iterator
 
     from domain.models import AnalysisJob, Document
     from domain.ports import (
@@ -172,19 +173,15 @@ class ExportService:
         return analysis
 
     async def _load_current_edited(self, doc_id: str) -> AnalysisJob:
-        try:
+        with _unavailable_as_not_found():
             return (await self._active_result_service.load_current_edited(doc_id)).job
-        except AnalysisEditUnavailableError as exc:
-            raise ExportNotFoundError(str(exc)) from exc
 
     async def _load_edited_analysis(self, doc_id: str, analysis_id: str | None) -> AnalysisJob:
         if not analysis_id:
             raise ExportNotFoundError("Edited analysis export is unavailable")
         await self._load_requested_analysis(doc_id, analysis_id)
-        try:
+        with _unavailable_as_not_found():
             return (await self._active_result_service.load_editor(doc_id, analysis_id)).job
-        except AnalysisEditUnavailableError as exc:
-            raise ExportNotFoundError(str(exc)) from exc
 
 
 class ExportNotFoundError(ServiceError):
@@ -210,3 +207,12 @@ def build_content_disposition(filename: str) -> str:
 def _build_export_filename(source_filename: str, doc_id: str, format: ExportFormat) -> str:
     stem = PurePath(source_filename).stem if source_filename else doc_id
     return f"{stem}.{_EXTENSIONS.get(format, format.value)}"
+
+
+@contextmanager
+def _unavailable_as_not_found() -> Iterator[None]:
+    """An edited result the editor cannot give is one this export cannot find."""
+    try:
+        yield
+    except AnalysisEditUnavailableError as exc:
+        raise ExportNotFoundError(str(exc)) from exc

@@ -15,13 +15,24 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 from contextlib import aclosing
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from domain.ask import ANSWER_MAX_TOKENS, ChatModelError
+from domain.ask import (
+    ANSWER_MAX_TOKENS,
+    ANSWER_TEMPERATURE,
+    LOCAL_THINKING_TOKENS,
+    ChatModelError,
+)
+from infra.llm.provider_errors import (
+    LOCAL_ANSWER_WORDING,
+    Failure,
+    classify_transport_error,
+    describe_failure,
+    read_error_body,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -40,39 +51,26 @@ _TIMEOUT = httpx.Timeout(connect=5.0, read=300.0, write=30.0, pool=5.0)
 # 1,200 tokens, the outline, the question, the conversation). What a caller
 # that does not size its own is given.
 _CONTEXT_TOKENS = 8192
-# What a reasoning model may spend thinking before it answers: its thinking
-# counts against the same limit as its answer, and must not use it up.
-_THINKING_TOKENS = 2048
 _THINK_OPEN, _THINK_CLOSE = "<think>", "</think>"
-# Sampling temperature of every answer (see `stream`). ASK_TEMPERATURE
-# overrides it: a host that only decodes greedily refuses anything but 0.
-_DEFAULT_TEMPERATURE = 0.6
-
-
-def _read_temperature() -> float:
-    """ASK_TEMPERATURE, or the default when it is unset or not a number: a
-    mistyped value must not keep the app from starting."""
-    raw = os.environ.get("ASK_TEMPERATURE")
-    if raw is None:
-        return _DEFAULT_TEMPERATURE
-    try:
-        return float(raw)
-    except ValueError:
-        logger.warning("ASK_TEMPERATURE=%r is not a number, using %s", raw, _DEFAULT_TEMPERATURE)
-        return _DEFAULT_TEMPERATURE
-
-
-_TEMPERATURE = _read_temperature()
 
 
 class OllamaChatModel:
-    """httpx implementation of the `ChatModel` port for an Ollama host."""
+    """httpx implementation of the `ChatModel` port for an Ollama host.
+
+    `temperature` samples every answer: the setting's (ASK_TEMPERATURE),
+    handed in by the composition root."""
 
     def __init__(
-        self, host: str, model_id: str, *, transport: httpx.AsyncBaseTransport | None = None
+        self,
+        host: str,
+        model_id: str,
+        *,
+        temperature: float = ANSWER_TEMPERATURE,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._host = host.rstrip("/")
         self._model_id = model_id
+        self._temperature = temperature
         self._transport = transport
         self._thinking: bool | None = None
         # One question to the host at a time about what the model is.
@@ -116,28 +114,7 @@ class OllamaChatModel:
     async def stream(
         self, messages: list[ChatMessage], *, context_tokens: int | None = None
     ) -> AsyncGenerator[str, None]:
-        thinks = await self._thinks()
-        room = _THINKING_TOKENS if thinks else 0
-        payload: dict[str, Any] = {
-            "model": self._model_id,
-            "messages": [{"role": m.role, "content": m.content} for m in messages],
-            "stream": True,
-            "options": {
-                # Not 0: at temperature 0 a reasoning model can loop for good on
-                # an odd passage (Inkling 2 Mini repeated one line over a
-                # mis-extracted "§" until it ran out of tokens). A little
-                # randomness lets it out; the same question may read a little
-                # differently from one ask to the next.
-                "temperature": _TEMPERATURE,
-                "num_ctx": (context_tokens or _CONTEXT_TOKENS) + room,
-                # A model that never stops is stopped by its host.
-                "num_predict": ANSWER_MAX_TOKENS + room,
-            },
-            # A reasoning model keeps its thinking apart when asked to think,
-            # and some write it into the answer when asked not to: so it
-            # thinks, and only `content` is read. Any other model is told not to.
-            "think": thinks,
-        }
+        payload = await self._build_payload(messages, context_tokens)
         try:
             # Closed with the caller's: the request to the host ends when
             # nobody reads the reply any more.
@@ -150,6 +127,32 @@ class OllamaChatModel:
             async with aclosing(self._post(payload)) as pieces:
                 async for piece in pieces:
                     yield piece
+
+    async def _build_payload(
+        self, messages: list[ChatMessage], context_tokens: int | None
+    ) -> dict[str, Any]:
+        thinks = await self._thinks()
+        room = LOCAL_THINKING_TOKENS if thinks else 0
+        return {
+            "model": self._model_id,
+            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "stream": True,
+            "options": {
+                # Not 0: at temperature 0 a reasoning model can loop for good on
+                # an odd passage (Inkling 2 Mini repeated one line over a
+                # mis-extracted "§" until it ran out of tokens). A little
+                # randomness lets it out; the same question may read a little
+                # differently from one ask to the next.
+                "temperature": self._temperature,
+                "num_ctx": (context_tokens or _CONTEXT_TOKENS) + room,
+                # A model that never stops is stopped by its host.
+                "num_predict": ANSWER_MAX_TOKENS + room,
+            },
+            # A reasoning model keeps its thinking apart when asked to think,
+            # and some write it into the answer when asked not to: so it
+            # thinks, and only `content` is read. Any other model is told not to.
+            "think": thinks,
+        }
 
     async def _post(self, payload: dict[str, Any]) -> AsyncGenerator[str, None]:
         thinking = _ThinkingFilter()
@@ -171,27 +174,23 @@ class OllamaChatModel:
                             self._host,
                             chunk["error"],
                         )
-                        raise ChatModelError(
-                            f"The model {self._model_id} failed while answering. "
-                            f"See the server log."
-                        )
+                        raise self._fail(Failure.OTHER)
                     text = thinking.feed((chunk.get("message") or {}).get("content") or "")
                     if text:
                         yield text
                     if chunk.get("done"):
                         break
-        except httpx.TimeoutException as exc:
-            logger.warning("Ollama model %s timed out on %s", self._model_id, self._host)
-            raise ChatModelError(f"The model {self._model_id} took too long to answer.") from exc
         except httpx.HTTPError as exc:
             logger.warning("Ollama chat for %s failed on %s: %s", self._model_id, self._host, exc)
-            raise ChatModelError(
-                f"The host of the model {self._model_id} did not answer. "
-                f"Check the model host in Settings."
-            ) from exc
+            raise self._fail(classify_transport_error(exc)) from exc
+
+    def _fail(self, failure: Failure) -> ChatModelError:
+        return ChatModelError(
+            describe_failure(failure, LOCAL_ANSWER_WORDING, name="Ollama", model=self._model_id)
+        )
 
     def _refuse(self, status: int, body: bytes, payload: dict[str, Any]) -> Exception:
-        detail = _read_error(body)
+        detail = read_error_body(body)
         if status == 400 and "think" in payload and "think" in detail.lower():
             return _ThinkRefusedError()
         logger.warning(
@@ -254,11 +253,3 @@ class _ThinkingFilter:
             rest = self._head
         self._head = None
         return rest
-
-
-def _read_error(body: bytes) -> str:
-    try:
-        payload = json.loads(body)
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return body.decode("utf-8", errors="replace").strip()[:200]
-    return str(payload.get("error") or "") if isinstance(payload, dict) else ""

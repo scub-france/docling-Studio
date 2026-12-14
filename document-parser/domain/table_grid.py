@@ -66,7 +66,7 @@ class TableGrid:
     col_count: int
     cells: tuple[GridCell, ...] = ()
 
-    def cell_at(self, row: int, col: int) -> GridCell | None:
+    def find_cell(self, row: int, col: int) -> GridCell | None:
         """The cell covering a slot, or None for a slot no cell covers."""
         return next((cell for cell in self.cells if cell.covers(row, col)), None)
 
@@ -90,7 +90,7 @@ class TableGrid:
         self._check_slot(row, col)
         if len(text) > MAX_CELL_TEXT_LENGTH:
             raise TableEditError("The text of a cell is too long")
-        target = self.cell_at(row, col)
+        target = self.find_cell(row, col)
         if target is None:
             return self._sorted(
                 [*self.cells, GridCell(row, col, text=text)], self.row_count, self.col_count
@@ -143,7 +143,7 @@ class TableGrid:
             row_span=row_span,
             col_span=col_span,
             text=" ".join(cell.text.strip() for cell in inside if cell.text.strip()),
-            bbox=_union([cell.bbox for cell in inside]),
+            bbox=_unite_boxes([cell.bbox for cell in inside]),
             # The first cell's own source would bring its span back.
             source=first.source if first.row == row and first.col == col else None,
         )
@@ -153,7 +153,7 @@ class TableGrid:
         """Give back its single slots to a merged cell. The text stays in
         the first one; the others are empty and keep the header marks."""
         self._check_slot(row, col)
-        target = self.cell_at(row, col)
+        target = self.find_cell(row, col)
         if target is None or not target.is_merged:
             raise TableEditError("This cell is not merged")
         pieces = [
@@ -296,7 +296,7 @@ class TableGrid:
         return self._sorted(cells, self.row_count, self.col_count - 1)
 
 
-def _union(
+def _unite_boxes(
     boxes: list[tuple[float, float, float, float] | None],
 ) -> tuple[float, float, float, float] | None:
     """The box around every given box; None as soon as one is unknown."""
@@ -325,7 +325,7 @@ TABLE_OPERATIONS = frozenset(
 )
 
 
-def _index(payload: dict[str, Any], key: str) -> int:
+def _read_index(payload: dict[str, Any], key: str) -> int:
     value = payload.get(key)
     # A bool is an int in Python: `True` must not pass for row 1.
     if isinstance(value, bool) or not isinstance(value, int):
@@ -344,27 +344,27 @@ def apply_table_operation(grid: TableGrid, payload: dict[str, Any]) -> TableGrid
         text = payload.get("text")
         if not isinstance(text, str):
             raise TableEditError("setCellText needs the text of the cell")
-        return grid.set_cell_text(_index(payload, "row"), _index(payload, "col"), text)
+        return grid.set_cell_text(_read_index(payload, "row"), _read_index(payload, "col"), text)
     if operation == "mergeCells":
         return grid.merge_cells(
-            _index(payload, "row"),
-            _index(payload, "col"),
-            _index(payload, "rowSpan"),
-            _index(payload, "colSpan"),
+            _read_index(payload, "row"),
+            _read_index(payload, "col"),
+            _read_index(payload, "rowSpan"),
+            _read_index(payload, "colSpan"),
         )
     if operation == "splitCell":
-        return grid.split_cell(_index(payload, "row"), _index(payload, "col"))
+        return grid.split_cell(_read_index(payload, "row"), _read_index(payload, "col"))
     if operation == "insertRow":
-        return grid.insert_row(_index(payload, "row"))
+        return grid.insert_row(_read_index(payload, "row"))
     if operation == "deleteRow":
-        return grid.delete_row(_index(payload, "row"))
+        return grid.delete_row(_read_index(payload, "row"))
     if operation == "insertColumn":
-        return grid.insert_column(_index(payload, "col"))
+        return grid.insert_column(_read_index(payload, "col"))
     if operation == "deleteColumn":
-        return grid.delete_column(_index(payload, "col"))
+        return grid.delete_column(_read_index(payload, "col"))
     if operation == "setHeaderRow":
         header = payload.get("header")
         if not isinstance(header, bool):
             raise TableEditError("setHeaderRow needs `header` to be true or false")
-        return grid.set_header_row(_index(payload, "row"), header)
+        return grid.set_header_row(_read_index(payload, "row"), header)
     raise TableEditError(f"Unknown table operation: {operation}")

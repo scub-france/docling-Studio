@@ -12,10 +12,10 @@ import json
 import logging
 import math
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from domain.chunk_serialization import dump_chunk_results
-from domain.confidence import confidence_payload
+from domain.confidence import serialize_confidence
 from domain.exceptions import InvalidLifecycleTransitionError
 from domain.models import AnalysisJob, AnalysisOutput, AnalysisStatus
 from domain.ports import PageBatchMerger
@@ -291,17 +291,18 @@ class AnalysisService:
 
     async def _run_batched_conversion(
         self,
-        merger: PageBatchMerger,
         analysis_id: str,
         file_path: str,
         options: ConversionOptions,
         batching: PageBatching,
     ) -> ConversionResult | None:
-        """Convert a document in batches using page_range.
+        """Convert a document in batches using page_range, with a converter
+        that merges them back (`_run_conversion` checks it is one).
 
         Returns None if the job was deleted mid-batch (caller should abort).
         Raises on batch failure (fail-fast: entire job fails).
         """
+        merger = cast("PageBatchMerger", self._converter)
         page_ranges = _plan_batches(batching)
         num_batches = len(page_ranges)
         await self._analysis_repo.update_progress(analysis_id, 0, batching.total_pages)
@@ -463,7 +464,7 @@ class AnalysisService:
         merger = self._converter
         if batch_size > 0 and total_pages > batch_size and isinstance(merger, PageBatchMerger):
             return await self._run_batched_conversion(
-                merger, analysis_id, file_path, options, PageBatching(total_pages, batch_size)
+                analysis_id, file_path, options, PageBatching(total_pages, batch_size)
             )
         return await asyncio.wait_for(
             self._converter.convert(file_path, options),
@@ -479,7 +480,7 @@ class AnalysisService:
         """Serialize results, optionally chunk, mark job completed, update page count."""
         pages_json = json.dumps([asdict(p) for p in result.pages])
         confidence_json = (
-            json.dumps(confidence_payload(result.confidence)) if result.confidence else None
+            json.dumps(serialize_confidence(result.confidence)) if result.confidence else None
         )
         chunks_json = await self._chunk_result(analysis_id, result, chunking_options)
 

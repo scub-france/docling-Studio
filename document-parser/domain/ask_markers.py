@@ -259,7 +259,7 @@ class MarkerParser:
                 continue
             if not final and _may_become_marker(self._held):
                 break
-            markers, length = _read_marker(self._held, lenient=True)
+            markers, length = _read_marker_leniently(self._held)
             if length:
                 out.extend(markers)
                 self._held = self._held[length:]
@@ -269,8 +269,18 @@ class MarkerParser:
         return _join_text(out)
 
 
-def _read_marker(text: str, *, lenient: bool = False) -> tuple[list[Marker], int]:
+def _read_marker(text: str) -> tuple[list[Marker], int]:
     """The markers `text` opens with, and how many characters they took."""
+    return _match_marker(text, (_UNQUOTED,))
+
+
+def _read_marker_leniently(text: str) -> tuple[list[Marker], int]:
+    """The same, with the last resort: once no more text can make a proper
+    marker of what is held, whatever follows a handle up to a bracket."""
+    return _match_marker(text, (_UNQUOTED, _LENIENT))
+
+
+def _match_marker(text: str, unquoted: tuple[re.Pattern[str], ...]) -> tuple[list[Marker], int]:
     match = _BARE.match(text)
     if match:
         handles = re.findall(r"\d+", match.group(0))
@@ -278,7 +288,7 @@ def _read_marker(text: str, *, lenient: bool = False) -> tuple[list[Marker], int
     match = _QUOTED.match(text)
     if match:
         return [Marker(int(match.group(1)), match.group(2).strip())], match.end()
-    for pattern in (_UNQUOTED, _LENIENT) if lenient else (_UNQUOTED,):
+    for pattern in unquoted:
         match = pattern.match(text)
         if match:
             # Quote marks left on one side only are not part of the words.

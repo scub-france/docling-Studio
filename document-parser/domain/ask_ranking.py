@@ -10,6 +10,7 @@ Pure functions over positions in the list of candidates.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from domain.ask import AskCandidate, AskSources, Ranking
@@ -21,6 +22,24 @@ if TYPE_CHECKING:
 # Candidates sent with a turn: enough to see what else was close, few enough
 # to read at a glance.
 MAX_CANDIDATES = 8
+
+
+@dataclass(frozen=True)
+class Standing:
+    """Where the candidates stand after the ranking: their positions, best
+    first, and the score of each position on 0..1."""
+
+    order: list[int]
+    scores: list[float]
+
+
+@dataclass(frozen=True)
+class ReadingBudget:
+    """How much a turn reads: `per_round` sections a round, and never more
+    than `max_reads` in all."""
+
+    per_round: int
+    max_reads: int
 
 
 def order_by_score(scores: tuple[float, ...]) -> list[int]:
@@ -43,6 +62,10 @@ def normalise_scores(scores: tuple[float, ...]) -> list[float]:
     if high <= low:
         return [0.0] * len(scores)
     return [round((score - low) / (high - low), 4) for score in scores]
+
+
+def build_standing(ranking: Ranking) -> Standing:
+    return Standing(order=order_by_score(ranking.scores), scores=normalise_scores(ranking.scores))
 
 
 def judge_confidence(ranking: Ranking) -> AskConfidence:
@@ -79,15 +102,16 @@ def move_up(queue: list[int], already_read: int, wanted: list[int]) -> list[int]
 
 
 def take_round(
-    queue: list[int], already_read: int, *, per_round: int, max_reads: int, forced: int = 0
+    queue: list[int], already_read: int, budget: ReadingBudget, *, forced: int = 0
 ) -> list[int]:
     """The sections of the next round, empty when the turn has read enough.
 
-    `per_round` sections a round, and never more than `max_reads` in a turn.
-    The first round opens every section asked for, even past `per_round`.
+    The first round opens every section asked for, even past the budget's
+    `per_round`; never past its `max_reads`.
     """
+    per_round = budget.per_round
     size = max(per_round, forced) if already_read == 0 else per_round
-    size = min(size, max_reads - already_read)
+    size = min(size, budget.max_reads - already_read)
     return queue[already_read : already_read + size] if size > 0 else []
 
 
@@ -114,14 +138,14 @@ def fit_round(
 
 def select_candidates(
     sections: tuple[AskSection, ...],
-    ranked: list[int],
-    scores: list[float],
+    standing: Standing,
     read: list[int],
     *,
     limit: int = MAX_CANDIDATES,
 ) -> tuple[AskCandidate, ...]:
     """The candidates shown: the ones read, in the order read, then the best
     of the others, `limit` in all."""
+    ranked, scores = standing.order, standing.scores
     rank_of = {position: rank for rank, position in enumerate(ranked, start=1)}
     shown = [*read, *(position for position in ranked if position not in read)][:limit]
     return tuple(

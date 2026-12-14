@@ -205,7 +205,7 @@ class AnalysisJob:
     pages_json: str | None = None
     document_json: str | None = None
     chunks_json: str | None = None
-    # Docling's confidence scores (`domain.confidence.confidence_payload`),
+    # Docling's confidence scores (`domain.confidence.serialize_confidence`),
     # None when the engine returned none.
     confidence_json: str | None = None
     error_message: str | None = None

@@ -370,6 +370,23 @@ async def test_the_reply_is_read_piece_by_piece_from_the_recorded_stream():
     }
 
 
+async def test_the_temperature_handed_in_is_the_one_sent():
+    seen: list[dict] = []
+
+    def host(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": ["completion"]})
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, content=_RECORDED)
+
+    model = OllamaChatModel(
+        "http://ollama:11434", "qwen3:4b", temperature=0.0, transport=httpx.MockTransport(host)
+    )
+    await _say(model, *_MESSAGES)
+
+    assert seen[0]["options"]["temperature"] == 0.0
+
+
 async def test_the_window_asked_for_is_the_caller_s_and_the_reply_is_bounded():
     seen: list[dict] = []
 

@@ -18,8 +18,12 @@ from domain.app_config import (
     ReasoningConfig,
     ReasoningDiagnostics,
 )
-from services.app_config_service import AppConfigService
-from tests.app_config_fakes import FakeKeyProbe, FakeSecretBox
+from tests.app_config_fakes import (
+    FakeAppSettingsRepo,
+    FakeHostProbe,
+    FakeKeyProbe,
+    build_app_config_service,
+)
 from tests.app_state import wire_state
 
 ENV = ReasoningConfig(
@@ -30,35 +34,6 @@ ENV = ReasoningConfig(
 )
 
 
-class _FakeRepo:
-    def __init__(self, rows: dict[str, str] | None = None) -> None:
-        self.rows = dict(rows or {})
-
-    async def get_namespace(self, namespace: str) -> dict[str, str]:
-        return dict(self.rows)
-
-    async def set_many(self, namespace: str, values: dict[str, str]) -> None:
-        self.rows.update(values)
-
-    async def delete_namespace(self, namespace: str) -> int:
-        removed = len(self.rows)
-        self.rows.clear()
-        return removed
-
-    async def replace_namespace(self, namespace: str, values: dict[str, str]) -> None:
-        self.rows = dict(values)
-
-
-class _FakeProbe:
-    def __init__(self, result: LLMHostProbeResult) -> None:
-        self.result = result
-        self.calls: list[str] = []
-
-    async def probe(self, host: str) -> LLMHostProbeResult:
-        self.calls.append(host)
-        return self.result
-
-
 def _make_client(
     *,
     rows: dict[str, str] | None = None,
@@ -66,27 +41,21 @@ def _make_client(
     probe_result: LLMHostProbeResult | None = None,
     key_probe: FakeKeyProbe | None = None,
     env: ReasoningConfig | None = None,
-) -> tuple[TestClient, list[ReasoningConfig], _FakeRepo]:
-    applied: list[ReasoningConfig] = []
-    repo = _FakeRepo(rows)
-    probe = _FakeProbe(probe_result or LLMHostProbeResult(reachable=True, models=["m:7b"]))
-    service = AppConfigService(
-        repo=repo,
+) -> tuple[TestClient, list[ReasoningConfig], FakeAppSettingsRepo]:
+    built = build_app_config_service(
+        rows=rows,
         env_defaults=env or ENV,
-        provider_type="ollama",
         read_only=read_only,
-        probe=probe,
+        probe=FakeHostProbe(probe_result or LLMHostProbeResult(reachable=True, models=["m:7b"])),
         key_probes={"anthropic": key_probe or FakeKeyProbe(), "openai": FakeKeyProbe()},
-        secret_box=FakeSecretBox(),
-        apply_config=applied.append,
         diagnostics_provider=lambda: ReasoningDiagnostics(
             deps_present=True, provenance="docling-agent 0.6.0 from /test", available=True
         ),
     )
     app = FastAPI()
     app.include_router(router)
-    wire_state(app, app_config_service=service)
-    return TestClient(app), applied, repo
+    wire_state(app, app_config_service=built.service)
+    return TestClient(app), built.applied, built.repo
 
 
 _VALID_BODY = {

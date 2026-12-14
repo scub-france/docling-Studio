@@ -20,7 +20,8 @@ from typing import TYPE_CHECKING, Any
 
 import anthropic
 
-from domain.ask import ANSWER_MAX_TOKENS, ChatModelError
+from domain.ask import ANSWER_MAX_TOKENS, THINKING_TOKENS, ChatModelError
+from infra.llm.provider_errors import ANSWER_WORDING, classify_anthropic_error, describe_failure
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -32,10 +33,6 @@ logger = logging.getLogger(__name__)
 # The first piece of an answer comes within seconds; a long silence is a
 # broken connection, not a model at work.
 _TIMEOUT = anthropic.Timeout(120.0, connect=5.0)
-# Current Claude models think before they answer, and their thinking counts
-# against the same limit as the answer: room for it, so that it cannot use
-# the answer's up.
-_THINKING_TOKENS = 3072
 
 
 class AnthropicChatModel:
@@ -100,28 +97,10 @@ class AnthropicChatModel:
         the API said (it goes to the log) nor anything about the key."""
         model = self._model_id
         logger.warning("Anthropic chat for %s failed: %s: %s", model, type(exc).__name__, exc)
-        if isinstance(exc, anthropic.APITimeoutError):
-            return ChatModelError(f"The model {model} took too long to answer.")
-        if isinstance(exc, anthropic.APIConnectionError):
-            return ChatModelError(
-                f"Anthropic could not be reached for the model {model}. "
-                f"Check the network of the server."
-            )
-        if isinstance(exc, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
-            return ChatModelError(
-                f"Anthropic refused the API key for the model {model}. Check the key in Settings."
-            )
-        if isinstance(exc, anthropic.NotFoundError):
-            return ChatModelError(
-                f"Anthropic does not know the model {model}. Check the model in Settings."
-            )
-        if isinstance(exc, anthropic.RateLimitError):
-            return ChatModelError(
-                f"The model {model} is rate limited for this key. Ask again in a moment."
-            )
-        if isinstance(exc, anthropic.APIStatusError) and exc.status_code >= 500:
-            return ChatModelError(f"Anthropic is overloaded ({model}). Ask again in a moment.")
-        return ChatModelError(f"The model {model} failed while answering. See the server log.")
+        failure = classify_anthropic_error(exc)
+        return ChatModelError(
+            describe_failure(failure, ANSWER_WORDING, name="Anthropic", model=model)
+        )
 
 
 def _build_request(model_id: str, messages: list[ChatMessage]) -> dict[str, Any]:
@@ -139,7 +118,8 @@ def _build_request(model_id: str, messages: list[ChatMessage]) -> dict[str, Any]
             turns.append({"role": message.role, "content": message.content})
     request: dict[str, Any] = {
         "model": model_id,
-        "max_tokens": ANSWER_MAX_TOKENS + _THINKING_TOKENS,
+        # Current Claude models think before they answer.
+        "max_tokens": ANSWER_MAX_TOKENS + THINKING_TOKENS,
         "messages": turns,
     }
     if system:

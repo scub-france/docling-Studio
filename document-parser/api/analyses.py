@@ -24,27 +24,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/analyses", tags=["analyses"])
 
 
-def _to_response(job) -> AnalysisResponse:
-    return AnalysisResponse(
-        id=job.id,
-        document_id=job.document_id,
-        document_filename=job.document_filename,
-        status=job.status.value,
-        content_markdown=job.content_markdown,
-        content_html=job.content_html,
-        pages_json=job.pages_json,
-        chunks_json=job.chunks_json,
-        confidence_json=job.confidence_json,
-        has_document_json=job.document_json is not None,
-        error_message=job.error_message,
-        progress_current=job.progress_current,
-        progress_total=job.progress_total,
-        started_at=str(job.started_at) if job.started_at else None,
-        completed_at=str(job.completed_at) if job.completed_at else None,
-        created_at=str(job.created_at),
-    )
-
-
 @router.post("", response_model=AnalysisResponse)
 async def create_analysis(
     body: CreateAnalysisRequest, service: deps.AnalysisServiceDep
@@ -70,7 +49,7 @@ async def create_analysis(
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
-    return _to_response(job)
+    return AnalysisResponse.from_job(job)
 
 
 @router.post("/import", response_model=AnalysisResponse)
@@ -88,7 +67,7 @@ async def import_analysis(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
-    return _to_response(job)
+    return AnalysisResponse.from_job(job)
 
 
 @router.get("", response_model=list[AnalysisResponse])
@@ -101,7 +80,7 @@ async def list_analyses(
         jobs = await service.find_by_document(document_id)
     else:
         jobs = await service.find_all()
-    return [_to_response(j) for j in jobs]
+    return [AnalysisResponse.from_job(j) for j in jobs]
 
 
 # Declared before `/{analysis_id}`, which would otherwise take "summaries" for an id.
@@ -148,7 +127,7 @@ async def get_analysis(analysis_id: str, service: deps.AnalysisServiceDep) -> An
     job = await service.find_by_id(analysis_id)
     if not job:
         raise HTTPException(status_code=404, detail="Analysis not found")
-    return _to_response(job)
+    return AnalysisResponse.from_job(job)
 
 
 @router.post("/{analysis_id}/rechunk", response_model=list[ChunkResponse])

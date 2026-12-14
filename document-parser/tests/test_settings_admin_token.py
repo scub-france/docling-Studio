@@ -16,17 +16,23 @@ from fastapi.testclient import TestClient
 
 from api.config import router
 from bootstrap.factories import warn_if_settings_exposed
-from domain.app_config import LLMHostProbeResult, ReasoningConfig, ReasoningDiagnostics
+from domain.app_config import ReasoningConfig
 from domain.mcp_config import McpRuntimeConfig, McpServerStatus
 from infra.settings import Settings
 from main import app as main_app
-from services.app_config_service import AppConfigService
 from services.mcp_config_service import McpConfigService
-from tests.app_config_fakes import FakeAppSettingsRepo, FakeKeyProbe, FakeSecretBox
+from tests.app_config_fakes import (
+    ADMIN_HEADER,
+    TEST_ADMIN_TOKEN,
+    FakeAppSettingsRepo,
+    FakeHostProbe,
+    FakeKeyProbe,
+    build_app_config_service,
+)
 from tests.app_state import state_override, wire_state
 
-TOKEN = "test-admin-token-0123456789"
-HEADER = {"X-Admin-Token": TOKEN}
+TOKEN = TEST_ADMIN_TOKEN
+HEADER = ADMIN_HEADER
 KEY = "sk-test-openai-not-a-real-key"
 
 REASONING_ENV = ReasoningConfig(
@@ -43,18 +49,9 @@ REASONING_BODY = {
 MCP_BODY = {"maxRounds": 3, "maxReadTokens": 1500, "studioBaseUrl": "", "enabled": False}
 
 
-class _HostProbe:
-    def __init__(self) -> None:
-        self.calls: list[str] = []
-
-    async def probe(self, host: str) -> LLMHostProbeResult:
-        self.calls.append(host)
-        return LLMHostProbeResult(reachable=True)
-
-
 def _client(*, token: str | None, read_only: bool = False):
-    reasoning_repo, mcp_repo = FakeAppSettingsRepo(), FakeAppSettingsRepo()
-    host_probe, key_probe = _HostProbe(), FakeKeyProbe()
+    mcp_repo = FakeAppSettingsRepo()
+    host_probe, key_probe = FakeHostProbe(), FakeKeyProbe()
 
     async def status() -> McpServerStatus:
         return McpServerStatus(
@@ -67,19 +64,13 @@ def _client(*, token: str | None, read_only: bool = False):
             prompts=(),
         )
 
-    reasoning = AppConfigService(
-        repo=reasoning_repo,
+    reasoning = build_app_config_service(
         env_defaults=REASONING_ENV,
-        provider_type="ollama",
         read_only=read_only,
         probe=host_probe,
         key_probes={"anthropic": key_probe, "openai": key_probe},
-        secret_box=FakeSecretBox(),
-        apply_config=lambda config: None,
-        diagnostics_provider=lambda: ReasoningDiagnostics(
-            deps_present=True, provenance="test", available=True
-        ),
     )
+    reasoning_repo = reasoning.repo
     mcp = McpConfigService(
         repo=mcp_repo,
         env_defaults=McpRuntimeConfig(max_rounds=5, max_read_tokens=4000, studio_base_url=""),
@@ -90,7 +81,7 @@ def _client(*, token: str | None, read_only: bool = False):
     )
     app = FastAPI()
     app.include_router(router)
-    wire_state(app, app_config_service=reasoning, mcp_config_service=mcp, admin_token=token)
+    wire_state(app, app_config_service=reasoning.service, mcp_config_service=mcp, admin_token=token)
     return TestClient(app), reasoning_repo, mcp_repo, host_probe, key_probe
 
 

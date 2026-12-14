@@ -31,8 +31,10 @@ from domain.app_config import (
     LLMHostProbeResult,
     ReasoningConfig,
     ReasoningConfigView,
+    name_model_setting,
     validate_api_key,
     validate_host_url,
+    validate_model_id,
     validate_reasoning_config,
 )
 from services.config_overrides import (
@@ -71,12 +73,7 @@ _KEY_TETRA_HOST = "tetra_host"
 _KEY_TETRA_MODEL = "tetra_model"
 
 
-def _model_row(provider: str) -> str:
-    """The row of the model chosen for a hosted provider (#464)."""
-    return f"{provider}_model"
-
-
-def _sealed_key_row(provider: str) -> str:
+def _name_sealed_key_row(provider: str) -> str:
     """The row of the API key saved from Settings for a hosted provider,
     sealed: never the key itself."""
     return f"{provider}_api_key_sealed"
@@ -149,40 +146,33 @@ class AppConfigService:
         """
         self._require_writable()
         typed = {name: (api_keys or {}).get(name) for name in HOSTED_PROVIDERS}
-        # A provider whose model the request leaves out keeps the one in effect.
-        current = (await self._resolve())[0]
-        config = replace(config, hosted_models={**current.hosted_models, **config.hosted_models})
-        errors = validate_reasoning_config(config)
-        errors += [
-            error for key in typed.values() if key and (error := validate_api_key(key)) is not None
-        ]
-        if errors:
-            raise AppConfigValidationError("; ".join(errors))
-        values = {
-            _KEY_ENABLED: "true" if config.enabled else "false",
-            _KEY_HOST: config.ollama_host.strip(),
-            _KEY_MODEL: config.model_id.strip(),
-            _KEY_MAX_ITERATIONS: str(config.max_iterations),
-            _KEY_PROVIDER: config.provider,
-            _KEY_TETRA_HOST: config.tetra_host.strip(),
-        }
-        if config.tetra_model.strip():
-            values[_KEY_TETRA_MODEL] = config.tetra_model.strip()
-        if config.custom_base_url.strip():
-            values[_KEY_CUSTOM_BASE_URL] = config.custom_base_url.strip()
+        config = await self._complete(config)
+        _validate_update(config, typed)
         saved = await self._repo.get_namespace(_NAMESPACE)
-        for provider, key in typed.items():
-            if model := config.hosted_model(provider).strip():
-                values[_model_row(provider)] = model
-            row = _sealed_key_row(provider)
-            if key:
-                values[row] = self._secret_box.seal(key)
-            elif key is None and row in saved:
-                values[row] = saved[row]
+        values = {**_to_rows(config), **self._to_key_rows(typed, saved)}
         # The whole set at once: a key that was asked to be forgotten has no
         # row in `values`, and loses the one it had.
         await self._repo.replace_namespace(_NAMESPACE, values)
         return await self._apply_and_view()
+
+    async def _complete(self, config: ReasoningConfig) -> ReasoningConfig:
+        """A provider whose model the request leaves out keeps the one in effect."""
+        current = (await self._resolve())[0]
+        return replace(config, hosted_models={**current.hosted_models, **config.hosted_models})
+
+    def _to_key_rows(
+        self, typed: Mapping[str, str | None], saved: Mapping[str, str]
+    ) -> dict[str, str]:
+        """The rows of the API keys: a key typed is sealed, a key left out
+        keeps its row, a key emptied has none."""
+        rows: dict[str, str] = {}
+        for provider, key in typed.items():
+            row = _name_sealed_key_row(provider)
+            if key:
+                rows[row] = self._secret_box.seal(key)
+            elif key is None and row in saved:
+                rows[row] = saved[row]
+        return rows
 
     async def reset_reasoning(self) -> ReasoningConfigView:
         """Drop every override — env defaults become effective again."""
@@ -223,7 +213,7 @@ class AppConfigService:
         if host_error is not None:
             raise AppConfigValidationError(host_error)
         model = model.strip()
-        if not model or len(model) > MODEL_ID_MAX_LEN:
+        if validate_model_id(model, name="model") is not None:
             raise AppConfigValidationError(f"model must be 1 to {MODEL_ID_MAX_LEN} characters long")
         logger.info("Downloading %s into %s at %s", model, provider, host)
         return self._puller.pull(host.strip(), model)
@@ -249,23 +239,13 @@ class AppConfigService:
         if probe is None:
             raise AppConfigValidationError(f"provider must be one of {HOSTED_PROVIDERS}")
         if not model_id.strip():
-            raise AppConfigValidationError(f"{provider}_model must not be empty")
+            raise AppConfigValidationError(f"{name_model_setting(provider)} must not be empty")
         if api_key:
             key_error = validate_api_key(api_key)
             if key_error is not None:
                 raise AppConfigValidationError(key_error)
         config = (await self._resolve())[0]
-        url = None
-        saved_key = config.hosted_key(provider)
-        if provider == "custom":
-            url = (base_url or config.custom_base_url).strip()
-            url_error = validate_host_url(url, name="custom_base_url")
-            if url_error is not None:
-                raise AppConfigValidationError(url_error)
-            # The saved key goes only to the saved address: an address typed
-            # in the panel never receives it, so it cannot be read back there.
-            if url != config.custom_base_url.strip():
-                saved_key = None
+        url, saved_key = _choose_key_target(config, provider, base_url)
         key = api_key or saved_key
         if not key and provider not in KEY_OPTIONAL_PROVIDERS:
             return LLMHostProbeResult(reachable=False, error="No API key to check: enter one.")
@@ -287,13 +267,15 @@ class AppConfigService:
     async def _apply_and_view(self) -> ReasoningConfigView:
         config, sources, key_sources = await self._resolve()
         self._apply_config(config)
+        # A hosted provider logs Ollama's address and model, as it always has.
+        runtime = config.local_runtime(config.provider) or config.local_runtime("ollama")
         logger.info(
             "Reasoning config applied: enabled=%s provider=%s host=%s model=%s "
             "hosted=%s max_iterations=%d",
             config.enabled,
             config.provider,
-            config.tetra_host if config.provider == "tetra" else config.ollama_host,
-            config.tetra_model if config.provider == "tetra" else config.model_id,
+            runtime.host,
+            runtime.model,
             # The hosted provider in use: its model and where its key comes
             # from, never the key.
             (
@@ -308,49 +290,51 @@ class AppConfigService:
     async def _resolve(
         self,
     ) -> tuple[ReasoningConfig, dict[str, ConfigSource], dict[str, ConfigSource | None]]:
+        """The config in effect: each saved row over its env default, with
+        where each value came from, and where each hosted key came from."""
         rows = await self._repo.get_namespace(_NAMESPACE)
         stored = NamespaceOverrides(_NAMESPACE, rows)
         env = self._env_defaults
-        enabled, enabled_src = stored.pick(_KEY_ENABLED, env.enabled, parse_bool)
-        host, host_src = stored.pick(_KEY_HOST, env.ollama_host, parse_text)
-        model, model_src = stored.pick(_KEY_MODEL, env.model_id, parse_text)
-        iters, iters_src = stored.pick(_KEY_MAX_ITERATIONS, env.max_iterations, _parse_iterations)
-        provider, provider_src = stored.pick(_KEY_PROVIDER, env.provider, _parse_provider)
-        base_url, base_url_src = stored.pick(_KEY_CUSTOM_BASE_URL, env.custom_base_url, parse_text)
-        tetra_host, tetra_host_src = stored.pick(_KEY_TETRA_HOST, env.tetra_host, parse_text)
-        tetra_model, tetra_model_src = stored.pick(_KEY_TETRA_MODEL, env.tetra_model, parse_text)
-        sources: dict[str, ConfigSource] = {
-            "enabled": enabled_src,
-            "ollama_host": host_src,
-            "model_id": model_src,
-            "max_iterations": iters_src,
-            "provider": provider_src,
-            "custom_base_url": base_url_src,
-            "tetra_host": tetra_host_src,
-            "tetra_model": tetra_model_src,
+        # One `pick` per field: the value, and the source the panel shows.
+        picked = {
+            "enabled": stored.pick(_KEY_ENABLED, env.enabled, parse_bool),
+            "ollama_host": stored.pick(_KEY_HOST, env.ollama_host, parse_text),
+            "model_id": stored.pick(_KEY_MODEL, env.model_id, parse_text),
+            "max_iterations": stored.pick(
+                _KEY_MAX_ITERATIONS, env.max_iterations, _parse_iterations
+            ),
+            "provider": stored.pick(_KEY_PROVIDER, env.provider, _parse_provider),
+            "custom_base_url": stored.pick(_KEY_CUSTOM_BASE_URL, env.custom_base_url, parse_text),
+            "tetra_host": stored.pick(_KEY_TETRA_HOST, env.tetra_host, parse_text),
+            "tetra_model": stored.pick(_KEY_TETRA_MODEL, env.tetra_model, parse_text),
         }
+        sources: dict[str, ConfigSource] = {name: source for name, (_, source) in picked.items()}
         models: dict[str, str] = {}
+        for name in HOSTED_PROVIDERS:
+            row = name_model_setting(name)
+            models[name], sources[row] = stored.pick(row, env.hosted_model(name), parse_text)
+        keys, key_sources = self._resolve_api_keys(rows)
+        config = ReasoningConfig(
+            **{name: value for name, (value, _) in picked.items()},
+            hosted_models=models,
+            hosted_keys=keys,
+        )
+        return config, sources, key_sources
+
+    def _resolve_api_keys(
+        self, rows: Mapping[str, str]
+    ) -> tuple[dict[str, str | None], dict[str, ConfigSource | None]]:
+        """The key in effect of each hosted provider that has one, and where
+        every provider's comes from."""
         keys: dict[str, str | None] = {}
         key_sources: dict[str, ConfigSource | None] = {}
         for name in HOSTED_PROVIDERS:
-            row = _model_row(name)
-            models[name], sources[row] = stored.pick(row, env.hosted_model(name), parse_text)
-            key, key_sources[name] = self._resolve_api_key(name, rows.get(_sealed_key_row(name)))
+            key, key_sources[name] = self._resolve_api_key(
+                name, rows.get(_name_sealed_key_row(name))
+            )
             if key:
                 keys[name] = key
-        config = ReasoningConfig(
-            enabled=enabled,
-            ollama_host=host,
-            model_id=model,
-            max_iterations=iters,
-            provider=provider,
-            hosted_models=models,
-            hosted_keys=keys,
-            custom_base_url=base_url,
-            tetra_host=tetra_host,
-            tetra_model=tetra_model,
-        )
-        return config, sources, key_sources
+        return keys, key_sources
 
     def _resolve_api_key(
         self, provider: str, sealed: str | None
@@ -385,3 +369,57 @@ class AppConfigService:
             read_only=self._read_only,
             diagnostics=self._diagnostics_provider(),
         )
+
+
+def _validate_update(config: ReasoningConfig, typed: Mapping[str, str | None]) -> None:
+    """Refuse a config or a typed key that cannot be saved, every reason at once."""
+    errors = validate_reasoning_config(config)
+    errors += [
+        error for key in typed.values() if key and (error := validate_api_key(key)) is not None
+    ]
+    if errors:
+        raise AppConfigValidationError("; ".join(errors))
+
+
+def _to_rows(config: ReasoningConfig) -> dict[str, str]:
+    """The rows a config is saved as, its keys apart: the reverse of `_resolve`.
+    An optional value left empty has no row, and falls back to its env default."""
+    rows = {
+        _KEY_ENABLED: "true" if config.enabled else "false",
+        _KEY_HOST: config.ollama_host.strip(),
+        _KEY_MODEL: config.model_id.strip(),
+        _KEY_MAX_ITERATIONS: str(config.max_iterations),
+        _KEY_PROVIDER: config.provider,
+        _KEY_TETRA_HOST: config.tetra_host.strip(),
+    }
+    if config.tetra_model.strip():
+        rows[_KEY_TETRA_MODEL] = config.tetra_model.strip()
+    if config.custom_base_url.strip():
+        rows[_KEY_CUSTOM_BASE_URL] = config.custom_base_url.strip()
+    for provider in HOSTED_PROVIDERS:
+        if model := config.hosted_model(provider).strip():
+            rows[name_model_setting(provider)] = model
+    return rows
+
+
+def _choose_key_target(
+    config: ReasoningConfig, provider: str, base_url: str | None
+) -> tuple[str | None, str | None]:
+    """Where a key check goes and the saved key it may use. The "custom"
+    provider is checked at the URL typed, else the one saved.
+
+    Raises:
+        AppConfigValidationError: the "custom" URL is not one.
+    """
+    saved_key = config.hosted_key(provider)
+    if provider != "custom":
+        return None, saved_key
+    url = (base_url or config.custom_base_url).strip()
+    url_error = validate_host_url(url, name="custom_base_url")
+    if url_error is not None:
+        raise AppConfigValidationError(url_error)
+    # The saved key goes only to the saved address: an address typed in the
+    # panel never receives it, so it cannot be read back there.
+    if url != config.custom_base_url.strip():
+        saved_key = None
+    return url, saved_key

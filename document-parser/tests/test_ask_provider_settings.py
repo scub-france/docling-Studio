@@ -19,7 +19,6 @@ from domain.app_config import (
     DEFAULT_HOSTED_MODELS,
     LLMHostProbeResult,
     ReasoningConfig,
-    ReasoningDiagnostics,
     validate_api_key,
     validate_reasoning_config,
 )
@@ -29,10 +28,9 @@ from infra.secrets import SealedValueTamperedError, generate_key
 from infra.secrets import app_secret_box as box_mod
 from services.app_config_service import (
     AppConfigReadOnlyError,
-    AppConfigService,
     AppConfigValidationError,
 )
-from tests.app_config_fakes import FakeKeyProbe, FakeSecretBox
+from tests.app_config_fakes import FakeKeyProbe, FakeSecretBox, build_app_config_service
 from tests.app_state import wire_state
 
 _KEY = "sk-ant-test-not-a-real-key"
@@ -53,54 +51,20 @@ CLAUDE = _model(replace(ENV, provider="anthropic"), "anthropic", "claude-x")
 ENV_WITH_KEY = replace(ENV, hosted_keys={"anthropic": _ENV_KEY})
 
 
-class _Repo:
-    def __init__(self, rows: dict[str, str] | None = None) -> None:
-        self.rows = dict(rows or {})
-
-    async def get_namespace(self, namespace: str) -> dict[str, str]:
-        return dict(self.rows)
-
-    async def set_many(self, namespace: str, values: dict[str, str]) -> None:
-        self.rows.update(values)
-
-    async def delete_namespace(self, namespace: str) -> int:
-        removed = len(self.rows)
-        self.rows.clear()
-        return removed
-
-    async def replace_namespace(self, namespace: str, values: dict[str, str]) -> None:
-        self.rows = dict(values)
-
-
-class _HostProbe:
-    async def probe(self, host: str) -> LLMHostProbeResult:
-        return LLMHostProbeResult(reachable=True)
-
-
 def _service(
     *, rows=None, env=ENV, read_only=False, key_probe=None, openai_probe=None, custom_probe=None
 ):
-    openai_probe = openai_probe or FakeKeyProbe()
-    repo = _Repo(rows)
-    applied: list[ReasoningConfig] = []
-    service = AppConfigService(
-        repo=repo,
+    built = build_app_config_service(
+        rows=rows,
         env_defaults=env,
-        provider_type="ollama",
         read_only=read_only,
-        probe=_HostProbe(),
         key_probes={
             "anthropic": key_probe or FakeKeyProbe(),
-            "openai": openai_probe,
+            "openai": openai_probe or FakeKeyProbe(),
             "custom": custom_probe or FakeKeyProbe(),
         },
-        secret_box=FakeSecretBox(),
-        apply_config=applied.append,
-        diagnostics_provider=lambda: ReasoningDiagnostics(
-            deps_present=True, provenance="test", available=True
-        ),
     )
-    return service, repo, applied
+    return built.service, built.repo, built.applied
 
 
 class TestTheKey:

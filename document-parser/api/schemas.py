@@ -31,6 +31,7 @@ from domain.app_config import (
     LLMHostProbeResult,
     PullProgress,
     ReasoningConfigView,
+    name_model_setting,
 )
 from domain.ask import QUESTION_MAX_CHARS, AskConfidence, AskLevel, AskMessage, AskThread
 from domain.table_grid import MAX_CELL_TEXT_LENGTH, MAX_TABLE_COLS, MAX_TABLE_ROWS
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
     # Only the `from_*` constructors name these — no model field does, so
     # Pydantic never resolves them.
     from domain.mcp_config import McpRuntimeConfigView, McpServerStatus
+    from domain.models import AnalysisJob
 
 # Document lifecycle status — currently single-state (uploaded). Kept as a
 # constant so future statuses (e.g. "archived", "deleted") can extend the
@@ -190,6 +192,27 @@ class AnalysisResponse(_CamelModel):
     started_at: str | datetime | None = None
     completed_at: str | datetime | None = None
     created_at: str | datetime
+
+    @classmethod
+    def from_job(cls, job: AnalysisJob) -> AnalysisResponse:
+        return cls(
+            id=job.id,
+            document_id=job.document_id,
+            document_filename=job.document_filename,
+            status=job.status.value,
+            content_markdown=job.content_markdown,
+            content_html=job.content_html,
+            pages_json=job.pages_json,
+            chunks_json=job.chunks_json,
+            confidence_json=job.confidence_json,
+            has_document_json=job.document_json is not None,
+            error_message=job.error_message,
+            progress_current=job.progress_current,
+            progress_total=job.progress_total,
+            started_at=str(job.started_at) if job.started_at else None,
+            completed_at=str(job.completed_at) if job.completed_at else None,
+            created_at=str(job.created_at),
+        )
 
 
 # Editor request bounds (08 MIN). Far above any real document, low enough that
@@ -1218,7 +1241,7 @@ class ReasoningConfigResponse(_CamelModel):
             hosted={
                 provider: HostedProviderResponse(
                     model=config.hosted_model(provider),
-                    model_source=sources.get(f"{provider}_model", "env"),
+                    model_source=sources.get(name_model_setting(provider), "env"),
                     key_source=view.key_sources.get(provider),
                 )
                 for provider in HOSTED_PROVIDERS

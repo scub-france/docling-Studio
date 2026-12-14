@@ -26,7 +26,7 @@ def texts(table: TableGrid) -> list[list[str]]:
     an uncovered slot as None."""
     return [
         [
-            (cell.text if (cell := table.cell_at(r, c)) is not None else None)
+            (cell.text if (cell := table.find_cell(r, c)) is not None else None)
             for c in range(table.col_count)
         ]
         for r in range(table.row_count)
@@ -68,8 +68,8 @@ def test_set_cell_text_on_a_merged_cell_reaches_it_through_any_of_its_slots():
 
     after = merged.set_cell_text(0, 1, "AB")
 
-    assert after.cell_at(0, 0).text == "AB"
-    assert after.cell_at(0, 0).col_span == 2
+    assert after.find_cell(0, 0).text == "AB"
+    assert after.find_cell(0, 0).col_span == 2
     assert_sound(after)
 
 
@@ -85,7 +85,7 @@ def test_set_cell_text_creates_the_cell_of_an_uncovered_slot():
 def test_set_cell_text_keeps_the_marks_of_the_cell():
     table = TableGrid(1, 1, (GridCell(0, 0, text="h", column_header=True, bbox=(1, 2, 3, 4)),))
 
-    cell = table.set_cell_text(0, 0, "H").cell_at(0, 0)
+    cell = table.set_cell_text(0, 0, "H").find_cell(0, 0)
 
     assert (cell.text, cell.column_header, cell.bbox) == ("H", True, (1, 2, 3, 4))
 
@@ -107,7 +107,7 @@ def test_a_text_too_long_is_refused():
 def test_merge_joins_the_texts_in_reading_order():
     after = grid(BASE).merge_cells(0, 1, 2, 2)
 
-    cell = after.cell_at(0, 1)
+    cell = after.find_cell(0, 1)
     assert (cell.row, cell.col, cell.row_span, cell.col_span) == (0, 1, 2, 2)
     assert cell.text == "b c e f"
     assert texts(after) == [
@@ -130,7 +130,7 @@ def test_merge_skips_empty_texts_and_keeps_the_marks_of_the_first_cell():
         ),
     )
 
-    cell = table.merge_cells(0, 0, 1, 3).cell_at(0, 0)
+    cell = table.merge_cells(0, 0, 1, 3).find_cell(0, 0)
 
     assert cell.text == "MMLU points"
     assert cell.column_header is True
@@ -142,8 +142,8 @@ def test_merge_takes_the_box_around_its_cells_or_none_when_one_is_unknown():
     )
     half = TableGrid(1, 2, (GridCell(0, 0, bbox=(10, 10, 20, 20)), GridCell(0, 1)))
 
-    assert boxed.merge_cells(0, 0, 1, 2).cell_at(0, 0).bbox == (10, 8, 35, 22)
-    assert half.merge_cells(0, 0, 1, 2).cell_at(0, 0).bbox is None
+    assert boxed.merge_cells(0, 0, 1, 2).find_cell(0, 0).bbox == (10, 8, 35, 22)
+    assert half.merge_cells(0, 0, 1, 2).find_cell(0, 0).bbox is None
 
 
 def test_merge_can_swallow_a_merged_cell_whole():
@@ -151,7 +151,7 @@ def test_merge_can_swallow_a_merged_cell_whole():
 
     after = table.merge_cells(0, 0, 2, 2)
 
-    assert after.cell_at(1, 1).text == "a b d e"
+    assert after.find_cell(1, 1).text == "a b d e"
     assert_sound(after)
 
 
@@ -243,7 +243,7 @@ def test_insert_row_inside_a_merged_cell_grows_it():
 
     after = table.insert_row(1)
 
-    tall = after.cell_at(0, 0)
+    tall = after.find_cell(0, 0)
     assert (tall.row, tall.row_span, tall.text) == (0, 3, "a d")
     assert texts(after)[1] == ["a d", "", ""]
     assert_sound(after)
@@ -255,8 +255,8 @@ def test_insert_row_at_the_edge_of_a_merged_cell_leaves_it_alone():
     above = table.insert_row(0)
     below = table.insert_row(2)
 
-    assert above.cell_at(1, 0).row_span == 2
-    assert below.cell_at(0, 0).row_span == 2
+    assert above.find_cell(1, 0).row_span == 2
+    assert below.find_cell(0, 0).row_span == 2
     assert texts(below)[2] == ["", "", ""]
     assert_sound(above)
     assert_sound(below)
@@ -284,7 +284,7 @@ def test_delete_row_shrinks_a_cell_merged_over_it_and_keeps_its_text():
 
     for index in (0, 1, 2):
         after = table.delete_row(index)
-        tall = after.cell_at(0, 0)
+        tall = after.find_cell(0, 0)
         assert (tall.row, tall.row_span, tall.text) == (0, 2, "a d g")
         assert after.row_count == 2
         assert_sound(after)
@@ -389,7 +389,7 @@ def test_insert_column_inside_a_merged_cell_grows_it():
 
     after = table.insert_column(1)
 
-    wide = after.cell_at(0, 0)
+    wide = after.find_cell(0, 0)
     assert (wide.col, wide.col_span, wide.text) == (0, 3, "a b")
     assert texts(after)[1] == ["d", "", "e", "f"]
     assert_sound(after)
@@ -400,8 +400,8 @@ def test_a_column_inserted_under_a_header_row_is_a_header_there():
 
     after = table.insert_column(1)
 
-    assert after.cell_at(0, 1).column_header is True
-    assert after.cell_at(1, 1).column_header is False
+    assert after.find_cell(0, 1).column_header is True
+    assert after.find_cell(1, 1).column_header is False
 
 
 def test_delete_column_removes_it_and_shrinks_a_cell_merged_over_it():
@@ -409,7 +409,7 @@ def test_delete_column_removes_it_and_shrinks_a_cell_merged_over_it():
 
     after = table.delete_column(1)
 
-    wide = after.cell_at(0, 0)
+    wide = after.find_cell(0, 0)
     assert (wide.col_span, wide.text) == (2, "a b c")
     assert texts(after)[1:] == [["d", "f"], ["g", "i"]]
     assert_sound(after)
@@ -462,8 +462,8 @@ def test_set_header_row_leaves_alone_a_cell_merged_down_from_the_row_above():
 
     after = table.set_header_row(1, True)
 
-    assert after.cell_at(0, 0).column_header is False
-    assert after.cell_at(1, 1).column_header is True
+    assert after.find_cell(0, 0).column_header is False
+    assert after.find_cell(1, 1).column_header is True
     assert_sound(after)
 
 
@@ -481,11 +481,11 @@ def test_a_row_the_table_does_not_have_cannot_be_a_header(index):
     [
         (
             {"operation": "setCellText", "row": 0, "col": 0, "text": "A"},
-            lambda t: t.cell_at(0, 0).text == "A",
+            lambda t: t.find_cell(0, 0).text == "A",
         ),
         (
             {"operation": "mergeCells", "row": 0, "col": 0, "rowSpan": 1, "colSpan": 2},
-            lambda t: t.cell_at(0, 1).col_span == 2,
+            lambda t: t.find_cell(0, 1).col_span == 2,
         ),
         ({"operation": "insertRow", "row": 3}, lambda t: t.row_count == 4),
         ({"operation": "deleteRow", "row": 0}, lambda t: t.row_count == 2),
@@ -493,7 +493,7 @@ def test_a_row_the_table_does_not_have_cannot_be_a_header(index):
         ({"operation": "deleteColumn", "col": 2}, lambda t: t.col_count == 2),
         (
             {"operation": "setHeaderRow", "row": 0, "header": True},
-            lambda t: t.cell_at(0, 2).column_header,
+            lambda t: t.find_cell(0, 2).column_header,
         ),
     ],
     ids=lambda value: value.get("operation") if isinstance(value, dict) else "",

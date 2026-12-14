@@ -124,12 +124,12 @@ class AppStateBuilder:
             analysis_editor_enabled=settings.analysis_editor_enabled,
             sample_document_enabled=settings.sample_document_enabled,
             admin_token=settings.admin_token or None,
-            read_only=settings.deployment_mode == "huggingface",
+            read_only=settings.read_only,
         )
         warn_if_settings_exposed(
             settings.admin_token,
             settings.api_allowed_hosts,
-            read_only=settings.deployment_mode == "huggingface",
+            read_only=settings.read_only,
         )
         # What Ask is rebuilt from; set by `_wire_ask`.
         self._ask: _AskParts | None = None
@@ -212,47 +212,36 @@ class AppStateBuilder:
         infra, so the infra bindings (chat model, Ollama probe, diagnostics)
         are injected from here.
         """
-        self._ask = _AskParts(
-            ranker=build_section_ranker(),
-            # One ranking at a time, on a thread of its own: a cross-encoder
-            # over a long outline must not hold the threads everything else
-            # (the database, the page reads) is run on.
-            rank_executor=ThreadPoolExecutor(max_workers=1, thread_name_prefix="ask-ranker"),
-            documents=AskDocumentLoader(
-                analysis_repo=repos.analysis_repo,
-                document_repo=repos.document_repo,
-                results=edit_service,
-                tree_reader=DoclingTreeReader(),
-            ),
-            threads=SqliteAskThreadRepository(),
-            page_text=PdfPageTextReader(),
-        )
+        self._ask = _build_ask_parts(repos, edit_service)
+        self._update(app_config_service=self._build_app_config_service())
+        # Applies persisted overrides on top of the env defaults — this is what
+        # actually builds the chat model and the first AskService.
+        await self._state.app_config_service.apply_effective()
+
+    def _build_app_config_service(self) -> AppConfigService:
+        """The runtime config of Ask's model: a write rebuilds the chat model,
+        then Ask around it."""
 
         def apply_config(config: ReasoningConfig) -> None:
             self._ask = replace(self._ask, chat=build_chat_model(config))
             self._publish_ask()
 
-        self._update(
-            app_config_service=AppConfigService(
-                repo=SqliteAppSettingsRepository(),
-                env_defaults=build_env_reasoning_config(),
-                provider_type=settings.llm_provider_type,
-                read_only=settings.deployment_mode == "huggingface",
-                probe=OllamaProbe(),
-                key_probes={
-                    "anthropic": AnthropicProbe(),
-                    **{name: OpenAIProbe(end) for name, end in OPENAI_ENDPOINTS.items()},
-                    "custom": OpenAIProbe(None),
-                },
-                secret_box=build_app_secret_box(settings.db_path),
-                apply_config=apply_config,
-                diagnostics_provider=self._read_ask_diagnostics,
-                puller=OllamaPuller(),
-            )
+        return AppConfigService(
+            repo=SqliteAppSettingsRepository(),
+            env_defaults=build_env_reasoning_config(),
+            provider_type=settings.llm_provider_type,
+            read_only=settings.read_only,
+            probe=OllamaProbe(),
+            key_probes={
+                "anthropic": AnthropicProbe(),
+                **{name: OpenAIProbe(end) for name, end in OPENAI_ENDPOINTS.items()},
+                "custom": OpenAIProbe(None),
+            },
+            secret_box=build_app_secret_box(settings.db_path),
+            apply_config=apply_config,
+            diagnostics_provider=self._read_ask_diagnostics,
+            puller=OllamaPuller(),
         )
-        # Applies persisted overrides on top of the env defaults — this is what
-        # actually builds the chat model and the first AskService.
-        await self._state.app_config_service.apply_effective()
 
     def _publish_ask(self) -> None:
         """A new AskService from the parts as they are now: one rebind."""
@@ -316,7 +305,7 @@ class AppStateBuilder:
             mcp_config_service=McpConfigService(
                 repo=SqliteAppSettingsRepository(),
                 env_defaults=build_env_mcp_config(),
-                read_only=settings.deployment_mode == "huggingface",
+                read_only=settings.read_only,
                 apply_config=apply_config,
                 status_provider=get_server_status,
                 mounted=mounted is not None,
@@ -343,6 +332,25 @@ class _AskParts:
     page_text: PageTextReader
     chat: ChatModel | None = None
     budgets: NavigationConfig = field(default_factory=NavigationConfig)
+
+
+def _build_ask_parts(repos: Repositories, edit_service: AnalysisEditService) -> _AskParts:
+    """The parts of Ask built once, which every rebuild keeps."""
+    return _AskParts(
+        ranker=build_section_ranker(),
+        # One ranking at a time, on a thread of its own: a cross-encoder
+        # over a long outline must not hold the threads everything else
+        # (the database, the page reads) is run on.
+        rank_executor=ThreadPoolExecutor(max_workers=1, thread_name_prefix="ask-ranker"),
+        documents=AskDocumentLoader(
+            analysis_repo=repos.analysis_repo,
+            document_repo=repos.document_repo,
+            results=edit_service,
+            tree_reader=DoclingTreeReader(),
+        ),
+        threads=SqliteAskThreadRepository(),
+        page_text=PdfPageTextReader(),
+    )
 
 
 def _build_repositories() -> Repositories:

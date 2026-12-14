@@ -15,11 +15,11 @@ from domain.confidence import (
     DocumentConfidence,
     PageConfidence,
     build_confidence,
+    build_page_confidence,
     clean_score,
-    confidence_payload,
     grade_of,
     merge_confidence,
-    page_from_docling_scores,
+    serialize_confidence,
     shift_to_document_pages,
 )
 from domain.services import merge_results
@@ -122,7 +122,7 @@ class TestScores:
                 )
             ]
         )
-        payload = confidence_payload(doc)
+        payload = serialize_confidence(doc)
         assert payload["mean"] == pytest.approx(0.7633, abs=1e-4)
         assert payload["grade"] == "fair"
         assert payload["table"] is None
@@ -203,5 +203,5 @@ class TestDoclingServe:
         assert [p.page_number for p in result.confidence.pages] == [1]
 
     def test_page_helper_reads_doclings_field_names(self):
-        page = page_from_docling_scores(4, {"layout_score": 0.5, "other": 1})
+        page = build_page_confidence(4, {"layout_score": 0.5, "other": 1})
         assert page == PageConfidence(page_number=4, layout=0.5)

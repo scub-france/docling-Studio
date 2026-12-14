@@ -13,6 +13,7 @@ from persistence.document_repo import SqliteDocumentRepository
 from persistence.document_store_link_repo import SqliteDocumentStoreLinkRepository
 from persistence.store_repo import SqliteStoreRepository
 from services.store_service import StoreService
+from tests.app_config_fakes import TEST_ADMIN_TOKEN
 from tests.app_state import state_override
 
 
@@ -360,7 +361,7 @@ class TestTestConnectionEndpoint:
         assert resp.status_code == 404
 
 
-TOKEN = "test-admin-token-0123456789"
+TOKEN = TEST_ADMIN_TOKEN
 
 # Every route that changes a store, or reaches its backend with its credentials.
 GUARDED = [

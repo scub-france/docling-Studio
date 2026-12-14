@@ -25,7 +25,7 @@ import logging
 import time
 import uuid
 from contextlib import aclosing
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -46,21 +46,22 @@ from domain.ask import (
     is_stale,
 )
 from domain.ask_ranking import (
+    ReadingBudget,
+    build_standing,
     fit_round,
     judge_confidence,
     merge_rankings,
     move_up,
-    normalise_scores,
-    order_by_score,
     plan_reading,
     select_candidates,
     summarise_sources,
     take_round,
 )
 from domain.ask_sections import find_scope, find_sections, read_section
-from services.ask_answer import AnswerWriter, TurnAnswer
+from services.ask_answer import AnswerRound, AnswerWriter, TurnAnswer
 from services.ask_prompt import (
     HISTORY_TURNS,
+    RoundKind,
     build_rewrite_messages,
     read_rewritten,
     size_context,
@@ -72,8 +73,17 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from concurrent.futures import Executor
 
-    from domain.ask import AskEvent, AskHistoryEntry, AskLevel, AskRead, AskScope
-    from domain.ask_sections import AskSection
+    from domain.ask import (
+        AskConfidence,
+        AskEvent,
+        AskHistoryEntry,
+        AskLevel,
+        AskRead,
+        AskScope,
+        AskSources,
+    )
+    from domain.ask_ranking import Standing
+    from domain.ask_sections import AskSection, SectionReading
     from domain.ports import AskThreadRepository, ChatModel, PageTextReader, SectionRanker
     from services.ask_document import AskDocument, AskDocumentLoader
 
@@ -107,6 +117,10 @@ class AskConfig:
         """Tokens of sections one prompt can carry in that window."""
         return size_round(self.context_tokens)
 
+    @property
+    def budget(self) -> ReadingBudget:
+        return ReadingBudget(per_round=self.sections_per_round, max_reads=self.max_reads)
+
 
 @dataclass(frozen=True)
 class AskTurn:
@@ -123,6 +137,27 @@ class AskTurn:
     history: list[AskHistoryEntry]
     # The thread the turn started from: it is stored there or not at all.
     thread_id: str
+
+
+@dataclass(frozen=True)
+class _TurnPlan:
+    """What the ranking made of a turn, before anything is read."""
+
+    message_id: str
+    standing: Standing
+    confidence: AskConfidence
+
+
+@dataclass
+class _TurnReading:
+    """What the rounds of a turn open, read and answer, as they go."""
+
+    # The sections in the order they are opened, and the next round's.
+    queue: list[int]
+    batch: list[int]
+    opened: list[int] = field(default_factory=list)
+    reads: list[AskRead] = field(default_factory=list)
+    answer: TurnAnswer = field(default_factory=TurnAnswer)
 
 
 class AskService:
@@ -229,111 +264,130 @@ class AskService:
 
     async def _run(self, turn: AskTurn) -> AsyncIterator[AskEvent]:
         started = time.perf_counter()
-        config, pool = self._config, turn.pool
         ranking = await self._rank(turn)
-        ranked = order_by_score(ranking.scores)
-        scores = normalise_scores(ranking.scores)
-        queue = plan_reading(ranked, turn.forced)
-        batch = self._take_round(turn, queue, 0, forced=len(turn.forced))
-        message_id = uuid.uuid4().hex
-        confidence = judge_confidence(ranking)
-        unreadable = turn.document.outline.unreadable_sections
-        yield SelectionEvent(
-            message_id=message_id,
-            level=self.level,
-            confidence=confidence,
-            section_count=len(pool),
-            scope=turn.scope,
-            candidates=select_candidates(pool, ranked, scores, batch),
-            unreadable_sections=unreadable,
+        plan = _TurnPlan(
+            message_id=uuid.uuid4().hex,
+            standing=build_standing(ranking),
+            confidence=judge_confidence(ranking),
         )
-
-        opened: list[int] = []
-        reads: list[AskRead] = []
-        by_ref = {section.ref: position for position, section in enumerate(pool)}
-        answer = TurnAnswer()
-        round_number = 1
-        while batch:
-            readings = []
-            for position in batch:
-                opened.append(position)
-                reading = read_section(turn.document.index, pool[position], config.read_tokens)
-                if reading is not None:
-                    readings.append(reading)
-                    reads.append(reading.read)
-                    yield ReadEvent(reading.read)
-            if self._writer is None:
-                break
-            batch = self._take_round(turn, queue, len(opened))
-            async with aclosing(
-                self._writer.write(
-                    turn.document, turn.question, readings, turn.history, answer, last=not batch
-                )
-            ) as events:
-                async for event in events:
-                    yield event
-            if answer.found or not batch:
-                break
-            # The model read the outline too: the sections it named go first.
-            wanted = [by_ref[ref] for ref in answer.wanted if ref in by_ref]
-            if wanted:
-                queue = move_up(queue, len(opened), wanted)
-                batch = self._take_round(turn, queue, len(opened))
-            round_number += 1
-            yield RoundEvent(round_number)
-
+        queue = plan_reading(plan.standing.order, turn.forced)
+        reading = _TurnReading(
+            queue=queue, batch=self._take_round(turn, queue, 0, forced=len(turn.forced))
+        )
+        yield self._announce_selection(turn, plan, reading.batch)
+        async with aclosing(self._read_rounds(turn, reading)) as events:
+            async for event in events:
+                yield event
         sources = summarise_sources(
-            reads,
+            reading.reads,
             sections_total=len(turn.document.outline.sections),
             tokens_total=turn.document.outline.total_tokens,
         )
         yield SourcesEvent(sources)
         answered = self._writer is not None
-        if answered and not answer.text.strip():
+        if answered and not reading.answer.text.strip():
             yield ErrorEvent("The model returned an empty answer.")
             return
-        found = answer.found if answered else bool(reads)
-        now = datetime.now(UTC)
-        stored = await self._threads.append(
-            turn.thread_id,
-            [
-                AskMessage(
-                    id=uuid.uuid4().hex,
-                    role="user",
-                    content=turn.question,
-                    created_at=now,
-                    scope=turn.scope,
-                ),
-                AskMessage(
-                    id=message_id,
-                    role="assistant",
-                    content=answer.text if answered else "",
-                    created_at=now,
-                    level=self.level,
-                    found=found,
-                    confidence=confidence,
-                    section_count=len(pool),
-                    unreadable_sections=unreadable,
-                    candidates=select_candidates(pool, ranked, scores, opened),
-                    reads=tuple(reads),
-                    citations=tuple(answer.citations),
-                    sources=sources,
-                    model_id=self.model_id,
-                    applied_sequence=turn.document.applied_sequence,
-                ),
-            ],
-        )
-        if not stored:
-            # Cleared while the turn ran: the reader asked to forget, and an
-            # answer arriving late must not bring the conversation back.
-            logger.info("Ask turn on %s not kept: its thread is gone", turn.document.analysis_id)
+        await self._store_turn(turn, plan, reading, sources)
         yield DoneEvent(
-            message_id=message_id,
-            found=found,
-            answer=answer.text if answered else None,
+            message_id=plan.message_id,
+            found=self._judge_found(reading),
+            answer=reading.answer.text if answered else None,
             model_id=self.model_id,
             duration_ms=int((time.perf_counter() - started) * 1000),
         )
+
+    def _announce_selection(
+        self, turn: AskTurn, plan: _TurnPlan, first_round: list[int]
+    ) -> SelectionEvent:
+        """What the ranking chose, said before anything is read."""
+        return SelectionEvent(
+            message_id=plan.message_id,
+            level=self.level,
+            confidence=plan.confidence,
+            section_count=len(turn.pool),
+            scope=turn.scope,
+            candidates=select_candidates(turn.pool, plan.standing, first_round),
+            unreadable_sections=turn.document.outline.unreadable_sections,
+        )
+
+    async def _read_rounds(self, turn: AskTurn, reading: _TurnReading) -> AsyncIterator[AskEvent]:
+        """Round after round: open the sections, have the model answer from
+        them, until it has, or nothing is left to open. Without a model, one
+        round is read and the turn stops there."""
+        round_number = 1
+        while reading.batch:
+            readings: list[SectionReading] = []
+            for position in reading.batch:
+                reading.opened.append(position)
+                section = read_section(
+                    turn.document.index, turn.pool[position], self._config.read_tokens
+                )
+                if section is not None:
+                    readings.append(section)
+                    reading.reads.append(section.read)
+                    yield ReadEvent(section.read)
+            if self._writer is None:
+                break
+            reading.batch = self._take_round(turn, reading.queue, len(reading.opened))
+            kind = RoundKind.MORE_TO_READ if reading.batch else RoundKind.LAST
+            request = AnswerRound(turn.document, turn.question, turn.history, readings, kind)
+            async with aclosing(self._writer.write(request, reading.answer)) as events:
+                async for event in events:
+                    yield event
+            if reading.answer.found or not reading.batch:
+                break
+            self._move_wanted_up(turn, reading)
+            round_number += 1
+            yield RoundEvent(round_number)
+
+    def _move_wanted_up(self, turn: AskTurn, reading: _TurnReading) -> None:
+        """The model read the outline too: the sections it named go first."""
+        by_ref = {section.ref: position for position, section in enumerate(turn.pool)}
+        wanted = [by_ref[ref] for ref in reading.answer.wanted if ref in by_ref]
+        if wanted:
+            reading.queue = move_up(reading.queue, len(reading.opened), wanted)
+            reading.batch = self._take_round(turn, reading.queue, len(reading.opened))
+
+    def _judge_found(self, reading: _TurnReading) -> bool:
+        """With a model, whether it answered; without one, whether anything
+        was read."""
+        return reading.answer.found if self._writer is not None else bool(reading.reads)
+
+    async def _store_turn(
+        self, turn: AskTurn, plan: _TurnPlan, reading: _TurnReading, sources: AskSources
+    ) -> None:
+        """The question and its answer, kept in the thread the turn started from."""
+        answered = self._writer is not None
+        now = datetime.now(UTC)
+        question = AskMessage(
+            id=uuid.uuid4().hex,
+            role="user",
+            content=turn.question,
+            created_at=now,
+            scope=turn.scope,
+        )
+        answer = AskMessage(
+            id=plan.message_id,
+            role="assistant",
+            content=reading.answer.text if answered else "",
+            created_at=now,
+            level=self.level,
+            found=self._judge_found(reading),
+            confidence=plan.confidence,
+            section_count=len(turn.pool),
+            unreadable_sections=turn.document.outline.unreadable_sections,
+            candidates=select_candidates(turn.pool, plan.standing, reading.opened),
+            reads=tuple(reading.reads),
+            citations=tuple(reading.answer.citations),
+            sources=sources,
+            model_id=self.model_id,
+            applied_sequence=turn.document.applied_sequence,
+        )
+        if not await self._threads.append(turn.thread_id, [question, answer]):
+            # Cleared while the turn ran: the reader asked to forget, and an
+            # answer arriving late must not bring the conversation back.
+            logger.info("Ask turn on %s not kept: its thread is gone", turn.document.analysis_id)
 
     def _take_round(
         self, turn: AskTurn, queue: list[int], already_read: int, *, forced: int = 0
@@ -342,13 +396,7 @@ class AskService:
         window holds: sections asked for past that are read in the order
         asked, and the rest waits for the next round."""
         config = self._config
-        batch = take_round(
-            queue,
-            already_read,
-            per_round=config.sections_per_round,
-            max_reads=config.max_reads,
-            forced=forced,
-        )
+        batch = take_round(queue, already_read, config.budget, forced=forced)
         if self._writer is None:
             return batch
         return fit_round(

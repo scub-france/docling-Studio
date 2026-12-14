@@ -6,9 +6,18 @@ from __future__ import annotations
 import pytest
 
 from domain.ask import AskMessage, AskRead, Ranking, is_stale
-from domain.ask_citations import build_citation, find_marks, locate_cited, to_top_left_points
+from domain.ask_citations import (
+    LocatedQuote,
+    build_citation,
+    find_marks,
+    locate_cited,
+    to_top_left_points,
+)
 from domain.ask_ranking import (
     MAX_CANDIDATES,
+    ReadingBudget,
+    Standing,
+    build_standing,
     judge_confidence,
     normalise_scores,
     order_by_score,
@@ -280,6 +289,13 @@ def test_confidence_is_low_only_when_no_section_beats_the_none_score():
     assert judge_confidence(Ranking(scores=(0.0, 0.0), none_score=0.0)) == "low"
 
 
+def test_the_standing_orders_by_score_and_puts_scores_on_one_scale():
+    standing = build_standing(Ranking(scores=(0.1, 2.0, 0.1, 5.0)))
+
+    assert standing.order == [3, 1, 0, 2]
+    assert standing.scores == normalise_scores((0.1, 2.0, 0.1, 5.0))
+
+
 def test_sections_asked_for_are_opened_first_then_the_others_by_rank():
     assert plan_reading([2, 0, 1, 3], []) == [2, 0, 1, 3]
     assert plan_reading([2, 0, 1, 3], [3, 0]) == [3, 0, 2, 1]
@@ -287,11 +303,11 @@ def test_sections_asked_for_are_opened_first_then_the_others_by_rank():
 
 def test_a_turn_reads_k_sections_a_round_and_never_more_than_its_cap():
     queue = list(range(10))
-    bounds = {"per_round": 3, "max_reads": 5}
+    budget = ReadingBudget(per_round=3, max_reads=5)
 
-    first = take_round(queue, 0, **bounds)
-    second = take_round(queue, len(first), **bounds)
-    third = take_round(queue, len(first) + len(second), **bounds)
+    first = take_round(queue, 0, budget)
+    second = take_round(queue, len(first), budget)
+    third = take_round(queue, len(first) + len(second), budget)
 
     assert (first, second, third) == ([0, 1, 2], [3, 4], [])
 
@@ -299,14 +315,20 @@ def test_a_turn_reads_k_sections_a_round_and_never_more_than_its_cap():
 def test_the_first_round_opens_every_section_asked_for_within_the_cap():
     queue = list(range(10))
 
-    assert take_round(queue, 0, per_round=3, max_reads=5, forced=4) == [0, 1, 2, 3]
-    assert take_round(queue, 0, per_round=3, max_reads=5, forced=9) == [0, 1, 2, 3, 4]
-    assert take_round(queue, 4, per_round=3, max_reads=5, forced=4) == [4]
+    assert take_round(queue, 0, ReadingBudget(per_round=3, max_reads=5), forced=4) == [0, 1, 2, 3]
+    assert take_round(queue, 0, ReadingBudget(per_round=3, max_reads=5), forced=9) == [
+        0,
+        1,
+        2,
+        3,
+        4,
+    ]
+    assert take_round(queue, 4, ReadingBudget(per_round=3, max_reads=5), forced=4) == [4]
 
 
 def test_a_short_document_is_read_whole_in_one_round():
-    assert take_round([1, 0], 0, per_round=3, max_reads=5) == [1, 0]
-    assert take_round([1, 0], 2, per_round=3, max_reads=5) == []
+    assert take_round([1, 0], 0, ReadingBudget(per_round=3, max_reads=5)) == [1, 0]
+    assert take_round([1, 0], 2, ReadingBudget(per_round=3, max_reads=5)) == []
 
 
 def test_the_candidates_shown_are_the_ones_read_then_the_best_of_the_others():
@@ -314,7 +336,7 @@ def test_the_candidates_shown_are_the_ones_read_then_the_best_of_the_others():
     ranked = [2, 3, 1, 0, 4, 5, 6, 7]
     scores = [0.3, 0.5, 1.0, 0.8, 0.2, 0.1, 0.05, 0.0]
 
-    shown = select_candidates(sections, ranked, scores, [6, 2, 3])
+    shown = select_candidates(sections, Standing(ranked, scores), [6, 2, 3])
 
     assert len(shown) == MAX_CANDIDATES == len(sections)
     assert [(c.title, c.rank, c.read) for c in shown[:4]] == [
@@ -326,7 +348,7 @@ def test_the_candidates_shown_are_the_ones_read_then_the_best_of_the_others():
     assert shown[1].score == 1.0
     assert shown[1].snippet.startswith("Replace the water filter")
     assert [c.rank for c in shown[3:]] == [3, 4, 5, 6, 8]
-    assert len(select_candidates(sections, ranked, scores, [2], limit=3)) == 3
+    assert len(select_candidates(sections, Standing(ranked, scores), [2], limit=3)) == 3
 
 
 def test_sources_say_how_much_of_the_document_was_read():
@@ -451,7 +473,9 @@ def test_a_citation_carries_where_the_element_is_in_page_points_from_the_top():
     _, sections, element = _cited(WARRANTY)
 
     citation = build_citation(
-        n=2, element=element, section=sections[3], quote="five years", verified=True
+        n=2,
+        quote="five years",
+        located=LocatedQuote(element=element, section=sections[3], verified=True),
     )
 
     assert (citation.n, citation.ref, citation.label) == (2, element.ref, "text")

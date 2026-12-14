@@ -17,6 +17,11 @@ import httpx
 
 from domain.app_config import PullProgress
 from infra.llm.ollama_probe import BLOCKED_TARGET_ERROR, is_resolved_target_blocked
+from infra.llm.provider_errors import (
+    TRANSPORT_ERRORS,
+    describe_transport_error,
+    read_error_message,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -28,11 +33,11 @@ _PULL_PATH = "/api/pull"
 _TIMEOUT = httpx.Timeout(None, connect=5.0)
 
 
-def _count(value: Any) -> int | None:
+def _read_count(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def _step(line: str) -> PullProgress | None:
+def _read_step(line: str) -> PullProgress | None:
     """One NDJSON line as a step, or None when it is not one."""
     try:
         payload = json.loads(line)
@@ -44,20 +49,14 @@ def _step(line: str) -> PullProgress | None:
         return PullProgress(status="error", error=str(payload["error"]))
     return PullProgress(
         status=str(payload.get("status") or ""),
-        total=_count(payload.get("total")),
-        completed=_count(payload.get("completed")),
+        total=_read_count(payload.get("total")),
+        completed=_read_count(payload.get("completed")),
     )
 
 
-def _error_of(body: bytes, status_code: int) -> str:
+def _read_refusal(body: bytes, status_code: int) -> str:
     """What a refusal says: the runtime's `error`, else the HTTP status."""
-    try:
-        payload = json.loads(body)
-        if isinstance(payload, dict) and payload.get("error"):
-            return str(payload["error"])
-    except ValueError:
-        pass
-    return f"HTTP {status_code} on {_PULL_PATH}"
+    return read_error_message(body) or f"HTTP {status_code} on {_PULL_PATH}"
 
 
 class OllamaPuller:
@@ -78,15 +77,15 @@ class OllamaPuller:
             ):
                 if resp.status_code != 200:
                     yield PullProgress(
-                        status="error", error=_error_of(await resp.aread(), resp.status_code)
+                        status="error", error=_read_refusal(await resp.aread(), resp.status_code)
                     )
                     return
                 async for line in resp.aiter_lines():
-                    step = _step(line) if line.strip() else None
+                    step = _read_step(line) if line.strip() else None
                     if step is not None:
                         yield step
                         if step.error:
                             return
-        except (httpx.HTTPError, httpx.InvalidURL) as e:
+        except TRANSPORT_ERRORS as e:
             logger.debug("Model pull failed at %s: %s", host, e)
-            yield PullProgress(status="error", error=str(e) or type(e).__name__)
+            yield PullProgress(status="error", error=describe_transport_error(e))

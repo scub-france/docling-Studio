@@ -16,6 +16,7 @@ Pure: the page's characters come in through a callable.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from domain.anchors import normalise_quote
@@ -157,15 +158,19 @@ def find_marks(
     return ()
 
 
-def build_citation(
-    *,
-    n: int,
-    element: ResolvedElement,
-    section: AskSection,
-    quote: str,
-    verified: bool,
-    marks: tuple[AskMark, ...] = (),
-) -> AskCitation:
+@dataclass(frozen=True)
+class LocatedQuote:
+    """Where the document holds a quote: the element and the section it is
+    in, whether the words were found there, and their lines on the page."""
+
+    element: ResolvedElement
+    section: AskSection
+    verified: bool
+    marks: tuple[AskMark, ...] = ()
+
+
+def build_citation(*, n: int, quote: str, located: LocatedQuote) -> AskCitation:
+    element, section = located.element, located.section
     return AskCitation(
         n=n,
         ref=element.ref,
@@ -175,8 +180,8 @@ def build_citation(
         page=element.page,
         bbox=to_top_left_points(element.bbox) if element.bbox else None,
         quote=quote,
-        verified=verified,
-        marks=marks,
+        verified=located.verified,
+        marks=located.marks,
     )
 
 

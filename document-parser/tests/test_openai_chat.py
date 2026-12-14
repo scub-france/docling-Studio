@@ -16,7 +16,7 @@ from bootstrap import factories
 from domain.app_config import ReasoningConfig
 from domain.ask import ANSWER_MAX_TOKENS, ChatMessage, ChatModelError
 from domain.ports import ChatModel
-from infra.llm.openai_chat import OPENAI_ENDPOINTS, OpenAIChatModel, custom_endpoint
+from infra.llm.openai_chat import OPENAI_ENDPOINTS, OpenAIChatModel, build_custom_endpoint
 from infra.llm.openai_probe import OpenAIProbe
 from infra.settings import Settings, settings
 
@@ -238,7 +238,7 @@ class TestOtherProviders:
     async def test_a_server_of_ones_own_is_named_by_its_host_and_may_need_no_key(self):
         model, seen = _model(
             lambda request: httpx.Response(200, content=_sse("ok")),
-            endpoint=custom_endpoint("http://llm.internal:8000/v1/"),
+            endpoint=build_custom_endpoint("http://llm.internal:8000/v1/"),
             api_key=None,
         )
 
@@ -296,10 +296,14 @@ class TestWiring:
         assert model.remote_provider == "llm"
 
     def test_the_environment_seeds_every_provider_key(self, monkeypatch):
-        self._with(monkeypatch, ask_chat_model="openai", ask_openai_model="gpt-x")
         monkeypatch.setenv("OPENAI_API_KEY", f" {_KEY} ")
         monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
         monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+        # The keys are read with the other settings, then handed to the wiring.
+        keys = Settings.from_env().hosted_api_keys
+        self._with(
+            monkeypatch, ask_chat_model="openai", ask_openai_model="gpt-x", hosted_api_keys=keys
+        )
 
         seeded = factories.build_env_reasoning_config()
 

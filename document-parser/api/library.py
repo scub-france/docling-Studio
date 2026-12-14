@@ -54,7 +54,7 @@ async def list_analysis_overview(
             ),
             verified_page_count=entry.verified_page_count,
         )
-        for entry in await service.overview()
+        for entry in await service.read_overview()
     ]
 
 

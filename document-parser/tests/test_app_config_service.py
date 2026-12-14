@@ -22,7 +22,12 @@ from services.app_config_service import (
     AppConfigService,
     AppConfigValidationError,
 )
-from tests.app_config_fakes import FakeKeyProbe, FakeSecretBox
+from tests.app_config_fakes import (
+    FakeAppSettingsRepo,
+    FakeHostProbe,
+    FakeKeyProbe,
+    build_app_config_service,
+)
 
 ENV = ReasoningConfig(
     enabled=False,
@@ -34,58 +39,24 @@ ENV = ReasoningConfig(
 DIAGNOSTICS = ReasoningDiagnostics(deps_present=True, provenance="test-provenance", available=True)
 
 
-class _FakeRepo:
-    def __init__(self, rows: dict[str, str] | None = None) -> None:
-        self.rows = dict(rows or {})
-
-    async def get_namespace(self, namespace: str) -> dict[str, str]:
-        return dict(self.rows)
-
-    async def set_many(self, namespace: str, values: dict[str, str]) -> None:
-        self.rows.update(values)
-
-    async def delete_namespace(self, namespace: str) -> int:
-        removed = len(self.rows)
-        self.rows.clear()
-        return removed
-
-    async def replace_namespace(self, namespace: str, values: dict[str, str]) -> None:
-        self.rows = dict(values)
-
-
-class _FakeProbe:
-    def __init__(self, result: LLMHostProbeResult | None = None) -> None:
-        self.result = result or LLMHostProbeResult(reachable=True, models=["a", "b"])
-        self.calls: list[str] = []
-
-    async def probe(self, host: str) -> LLMHostProbeResult:
-        self.calls.append(host)
-        return self.result
-
-
 def _service(
     *,
     rows: dict[str, str] | None = None,
     read_only: bool = False,
-    probe: _FakeProbe | None = None,
+    probe: FakeHostProbe | None = None,
     key_probe: FakeKeyProbe | None = None,
     env: ReasoningConfig | None = None,
-) -> tuple[AppConfigService, _FakeRepo, list[ReasoningConfig], _FakeProbe]:
-    repo = _FakeRepo(rows)
-    applied: list[ReasoningConfig] = []
-    probe = probe or _FakeProbe()
-    service = AppConfigService(
-        repo=repo,
+) -> tuple[AppConfigService, FakeAppSettingsRepo, list[ReasoningConfig], FakeHostProbe]:
+    probe = probe or FakeHostProbe(LLMHostProbeResult(reachable=True, models=["a", "b"]))
+    built = build_app_config_service(
+        rows=rows,
         env_defaults=env or ENV,
-        provider_type="ollama",
         read_only=read_only,
         probe=probe,
         key_probes={"anthropic": key_probe or FakeKeyProbe(), "openai": FakeKeyProbe()},
-        secret_box=FakeSecretBox(),
-        apply_config=applied.append,
         diagnostics_provider=lambda: DIAGNOSTICS,
     )
-    return service, repo, applied, probe
+    return built.service, built.repo, built.applied, probe
 
 
 class TestGetReasoning:
@@ -288,7 +259,7 @@ class TestResetReasoning:
 
 class TestTestConnection:
     async def test_delegates_to_probe(self):
-        probe = _FakeProbe(LLMHostProbeResult(reachable=True, models=["granite3.3:8b"]))
+        probe = FakeHostProbe(LLMHostProbeResult(reachable=True, models=["granite3.3:8b"]))
         service, _, _, _ = _service(probe=probe)
 
         result = await service.test_connection("http://somewhere:11434")

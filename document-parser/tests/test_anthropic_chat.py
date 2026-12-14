@@ -262,8 +262,15 @@ class TestWiring:
     def test_the_environment_seeds_the_provider_the_model_and_the_key(
         self, monkeypatch, chat_model, key, expected
     ):
-        self._with(monkeypatch, ask_chat_model=chat_model, ask_anthropic_model="claude-x")
         monkeypatch.setenv("ANTHROPIC_API_KEY", key)
+        # The key is read with the other settings, then handed to the wiring.
+        keys = Settings.from_env().hosted_api_keys
+        self._with(
+            monkeypatch,
+            ask_chat_model=chat_model,
+            ask_anthropic_model="claude-x",
+            hosted_api_keys=keys,
+        )
 
         seeded = factories.build_env_reasoning_config()
 

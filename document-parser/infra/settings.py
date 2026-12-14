@@ -2,32 +2,32 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import MISSING, dataclass, field, fields
 from typing import Any
 
+from domain.app_config import API_KEY_VARIABLES as _API_KEY_VARIABLES
+from domain.app_config import ASK_PROVIDERS as _ASK_PROVIDERS
+from domain.app_config import DEFAULT_ANTHROPIC_MODEL as _DEFAULT_ANTHROPIC_MODEL
+from domain.app_config import DEFAULT_OPENAI_MODEL as _DEFAULT_OPENAI_MODEL
 from domain.app_config import DEFAULT_TETRA_HOST as _DEFAULT_TETRA_HOST
 from domain.app_config import DEFAULT_TETRA_MODEL as _DEFAULT_TETRA_MODEL
 from domain.app_config import MAX_ITERATIONS_MAX as _MAX_ITERATIONS_MAX
 from domain.app_config import MAX_ITERATIONS_MIN as _MAX_ITERATIONS_MIN
+from domain.ask import ANSWER_TEMPERATURE as _ANSWER_TEMPERATURE
 from domain.mcp_config import MAX_ROUNDS_MAX as _MCP_ROUNDS_MAX
 from domain.mcp_config import MAX_ROUNDS_MIN as _MCP_ROUNDS_MIN
 
+logger = logging.getLogger(__name__)
+
 ASK_RANKERS = ("auto", "cross-encoder", "lexical")
-ASK_CHAT_MODELS = (
-    "ollama",
-    "tetra",
-    "anthropic",
-    "openai",
-    "mistral",
-    "gemini",
-    "openrouter",
-    "groq",
-    "deepseek",
-    "custom",
-    "stub",
-)
+# The providers Settings offers, and "stub", the model of the test suites.
+ASK_CHAT_MODELS = (*_ASK_PROVIDERS, "stub")
 ASK_SECTIONS_PER_ROUND_MAX = 10
+# The deployment mode of the Hugging Face Space: a public demo, so its
+# runtime settings are read-only and its MCP server is off by default.
+HUGGINGFACE_DEPLOYMENT = "huggingface"
 
 
 @dataclass(frozen=True)
@@ -103,8 +103,17 @@ class Settings:
     # #468). Or "stub": a deterministic model for the test suites.
     ask_chat_model: str = "ollama"
     # The model of each hosted provider, until Settings says otherwise.
-    ask_anthropic_model: str = "claude-opus-5-5"
-    ask_openai_model: str = "gpt-5-mini"
+    ask_anthropic_model: str = _DEFAULT_ANTHROPIC_MODEL
+    ask_openai_model: str = _DEFAULT_OPENAI_MODEL
+    # The key of each hosted provider from the environment, by provider id
+    # (`<PROVIDER>_API_KEY`, #468), None when unset. A key saved in Settings
+    # takes over. Secrets: out of `repr`, never logged.
+    hosted_api_keys: dict[str, str | None] = field(
+        default_factory=lambda: dict.fromkeys(_API_KEY_VARIABLES), repr=False
+    )
+    # Sampling temperature of the answers of a local model (ASK_TEMPERATURE).
+    # A host that only decodes greedily refuses anything but 0.
+    ask_temperature: float = _ANSWER_TEMPERATURE
     embedding_dimension: int = 384  # Granite Embedding 30M / all-MiniLM-L6-v2
     upload_dir: str = "./uploads"
     db_path: str = "./data/docling_studio.db"
@@ -179,6 +188,11 @@ class Settings:
     # Offer the sample document shipped with the application while the
     # library is empty (#458).
     sample_document_enabled: bool = True
+
+    @property
+    def read_only(self) -> bool:
+        """Whether the runtime settings refuse writes: on the public Space."""
+        return self.deployment_mode == HUGGINGFACE_DEPLOYMENT
 
     def __post_init__(self) -> None:
         errors = [
@@ -395,7 +409,7 @@ def _read_api_allowed_hosts() -> list[str]:
     if hosts:
         return hosts
     # The Space is reached by its own domain, through Hugging Face's proxy.
-    if os.environ.get("DEPLOYMENT_MODE") == "huggingface":
+    if _is_space():
         return ["*"]
     return _default("api_allowed_hosts")
 
@@ -415,6 +429,12 @@ def _read_storage_env() -> dict[str, Any]:
     }
 
 
+def _is_space() -> bool:
+    """Whether DEPLOYMENT_MODE names the Hugging Face Space: some defaults
+    differ there, before `Settings` exists to say so."""
+    return _str("DEPLOYMENT_MODE", "deployment_mode") == HUGGINGFACE_DEPLOYMENT
+
+
 def read_store_secret_key() -> str:
     """`STORE_SECRET_KEY`, read when asked rather than from the `settings`
     snapshot, so that the Fernet box sees a key set after import (tests)."""
@@ -427,23 +447,49 @@ def _read_reasoning_env() -> dict[str, Any]:
         "llm_provider_type": _str("LLM_PROVIDER_TYPE", "llm_provider_type"),
         "ollama_host": _str("OLLAMA_HOST", "ollama_host"),
         "reasoning_model_id": _str("REASONING_MODEL_ID", "reasoning_model_id"),
-        "tetra_host": (os.environ.get("TETRA_HOST") or "").strip() or _default("tetra_host"),
-        "tetra_model": (os.environ.get("TETRA_MODEL") or "").strip() or _default("tetra_model"),
+        "tetra_host": _text("TETRA_HOST", "tetra_host"),
+        "tetra_model": _text("TETRA_MODEL", "tetra_model"),
         "reasoning_max_iterations": _int("REASONING_MAX_ITERATIONS", "reasoning_max_iterations"),
         # Empty counts as unset: compose passes `${ASK_MODE:-hidden}` through.
         "ask_mode": _word("ASK_MODE", "ask_mode"),
         "ask_ranker": _word("ASK_RANKER", "ask_ranker"),
-        "ask_ranker_model": (os.environ.get("ASK_RANKER_MODEL") or "").strip()
-        or _default("ask_ranker_model"),
+        "ask_ranker_model": _text("ASK_RANKER_MODEL", "ask_ranker_model"),
         "ask_sections_per_round": int(
             os.environ.get("ASK_SECTIONS_PER_ROUND") or _default("ask_sections_per_round")
         ),
         "ask_chat_model": _word("ASK_CHAT_MODEL", "ask_chat_model"),
-        "ask_anthropic_model": (os.environ.get("ASK_ANTHROPIC_MODEL") or "").strip()
-        or _default("ask_anthropic_model"),
-        "ask_openai_model": (os.environ.get("ASK_OPENAI_MODEL") or "").strip()
-        or _default("ask_openai_model"),
+        "ask_anthropic_model": _text("ASK_ANTHROPIC_MODEL", "ask_anthropic_model"),
+        "ask_openai_model": _text("ASK_OPENAI_MODEL", "ask_openai_model"),
+        "hosted_api_keys": _read_hosted_api_keys(),
+        "ask_temperature": _read_temperature(),
     }
+
+
+def _text(env: str, name: str) -> str:
+    """A text setting, spaces around it ignored; empty counts as unset."""
+    return (os.environ.get(env) or "").strip() or _default(name)
+
+
+def _read_hosted_api_keys() -> dict[str, str | None]:
+    """`<PROVIDER>_API_KEY`, as each provider names it; blank is no key."""
+    return {
+        provider: os.environ.get(variable, "").strip() or None
+        for provider, variable in _API_KEY_VARIABLES.items()
+    }
+
+
+def _read_temperature() -> float:
+    """ASK_TEMPERATURE, or the default when it is unset or not a number: a
+    mistyped value must not keep the app from starting."""
+    raw = os.environ.get("ASK_TEMPERATURE")
+    if raw is None:
+        return _default("ask_temperature")
+    try:
+        return float(raw)
+    except ValueError:
+        default = _default("ask_temperature")
+        logger.warning("ASK_TEMPERATURE=%r is not a number, using %s", raw, default)
+        return default
 
 
 def _word(env: str, name: str) -> str:
@@ -468,10 +514,9 @@ def _read_surface_flags_env() -> dict[str, Any]:
 def _read_mcp_env() -> dict[str, Any]:
     # MCP document server (read-only agent surface).
     # On unless set off; the Hugging Face Space keeps it off by default.
-    on_space = os.environ.get("DEPLOYMENT_MODE") == "huggingface"
     hosts_raw = os.environ.get("MCP_ALLOWED_HOSTS")
     return {
-        "mcp_enabled": _flag("MCP_ENABLED", "mcp_enabled", default=False if on_space else None),
+        "mcp_enabled": _flag("MCP_ENABLED", "mcp_enabled", default=False if _is_space() else None),
         # Empty counts as unset: compose passes `${MCP_ALLOWED_HOSTS:-}` through.
         "mcp_allowed_hosts": (
             _read_list(hosts_raw) if hosts_raw else _default("mcp_allowed_hosts")

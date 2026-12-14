@@ -68,7 +68,7 @@ class LibraryService:
         self._results = results
         self._graph_writer = graph_writer
 
-    async def overview(self) -> list[DocumentAnalysisOverview]:
+    async def read_overview(self) -> list[DocumentAnalysisOverview]:
         """One entry per document the documents list holds, in the same order.
 
         A fixed number of queries whatever the count, and no analysis content.

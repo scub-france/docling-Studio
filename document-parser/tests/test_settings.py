@@ -293,6 +293,47 @@ class TestAsk:
         assert Settings(ask_sections_per_round=10).ask_sections_per_round == 10
 
 
+class TestAskEnvironmentRead:
+    """01-1.4.2 — the answer temperature and the provider keys are read here,
+    with the other settings, and handed in by the composition root."""
+
+    def test_the_temperature_defaults_and_is_read(self, monkeypatch):
+        monkeypatch.delenv("ASK_TEMPERATURE", raising=False)
+        assert Settings().ask_temperature == Settings.from_env().ask_temperature == 0.6
+        monkeypatch.setenv("ASK_TEMPERATURE", "0")
+        assert Settings.from_env().ask_temperature == 0.0
+
+    def test_a_temperature_that_is_no_number_keeps_the_default(self, monkeypatch, caplog):
+        monkeypatch.setenv("ASK_TEMPERATURE", "warm")
+
+        with caplog.at_level("WARNING", logger="infra.settings"):
+            assert Settings.from_env().ask_temperature == 0.6
+
+        assert "ASK_TEMPERATURE='warm' is not a number" in caplog.text
+
+    def test_each_hosted_key_is_read_blank_being_none(self, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", " sk-test ")
+        monkeypatch.setenv("MISTRAL_API_KEY", "  ")
+        monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
+        keys = Settings.from_env().hosted_api_keys
+
+        assert keys["openai"] == "sk-test"
+        assert keys["mistral"] is None and keys["groq"] is None
+        assert "custom" not in keys
+
+    def test_the_keys_stay_out_of_the_repr(self):
+        assert "sk-secret" not in repr(Settings(hosted_api_keys={"openai": "sk-secret"}))
+
+
+class TestReadOnly:
+    """The runtime settings refuse writes on the Hugging Face Space only."""
+
+    def test_read_only_on_the_space_only(self):
+        assert Settings(deployment_mode="huggingface").read_only is True
+        assert Settings().read_only is False
+
+
 class TestMcpMaxRounds:
     """#364 — the round cap is a bounded bootstrap default."""
 
