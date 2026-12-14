@@ -19,6 +19,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, assert_never
 
 from api.chat_citation_schemas import CitationResponse, SentResponse
+from api.chat_proof_schemas import ProofUpdatedData, TurnSummaryResponse
 from api.chat_schemas import (
     DocumentCandidateResponse,
     PerimeterSnapshotResponse,
@@ -27,7 +28,6 @@ from api.chat_schemas import (
     SkippedDocumentResponse,
     SourcesResponse,
     TurnFailureResponse,
-    TurnSummaryResponse,
 )
 from api.schemas import _CamelModel
 from api.sse import encode_frame
@@ -36,6 +36,7 @@ from domain.chat_events import (
     AnswerDelta,
     CitationAdded,
     DocumentsSelected,
+    ProofUpdated,
     QuestionRewritten,
     RoundStarted,
     SectionOpened,
@@ -98,6 +99,7 @@ class TurnDurationsResponse(_CamelModel):
     ranking: int
     reading: int
     answering: int
+    proving: int
     total: int
 
 
@@ -140,6 +142,8 @@ def to_wire(event: ChatEvent) -> tuple[str, BaseModel]:
             return "citation.added", CitationResponse.from_citation(event.citation)
         case SourcesSummarised():
             return "sources.summarised", SourcesResponse(**asdict(event.sources))
+        case ProofUpdated():
+            return "proof.updated", ProofUpdatedData.from_event(event)
         case TurnCompleted() | TurnFailed() | TurnCancelled():
             return _end_to_wire(event)
         case _:

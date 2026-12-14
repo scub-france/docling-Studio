@@ -208,6 +208,8 @@ async def test_asking_answers_201_with_the_turn_running(held):
         "reads": [],
         "answer": "",
         "citations": [],
+        "claims": [],
+        "relatesMethod": None,
         "sources": None,
         "found": None,
         "summary": None,
@@ -612,6 +614,7 @@ CITATION_KEYS = {
     "marks",
     "anchor",
     "proof",
+    "certainty",
 }
 
 
@@ -635,19 +638,49 @@ async def test_an_answered_turn_streams_its_answer_and_each_citation_after_its_m
     names = [name for _, name, _ in frames]
     assert [number for number, _, _ in frames] == list(range(1, len(frames) + 1))
     assert names[:6] == [*EVENT_NAMES[:3], *["section.read"] * 3]
-    assert set(names[6:-3]) == {"answer.delta"}
-    assert names[-3:] == ["citation.added", "sources.summarised", "turn.completed"]
-    started, cited, sources, completed = frames[0][2], frames[-3][2], frames[-2][2], frames[-1][2]
+    assert set(names[6:-4]) == {"answer.delta"}
+    assert names[-4:] == ["citation.added", "sources.summarised", "proof.updated", "turn.completed"]
+    started, cited, sources, completed = frames[0][2], frames[-4][2], frames[-3][2], frames[-1][2]
     assert (started["level"], started["modelId"], started["remoteProvider"]) == (
         "answer",
         "stub",
         None,
     )
-    assert frames[-4][2] == {"text": "\u27e61\u27e7"}
+    assert frames[-5][2] == {"text": "\u27e61\u27e7"}
     assert set(cited) == CITATION_KEYS
     assert cited["quote"] == "Replace the water filter every six months."
     assert set(cited["anchor"]) == {"appliedSequence", "passageHash"}
-    assert cited["proof"] == {"passage": {"anchoring": "exact", "onPage": False}}
+    # As it is sent, a citation has its passage and the reading of its page;
+    # the sentence it backs is read against it once the answer is whole.
+    assert cited["proof"] == {
+        "passage": {"anchoring": "exact", "onPage": False},
+        "extraction": {
+            "status": "unmeasured",
+            "reasons": ["not_in_text_layer"],
+            "ocr": False,
+            "scores": {},
+            "block": None,
+        },
+        "figures": None,
+        "missingFigures": [],
+        "relates": None,
+    }
+    assert cited["certainty"] == {"level": "solid", "reasons": []}
+    assert frames[-2][2] == {
+        "claims": [{"index": 0, "start": 0, "end": len(completed["answer"]), "cites": [1]}],
+        "citations": [
+            {
+                "n": 1,
+                "figures": "none",
+                "missingFigures": [],
+                "relates": {"status": "unmeasured", "closer": None},
+                "certainty": {"level": "solid", "reasons": []},
+            }
+        ],
+        "relatesMethod": "off",
+    }
+    assert completed["summary"]["citations"] == {"total": 1, "solid": 1, "uncertain": 0}
+    assert completed["summary"]["claims"] == {"total": 1, "unsourced": 0}
     assert sources["byDocument"][0]["cited"] == [1]
     assert len(sources["byDocument"][0]["readUncited"]) == 2
     assert completed["answer"] == "".join(
@@ -666,8 +699,24 @@ async def test_an_answered_turn_is_read_back_as_its_events_built_it(answering):
 
     (turn,) = read.json()["turns"]
     cited = next(data for _, name, data in frames if name == "citation.added")
-    assert turn["citations"] == [cited]
+    proved = next(data for _, name, data in frames if name == "proof.updated")
+    # The citation as it was sent, with the link the proof added to it.
+    link = proved["citations"][0]
+    expected = {
+        **cited,
+        "proof": {
+            **cited["proof"],
+            "figures": link["figures"],
+            "missingFigures": link["missingFigures"],
+            "relates": link["relates"],
+        },
+        "certainty": link["certainty"],
+    }
+    assert turn["citations"] == [expected]
+    assert (turn["claims"], turn["relatesMethod"]) == (proved["claims"], "off")
     assert cited["proof"]["passage"]["anchoring"] == "mismatch"
+    assert cited["certainty"] == {"level": "uncertain", "reasons": ["words_not_in_document"]}
+    assert turn["summary"]["citations"] == {"total": 1, "solid": 0, "uncertain": 1}
     assert (turn["status"], turn["level"], turn["modelId"]) == ("completed", "answer", "stub")
     assert turn["answer"] == frames[-1][2]["answer"]
     assert turn["sent"] == frames[-1][2]["sent"]

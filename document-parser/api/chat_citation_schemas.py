@@ -3,6 +3,7 @@
 `quote` is the document's own text, found by the server. The words a model
 gave are never sent: when the document does not hold them the citation says
 so (`proof.passage.anchoring: "mismatch"`) and shows the passage pointed at.
+`proof` and `certainty` are in `api/chat_proof_schemas.py`.
 
 `anchor` is what binds the citation to the text the turn read: with
 `analysisId` and `ref`, the saved-edit sequence and the hash of the passage.
@@ -10,10 +11,11 @@ so (`proof.passage.anchoring: "mismatch"`) and shows the passage pointed at.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import TYPE_CHECKING
 
+from api.chat_proof_schemas import CertaintyResponse, CitationProofResponse
 from api.schemas import _CamelModel
-from domain.evidence import Anchoring
 
 if TYPE_CHECKING:
     from domain.chat_view import ChatCitation
@@ -28,16 +30,6 @@ class MarkResponse(_CamelModel):
 class CitationAnchorResponse(_CamelModel):
     applied_sequence: int
     passage_hash: str
-
-
-class PassageProofResponse(_CamelModel):
-    anchoring: Anchoring
-    on_page: bool
-
-
-class CitationProofResponse(_CamelModel):
-    # Link 1: how the passage was obtained.
-    passage: PassageProofResponse
 
 
 class CitationResponse(_CamelModel):
@@ -58,10 +50,11 @@ class CitationResponse(_CamelModel):
     marks: list[MarkResponse]
     anchor: CitationAnchorResponse
     proof: CitationProofResponse
+    certainty: CertaintyResponse
 
     @classmethod
     def from_citation(cls, citation: ChatCitation) -> CitationResponse:
-        passage = citation.passage
+        passage = citation.proof.passage
         return cls(
             n=citation.n,
             label=citation.label,
@@ -80,9 +73,8 @@ class CitationResponse(_CamelModel):
             anchor=CitationAnchorResponse(
                 applied_sequence=citation.applied_sequence, passage_hash=passage.passage_hash
             ),
-            proof=CitationProofResponse(
-                passage=PassageProofResponse(anchoring=passage.anchoring, on_page=passage.on_page)
-            ),
+            proof=CitationProofResponse.from_citation(citation),
+            certainty=asdict(citation.certainty),
         )
 
 

@@ -14,11 +14,13 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from api.chat_citation_schemas import CitationResponse, SentResponse
+from api.chat_proof_schemas import ClaimResponse, TurnSummaryResponse
 from api.schemas import _CamelModel
 from domain.chat import TurnLevel, TurnStatus
 from domain.chat_failures import FailureCode
 from domain.chat_view import KeptReason, SelectionConfidence, SkippedReason
 from domain.perimeter import Perimeter, PerimeterKind
+from domain.proof import RelatesMethod
 
 if TYPE_CHECKING:
     from domain.chat import ChatTurn, Conversation
@@ -144,13 +146,6 @@ class SourcesResponse(_CamelModel):
     by_document: list[DocumentCoverageResponse]
 
 
-class TurnSummaryResponse(_CamelModel):
-    documents_read: int
-    sections_read: int
-    sections_total: int
-    dropped_markers: int
-
-
 class TurnFailureResponse(_CamelModel):
     code: FailureCode
     message: str
@@ -193,6 +188,10 @@ class TurnResponse(_CamelModel):
     # failed or was stopped.
     answer: str
     citations: list[CitationResponse]
+    # The sentences of the answer, once it was proved, and how the relation
+    # of each to its passages was looked at.
+    claims: list[ClaimResponse]
+    relates_method: RelatesMethod | None
     sources: SourcesResponse | None
     found: bool | None
     summary: TurnSummaryResponse | None
