@@ -131,14 +131,20 @@ class ChatTurnRepository(Protocol):
         ...
 
     async def finish(self, turn: ChatTurn) -> bool:
-        """Store how a running turn ended and what it showed. False when it
-        is no longer there to end: its conversation was deleted."""
+        """Store how a running turn ended and what it showed, and add the
+        labels it gave documents (`ChatTurn.labels`) to those of its
+        conversation. False when it is no longer there to end: its
+        conversation was deleted."""
         ...
 
     async def find(self, turn_id: str) -> ChatTurn | None: ...
 
     async def find_running_id(self, conversation_id: str) -> str | None:
         """The id of the turn of the conversation that is running, if any."""
+        ...
+
+    async def find_last_completed(self, conversation_id: str) -> ChatTurn | None:
+        """The latest turn of the conversation that completed, if any."""
         ...
 
     async def list_for_conversation(self, conversation_id: str) -> list[ChatTurn]:

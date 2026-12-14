@@ -191,7 +191,7 @@ async def test_a_turn_starts_running_at_the_next_position(turns):
 
 async def test_starting_a_turn_stores_the_conversation_as_the_question_leaves_it(turns):
     conversation = await _conversation()
-    conversation.label_documents(["doc-1"])
+    conversation.labels = {"doc-1": "D1"}
     conversation.record_question("How often should the filter be replaced?", LATER)
 
     await turns.start(make_turn("turn-1"), conversation)
@@ -366,6 +366,40 @@ async def test_what_a_turn_read_is_also_stored_as_its_pins(turns):
         }
     ]
     assert (found, json.loads(durations)["total"]) == (1, 60)
+
+
+async def test_the_labels_a_turn_gave_are_added_to_those_of_its_conversation(turns):
+    conversation = await _conversation(labels={"doc-0": "D7"})
+
+    await _run_to_the_end(turns, "turn-1", conversation)
+
+    stored = await conversations.find("conv-1")
+    # The document the turn showed, and what was there.
+    assert stored.labels == {"doc-0": "D7", "doc-D1": "D1"}
+    assert (stored.title, stored.updated_at) == (conversation.title, conversation.updated_at)
+
+
+async def test_a_turn_that_showed_no_document_leaves_the_labels_as_they_are(turns):
+    conversation = await _conversation(labels={"doc-0": "D1"})
+    turn = (await turns.start(make_turn("turn-1"), conversation)).turn
+    turn.open()
+    turn.close(CANCELLED)
+
+    assert await turns.finish(turn) is True
+
+    assert (await conversations.find("conv-1")).labels == {"doc-0": "D1"}
+
+
+async def test_the_last_completed_turn_of_a_conversation_is_found_past_those_cut_short(turns):
+    one, two = await _conversation("conv-1"), await _conversation("conv-2")
+    assert await turns.find_last_completed("conv-1") is None
+    await _run_to_the_end(turns, "turn-1", one)
+    second = await _run_to_the_end(turns, "turn-2", one)
+    await _run_to_the_end(turns, "turn-3", one, FAILED)
+    await _run_to_the_end(turns, "turn-4", two)
+    await turns.start(make_turn("turn-5"), one)
+
+    assert await turns.find_last_completed("conv-1") == second
 
 
 async def test_a_turn_ends_once(turns):

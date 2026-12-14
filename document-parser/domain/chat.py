@@ -195,6 +195,11 @@ class ChatTurn:
             if d.kept
         )
 
+    @property
+    def labels(self) -> dict[str, str]:
+        """Document id → the label it showed it under, kept or set aside."""
+        return {d.document_id: d.label for d in self.view.documents}
+
     def open(self) -> EventRecord:
         """Its first event: it started."""
         if self.is_over or self.view.last_event_id:

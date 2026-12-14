@@ -27,6 +27,7 @@ from persistence.chat_turn_codec import (
     dump_pins,
     load_durations,
     load_failure,
+    load_labels,
     load_snapshot,
     load_view,
 )
@@ -125,6 +126,22 @@ async def _admit(db: aiosqlite.Connection, turn: ChatTurn, conversation: Convers
     return Admission(started, created=True)
 
 
+async def _keep_labels(db: aiosqlite.Connection, turn: ChatTurn) -> None:
+    """Add the labels the turn gave documents to those of its conversation."""
+    if not turn.labels:
+        return
+    cursor = await db.execute(
+        "SELECT labels_json FROM chat_conversations WHERE id = ?", (turn.conversation_id,)
+    )
+    row = await cursor.fetchone()
+    if row is None:
+        return
+    await db.execute(
+        "UPDATE chat_conversations SET labels_json = ? WHERE id = ?",
+        (json.dumps(load_labels(row["labels_json"]) | turn.labels), turn.conversation_id),
+    )
+
+
 class SqliteChatTurnRepository:
     """SQLite implementation of the `ChatTurnRepository` port."""
 
@@ -159,8 +176,11 @@ class SqliteChatTurnRepository:
                     turn.id,
                 ),
             )
+            stored = cursor.rowcount == 1
+            if stored:
+                await _keep_labels(db, turn)
             await db.commit()
-            return cursor.rowcount == 1
+            return stored
 
     async def find(self, turn_id: str) -> ChatTurn | None:
         async with get_connection() as db:
@@ -174,6 +194,17 @@ class SqliteChatTurnRepository:
             )
             row = await cursor.fetchone()
             return row["id"] if row else None
+
+    async def find_last_completed(self, conversation_id: str) -> ChatTurn | None:
+        async with get_connection() as db:
+            cursor = await db.execute(
+                """SELECT * FROM chat_turns
+                    WHERE conversation_id = ? AND status = 'completed'
+                    ORDER BY position DESC LIMIT 1""",
+                (conversation_id,),
+            )
+            row = await cursor.fetchone()
+            return _to_turn(row) if row else None
 
     async def list_for_conversation(self, conversation_id: str) -> list[ChatTurn]:
         async with get_connection() as db:
