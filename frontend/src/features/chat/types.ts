@@ -276,3 +276,22 @@ export interface OpenConversation {
   /** The size the menu gave with the perimeter last chosen here. */
   chosenSize: number | null
 }
+
+// --- The margin of a turn (#492): what belongs to the screen, not to the server ---
+
+/** Which clippings the margin shows: none, those of the citations to check, or all. */
+export type MarginMode = 'none' | 'uncertain' | 'all'
+
+/** The margin of the one turn that has it open. */
+export interface MarginState {
+  turnId: string
+  mode: MarginMode
+  /** Citations whose clipping was asked for one by one, whatever the mode. */
+  opened: number[]
+}
+
+/** A citation of a turn, pointed at or unfolded. */
+export interface CitationAt {
+  turnId: string
+  n: number
+}
