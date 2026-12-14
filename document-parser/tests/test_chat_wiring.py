@@ -3,13 +3,17 @@ restart does to a turn left running, and what a read-only deployment gets."""
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 
 import httpx
+import pytest
 
 import main
 from api.state import get_app_state
+from domain.chat import PerimeterEmptyError
 from domain.mcp_config import McpRuntimeConfig
+from domain.perimeter import Perimeter
 from persistence import database
 from tests.chat_helpers import IN_MANUAL, TURN_1, TURN_2
 from tests.chat_library import FILTER_QUESTION, MANUAL, MANUAL_ANALYSIS, add_document, read_manual
@@ -40,6 +44,35 @@ async def test_chat_is_wired_with_the_ranker_of_ask_and_a_question_runs_to_its_e
     assert (state.chat_service.level, state.chat_visible) == ("find", True)
     (turn,) = (await state.chat_service.read(conversation_id)).turns
     assert (turn.status, turn.view.reads[0].title) == ("completed", "2 Maintenance")
+    await state.chat_turn_runner.shutdown()
+
+
+async def test_the_first_question_over_the_library_has_its_cards_built_and_the_next_is_read(
+    tmp_path, monkeypatch
+):
+    """The manual was analysed before cards existed: asking over the library
+    starts the backfill, without waiting for it."""
+    builder, _ = await _boot_with_the_manual(tmp_path, monkeypatch, chat_card_prefilter=7)
+    state = builder.state
+    conversation = (await state.chat_service.create(Perimeter("library"), None)).conversation
+
+    with pytest.raises(PerimeterEmptyError) as refusal:
+        await state.chat_service.ask(conversation.id, TURN_1, FILTER_QUESTION)
+    async with asyncio.timeout(10):
+        while (await state.chat_service.search_perimeters("")).library.preparing:
+            await asyncio.sleep(0.01)
+    await state.chat_service.ask(conversation.id, TURN_1, FILTER_QUESTION)
+    await state.chat_turn_runner.settle(TURN_1)
+
+    assert refusal.value.reason == "preparing"
+    (turn,) = (await state.chat_service.read(conversation.id)).turns
+    (document,) = turn.view.documents
+    assert (turn.status, turn.perimeter.kind, turn.perimeter.size) == ("completed", "library", 1)
+    assert (document.title, document.reason, turn.view.ranked) == (
+        "Heat pump manual",
+        "ranked",
+        1,
+    )
     await state.chat_turn_runner.shutdown()
 
 
@@ -111,6 +144,7 @@ async def test_on_a_read_only_deployment_chat_is_off_and_its_routes_answer_503(
 
     health = (await client.get("/api/health")).json()
     refusals = [
+        await client.get("/api/chat/perimeters"),
         await client.post("/api/chat/conversations", json={"perimeter": {"kind": "library"}}),
         await client.get("/api/chat/conversations"),
         await client.get("/api/chat/conversations/any"),
@@ -124,7 +158,7 @@ async def test_on_a_read_only_deployment_chat_is_off_and_its_routes_answer_503(
 
     assert (state.read_only, state.chat_visible) == (True, True)
     assert health["chatLevel"] == "off"
-    assert [(r.status_code, r.json()["code"]) for r in refusals] == [(503, "chat_off")] * 6
+    assert [(r.status_code, r.json()["code"]) for r in refusals] == [(503, "chat_off")] * 7
     with sqlite3.connect(database.DB_PATH) as db:
         assert db.execute("SELECT COUNT(*) FROM chat_conversations").fetchone() == (0,)
 

@@ -1,5 +1,6 @@
-"""Chat API (#487) — the conversations.
+"""Chat API (#487, #488) — the conversations, and what they are asked over.
 
+    GET    /api/chat/perimeters?q=         the perimeters to choose from
     POST   /api/chat/conversations         a conversation over a perimeter
     GET    /api/chat/conversations         the conversations, last changed first
     GET    /api/chat/conversations/{id}    one, with its turns
@@ -18,6 +19,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Response
 
 from api import deps  # noqa: TC001
+from api.chat_perimeter_schemas import PerimeterMenuResponse
 from api.chat_schemas import (
     ConversationDetailResponse,
     ConversationPageResponse,
@@ -27,10 +29,23 @@ from api.chat_schemas import (
 )
 from services.chat_conversation_service import PAGE_SIZE
 
-router = APIRouter(prefix="/api/chat/conversations", tags=["chat"])
+router = APIRouter(prefix="/api/chat", tags=["chat"])
+# What is typed in the perimeter menu: a few words of a title or of a tag.
+PERIMETER_SEARCH_MAX_CHARS = 120
 
 
-@router.post("", status_code=201, response_model=ConversationResponse)
+@router.get("/perimeters", response_model=PerimeterMenuResponse)
+async def search_perimeters(
+    service: deps.ChatServiceDep,
+    q: Annotated[str, Query(max_length=PERIMETER_SEARCH_MAX_CHARS)] = "",
+) -> PerimeterMenuResponse:
+    """The library, the tags whose label holds `q` and the documents whose
+    title or file name holds it, 8 of each at most. Only what can be read is
+    counted and offered."""
+    return PerimeterMenuResponse.from_menu(await service.search_perimeters(q))
+
+
+@router.post("/conversations", status_code=201, response_model=ConversationResponse)
 async def create_conversation(
     body: CreateConversationRequest, service: deps.ChatServiceDep
 ) -> ConversationResponse:
@@ -39,7 +54,7 @@ async def create_conversation(
     return ConversationResponse.from_described(described)
 
 
-@router.get("", response_model=ConversationPageResponse)
+@router.get("/conversations", response_model=ConversationPageResponse)
 async def list_conversations(
     service: deps.ChatServiceDep,
     limit: Annotated[int, Query(ge=1, le=PAGE_SIZE)] = PAGE_SIZE,
@@ -49,7 +64,7 @@ async def list_conversations(
     return ConversationPageResponse.from_page(await service.list_recent(limit, before))
 
 
-@router.get("/{conversation_id}", response_model=ConversationDetailResponse)
+@router.get("/conversations/{conversation_id}", response_model=ConversationDetailResponse)
 async def read_conversation(
     conversation_id: str, service: deps.ChatServiceDep
 ) -> ConversationDetailResponse:
@@ -58,7 +73,7 @@ async def read_conversation(
     return ConversationDetailResponse.from_detail(await service.read(conversation_id))
 
 
-@router.patch("/{conversation_id}", response_model=ConversationResponse)
+@router.patch("/conversations/{conversation_id}", response_model=ConversationResponse)
 async def update_conversation(
     conversation_id: str, body: UpdateConversationRequest, service: deps.ChatServiceDep
 ) -> ConversationResponse:
@@ -71,7 +86,7 @@ async def update_conversation(
     return ConversationResponse.from_described(described)
 
 
-@router.delete("/{conversation_id}", status_code=204)
+@router.delete("/conversations/{conversation_id}", status_code=204)
 async def delete_conversation(conversation_id: str, service: deps.ChatServiceDep) -> Response:
     await service.delete(conversation_id)
     return Response(status_code=204)
