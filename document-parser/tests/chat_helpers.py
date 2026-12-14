@@ -1,0 +1,67 @@
+"""Chat over the library of the tests (#487), as the application wires it,
+with a clock and ids that are the same every time."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from domain.perimeter import Perimeter
+from persistence.chat_conversation_repo import SqliteConversationRepository
+from persistence.chat_turn_repo import SqliteChatTurnRepository
+from persistence.document_repo import SqliteDocumentRepository
+from persistence.tag_repo import SqliteTagRepository
+from services.chat_conversation_service import ChatConversationService
+from services.chat_turn_runner import ChatTurnRunner
+from services.perimeter_service import PerimeterService
+from tests.chat_library import LEXICAL, MANUAL, build_current_analysis, build_pipeline
+from tests.chat_samples import TickingClock
+
+TURN_1 = "00000000-0000-4000-8000-000000000001"
+TURN_2 = "00000000-0000-4000-8000-000000000002"
+IN_MANUAL = Perimeter("document", document_id=MANUAL)
+
+
+class CountedIds:
+    """Ids that count: the first conversation is always the same one."""
+
+    def __init__(self) -> None:
+        self._count = 0
+
+    def __call__(self) -> str:
+        self._count += 1
+        return str(uuid.UUID(int=self._count))
+
+
+@dataclass
+class ChatRig:
+    service: ChatConversationService
+    runner: ChatTurnRunner
+    conversations: SqliteConversationRepository
+    turns: SqliteChatTurnRepository
+
+
+def build_chat(*, ranker: Any = LEXICAL, log_retention: float = 120.0) -> ChatRig:
+    clock = TickingClock()
+    turns, conversations = SqliteChatTurnRepository(), SqliteConversationRepository()
+    runner = ChatTurnRunner(turns=turns, now=clock, log_retention=log_retention)
+    service = ChatConversationService(
+        conversations=conversations,
+        turns=turns,
+        perimeters=PerimeterService(
+            documents=SqliteDocumentRepository(),
+            current_analysis=build_current_analysis(),
+            tags=SqliteTagRepository(),
+        ),
+        pipeline=build_pipeline(ranker=ranker, clock=clock),
+        runner=runner,
+        now=clock,
+        new_id=CountedIds(),
+    )
+    return ChatRig(service, runner, conversations, turns)
+
+
+async def read_events(rig: ChatRig, turn_id: str, after: int = 0) -> list:
+    """Every event of a turn numbered above `after`, read to its last."""
+    return [record async for record in await rig.runner.subscribe(turn_id, after)]
