@@ -160,6 +160,8 @@ services:
       STORE_SECRET_KEY: ${STORE_SECRET_KEY:-}
       # Ask in the UI: hidden unless ASK_MODE=visible (docs/configuration.md).
       ASK_MODE: ${ASK_MODE:-hidden}
+      # Chat over the library: off unless CHAT_MODE=visible (docs/configuration.md).
+      CHAT_MODE: ${CHAT_MODE:-hidden}
       # How Ask ranks sections and who writes its answers (docs/configuration.md).
       # The model itself is set in Settings, or with REASONING_ENABLED,
       # OLLAMA_HOST and REASONING_MODEL_ID.
