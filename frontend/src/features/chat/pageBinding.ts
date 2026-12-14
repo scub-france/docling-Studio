@@ -32,6 +32,32 @@ export function quotesOf(citations: readonly ChatCitation[], analysisId: string)
     })
 }
 
+/** The sentence of a clipping, cut around the words the model pointed with. */
+export interface CutQuote {
+  before: string
+  pointed: string
+  after: string
+}
+
+/**
+ * The quote of a citation in three parts: what the model pointed with, and
+ * what the document says around it. Everything is the document's text; the
+ * places are the server's, counted in characters. Without a place, or with
+ * one the quote does not hold, nothing is pointed.
+ */
+export function cutQuote(citation: ChatCitation): CutQuote {
+  const chars = Array.from(citation.quote)
+  const [start, end] = citation.proof.passage.pointed ?? [0, 0]
+  if (start < 0 || end <= start || end > chars.length) {
+    return { before: citation.quote, pointed: '', after: '' }
+  }
+  return {
+    before: chars.slice(0, start).join(''),
+    pointed: chars.slice(start, end).join(''),
+    after: chars.slice(end).join(''),
+  }
+}
+
 /** The page a clipping is cut from: where its marks are, else the page of its block. */
 export function clipPage(citation: ChatCitation): number | null {
   return citation.marks[0]?.page ?? citation.page

@@ -6,6 +6,7 @@ import {
   clipPage,
   clipRegion,
   clipStrokes,
+  cutQuote,
   fitZoom,
   placeSheet,
   quotesOf,
@@ -37,6 +38,62 @@ describe('quotesOf', () => {
       strokes: [],
       elementIds: ['#/texts/2'],
     })
+  })
+})
+
+describe('cutQuote', () => {
+  const pointing = (quote: string, pointed: [number, number] | null) => ({
+    ...MANUAL,
+    quote,
+    proof: { ...MANUAL.proof, passage: { ...MANUAL.proof.passage, pointed } },
+  })
+
+  it('cuts the sentence around the words the server says the model pointed with', () => {
+    // As the backend sends it: the whole sentence but its full stop.
+    expect(MANUAL.proof.passage.pointed).toEqual([0, 58])
+    expect(cutQuote(MANUAL)).toEqual({
+      before: '',
+      pointed: 'Either party ends the contract with a notice of sixty days',
+      after: '.',
+    })
+    expect(cutQuote(pointing('Replace the water filter every six months.', [12, 41]))).toEqual({
+      before: 'Replace the ',
+      pointed: 'water filter every six months',
+      after: '.',
+    })
+  })
+
+  it('marks nothing when the model gave no words, or words the document does not hold', () => {
+    expect(SCANNED.proof.passage).toMatchObject({ anchoring: 'selected', pointed: null })
+    expect(cutQuote(SCANNED)).toEqual({ before: SCANNED.quote, pointed: '', after: '' })
+    const [mismatch] = turnOf('mismatch_and_figures').citations
+    expect(mismatch.proof.passage).toMatchObject({ anchoring: 'mismatch', pointed: null })
+    expect(cutQuote(mismatch).pointed).toBe('')
+  })
+
+  it('counts the places in characters, as the server does, not in UTF-16 units', () => {
+    expect(cutQuote(pointing('Voir 📄 la clause 4.', [7, 18]))).toEqual({
+      before: 'Voir 📄 ',
+      pointed: 'la clause 4',
+      after: '.',
+    })
+  })
+
+  it('loses no character, and marks nothing at a place the sentence does not hold', () => {
+    for (const pointed of [
+      [5, 5],
+      [9, 4],
+      [-1, 3],
+      [0, 999],
+    ] as [number, number][]) {
+      expect(cutQuote(pointing('Drain the tank.', pointed))).toEqual({
+        before: 'Drain the tank.',
+        pointed: '',
+        after: '',
+      })
+    }
+    const cut = cutQuote(pointing('Drain the tank.', [6, 14]))
+    expect(cut.before + cut.pointed + cut.after).toBe('Drain the tank.')
   })
 })
 

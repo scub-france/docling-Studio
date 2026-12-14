@@ -28,7 +28,17 @@ export interface RelatesProof {
 }
 
 export interface CitationProof {
-  passage: { anchoring: Anchoring; onPage: boolean }
+  passage: {
+    anchoring: Anchoring
+    onPage: boolean
+    /**
+     * Where the words the model pointed with stand in `quote`: the place of
+     * the first character and one past the last, counted in characters, not
+     * in UTF-16 units. Null when it gave none, or words the document does
+     * not hold: what a model wrote is never sent.
+     */
+    pointed: [number, number] | null
+  }
   extraction: {
     status: ExtractionStatus
     reasons: string[]

@@ -58,6 +58,23 @@ describe('a clipping', () => {
     expect(clip.findAll('.clip-stroke')).toHaveLength(0)
   })
 
+  it('marks, in the sentence of the document, the words the model pointed with', () => {
+    const wrapper = mountMargin([SOLID, WORDS, FIGURES])
+    const [exact, mismatch, selected] = wrapper.findAll(hook('chat-clip'))
+    expect(exact.get(hook('chat-clip-pointed')).text()).toBe(
+      'Either party ends the contract with a notice of sixty days',
+    )
+    expect(exact.get(hook('chat-clip-pointed')).attributes('title')).toBeTruthy()
+    expect(exact.get(hook('chat-clip-quote')).text()).toBe(SOLID.quote)
+    // Words the document does not hold are never sent: nothing is marked.
+    expect(mismatch.find(hook('chat-clip-pointed')).exists()).toBe(false)
+    expect(mismatch.get(hook('chat-clip-quote')).text()).toBe(WORDS.quote)
+    expect(selected.find(hook('chat-clip-pointed')).exists()).toBe(false)
+    // The mark is explained once, in the head of the margin.
+    expect(wrapper.find(hook('chat-key-pointed')).exists()).toBe(true)
+    expect(mountMargin([WORDS, FIGURES]).find(hook('chat-key-pointed')).exists()).toBe(false)
+  })
+
   it('says one line per link of the proof, each with its status', () => {
     const clips = mountMargin([SOLID, WORDS, FIGURES]).findAll(hook('chat-clip'))
     const statuses = clips.map((clip) =>

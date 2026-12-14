@@ -8,6 +8,11 @@
           <i />{{ label }}
         </li>
       </ul>
+      <!-- What the pen passes over in a sentence, when one of them has such words. -->
+      <p v-if="pointed" class="margin-pointed" data-e2e="chat-key-pointed">
+        <mark :style="documentPenStyle(pointed.label)">{{ t('chat.key.pointedMark') }}</mark>
+        {{ t('chat.key.pointed') }}
+      </p>
     </div>
 
     <ChatClipping
@@ -53,6 +58,10 @@ const { t } = useI18n()
 
 const labels = computed(() => [...new Set(props.citations.map((citation) => citation.label))])
 const reasons = computed(() => reasonsShown(props.citations))
+/** The first clipping in which words are marked: the key takes its pen. */
+const pointed = computed(() =>
+  props.citations.find((citation) => citation.proof.passage.pointed !== null),
+)
 </script>
 
 <style scoped>
@@ -87,6 +96,17 @@ const reasons = computed(() => reasonsShown(props.citations))
   height: 10px;
   border-radius: 3px;
   background: var(--pen);
+}
+.margin-pointed {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.margin-pointed mark {
+  padding: 0 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--pen) 55%, transparent);
+  color: inherit;
 }
 .margin-key {
   display: flex;

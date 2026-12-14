@@ -99,6 +99,8 @@ const messages: Messages = {
     'chat.key.order': 'ordre de lecture',
     'chat.key.solid': 'citation solide',
     'chat.key.uncertain': 'à vérifier',
+    'chat.key.pointedMark': 'mots',
+    'chat.key.pointed': 'désignés par le modèle dans la phrase du document',
     'chat.key.answerSolid':
       'citation solide : sa phrase est soulignée à la couleur de son document',
     'chat.key.answerUncertain': 'citation à vérifier :',
@@ -171,6 +173,7 @@ const messages: Messages = {
     'chat.clip.unfold': 'Citation {n} : déplier la page',
     'chat.clip.solid': 'Solide',
     'chat.clip.uncertain': 'À vérifier',
+    'chat.clip.pointed': 'Les mots que le modèle a désignés dans cette phrase',
     'chat.clip.noImage': 'Le document a été supprimé : il ne reste que le texte cité.',
     'chat.clip.imageFailed': 'L’image de la page n’a pas pu être chargée.',
     'chat.proof.link.passage': 'Passage',
@@ -1145,6 +1148,8 @@ const messages: Messages = {
     'chat.key.order': 'reading order',
     'chat.key.solid': 'solid citation',
     'chat.key.uncertain': 'to check',
+    'chat.key.pointedMark': 'words',
+    'chat.key.pointed': 'the model pointed at in the sentence of the document',
     'chat.key.answerSolid':
       'solid citation: its sentence is underlined in the colour of the document',
     'chat.key.answerUncertain': 'citation to check:',
@@ -1217,6 +1222,7 @@ const messages: Messages = {
     'chat.clip.unfold': 'Citation {n}: unfold the page',
     'chat.clip.solid': 'Solid',
     'chat.clip.uncertain': 'To check',
+    'chat.clip.pointed': 'The words the model pointed at in this sentence',
     'chat.clip.noImage': 'The document was deleted: only the text cited is left.',
     'chat.clip.imageFailed': 'The image of the page could not be loaded.',
     'chat.proof.link.passage': 'Passage',

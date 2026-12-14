@@ -50,7 +50,17 @@
       {{ t(gone ? 'chat.clip.noImage' : 'chat.clip.imageFailed') }}
     </p>
 
-    <blockquote class="clip-quote" data-e2e="chat-clip-quote">{{ citation.quote }}</blockquote>
+    <!-- The document's sentence; in it, the words the model pointed with, under the pen. -->
+    <blockquote class="clip-quote" data-e2e="chat-clip-quote">
+      {{ quote.before
+      }}<mark
+        v-if="quote.pointed"
+        class="clip-pointed"
+        :title="t('chat.clip.pointed')"
+        data-e2e="chat-clip-pointed"
+        >{{ quote.pointed }}</mark
+      >{{ quote.after }}
+    </blockquote>
 
     <dl class="clip-proof">
       <div
@@ -94,7 +104,8 @@
 <script setup lang="ts">
 /**
  * One citation, as a clipping: the piece of page it was read on, the
- * document's own sentence, where it comes from, and one line per link of its
+ * document's own sentence with the words the model pointed with marked in
+ * it, where it comes from, and one line per link of its
  * proof — the passage, its relation to the sentence, the extraction under
  * it — with why it is to check when it is. A citation whose document is gone
  * keeps its sentence and its title, without an image.
@@ -110,6 +121,7 @@ import {
   clipPage,
   clipRegion,
   clipStrokes,
+  cutQuote,
   placeSheet,
   type Region,
 } from '../pageBinding'
@@ -139,6 +151,7 @@ const gone = computed(() => isGone(props.citation))
 const page = computed(() => clipPage(props.citation))
 const pictured = computed(() => !gone.value && !failed.value && page.value !== null)
 const strokes = computed(() => clipStrokes(props.citation))
+const quote = computed(() => cutQuote(props.citation))
 const where = computed(() => {
   const { label, sectionTitle } = props.citation
   const at = page.value === null ? '' : ` · ${t('chat.page', { n: page.value })}`
@@ -301,6 +314,14 @@ function onLoad(event: Event): void {
     'Iowan Old Style',
     Georgia,
     serif;
+}
+/* The same pen as on the page above: these are the words it passes over. */
+.clip-pointed {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--pen) 55%, transparent);
+  color: inherit;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 .clip-proof {
   display: flex;
