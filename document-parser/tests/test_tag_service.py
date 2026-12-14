@@ -184,6 +184,18 @@ async def test_the_labels_of_a_document_come_in_the_order_of_their_keys(service:
     assert await service.list_labels(["a"]) == {"a": ("annexes", "Écrit", "Zèbre")}
 
 
+async def test_the_documents_of_a_tag_are_those_that_carry_it_under_any_writing(
+    service: TagService,
+):
+    await service.tag_documents(["c", "a"], "Contrats")
+    await service.tag_documents(["b"], "Factures")
+    tags = SqliteTagRepository()
+
+    assert await tags.list_document_ids("contrats") == ["a", "c"]
+    assert await tags.list_document_ids("factures") == ["b"]
+    assert await tags.list_document_ids("nulle-part") == []
+
+
 async def test_no_document_listed_reads_no_label(service: TagService):
     assert await service.list_labels([]) == {}
 

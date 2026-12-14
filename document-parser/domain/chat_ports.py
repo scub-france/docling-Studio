@@ -49,6 +49,10 @@ class TagRepository(Protocol):
         """
         ...
 
+    async def list_document_ids(self, key: str) -> list[str]:
+        """The documents that carry the tag, in the order of their ids."""
+        ...
+
 
 # --- Document cards (#486) -----------------------------------------------------
 

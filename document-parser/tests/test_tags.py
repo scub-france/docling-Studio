@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from domain.tags import TAG_MAX_LENGTH, TagError, normalise_tag
+from domain.tags import TAG_MAX_LENGTH, TagError, fold_text, normalise_tag
 
 
 @pytest.mark.parametrize("typed", ["Contrats", "contrats", "CONTRATS", "Contrâts", " contrats  "])
@@ -27,6 +27,12 @@ def test_two_writings_of_one_character_are_one_tag():
     composed, decomposed = "Séc", "Séc"
 
     assert normalise_tag(composed) == normalise_tag(decomposed)
+
+
+def test_a_text_is_folded_as_a_tag_key_is_whatever_its_length():
+    assert fold_text("  Contrâts   DE  service ") == "contrats de service"
+    assert fold_text("") == ""
+    assert fold_text("x" * (TAG_MAX_LENGTH + 1)) == "x" * (TAG_MAX_LENGTH + 1)
 
 
 def test_a_compatibility_form_is_folded():

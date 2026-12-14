@@ -48,6 +48,14 @@ class SqliteTagRepository:
             row = await cursor.fetchone()
             return row["label"] if row else None
 
+    async def list_document_ids(self, key: str) -> list[str]:
+        async with get_connection() as db:
+            cursor = await db.execute(
+                "SELECT document_id FROM document_tags WHERE tag_key = ? ORDER BY document_id",
+                (key,),
+            )
+            return [row["document_id"] for row in await cursor.fetchall()]
+
     async def list_with_counts(self) -> list[TagCount]:
         async with get_connection() as db:
             cursor = await db.execute(

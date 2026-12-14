@@ -45,11 +45,13 @@ def normalise_tag(text: str) -> Tag:
         raise TagError("A tag cannot be empty")
     if len(label) > TAG_MAX_LENGTH:
         raise TagError(f"A tag is at most {TAG_MAX_LENGTH} characters long")
-    return Tag(key=_fold(label), label=label)
+    return Tag(key=fold_text(label), label=label)
 
 
-def _fold(label: str) -> str:
-    """Case-fold the label and drop its accents."""
+def fold_text(text: str) -> str:
+    """The text with its case folded and its accents dropped: what two
+    labels are compared by, and what a search for one is matched on."""
+    label = " ".join(unicodedata.normalize("NFKC", text).split())
     decomposed = unicodedata.normalize("NFKD", label.casefold())
     bare = "".join(char for char in decomposed if not unicodedata.combining(char))
     return unicodedata.normalize("NFKC", bare)
