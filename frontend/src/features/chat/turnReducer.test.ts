@@ -4,7 +4,8 @@ import { createSseParser } from '@/shared/api/sse'
 import { BACKEND_STREAMS, HANDMADE_STREAMS, eventsOf, turnOf } from './fixtures/streams'
 import { applyChatEvent, blankTurn, emptyAnswer, placeOf, turnFromWire } from './turnReducer'
 import { readChatEvent } from './turnStream'
-import type { ChatEventRecord, ChatTurn } from './types'
+import type { ChatEventRecord } from './events'
+import type { ChatTurn } from './types'
 
 const viewOf = (url: URL): unknown => JSON.parse(readFileSync(url, 'utf-8'))
 const backendView = (name: string): unknown =>

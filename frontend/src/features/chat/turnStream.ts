@@ -8,7 +8,8 @@ import type { SseFrame } from '@/shared/api/sse'
 import { createSseParser } from '@/shared/api/sse'
 import { readTextStream } from '@/shared/api/textStream'
 import { ChatApiError, openTurnEvents, startTurn } from './api'
-import { CHAT_EVENT_NAMES, type ChatEvent, type ChatEventRecord, type WireTurn } from './types'
+import { CHAT_EVENT_NAMES, type ChatEvent, type ChatEventRecord } from './events'
+import type { WireTurn } from './types'
 
 /** How long to wait before each new try, in milliseconds. */
 export const BACKOFF_MS: readonly number[] = [500, 1000, 2000, 4000, 8000]

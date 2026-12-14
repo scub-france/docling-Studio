@@ -87,3 +87,29 @@ export function buildMenuRows(
   }
   return rows
 }
+
+/** What is known of the size of a perimeter, from the freshest source to the oldest. */
+export interface SizeSources {
+  /** The readable documents of the library, when the server said. */
+  library: number | null
+  /** The size the menu gave with the perimeter last chosen. */
+  chosen: number | null
+  /** The turns of the conversation, oldest first: each recorded its perimeter. */
+  turns: readonly { perimeter: { kind: string; label: string; size: number } }[]
+}
+
+/**
+ * How many documents a perimeter holds, or null when nothing said so. One
+ * document is one; the library is counted afresh; a tag is as large as when
+ * it was chosen, or as the last turn asked over it found it.
+ */
+export function sizeOfPerimeter(
+  said: { kind: string; label: string },
+  sources: SizeSources,
+): number | null {
+  if (said.kind === 'document') return 1
+  const recorded = [...sources.turns].reverse().find((turn) => sameSaid(turn.perimeter, said))
+  const fromTurn = recorded ? recorded.perimeter.size : null
+  if (said.kind === 'library') return sources.library ?? sources.chosen ?? fromTurn
+  return sources.chosen ?? fromTurn
+}

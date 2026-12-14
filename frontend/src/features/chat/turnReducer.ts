@@ -5,15 +5,8 @@
  * conversation returns after a reload. Nothing here reads a clock, the
  * network or the screen.
  */
-import type {
-  AnswerFields,
-  ChatCitation,
-  ChatEvent,
-  ChatEventRecord,
-  ChatTurn,
-  ProofUpdatedData,
-  WireTurn,
-} from './types'
+import type { ChatEvent, ChatEventRecord, ProofUpdatedData } from './events'
+import type { AnswerFields, ChatCitation, ChatTurn, WireTurn } from './types'
 
 /** The answer fields of a turn no model has written to yet. */
 export function emptyAnswer(): AnswerFields {

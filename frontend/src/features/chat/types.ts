@@ -328,94 +328,10 @@ export interface ConversationDetail extends Conversation {
   turns: WireTurn[]
 }
 
-// --- The events of a turn (§7.2) -----------------------------------------------
-
-export interface TurnStartedData {
-  protocol: number
-  turnId: string
-  conversationId: string
-  position: number
-  question: string
-  level: ChatLevel
-  perimeter: PerimeterSnapshot
-  createdAt: string
-  modelId?: string | null
-  remoteProvider?: string | null
-}
-
-export interface DocumentsSelectedData {
-  confidence: 'ok' | 'low'
-  ranked: number
-  notShown: number
-  documents: DocumentCandidate[]
-  skipped: SkippedDocument[]
-}
-
-export interface SectionsRankedData {
-  sectionCount: number
-  unreadableSections: number
-  candidates: SectionCandidate[]
-}
-
-export interface ProofUpdatedData {
-  claims: Claim[]
-  citations: {
-    n: number
-    figures: FiguresCheck
-    missingFigures: string[]
-    relates: RelatesProof
-    certainty: Certainty
-  }[]
-  relatesMethod: RelatesMethod
-}
-
-export interface TurnCompletedData {
-  found: boolean
-  answer?: string | null
-  summary: TurnSummary
-  sent?: SentAway
-  finishedAt: string
-}
-
-export type ChatEvent =
-  | { event: 'turn.started'; data: TurnStartedData }
-  | { event: 'question.rewritten'; data: { standalone: string } }
-  | { event: 'documents.selected'; data: DocumentsSelectedData }
-  | { event: 'sections.ranked'; data: SectionsRankedData }
-  | { event: 'section.read'; data: SectionRead }
-  | { event: 'round.started'; data: { round: number } }
-  | { event: 'answer.delta'; data: { text: string } }
-  | { event: 'citation.added'; data: ChatCitation }
-  | { event: 'sources.summarised'; data: ChatSources }
-  | { event: 'proof.updated'; data: ProofUpdatedData }
-  | { event: 'turn.completed'; data: TurnCompletedData }
-  | { event: 'turn.failed'; data: TurnFailure & { finishedAt: string } }
-  | { event: 'turn.cancelled'; data: { finishedAt: string } }
-
-export type ChatEventName = ChatEvent['event']
-
-/** Every event name, so a frame can be told from one this client does not know. */
-export const CHAT_EVENT_NAMES: Record<ChatEventName, true> = {
-  'turn.started': true,
-  'question.rewritten': true,
-  'documents.selected': true,
-  'sections.ranked': true,
-  'section.read': true,
-  'round.started': true,
-  'answer.delta': true,
-  'citation.added': true,
-  'sources.summarised': true,
-  'proof.updated': true,
-  'turn.completed': true,
-  'turn.failed': true,
-  'turn.cancelled': true,
-}
-
-/**
- * An event with its number in its turn. `event` is null for one this client
- * does not know: it still counts, so the numbers stay without a gap.
- */
-export interface ChatEventRecord {
-  id: number
-  event: ChatEvent | null
+/** The conversation on screen, with its turns, oldest first. */
+export interface OpenConversation {
+  conversation: Conversation
+  turns: ChatTurn[]
+  /** The size the menu gave with the perimeter last chosen here. */
+  chosenSize: number | null
 }

@@ -42,6 +42,24 @@ export async function readChatError(response: Response): Promise<ChatApiError> {
   return new ChatApiError(response.status, code, detail, body)
 }
 
+/** Something the server refused, as the page says it. */
+export interface ChatRefusal {
+  /** `perimeter_empty`, `conversation_full`…; null when the server gave none. */
+  code: string | null
+  /** Why a perimeter has nothing to read: `none_analysed`, `tag_gone`… */
+  reason: string | null
+  message: string
+}
+
+export function toRefusal(error: unknown): ChatRefusal {
+  if (error instanceof ChatApiError) {
+    const reason = typeof error.body.reason === 'string' ? error.body.reason : null
+    return { code: error.code, reason, message: error.message }
+  }
+  const message = error instanceof Error ? error.message : String(error)
+  return { code: null, reason: null, message }
+}
+
 async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(url, {
     ...init,

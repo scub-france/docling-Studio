@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BACKEND_STREAMS } from './fixtures/streams'
 import { ChatApiError } from './api'
 import { BACKOFF_MS, followTurn, readChatEvent, sleep, submitTurn } from './turnStream'
-import type { ChatEventRecord } from './types'
+import type { ChatEventRecord } from './events'
 
 const STREAM = BACKEND_STREAMS.one_document
 /** The frames of the golden stream, one text each. */

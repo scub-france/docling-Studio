@@ -10,7 +10,8 @@
 import { createSseParser } from '@/shared/api/sse'
 import { applyChatEvent, blankTurn } from '../turnReducer'
 import { readChatEvent } from '../turnStream'
-import type { ChatEventRecord, ChatTurn } from '../types'
+import type { ChatEventRecord } from '../events'
+import type { ChatTurn } from '../types'
 
 const backend = import.meta.glob<string>(
   '../../../../../document-parser/tests/fixtures/chat_sse/*.sse',
