@@ -39,3 +39,56 @@ CREATE TABLE IF NOT EXISTS document_cards (
 );
 CREATE INDEX IF NOT EXISTS idx_document_cards_document ON document_cards(document_id);
 """
+
+
+# Conversations and their turns (#487). Appended to `CHAT_SCHEMA` below.
+#
+# A turn is one row from the instant its question is accepted: `running`,
+# then how it ended and what it showed. Its id is made by the client, which
+# is what makes asking twice the same as asking once. The partial index
+# keeps a conversation to one running turn whatever arrives together.
+# Nothing here points at a document or an analysis: a conversation outlives
+# what it read, and a turn keeps what it showed as it showed it.
+# `chat_turns` is created with every column of the design (chat-tab.md §8.1),
+# so that the table is never altered: `standalone`, `answer`, `model_id`,
+# `ranker_id` and `recheck_json` are written from the answer level on.
+_CONVERSATIONS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS chat_conversations (
+    id             TEXT PRIMARY KEY,
+    title          TEXT NOT NULL,
+    perimeter_json TEXT NOT NULL,
+    labels_json    TEXT NOT NULL DEFAULT '{}',
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_conversations_updated
+    ON chat_conversations(updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS chat_turns (
+    id              TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES chat_conversations(id) ON DELETE CASCADE,
+    position        INTEGER NOT NULL,
+    status          TEXT NOT NULL
+                    CHECK (status IN ('running','completed','failed','cancelled','interrupted')),
+    level           TEXT NOT NULL CHECK (level IN ('find','answer')),
+    question        TEXT NOT NULL,
+    standalone      TEXT,
+    found           INTEGER,
+    answer          TEXT NOT NULL DEFAULT '',
+    perimeter_json  TEXT NOT NULL,
+    view_json       TEXT,
+    pins_json       TEXT,
+    recheck_json    TEXT,
+    failure_json    TEXT,
+    model_id        TEXT,
+    ranker_id       TEXT,
+    contract        INTEGER NOT NULL DEFAULT 1,
+    durations_json  TEXT,
+    created_at      TEXT NOT NULL,
+    finished_at     TEXT,
+    UNIQUE (conversation_id, position)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_turns_one_running
+    ON chat_turns(conversation_id) WHERE status = 'running';
+"""
+CHAT_SCHEMA += _CONVERSATIONS_SCHEMA

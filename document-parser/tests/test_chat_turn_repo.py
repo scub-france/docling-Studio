@@ -1,0 +1,464 @@
+"""Chat (#487): the conversations and the turns in SQLite, on a real database."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sqlite3
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+
+from domain.chat import (
+    MAX_TURNS,
+    Conversation,
+    ConversationFullError,
+    ConversationNotFoundError,
+    ConversationSummary,
+    QuestionInvalidError,
+    TurnRunningError,
+)
+from domain.chat_view import EMPTY_VIEW
+from domain.perimeter import Perimeter, PerimeterSnapshot
+from persistence import database
+from persistence.chat_conversation_repo import SqliteConversationRepository
+from persistence.chat_turn_repo import SqliteChatTurnRepository
+from tests.chat_samples import (
+    CANCELLED,
+    COMPLETED,
+    DURATIONS,
+    FAILED,
+    FAILURE,
+    PROGRESS,
+    T0,
+    make_turn,
+)
+
+LATER = T0 + timedelta(minutes=5)
+
+
+@pytest.fixture
+async def turns(tmp_path, monkeypatch) -> SqliteChatTurnRepository:
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "chat.db"))
+    await database.init_db()
+    return SqliteChatTurnRepository()
+
+
+conversations = SqliteConversationRepository()
+
+
+async def _conversation(conversation_id: str = "conv-1", **fields) -> Conversation:
+    conversation = Conversation(
+        id=conversation_id,
+        perimeter=Perimeter("document", document_id="doc-1"),
+        created_at=T0,
+        updated_at=T0,
+        **fields,
+    )
+    await conversations.create(conversation)
+    return conversation
+
+
+async def _run_to_the_end(turns, turn_id: str, conversation: Conversation, ending=COMPLETED):
+    """A turn started, played and stored, as the runner does it."""
+    turn = (await turns.start(make_turn(turn_id, conversation.id), conversation)).turn
+    turn.open()
+    for event in PROGRESS:
+        turn.advance(event)
+    turn.close(ending)
+    assert await turns.finish(turn) is True
+    return turn
+
+
+def _query(sql: str, *values) -> list[tuple]:
+    with sqlite3.connect(database.DB_PATH) as db:
+        return db.execute(sql, values).fetchall()
+
+
+# --- Conversations -----------------------------------------------------------------
+
+
+async def test_a_conversation_is_read_back_as_it_was_created(turns):
+    created = await _conversation(title="Upkeep", labels={"doc-1": "D1"})
+
+    assert await conversations.find("conv-1") == created
+    assert await conversations.find("no-such-conversation") is None
+
+
+@pytest.mark.parametrize(
+    "perimeter",
+    [
+        Perimeter("library"),
+        Perimeter("tag", tag_key="contrats"),
+        Perimeter("document", document_id="doc-1"),
+    ],
+)
+async def test_each_kind_of_perimeter_is_stored(turns, perimeter: Perimeter):
+    conversation = await _conversation()
+    conversation.set_perimeter(perimeter, LATER, running_turn_id=None)
+
+    await conversations.save(conversation)
+
+    assert (await conversations.find("conv-1")).perimeter == perimeter
+
+
+async def test_saving_writes_the_title_the_perimeter_and_the_time_and_keeps_the_labels(turns):
+    conversation = await _conversation(labels={"doc-1": "D1"})
+    conversation.rename("Upkeep", LATER)
+    conversation.labels = {}
+
+    await conversations.save(conversation)
+
+    stored = await conversations.find("conv-1")
+    assert (stored.title, stored.updated_at, stored.created_at) == ("Upkeep", LATER, T0)
+    assert stored.labels == {"doc-1": "D1"}
+
+
+async def test_a_perimeter_that_cannot_be_read_is_the_library(turns):
+    await _conversation()
+    with sqlite3.connect(database.DB_PATH) as db:
+        db.execute('UPDATE chat_conversations SET perimeter_json = \'{"kind": "tag"}\'')
+
+    assert (await conversations.find("conv-1")).perimeter == Perimeter("library")
+
+
+async def test_conversations_are_listed_last_changed_first_with_their_turns_counted(turns):
+    old = await _conversation("conv-old")
+    recent = await _conversation("conv-recent")
+    recent.rename("Recent", LATER)
+    await conversations.save(recent)
+    await _run_to_the_end(turns, "turn-1", old)
+    await turns.start(make_turn("turn-2", "conv-old"), old)
+
+    listed = await conversations.list_recent(10, None)
+
+    assert listed == [
+        ConversationSummary(await conversations.find("conv-recent"), 0, None),
+        ConversationSummary(await conversations.find("conv-old"), 2, "turn-2"),
+    ]
+
+
+async def test_the_list_is_read_page_after_page(turns):
+    for number in range(5):
+        conversation = await _conversation(f"conv-{number}")
+        conversation.rename(f"Number {number}", T0 + timedelta(minutes=number))
+        await conversations.save(conversation)
+
+    first = await conversations.list_recent(2, None)
+    second = await conversations.list_recent(2, first[-1].conversation.updated_at)
+    third = await conversations.list_recent(2, second[-1].conversation.updated_at)
+
+    assert [s.conversation.id for s in [*first, *second, *third]] == [
+        "conv-4",
+        "conv-3",
+        "conv-2",
+        "conv-1",
+        "conv-0",
+    ]
+
+
+async def test_deleting_a_conversation_deletes_its_turns(turns):
+    conversation = await _conversation()
+    await _run_to_the_end(turns, "turn-1", conversation)
+    await _conversation("conv-2")
+
+    await conversations.delete("conv-1")
+    await conversations.delete("conv-1")
+
+    assert await conversations.find("conv-1") is None
+    assert await turns.find("turn-1") is None
+    assert _query("SELECT id FROM chat_conversations") == [("conv-2",)]
+
+
+# --- Starting a turn ---------------------------------------------------------------
+
+
+async def test_a_turn_starts_running_at_the_next_position(turns):
+    conversation = await _conversation()
+
+    first = await _run_to_the_end(turns, "turn-1", conversation)
+    second = await turns.start(make_turn("turn-2"), conversation)
+
+    assert (first.position, second.turn.position, second.created) == (1, 2, True)
+    assert _query("SELECT id, position, status FROM chat_turns ORDER BY position") == [
+        ("turn-1", 1, "completed"),
+        ("turn-2", 2, "running"),
+    ]
+    assert await turns.find_running_id("conv-1") == "turn-2"
+    assert (await turns.find("turn-2")).view == EMPTY_VIEW
+
+
+async def test_starting_a_turn_stores_the_conversation_as_the_question_leaves_it(turns):
+    conversation = await _conversation()
+    conversation.label_documents(["doc-1"])
+    conversation.record_question("How often should the filter be replaced?", LATER)
+
+    await turns.start(make_turn("turn-1"), conversation)
+
+    stored = await conversations.find("conv-1")
+    assert (stored.title, stored.labels, stored.updated_at) == (
+        "How often should the filter be replaced?",
+        {"doc-1": "D1"},
+        LATER,
+    )
+
+
+async def test_the_same_turn_id_posted_twice_starts_one_turn(turns):
+    conversation = await _conversation()
+    first = await turns.start(make_turn("turn-1"), conversation)
+    renamed = replace(conversation, title="Not written", labels={"doc-9": "D9"})
+
+    again = await turns.start(replace(make_turn("turn-1"), question="Another one?"), renamed)
+
+    assert (first.created, again.created) == (True, False)
+    assert again.turn == first.turn
+    assert _query("SELECT COUNT(*) FROM chat_turns") == [(1,)]
+    assert (await conversations.find("conv-1")).title == ""
+
+
+async def test_a_turn_already_over_is_returned_as_stored(turns):
+    conversation = await _conversation()
+    ended = await _run_to_the_end(turns, "turn-1", conversation)
+
+    again = await turns.start(make_turn("turn-1"), conversation)
+
+    assert (again.created, again.turn) == (False, ended)
+
+
+async def test_a_second_question_while_a_turn_runs_is_refused_with_its_id(turns):
+    conversation = await _conversation()
+    await turns.start(make_turn("turn-1"), conversation)
+    before = await conversations.find("conv-1")
+    conversation.record_question("And the fins?", LATER)
+
+    with pytest.raises(TurnRunningError) as refusal:
+        await turns.start(make_turn("turn-2"), conversation)
+
+    assert refusal.value.turn_id == "turn-1"
+    assert await turns.find("turn-2") is None
+    assert await conversations.find("conv-1") == before
+
+
+@pytest.mark.parametrize("attempt", range(5))
+async def test_two_questions_arriving_together_start_one_turn(turns, attempt: int):
+    conversation = await _conversation()
+
+    outcomes = await asyncio.gather(
+        *(turns.start(make_turn(f"turn-{n}"), conversation) for n in range(4)),
+        return_exceptions=True,
+    )
+
+    started = [outcome for outcome in outcomes if not isinstance(outcome, Exception)]
+    refused = [outcome for outcome in outcomes if isinstance(outcome, TurnRunningError)]
+    assert (len(started), len(refused)) == (1, 3)
+    assert {refusal.turn_id for refusal in refused} == {started[0].turn.id}
+    assert _query("SELECT id, position FROM chat_turns") == [(started[0].turn.id, 1)]
+
+
+async def test_the_same_question_arriving_twice_together_starts_one_turn(turns):
+    conversation = await _conversation()
+
+    outcomes = await asyncio.gather(
+        *(turns.start(make_turn("turn-1"), conversation) for _ in range(4))
+    )
+
+    assert sorted(outcome.created for outcome in outcomes) == [False, False, False, True]
+    assert {outcome.turn.id for outcome in outcomes} == {"turn-1"}
+    assert _query("SELECT COUNT(*) FROM chat_turns") == [(1,)]
+
+
+async def test_the_database_itself_refuses_a_second_running_turn(turns):
+    await turns.start(make_turn("turn-1"), await _conversation())
+
+    with pytest.raises(sqlite3.IntegrityError, match=r"chat_turns\.conversation_id"):
+        _query(
+            "INSERT INTO chat_turns (id, conversation_id, position, status, level, question, "
+            "perimeter_json, created_at) VALUES ('turn-2', 'conv-1', 2, 'running', 'find', "
+            "'?', '{}', '2026-12-14')"
+        )
+
+
+async def test_two_conversations_each_run_a_turn(turns):
+    one, two = await _conversation("conv-1"), await _conversation("conv-2")
+
+    await turns.start(make_turn("turn-1", "conv-1"), one)
+    await turns.start(make_turn("turn-2", "conv-2"), two)
+
+    assert await turns.find_running_id("conv-1") == "turn-1"
+    assert await turns.find_running_id("conv-2") == "turn-2"
+
+
+async def test_a_turn_id_of_another_conversation_is_refused(turns):
+    one, two = await _conversation("conv-1"), await _conversation("conv-2")
+    await turns.start(make_turn("turn-1", "conv-1"), one)
+
+    with pytest.raises(QuestionInvalidError):
+        await turns.start(make_turn("turn-1", "conv-2"), two)
+
+    assert await turns.find_running_id("conv-2") is None
+
+
+async def test_a_turn_of_a_conversation_that_is_gone_is_refused(turns):
+    conversation = await _conversation()
+    await conversations.delete("conv-1")
+
+    with pytest.raises(ConversationNotFoundError):
+        await turns.start(make_turn("turn-1"), conversation)
+
+    assert _query("SELECT COUNT(*) FROM chat_turns") == [(0,)]
+
+
+async def test_a_full_conversation_takes_no_more_turn_and_loses_none(turns):
+    conversation = await _conversation()
+    with sqlite3.connect(database.DB_PATH) as db:
+        db.executemany(
+            "INSERT INTO chat_turns (id, conversation_id, position, status, level, question, "
+            "perimeter_json, created_at) VALUES (?, 'conv-1', ?, 'completed', 'find', '?', "
+            "'{}', '2026-12-14')",
+            [(f"old-{n}", n) for n in range(1, MAX_TURNS + 1)],
+        )
+
+    with pytest.raises(ConversationFullError):
+        await turns.start(make_turn("turn-101"), conversation)
+
+    assert _query("SELECT COUNT(*), MIN(position) FROM chat_turns") == [(MAX_TURNS, 1)]
+
+
+# --- Ending a turn -----------------------------------------------------------------
+
+
+async def test_a_completed_turn_is_read_back_as_it_ended(turns):
+    ended = await _run_to_the_end(turns, "turn-1", await _conversation())
+
+    stored = await turns.find("turn-1")
+
+    assert stored == ended
+    assert (stored.status, stored.durations, stored.view.found) == ("completed", DURATIONS, True)
+    assert stored.view.last_event_id == 7
+    assert await turns.list_for_conversation("conv-1") == [ended]
+    assert await turns.find_running_id("conv-1") is None
+
+
+@pytest.mark.parametrize("ending", [FAILED, CANCELLED], ids=["failed", "cancelled"])
+async def test_a_turn_cut_short_is_stored_with_what_it_had_shown(turns, ending):
+    ended = await _run_to_the_end(turns, "turn-1", await _conversation(), ending)
+
+    stored = await turns.find("turn-1")
+
+    assert stored == ended
+    assert stored.failure == (FAILURE if ending is FAILED else None)
+    assert len(stored.view.reads) == 2
+    assert stored.view.found is None
+
+
+async def test_what_a_turn_read_is_also_stored_as_its_pins(turns):
+    await _run_to_the_end(turns, "turn-1", await _conversation())
+
+    ((pins, found, durations),) = _query("SELECT pins_json, found, durations_json FROM chat_turns")
+
+    assert json.loads(pins) == [
+        {
+            "document_id": "doc-D1",
+            "analysis_id": "analysis-D1",
+            "applied_sequence": 3,
+            "label": "D1",
+        }
+    ]
+    assert (found, json.loads(durations)["total"]) == (1, 60)
+
+
+async def test_a_turn_ends_once(turns):
+    ended = await _run_to_the_end(turns, "turn-1", await _conversation())
+    other = replace(ended, status="cancelled", view=EMPTY_VIEW)
+
+    assert await turns.finish(other) is False
+
+    assert await turns.find("turn-1") == ended
+
+
+async def test_ending_a_turn_whose_conversation_is_gone_stores_nothing(turns):
+    turn = (await turns.start(make_turn("turn-1"), await _conversation())).turn
+    turn.open()
+    turn.close(COMPLETED)
+    await conversations.delete("conv-1")
+
+    assert await turns.finish(turn) is False
+    assert _query("SELECT COUNT(*) FROM chat_turns") == [(0,)]
+
+
+async def test_the_turns_found_running_are_marked_interrupted(turns):
+    one, two = await _conversation("conv-1"), await _conversation("conv-2")
+    ended = await _run_to_the_end(turns, "turn-0", one)
+    await turns.start(make_turn("turn-1", "conv-1"), one)
+    await turns.start(make_turn("turn-2", "conv-2"), two)
+
+    count = await turns.interrupt_running(LATER)
+
+    assert (count, await turns.interrupt_running(LATER)) == (2, 0)
+    for turn_id in ("turn-1", "turn-2"):
+        stored = await turns.find(turn_id)
+        assert (stored.status, stored.finished_at, stored.view) == (
+            "interrupted",
+            LATER,
+            EMPTY_VIEW,
+        )
+    assert await turns.find("turn-0") == ended
+    assert await turns.find_running_id("conv-1") is None
+    # The conversation takes a new question.
+    assert (await turns.start(make_turn("turn-3", "conv-1"), one)).turn.position == 3
+
+
+# --- Rows of another build ---------------------------------------------------------
+
+
+async def test_a_row_with_keys_missing_and_keys_unknown_is_still_a_turn(turns):
+    await _run_to_the_end(turns, "turn-1", await _conversation())
+    view = {
+        "last_event_id": 4,
+        "documents": [{"label": "D1", "document_id": "doc-1", "colour": "blue"}, "noise"],
+        "reads": [{"ref": "#/texts/4", "title": "Maintenance"}],
+        "sources": {"by_document": [{"label": "D1"}]},
+        "citations": [{"n": 1}],
+    }
+    with sqlite3.connect(database.DB_PATH) as db:
+        db.execute(
+            "UPDATE chat_turns SET view_json = ?, perimeter_json = ?, failure_json = ?, "
+            "durations_json = ?",
+            (json.dumps(view), '{"kind": "tag"}', '{"code": "ranker_failed"}', "{}"),
+        )
+
+    stored = await turns.find("turn-1")
+
+    assert stored.perimeter == PerimeterSnapshot(kind="tag", label="", size=0, preparing=0)
+    assert stored.view.last_event_id == 4
+    (document,) = stored.view.documents
+    assert (document.label, document.document_id, document.kept, document.title) == (
+        "D1",
+        "doc-1",
+        False,
+        "",
+    )
+    (read,) = stored.view.reads
+    assert (read.ref, read.title, read.order, read.element_refs) == (
+        "#/texts/4",
+        "Maintenance",
+        0,
+        (),
+    )
+    assert stored.view.sources.totals.sections_total == 0
+    assert stored.view.sources.by_document[0].label == "D1"
+    assert (stored.view.candidates, stored.view.summary) == ((), None)
+    assert (stored.failure.code, stored.failure.message) == ("ranker_failed", "")
+    assert stored.durations.total == 0
+
+
+async def test_a_view_that_is_not_json_reads_as_nothing_shown(turns):
+    await _run_to_the_end(turns, "turn-1", await _conversation())
+    with sqlite3.connect(database.DB_PATH) as db:
+        db.execute("UPDATE chat_turns SET view_json = 'not json', failure_json = '[1]'")
+
+    stored = await turns.find("turn-1")
+
+    assert (stored.status, stored.view, stored.failure) == ("completed", EMPTY_VIEW, None)
+    assert stored.question == make_turn().question

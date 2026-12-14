@@ -254,6 +254,45 @@ async def test_upgrade_adds_the_cards_table_empty_and_touches_no_document(db_pat
 
     await database.init_db()
 
+async def test_upgrade_adds_the_chat_tables_and_leaves_what_was_there(db_path):
+    await database.init_db()
+    documents = _documents(db_path)
+    assert _columns(db_path, "chat_conversations") == [
+        "id",
+        "title",
+        "perimeter_json",
+        "labels_json",
+        "created_at",
+        "updated_at",
+    ]
+    assert _columns(db_path, "chat_turns")[:6] == [
+        "id",
+        "conversation_id",
+        "position",
+        "status",
+        "level",
+        "question",
+    ]
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "INSERT INTO chat_conversations VALUES ('c1', 'Upkeep', '{}', '{}', '2026', '2026')"
+        )
+        db.execute(
+            "INSERT INTO chat_turns (id, conversation_id, position, status, level, question, "
+            "perimeter_json, created_at) VALUES ('t1', 'c1', 1, 'completed', 'find', 'Why?', "
+            "'{}', '2026')"
+        )
+
+    # A second boot keeps the conversations held since, and touches no document.
+    await database.init_db()
+
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT id, title FROM chat_conversations").fetchall() == [
+            ("c1", "Upkeep")
+        ]
+        assert db.execute("SELECT id, status, answer, contract FROM chat_turns").fetchall() == [
+            ("t1", "completed", "", 1)
+        ]
     assert _documents(db_path) == documents
 
 

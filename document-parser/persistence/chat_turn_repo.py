@@ -1,0 +1,194 @@
+"""SQLite adapter for the turns of the chat conversations (#487).
+
+A turn is written twice: when its question is accepted (`start`: a row,
+`running`) and when it ends (`finish`: how, and what it showed). Between the
+two the row says only that it runs; what it has shown so far is with whoever
+runs it.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+from domain.chat import (
+    MAX_TURNS,
+    Admission,
+    ChatTurn,
+    ConversationFullError,
+    ConversationNotFoundError,
+    QuestionInvalidError,
+    TurnRunningError,
+)
+from persistence.chat_conversation_repo import write_time
+from persistence.chat_turn_codec import (
+    dump,
+    dump_pins,
+    load_durations,
+    load_failure,
+    load_snapshot,
+    load_view,
+)
+from persistence.database import get_connection
+from persistence.iso_datetime import parse_iso, require_iso
+
+if TYPE_CHECKING:
+    from datetime import datetime
+
+    import aiosqlite
+
+    from domain.chat import Conversation
+
+# What a conversation holds, read before a turn is added to it.
+_STANDING = """
+SELECT COUNT(*) AS turns,
+       COALESCE(MAX(position), 0) AS last_position,
+       MAX(CASE WHEN status = 'running' THEN id END) AS running_id
+  FROM chat_turns WHERE conversation_id = ?
+"""
+
+
+def _to_turn(row) -> ChatTurn:
+    return ChatTurn(
+        id=row["id"],
+        conversation_id=row["conversation_id"],
+        question=row["question"],
+        level=row["level"],
+        perimeter=load_snapshot(row["perimeter_json"]),
+        created_at=require_iso(row["created_at"]),
+        position=row["position"],
+        status=row["status"],
+        view=load_view(row["view_json"]),
+        failure=load_failure(row["failure_json"]),
+        durations=load_durations(row["durations_json"]),
+        finished_at=parse_iso(row["finished_at"]),
+    )
+
+
+async def _find(db: aiosqlite.Connection, turn_id: str) -> ChatTurn | None:
+    cursor = await db.execute("SELECT * FROM chat_turns WHERE id = ?", (turn_id,))
+    row = await cursor.fetchone()
+    return _to_turn(row) if row else None
+
+
+async def _require_room(db: aiosqlite.Connection, conversation_id: str) -> int:
+    """The position of the conversation's next turn, or why it takes none."""
+    cursor = await db.execute("SELECT 1 FROM chat_conversations WHERE id = ?", (conversation_id,))
+    if await cursor.fetchone() is None:
+        raise ConversationNotFoundError(f"Conversation not found: {conversation_id}")
+    standing = await (await db.execute(_STANDING, (conversation_id,))).fetchone()
+    if standing["running_id"] is not None:
+        raise TurnRunningError(standing["running_id"])
+    if standing["turns"] >= MAX_TURNS:
+        raise ConversationFullError(f"A conversation holds at most {MAX_TURNS} turns")
+    return standing["last_position"] + 1
+
+
+async def _record_question(db: aiosqlite.Connection, conversation: Conversation) -> None:
+    """The conversation as the question leaves it: named, its documents
+    labelled, changed now."""
+    await db.execute(
+        "UPDATE chat_conversations SET title = ?, labels_json = ?, updated_at = ? WHERE id = ?",
+        (
+            conversation.title,
+            json.dumps(conversation.labels),
+            write_time(conversation.updated_at),
+            conversation.id,
+        ),
+    )
+
+
+async def _admit(db: aiosqlite.Connection, turn: ChatTurn, conversation: Conversation) -> Admission:
+    existing = await _find(db, turn.id)
+    if existing is not None:
+        if existing.conversation_id != turn.conversation_id:
+            raise QuestionInvalidError("This turn id is a turn of another conversation")
+        return Admission(existing, created=False)
+    started = replace(turn, position=await _require_room(db, turn.conversation_id))
+    await db.execute(
+        """INSERT INTO chat_turns
+           (id, conversation_id, position, status, level, question, perimeter_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            started.id,
+            started.conversation_id,
+            started.position,
+            started.status,
+            started.level,
+            started.question,
+            dump(started.perimeter),
+            write_time(started.created_at),
+        ),
+    )
+    await _record_question(db, conversation)
+    return Admission(started, created=True)
+
+
+class SqliteChatTurnRepository:
+    """SQLite implementation of the `ChatTurnRepository` port."""
+
+    async def start(self, turn: ChatTurn, conversation: Conversation) -> Admission:
+        async with get_connection() as db:
+            # The write lock from the first read on: two questions arriving
+            # together are admitted one after the other.
+            await db.execute("BEGIN IMMEDIATE")
+            try:
+                admission = await _admit(db, turn, conversation)
+            except BaseException:
+                await db.rollback()
+                raise
+            await db.commit()
+            return admission
+
+    async def finish(self, turn: ChatTurn) -> bool:
+        async with get_connection() as db:
+            cursor = await db.execute(
+                """UPDATE chat_turns
+                      SET status = ?, found = ?, view_json = ?, pins_json = ?,
+                          failure_json = ?, durations_json = ?, finished_at = ?
+                    WHERE id = ? AND status = 'running'""",
+                (
+                    turn.status,
+                    turn.view.found,
+                    dump(turn.view),
+                    dump_pins(turn.pins),
+                    dump(turn.failure) if turn.failure else None,
+                    dump(turn.durations) if turn.durations else None,
+                    write_time(turn.finished_at) if turn.finished_at else None,
+                    turn.id,
+                ),
+            )
+            await db.commit()
+            return cursor.rowcount == 1
+
+    async def find(self, turn_id: str) -> ChatTurn | None:
+        async with get_connection() as db:
+            return await _find(db, turn_id)
+
+    async def find_running_id(self, conversation_id: str) -> str | None:
+        async with get_connection() as db:
+            cursor = await db.execute(
+                "SELECT id FROM chat_turns WHERE conversation_id = ? AND status = 'running'",
+                (conversation_id,),
+            )
+            row = await cursor.fetchone()
+            return row["id"] if row else None
+
+    async def list_for_conversation(self, conversation_id: str) -> list[ChatTurn]:
+        async with get_connection() as db:
+            cursor = await db.execute(
+                "SELECT * FROM chat_turns WHERE conversation_id = ? ORDER BY position",
+                (conversation_id,),
+            )
+            return [_to_turn(row) for row in await cursor.fetchall()]
+
+    async def interrupt_running(self, at: datetime) -> int:
+        async with get_connection() as db:
+            cursor = await db.execute(
+                """UPDATE chat_turns SET status = 'interrupted', finished_at = ?
+                    WHERE status = 'running'""",
+                (write_time(at),),
+            )
+            await db.commit()
+            return cursor.rowcount
