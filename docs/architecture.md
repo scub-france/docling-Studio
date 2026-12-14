@@ -88,6 +88,7 @@ in that test until they are migrated:
 | `/api/documents` | Documents, their PDF (`/export`, `/preview`, `/pages`), chunks (deprecated, removed in 0.8.0), versions, graph (Neo4j, deprecated), and the [analysis editor](analysis-editor.md#api) (`/analysis-editor`, `/analysis-edits/…`); the library's view of each document's analyses (`/analysis-overview`) and the choice of the active one (`PUT /{id}/current-analysis`); tags put on several documents (`POST /tags`) or taken off them (`POST /tags/remove`) |
 | `/api/tags` | Read only: the tags documents carry, with how many documents carry each |
 | `/api/analyses` | Analyses: start, import, list (in full or as light `/summaries`), read, delete; rechunk and edit its chunks (deprecated, removed in 0.8.0); the verified pages of an analysis (`/{id}/page-reviews`); Ask (`POST /{id}/ask`, a stream of server-sent events) and its conversation (`/{id}/ask/thread`) |
+| `/api/chat` | Chat, off unless `CHAT_MODE=visible`: the conversations (`/conversations`), a question asked in one (`POST /conversations/{id}/turns`), the events of its turn (`GET /turns/{id}/events`, a stream of server-sent events that can be taken up again) and its cancellation (`POST /turns/{id}/cancel`). See [Chat](#chat) |
 | `/api/sample-document` | The sample document shipped with the app: what it is, its thumbnail, and `POST` to open it. Answers `404` when `SAMPLE_DOCUMENT_ENABLED=false` |
 | `/api/stores` | Ingestion targets (OpenSearch, Neo4j). Deprecated, removed in 0.8.0 |
 | `/api/ingestion` | Sending chunks to stores, when ingestion is on. Deprecated, removed in 0.8.0 |
@@ -134,6 +135,21 @@ An analysis waits in `PENDING` until one of the `MAX_CONCURRENT_ANALYSES` slots 
 Steps 2 to 4 are the reading core: `services/reading_rank.py` (the ranking, and the rewrite of a follow-up), `services/reading_rounds.py` (the rounds), `services/ask_answer.py` and `services/ask_cite.py` (the answer and its citations). They work on a pool of `(document, section)` and know nothing of a thread: Ask gives them the sections of one analysis and its own rules and outline (`services/ask_turn.py`).
 
 Without a `ChatModel` the turn stops after step 3. Text from a document goes to the model inside `<document-content>`, neutralised (`domain/untrusted.py`), as it does over MCP. The design is in [docs/design/462-ask-local-chat.md](design/462-ask-local-chat.md).
+
+### Chat
+
+Chat is a conversation over the analysed documents. It is being built for 0.7.6 behind `CHAT_MODE` ([design](design/chat-tab.md)); this is what exists: the conversations, the life of a turn and its event stream, over one document and without a model.
+
+A turn does not belong to the request that asked for it:
+
+1. `POST /api/chat/conversations/{id}/turns` carries a turn id made by the client. `services/chat_conversation_service.py` refuses what cannot be a turn (an empty question, a perimeter with nothing to read, `services/perimeter_service.py`), then `services/chat_turn_runner.py` stores the turn as `running` (`persistence/chat_turn_repo.py`) and returns. The same id sent again starts nothing. A partial unique index keeps a conversation to one running turn;
+2. the runner runs the pipeline of the turn (`services/chat_turn_service.py`: load, rank every section in one pool, read a round) in a task of its own. Each event the pipeline sends is given the next number of the turn and kept in memory; nobody has to listen;
+3. `GET /api/chat/turns/{id}/events` reads those events from a number on (`?after=`, or `Last-Event-ID`), then the ones that come, through the same code: a reader who comes late, comes back, or shares the turn with another gets the same frames. Closing the stream does nothing to the turn; `POST …/cancel` stops it;
+4. a turn ends once: `turn.completed`, `turn.failed` or `turn.cancelled`. The end is stored, with what the turn had shown, before it is announced.
+
+The events are the one account of a turn. `domain/chat.py` holds the turn and its states (`running`, then `completed`, `failed`, `cancelled` or `interrupted`); it changes through its events only, and what it shows (`domain/chat_view.py`) is `reduce_turn` of `domain/chat_events.py` applied to them. The same view is stored when the turn ends, so `GET /api/chat/conversations/{id}` returns what the stream had built. `document-parser/tests/fixtures/chat_sse/` holds streams and the turns they build, byte for byte: the contract the client is written against.
+
+The events and the list of running turns live in the memory of the one server process. A turn found `running` in the database when a process starts was run by a process that is gone: it is marked `interrupted`. Chat shares Ask's ranker and document loader, and never imports Ask's service: both use the reading core.
 
 ## Frontend
 

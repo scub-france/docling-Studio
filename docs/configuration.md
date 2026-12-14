@@ -105,6 +105,7 @@ The compose files pass the `ASK_` variables to the backend. Set the model in **S
 | `SAMPLE_DOCUMENT_ENABLED` | `true` | The sample document: a paper shipped with its analysis, offered while the library is empty. Opening it runs no conversion. `false` hides the offer and the `/api/sample-document` routes answer `404`; a sample opened before stays in the library. |
 | `INSPECT_MODE_ENABLED` | `true` | The document page opened from **Documents** (`/docs/{id}`). `false` sends that page back to the **Documents** list. Only with `RAG_PIPELINE_ENABLED=true`. |
 | `LINKED_MODE_ENABLED` | `true` | `/api/health` reports it, but no screen reads it. |
+| `CHAT_MODE` | `hidden` | Chat, the conversation over the analysed documents, in the making: no screen yet. `visible` turns its API on (`/api/chat/…`); `hidden`, every route of it answers `503`. Chat ranks with Ask's ranker (`ASK_RANKER`), and is always off on a read-only deployment. `GET /api/health` reports it as `chatMode` and `chatLevel`. |
 
 At least one of `RAG_PIPELINE_ENABLED` and `STUDIO_MODE_ENABLED` must be `true`.
 
