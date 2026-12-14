@@ -39,7 +39,7 @@
       </ChatRail>
 
       <section class="note" :aria-label="t('chat.note.label')">
-        <div ref="scroll" class="note-scroll">
+        <div ref="scroll" class="note-scroll" @scroll.passive="followIfAtBottom">
           <div class="note-in">
             <p v-if="store.error" class="note-error" role="alert" data-e2e="chat-error">
               {{ store.error }}
@@ -305,10 +305,34 @@ watch(
   { immediate: true },
 )
 
-// A conversation opens on its last turn, and the turn that runs stays in view as it grows.
+/** How near the bottom, in pixels, the reader still follows a turn as it grows. */
+const FOLLOW_SLACK = 48
+/** The reader is at the bottom of the thread: the turn that runs is kept in view. */
+const following = ref(true)
+
+function followIfAtBottom(): void {
+  const el = scroll.value
+  if (el) following.value = el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW_SLACK
+}
+
+function toBottom(): void {
+  void nextTick(() => scroll.value?.scrollTo?.({ top: scroll.value.scrollHeight }))
+}
+
+// A conversation opens on its last turn, and a question asked brings its turn in view.
 watch(
-  () => [store.loading, turns.value.length, store.runningTurn?.lastEventId],
-  () => void nextTick(() => scroll.value?.scrollTo?.({ top: scroll.value.scrollHeight })),
+  () => [store.loading, turns.value.length],
+  () => {
+    following.value = true
+    toBottom()
+  },
+)
+// The turn that runs stays in view as it grows, unless the reader scrolled up to read.
+watch(
+  () => store.runningTurn?.lastEventId,
+  () => {
+    if (following.value) toBottom()
+  },
 )
 
 onMounted(() => {

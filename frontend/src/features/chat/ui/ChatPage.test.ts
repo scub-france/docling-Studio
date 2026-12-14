@@ -242,6 +242,39 @@ describe('ChatPage, reloaded during a turn', () => {
     expect(wrapper.get(hook('chat-summary')).text()).toContain('3')
   })
 
+  it('follows the turn as it grows only while the reader is at the bottom of the thread', async () => {
+    const frames = framesOf('one_document')
+    serve(conversationOf([turnOf('one_document', 3)]))
+    const stream = openStream()
+    vi.mocked(openTurnEvents).mockResolvedValue(stream.response)
+    await load(`/chat/${CONV}`)
+    const thread = wrapper.get('.note-scroll').element as HTMLElement
+    const scrollTo = vi.fn()
+    Object.assign(thread, { scrollTo })
+    Object.defineProperties(thread, {
+      scrollHeight: { configurable: true, value: 2000 },
+      clientHeight: { configurable: true, value: 400 },
+    })
+    const scrollAt = async (top: number) => {
+      thread.scrollTop = top
+      await wrapper.get('.note-scroll').trigger('scroll')
+    }
+
+    // Scrolled up to read: the turn grows below, the thread stays where it is.
+    await scrollAt(300)
+    stream.send(frames[3])
+    await settle()
+    expect(scrollTo).not.toHaveBeenCalled()
+
+    // Back at the bottom: it is followed again.
+    await scrollAt(1600)
+    stream.send(frames[4])
+    await settle()
+    expect(scrollTo).toHaveBeenCalled()
+    stream.end()
+    await settle()
+  })
+
   it('leaving the page stops listening, and never stops the turn', async () => {
     serve(conversationOf([turnOf('one_document', 3)]))
     vi.mocked(openTurnEvents).mockResolvedValue(openStream().response)
