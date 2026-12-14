@@ -12,7 +12,7 @@ flowchart TB
     Browser(["Browser"]) --> Front
     Agent(["MCP client"]) -->|/mcp| Front
     Back -.-> Serve("Docling Serve<br/>remote engine")
-    Back -.-> Ollama("Ollama<br/>for Ask")
+    Back -.-> Ollama("A model<br/>for Ask and Chat")
     Back -.-> Stores[("OpenSearch, Neo4j<br/>ingestion, deprecated")]
 
     classDef grey fill:#607D8B1F,stroke:#607D8B,stroke-width:1.5px
@@ -138,7 +138,31 @@ Without a `ChatModel` the turn stops after step 3. Text from a document goes to 
 
 ### Chat
 
-Chat is a conversation over the analysed documents. It is being built for 0.7.6 behind `CHAT_MODE` ([design](design/chat-tab.md)); this is what exists: the conversations, the life of a turn and its event stream, over the library, a tag or one document, and an answer whose citations are the documents' own text.
+Chat is a conversation over the analysed documents, behind `CHAT_MODE` ([design](design/chat-tab.md), [configuration](configuration.md#chat)). Two decisions shape it, each in an ADR: Ask and Chat share one reading core, and a turn is an event log the server runs, stores as a view and lets a reader take up again ([ADR-002](architecture/adrs/ADR-002-shared-reading-core-and-turn-event-log.md)); a citation is pointed evidence the server materialises, trusted as far as three links, and anchored to the text it read ([ADR-003](architecture/adrs/ADR-003-citations-as-pointed-evidence-with-a-proof-chain.md)).
+
+```mermaid
+flowchart TB
+    Library("Library<br/>documents, analyses, saved edits,<br/>tags, document cards")
+    Ask("Ask<br/>one thread per analysis")
+    Chat("Chat<br/>conversations, turns, perimeter,<br/>selection, proof, anchors")
+    Core("Reading core<br/>sections, ranking, rounds, answer, citations")
+    Ask --> Core
+    Chat --> Core
+    Ask -->|ports| Library
+    Chat -->|ports| Library
+    Core -->|ports| Library
+
+    classDef blue fill:#2196F31F,stroke:#2196F3,stroke-width:1.5px
+    classDef orange fill:#FF57221F,stroke:#FF5722,stroke-width:2px
+    classDef teal fill:#0096881F,stroke:#009688,stroke-width:1.5px
+    class Ask,Chat blue
+    class Core orange
+    class Library teal
+```
+
+Ask and Chat never import each other: `tests/test_architecture.py` fails if a module of one reaches the other. What they share is the reading core above, and the ranker, the model, the rank thread and the document loader the builder hands to both (`bootstrap/chat_wiring.py`, called where Ask is wired, and rebuilt with it when **Settings** change the model).
+
+The library gains two things for Chat. A **tag** (`domain/tags.py`, `services/tag_service.py`, the `document_tags` table) is a label on documents, folded so that case and accents do not make another one; it belongs to the document, not to an analysis. A **document card** (`domain/document_card.py`, `services/document_card_service.py`, the `document_cards` table) is what the ranker reads to choose documents: at most 800 characters made of the title, the file name, the headings in reading order and the opening of the text, by a pure rule, with no model and no embedding. A card is built when an analysis completes and when an edit is saved on it (the edit service tells a list of listeners, the page reviews among them); the analyses made before 0.7.6 get theirs from a backfill that runs in the background, two at a time.
 
 A turn does not belong to the request that asked for it:
 
@@ -161,7 +185,7 @@ A stored turn keeps what it showed; its documents go on living. When a conversat
 
 The events are the one account of a turn. `domain/chat.py` holds the turn and its states (`running`, then `completed`, `failed`, `cancelled` or `interrupted`); it changes through its events only, and what it shows (`domain/chat_view.py`) is `reduce_turn` of `domain/chat_events.py` applied to them. The same view is stored when the turn ends, so `GET /api/chat/conversations/{id}` returns what the stream had built. `document-parser/tests/fixtures/chat_sse/` holds streams and the turns they build, byte for byte: the contract the client is written against.
 
-The events and the list of running turns live in the memory of the one server process. A turn found `running` in the database when a process starts was run by a process that is gone: it is marked `interrupted`. Chat shares Ask's ranker and document loader, and never imports Ask's service: both use the reading core.
+The events and the list of running turns live in the memory of the one server process. The events of a turn that is over stay readable for 120 seconds, then the stream answers `410 turn_finished` and the client reads the stored turn instead. When the process stops, the turns still running stop with it, unstored; a turn found `running` in the database when a process starts was run by a process that is gone, and is marked `interrupted`. Several worker processes would need the log in the database: Studio runs one. Each turn that ends writes one `chat.turn` line to the log, counts and times only. See [Running Chat](operations/chat.md).
 
 ## Frontend
 
@@ -174,10 +198,12 @@ The events and the list of running turns live in the memory of the one server pr
 
 A feature uses another feature only through its `index.ts`. ESLint enforces it (`no-restricted-imports`).
 
-On start, the app reads `/api/health`. The answer decides which pages exist (`STUDIO_MODE_ENABLED`, `RAG_PIPELINE_ENABLED`), whether the Ask button shows up (`ASK_MODE`, and how far Ask goes: `askLevel`), and whether **Edit analysis** does (`ANALYSIS_EDITOR_ENABLED`).
+On start, the app reads `/api/health`. The answer decides which pages exist (`STUDIO_MODE_ENABLED`, `RAG_PIPELINE_ENABLED`), whether the Ask button shows up (`ASK_MODE`, and how far Ask goes: `askLevel`), whether the **Chat** door does (`chatMode`, and `chatLevel` not `off`), and whether **Edit analysis** does (`ANALYSIS_EDITOR_ENABLED`).
+
+`features/chat/` holds the Chat tab. Its logic is in pure modules: `turnReducer.ts` applies the events of a turn as the server's `reduce_turn` does, and is held to the same golden streams (`document-parser/tests/fixtures/chat_sse/`); `turnStream.ts` sends a question (the client makes the turn id, so sending twice starts one turn), follows its events and takes the stream up again from the last event it applied, after 0.5, 1, 2, 4 and 8 seconds, before it says the connection is lost; `railModel.ts`, `answerModel.ts`, `proofLabels.ts` and `anchorModel.ts` turn a turn into what the rail, the answer and the clippings show. The store (`store.ts`) holds the conversations and their turns, and nothing of one screen. Chat reuses Ask's question field and the analysis scene of the editor through their `index.ts`, and the SSE parser and the answer-text splitter from `shared/`; it renders no HTML from a model.
 
 ## Going further
 
 - [Bounding boxes](bbox-pipeline.md): how a Docling box becomes a rectangle on the page.
 - [Design docs](https://github.com/scub-france/Docling-Studio/tree/main/docs/design): one per feature, named after its issue.
-- [Architecture decisions](architecture/adr-guide.md), for example [ADR-001](architecture/adrs/ADR-001-graph-visualization-library.md) on the graph library.
+- [Architecture decisions](architecture/adr-guide.md): [ADR-001](architecture/adrs/ADR-001-graph-visualization-library.md) on the graph library, [ADR-002](architecture/adrs/ADR-002-shared-reading-core-and-turn-event-log.md) on the reading core and the chat turn, [ADR-003](architecture/adrs/ADR-003-citations-as-pointed-evidence-with-a-proof-chain.md) on citations.
