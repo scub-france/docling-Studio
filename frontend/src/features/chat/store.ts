@@ -7,12 +7,11 @@ import {
   cancelTurn,
   createConversation,
   readConversation,
-  recheckTurn,
   updateConversation,
 } from './api'
-import { applyRecheck } from './anchorModel'
 import { createConversationList } from './conversationList'
-import { sizeOfPerimeter } from './perimeter'
+import { createRecheck } from './recheck'
+import { choiceOf } from './perimeter'
 import { applyChatEvent, pendingTurn } from './turnReducer'
 import { followTurn, submitTurn } from './turnStream'
 import type { ChatTurn, ConversationDetail, OpenConversation, PerimeterChoice } from './types'
@@ -31,8 +30,6 @@ export const useChatStore = defineStore('chat', () => {
   const refusal = ref<ChatRefusal | null>(null)
   /** The stream of the running turn could not be kept; the turn may still run. */
   const connectionLost = ref(false)
-  /** The turn whose passages are being looked for again, if any. */
-  const rechecking = ref<string | null>(null)
   const list = createConversationList(refusal)
   const { conversations, nextBefore, librarySize, loadConversations, loadLibrary } = list
 
@@ -40,20 +37,20 @@ export const useChatStore = defineStore('chat', () => {
   let epoch = 0
   let listening: AbortController | null = null
 
+  const { rechecking, recheck } = createRecheck({
+    active,
+    refusal,
+    replaceTurn,
+    epoch: () => epoch,
+  })
+
   const runningTurn = computed(
     () => active.value?.turns.find((turn) => turn.status === 'running') ?? null,
   )
   /** What the next question is asked over, as it can be said. */
-  const perimeter = computed<PerimeterChoice | null>(() => {
-    const open = active.value
-    if (!open) return null
-    const { perimeter: chosen, perimeterLabel: label } = open.conversation
-    const size = sizeOfPerimeter(
-      { kind: chosen.kind, label },
-      { library: librarySize.value, chosen: open.chosenSize, turns: open.turns },
-    )
-    return { perimeter: chosen, label, size }
-  })
+  const perimeter = computed<PerimeterChoice | null>(() =>
+    active.value ? choiceOf(active.value, librarySize.value) : null,
+  )
 
   /** Stop listening to whatever was on screen. The turn itself goes on. */
   function drop(): void {
@@ -253,26 +250,6 @@ export const useChatStore = defineStore('chat', () => {
   async function retry(turnId: string): Promise<void> {
     const turn = active.value?.turns.find((candidate) => candidate.id === turnId)
     if (turn) await ask(turn.question)
-  }
-
-  /**
-   * Look for the passages a finished turn cites again, in its documents as
-   * they are now. One at a time; the server keeps what it finds.
-   */
-  async function recheck(turnId: string): Promise<void> {
-    const turn = active.value?.turns.find((candidate) => candidate.id === turnId)
-    if (!turn || turn.status === 'running' || rechecking.value) return
-    const mine = epoch
-    refusal.value = null
-    rechecking.value = turnId
-    try {
-      const found = await recheckTurn(turnId)
-      if (mine === epoch) replaceTurn(turnId, (current) => applyRecheck(current, found))
-    } catch (e) {
-      if (mine === epoch) refusal.value = toRefusal(e)
-    } finally {
-      if (mine === epoch) rechecking.value = null
-    }
   }
 
   return {

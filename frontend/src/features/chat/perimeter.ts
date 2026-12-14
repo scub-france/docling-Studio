@@ -2,7 +2,7 @@
  * The perimeter of a conversation: what its next question is asked over.
  * One choice among the whole library, one tag, or one document.
  */
-import type { Perimeter, PerimeterChoice, PerimeterOffer } from './types'
+import type { OpenConversation, Perimeter, PerimeterChoice, PerimeterOffer } from './types'
 
 export const LIBRARY: Perimeter = { kind: 'library' }
 
@@ -112,4 +112,14 @@ export function sizeOfPerimeter(
   const fromTurn = recorded ? recorded.perimeter.size : null
   if (said.kind === 'library') return sources.library ?? sources.chosen ?? fromTurn
   return sources.chosen ?? fromTurn
+}
+
+/** What the next question of a conversation is asked over, as it can be said. */
+export function choiceOf(open: OpenConversation, library: number | null): PerimeterChoice {
+  const { perimeter: chosen, perimeterLabel: label } = open.conversation
+  const size = sizeOfPerimeter(
+    { kind: chosen.kind, label },
+    { library, chosen: open.chosenSize, turns: open.turns },
+  )
+  return { perimeter: chosen, label, size }
 }
