@@ -75,7 +75,8 @@ from persistence.store_repo import SqliteStoreRepository
 from services.analysis_edit_service import AnalysisEditService
 from services.app_config_service import AppConfigService
 from services.ask_document import AskDocumentLoader
-from services.ask_service import AskConfig, AskService
+from services.ask_service import AskService
+from services.ask_turn import AskConfig
 from services.chunk_push_service import ChunkPushService
 from services.chunk_service import ChunkService
 from services.current_analysis import CurrentAnalysisResolver

@@ -9,6 +9,9 @@ rewrite prompt turns a follow-up ("and for the other one?") into a question
 that stands alone, so the ranker, which knows nothing of the conversation,
 ranks the right thing.
 
+The rules and the outline are Ask's own (`services.ask_turn.AskBrief`); the
+excerpts, the handles and the messages are the reading core's (#484).
+
 Document text goes in neutralised, inside `<document-content>`: it is data.
 So do the earlier answers, which were written from it. Excerpts of earlier
 turns are never sent again, only the questions and the answers, without
@@ -40,6 +43,7 @@ if TYPE_CHECKING:
     from domain.ask import AskHistoryEntry
     from domain.ask_sections import AskSection, SectionReading
     from domain.navigation import ResolvedElement
+    from services.ask_document import AskDocument
 
 # Earlier turns sent with a question, and how much of each question and answer.
 HISTORY_TURNS = 3
@@ -110,15 +114,24 @@ Rules:
 
 
 @dataclass(frozen=True)
-class CitableElement:
-    """An element the model may cite, and the section it was read in."""
+class OpenedSection:
+    """A section as a turn opened it, and the document it is in."""
 
-    element: ResolvedElement
+    document: AskDocument
     reading: SectionReading
 
 
+@dataclass(frozen=True)
+class CitableElement:
+    """An element the model may cite: where it was read, in which document."""
+
+    element: ResolvedElement
+    reading: SectionReading
+    document: AskDocument
+
+
 def assign_handles(
-    readings: list[SectionReading], *, first: int
+    opened: list[OpenedSection], *, first: int
 ) -> tuple[str, dict[int, CitableElement]]:
     """The excerpts of a round as the model reads them, and what each handle
     names. Handles go on from `first`, so one is never given twice in a turn.
@@ -130,7 +143,8 @@ def assign_handles(
     handles: dict[int, CitableElement] = {}
     blocks: list[str] = []
     number = first
-    for reading in readings:
+    for section in opened:
+        reading = section.reading
         lines = [f"Section: {neutralise(reading.section.breadcrumb)}"]
         for position, element in enumerate(reading.elements):
             text = neutralise(element.text.strip())
@@ -143,7 +157,7 @@ def assign_handles(
                 lines.append(text)
                 continue
             lines.append(format_handle_line(number, text))
-            handles[number] = CitableElement(element=element, reading=reading)
+            handles[number] = CitableElement(element, reading, section.document)
             number += 1
         blocks.append("\n".join(lines))
     body = "\n\n".join(blocks)
@@ -179,20 +193,20 @@ def _format_pages(section: AskSection) -> str:
 
 @dataclass(frozen=True)
 class AnswerPrompt:
-    """What one round asks the model: the question, over the outline of the
-    document and the excerpts just read."""
+    """What one round asks the model: the question, under the rules of who
+    asks, over their outline and the excerpts just read."""
 
     question: str
+    rules: str
     outline: str
     excerpts: str
-    kind: RoundKind = RoundKind.LAST
 
 
 def build_answer_messages(
     prompt: AnswerPrompt, history: list[AskHistoryEntry]
 ) -> list[ChatMessage]:
     return [
-        ChatMessage("system", write_rules(prompt.kind)),
+        ChatMessage("system", prompt.rules),
         *_replay(history),
         ChatMessage(
             "user",

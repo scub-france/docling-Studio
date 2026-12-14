@@ -130,6 +130,8 @@ An analysis waits in `PENDING` until one of the `MAX_CONCURRENT_ANALYSES` slots 
 4. with a `ChatModel` (`infra/llm/ollama_chat.py`), an answer is written from those sections only. The model marks each fact with the passage and the exact words (`domain/ask_markers.py`); the server looks the words up in the document and in the PDF's text layer (`domain/ask_citations.py`), so a quote is shown verified or not, with its place on the page. When the model says the sections do not answer, the next ones are read, up to the round cap;
 5. the question and the answer are stored with the analysis (`persistence/ask_thread_repo.py`).
 
+Steps 2 to 4 are the reading core: `services/reading_rank.py` (the ranking, and the rewrite of a follow-up), `services/reading_rounds.py` (the rounds), `services/ask_answer.py` and `services/ask_cite.py` (the answer and its citations). They work on a pool of `(document, section)` and know nothing of a thread: Ask gives them the sections of one analysis and its own rules and outline (`services/ask_turn.py`).
+
 Without a `ChatModel` the turn stops after step 3. Text from a document goes to the model inside `<document-content>`, neutralised (`domain/untrusted.py`), as it does over MCP. The design is in [docs/design/462-ask-local-chat.md](design/462-ask-local-chat.md).
 
 ## Frontend
