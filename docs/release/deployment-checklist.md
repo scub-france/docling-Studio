@@ -57,10 +57,10 @@ Upload from a clean clone of the tag, never from your working copy: `--exclude` 
 
 ## Smoke test
 
-- [ ] The app loads.
-- [ ] Import a PDF in **Docs**.
-- [ ] Run **New analysis** and wait for `COMPLETED` in **Analyses**.
-- [ ] Open the result: boxes, tree and Properties show up.
+- [ ] The app loads on the home page.
+- [ ] Import a PDF in **Documents**.
+- [ ] Run an analysis from its row and wait until the row says **Analysed**.
+- [ ] Open the result: the boxes, the reading line and **Side by side** show up.
 - [ ] Download the Markdown.
 - [ ] If Ask is on: ask one question.
 

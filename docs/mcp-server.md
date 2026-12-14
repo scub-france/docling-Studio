@@ -16,10 +16,11 @@ answer came from, with the share of the document that was read.
 It starts with the backend and has **no authentication**: anyone who can
 reach `/mcp` can read every document. `MCP_ALLOWED_HOSTS` stops a web page
 from reaching it through the browser (DNS rebinding), but it is not an access
-control, since any other client can send a matching `Host` header. Docker
-Compose publishes port 3000 on every interface, so keep that port off
-untrusted networks (bind it to `127.0.0.1`, or firewall it), put an
-authenticating proxy in front, or set `MCP_ENABLED=false`.
+control, since any other client can send a matching `Host` header.
+`ADMIN_TOKEN` does not cover it either: it locks Settings and the stores, not
+`/mcp`. Docker Compose publishes port 3000 on `127.0.0.1` by default. If you
+open it to the network (`STUDIO_BIND_ADDRESS`), keep that port off untrusted
+networks, put an authenticating proxy in front, or set `MCP_ENABLED=false`.
 
 ## Turn it on or off
 
@@ -88,8 +89,9 @@ Two limits:
   once, when it connects. Over HTTP they keep the boot-time value: restart the
   backend, then the client, to align them.
 - The restart-only settings stay in the environment on purpose. The admin API
-  has no authentication, and `MCP_ALLOWED_HOSTS` is the DNS-rebinding guard,
-  so the guard cannot be changed from it. Neither can a server
+  is open to anyone who reaches Studio unless `ADMIN_TOKEN` is set, and
+  `MCP_ALLOWED_HOSTS` is the DNS-rebinding guard, so the guard cannot be
+  changed from it. Neither can a server
   `MCP_ENABLED=false` left out: the switch in Settings pauses and resumes a
   mounted server, it never mounts one. The two card
   flags change the tool list, which Claude Desktop rereads only on a full
@@ -97,7 +99,8 @@ Two limits:
   with Cmd+Q (closing the window is not enough) and relaunch it.
 
 On a Hugging Face Space (`DEPLOYMENT_MODE=huggingface`) the section is
-read-only.
+read-only. With `ADMIN_TOKEN` set, it opens read-only until the token is
+given (see [Opening Studio to other machines](configuration.md#opening-studio-to-other-machines)).
 
 The routes behind it: `GET/PUT/DELETE /api/config/mcp` for the budgets,
 `GET /api/mcp/server` for the running server.
@@ -178,10 +181,18 @@ One prompt, which the user invokes as a slash command:
   `show_sources`, the one card of the answer. It says what is missing when 5
   rounds did not answer.
 
-The rounds are docling-agent's loop, run by the client model, with the same
-cap as Studio's own Ask (`MCP_MAX_ROUNDS`, 5). The server cannot
-enforce the cap, since it is stateless and the client drives the loop; the
-sources card counts the rounds against it and says so when it was passed.
+**Numbered facts.** The prompt and the description of `show_sources` both ask
+the model to mark each cited fact in its answer [1], [2]… in the order of
+`cited`. The card numbers its quotes in that order too, so [2] in the answer
+is source 2 on the card. The server cannot check the answer's marks: a model
+that skips them still gets a card, numbered on its own. When the cards are
+off (`MCP_APPS_ENABLED=false`), the prompt asks instead for each verified
+quote with its `deep_link`.
+
+The rounds are run by the client model. Their cap, `MCP_MAX_ROUNDS` (5), also
+bounds how many sections Studio's own Ask reads for one question. The server
+cannot enforce the cap, since it is stateless and the client drives the loop;
+the sources card counts the rounds against it and says so when it was passed.
 
 **Reading under a budget.** `est_tokens` is what a read will cost: the text
 plus about 60 tokens per element for its anchor. The map and the read count
@@ -241,9 +252,10 @@ from. It is stateless: the agent passes back the anchors it already holds.
 - `read`: one entry per round, in order: the `uri` its `read_element`
   returned, a one-line `why`, and what it `found`.
 - `cited`: each quote it verified, as `{uri, quote}`. The server checks every
-  quote again, as `verify_citation` does, so the card says *vérifiée* on the
-  server's word. A bare anchor is still accepted and shows as cited, not
-  verified.
+  quote again, as `verify_citation` does, so the card says **Verified** on
+  the server's word. A bare anchor is still accepted and shows as cited, not
+  verified. The order of `cited` is the numbering of the card: the answer's
+  [1], [2]… follow it.
 
 The server resolves them against the one parse they all pin, then returns:
 
@@ -283,29 +295,55 @@ On hosts that support MCP Apps (SEP-1865), `show_sources` renders an inline
 card, and so does `show_citation` when `MCP_CITATION_CARD=true`. An answer
 ends on one card, the sources card.
 
-- the **citation card**, off by default, says one thing: *texte exact du
-  document*. It shows the passage boxed on its page, then the passage itself,
-  large; a long one folds to seven lines. No ids or hashes;
-- the **sources card** is the document's title, a *Sources | Détails*
-  switch and an *Ouvrir dans Studio* link, then:
-  - **Sources**: a strip of the document's pages, one thumbnail each:
-    unopened, read, or holding a quote, with the quote's place marked. A
-    long document folds each run of unopened pages into one bar. Below, a
-    window onto the real page, zoomed to the passage's column, the quoted
-    lines highlighted and centred, the page fading out above and below.
-    The footer names the section (*§6.4 …*) and the server's word on the
-    quote: *vérifiée*, *introuvable* (highlighted in red when the text
-    layer has it but the parse does not), or *non vérifiée*. A click on a
-    page shows its quote; a second click, the next quote on that page. An
-    answer that quotes nothing shows the sections it read instead.
-  - **Détails**: the question; the share of the document read, the rounds,
-    the tokens read and the quotes verified; the whole document as a bar,
-    one segment per section, with the sections read lit; the rounds with
-    their *pourquoi*, *trouvé*, pages and cost; and every quote with its
-    status, one click from its page.
+The **sources card** reads like Studio's own Ask panel. From top to bottom:
+
+- **The header**: the document's title, the question, and **Open in Studio**
+  when the citations carry a deep link.
+- **The coverage strip**: the whole document, one bar per section (per page
+  when the document is mapped by pages), as wide as its text. The sections
+  the agent read are in orange. Under it: "N sections read of M · x % of the
+  document · R rounds", and the tokens read out of the document's total.
+  Past the round cap, it says **cap exceeded**.
+- **How it searched**, folded at first, with the rounds against the cap
+  (`3 / 5`). Unfolded, it lists each round in order: its section, its pages
+  and cost, the agent's **Why** and what it **Found**, and the numbers of the
+  quotes it gave. Then the rounds left unused, or by how much the cap was
+  passed. A line says that the pages, tokens and citations come from the
+  server, and the "why" and "found" are the agent's words.
+- **The sources**: one card per quote, numbered in the order of `cited` (the
+  numbers the answer's [1], [2]… use, see [Tools](#tools)), each in its own
+  highlighter colour (four pens, in turn). A card gives the kind
+  of element and its page, its section, the quote, and **Verified** when the
+  server found its words (**Verified · earlier analysis** when the anchor
+  pins an older parse). Otherwise it says **Not found in the text** or
+  **Not verified**, and takes no pen: its number is dashed, and on the page
+  a quote not found is tinted red, one not verified grey. An answer that
+  quotes nothing shows the sections it read instead.
+- **The page**: clicking a card unfolds its page under it, one card at a
+  time; the first card that has a page opens by itself. Every quote on that
+  page is highlighted line by line, each in the colour of its card, with its
+  number in the margin. When the text layer cannot place the quote of the
+  open card, its block is outlined instead.
+- **The footer**: whose word the quotes are. When the server found every
+  quote: "Every quoted word was found in the document by Docling Studio, not
+  by the model." Otherwise it says that only the citations marked Verified
+  were found, or, with no quote at all, that these are the sections the
+  agent read.
+
+The **citation card**, off by default, is one source of the sources card,
+unfolded: the pin **1**, the kind of element and its page, **Exact text
+from the document**, the headings above the passage, the passage itself (a
+long one folds under **Read more**), and its page with the passage
+highlighted and its number in the margin. A click on the page enlarges it.
+**Copy citation**, and **Open in Docling Studio** when there is a deep link,
+sit at the bottom.
 
 Both cards are light only, so they read the same off a projector whatever
-the host's theme. Their labels are in French.
+the host's theme. The bars, the cards and the highlights move when the card
+first shows and when a page unfolds, and not at all when the system asks for
+reduced motion. Their labels follow the browser's language: French when it
+starts with `fr`, English otherwise. Quotes, titles and the agent's words
+stay as written.
 
 Page images travel only between the card and the server, through two
 app-only tools (`get_citation_image`, `get_source_page`). They never enter the

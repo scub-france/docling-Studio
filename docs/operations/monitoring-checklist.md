@@ -23,7 +23,7 @@ No Docker healthcheck is defined for the app containers: use an external uptime 
 |--------|-----|------------|
 | `/api/health` | Uptime monitor | No 200 within 1 s |
 | Server errors (5xx) | nginx access log | Over 1% of requests |
-| Failed analyses | **Analyses** page, status `FAILED` | Over 10% |
+| Failed analyses | **Documents** page, rows that say **Failed** | Over 10% |
 | Rate-limit hits (429) | nginx access log | Sudden spike |
 | CPU and memory | `docker stats` | Over 90% CPU or 85% memory for a while |
 | Disk | Size of the data and uploads volumes | Over 80% |
