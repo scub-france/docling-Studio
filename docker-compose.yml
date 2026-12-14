@@ -197,6 +197,7 @@ services:
       CHAT_MODE: ${CHAT_MODE:-hidden}
       CHAT_DOCUMENTS_PER_TURN: ${CHAT_DOCUMENTS_PER_TURN:-}
       CHAT_CARD_PREFILTER: ${CHAT_CARD_PREFILTER:-}
+      CHAT_TURN_DEADLINE_SECONDS: ${CHAT_TURN_DEADLINE_SECONDS:-}
       # How Ask ranks sections and who writes its answers (docs/configuration.md).
       # The model itself is set in Settings, or with REASONING_ENABLED,
       # OLLAMA_HOST and REASONING_MODEL_ID.
