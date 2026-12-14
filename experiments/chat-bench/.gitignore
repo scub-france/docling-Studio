@@ -1,0 +1,5 @@
+# What a run writes, and the libraries it copies: never committed.
+runs/
+*.db
+*.db-wal
+*.db-shm
