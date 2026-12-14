@@ -1,0 +1,13 @@
+/* The three ways a grade is drawn, shared by the chip, the panel and the
+ * page: plain for good and excellent, hatched for fair, red for poor. The
+ * hatch tells fair apart without leaning on colour, and none of the three
+ * reuses the green and amber of the verified pages. */
+.conf-vars {
+  --conf-ok: var(--text);
+  --conf-hatch: repeating-linear-gradient(
+    135deg,
+    var(--text-secondary) 0 1.5px,
+    var(--border) 1.5px 4px
+  );
+  --conf-poor: var(--error);
+}

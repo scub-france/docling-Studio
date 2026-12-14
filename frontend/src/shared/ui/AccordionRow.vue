@@ -31,13 +31,13 @@ defineProps<{
 
 <style scoped>
 .acc-row {
-  min-height: 60px;
-  box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 24px;
+  min-height: 58px;
+  box-sizing: border-box;
   padding: 12px 20px;
 }
 
@@ -46,29 +46,29 @@ defineProps<{
 }
 
 .acc-row-text {
-  flex: 1 1 260px;
-  min-width: 0;
   display: flex;
+  flex: 1 1 260px;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .acc-row-label {
+  color: var(--text);
   font-size: 14px;
   font-weight: 500;
   line-height: 20px;
-  color: var(--text);
 }
 
 .acc-row-hint {
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 18px;
-  color: var(--text-secondary);
 }
 
 .acc-row-control {
-  flex: none;
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
 }

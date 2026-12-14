@@ -430,17 +430,17 @@ class FakeAnalysisStateRepository:
     back to the latest parse, the rule a test without a selection relies on.
     """
 
-    def __init__(self, active=None) -> None:
-        # document id -> active analysis id (None: a row with no selection).
-        self._active = active if active is not None else {}
+    def __init__(self, current=None) -> None:
+        # document id -> current analysis id (None: a row with no selection).
+        self._current = current if current is not None else {}
 
     async def find_states(self, document_ids):
         from domain.models import DocumentAnalysisState
 
         return {
-            doc_id: DocumentAnalysisState(doc_id, self._active[doc_id])
+            doc_id: DocumentAnalysisState(doc_id, self._current[doc_id])
             for doc_id in document_ids
-            if doc_id in self._active
+            if doc_id in self._current
         }
 
 
@@ -449,7 +449,7 @@ def make_document_tools(
     documents=None,
     job=_UNSET,
     jobs=None,
-    active=None,
+    current=None,
     config=None,
     rasterizer=None,
     page_text=None,
@@ -461,7 +461,7 @@ def make_document_tools(
     which is what the anchor grammar exists for. A list is read live, so a test
     re-parses the document by appending to it.
 
-    `active` maps a document id to its active analysis, as a restore in Studio
+    `current` maps a document id to its current analysis, as a restore in Studio
     leaves it: such a document reads that analysis by default, whatever the
     latest parse. A dict is read live too.
     """
@@ -491,7 +491,7 @@ def make_document_tools(
         document_repo=FakeDocumentRepository(docs),
         analysis_repo=analysis_repo,
         current_analysis=CurrentAnalysisResolver(
-            state_repo=FakeAnalysisStateRepository(active),
+            state_repo=FakeAnalysisStateRepository(current),
             analysis_repo=analysis_repo,
         ),
         tree_reader=DoclingTreeReader(),

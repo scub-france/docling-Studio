@@ -183,3 +183,27 @@ Avec cette décision :
 - **GO**, au seuil de 3 MAJ.
 
 9.1.3 tombe si le job `@critical,@regression` du gate passe. 2.3.1 et 5.1 restent en dette pour 0.8.0.
+
+---
+
+## Release Gate (PR #435)
+
+**1er run (47701986404) : NO-GO**, sur 2 checks :
+- **Security scan — local** : CVE-2026-128138 (CRITICAL) dans nltk 3.10.3, que `mellea` amène par `rouge-score` (groupe `reasoning`).
+- **E2E UI (`@critical`, `@regression`)** : 3 échecs sur 23. C'était le premier run des scénarios `@regression`, et les trois erreurs sont dans les tests eux-mêmes :
+  - `mcp-config` (×2) : `retry().until` n'existe pas dans Karate ;
+  - `doc-parse-properties` : la vue Parse n'est plus sur `/docs/:id` depuis #352.
+
+**Correction : #436.** nltk passe en 3.10.4, et les trois scénarios passent par `waitUntil(js)` et `/analyses/:id`. Avant le merge :
+- `mcp-config` a été joué en local : 3/3 ;
+- `doc-parse-properties` aussi : 1/1, sur une analyse importée.
+
+**2e run (47704544147) : GO, 9/9** :
+- les deux scans Trivy sont verts ;
+- Karate UI 23/23 et Karate API 38/38.
+
+**Effet sur l'audit** : 9.1.3 est levé. Le verdict final est **GO**, avec 0 CRIT et 2 MAJ, toutes deux reportées en dette sur 0.8.0 : 2.3.1 (nommage) et 5.1 (DRY).
+
+**Merge** : #435 est entré dans `main` en merge commit (`211e1ac`), parce que GitHub refuse le rebase d'une branche qui contient des merges.
+
+**Reste à faire, hors de portée de cette session** : le push du tag `v0.7.4` (refusé en 403 par le proxy git) et la création de la GitHub Release (non autorisée pour ce type de session).

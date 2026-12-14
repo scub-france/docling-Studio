@@ -7,7 +7,6 @@ import {
   getPreviewUrl,
   getExportUrl,
   downloadExport,
-  fetchDocumentTree,
   fetchDocumentPages,
 } from './api'
 
@@ -106,22 +105,10 @@ describe('document API', () => {
     )
   })
 
-  it('fetchDocumentTree calls GET /api/documents/:id/tree', async () => {
-    const tree = [{ ref: '#/body', type: 'body', label: 'Body', children: [] }]
-    apiFetch.mockResolvedValue(tree)
-
-    const result = await fetchDocumentTree('42')
-
-    expect(apiFetch).toHaveBeenCalledWith('/api/documents/42/tree')
-    expect(result).toEqual(tree)
-  })
-
-  it('fetchDocumentTree scopes the tree to an analysis when provided', async () => {
-    apiFetch.mockResolvedValue([])
-
-    await fetchDocumentTree('42', 'analysis 1')
-
-    expect(apiFetch).toHaveBeenCalledWith('/api/documents/42/tree?analysisId=analysis%201')
+  it('getExportUrl requests DocLang, edited included', () => {
+    expect(getExportUrl('abc', 'doclang', 'a1', true)).toBe(
+      '/api/documents/abc/export?format=doclang&analysisId=a1&edited=true',
+    )
   })
 
   describe('downloadExport', () => {

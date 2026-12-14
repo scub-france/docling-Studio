@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.documents import router
+from api.errors import install_error_handlers
 from api.state import AppState, get_app_state
 from domain.models import (
     AnalysisJob,
@@ -39,7 +40,7 @@ from tests.current_result_fakes import UneditedResultReader
 # --- The rule ---------------------------------------------------------------
 
 
-def test_the_active_selection_is_the_current_analysis():
+def test_the_selection_is_the_current_analysis():
     state = DocumentAnalysisState("doc-1", "older")
     assert resolve_current_analysis_id(state, "newer") == "older"
 
@@ -92,7 +93,7 @@ async def repos(tmp_path, monkeypatch):
 
 
 async def _complete(repos, analysis_id: str, doc_id: str = "doc-1", *, parsed: bool = True):
-    """Run an analysis to completion the way `AnalysisService` does: it becomes active."""
+    """Run an analysis to completion the way `AnalysisService` does: it becomes current."""
     job = AnalysisJob(id=analysis_id, document_id=doc_id)
     await repos["analyses"].insert(job)
     job.mark_running()
@@ -186,7 +187,7 @@ async def test_export_reads_the_restored_analysis(repos):
     exports = ExportService(
         document_repo=repos["documents"],
         analysis_repo=repos["analyses"],
-        active_result_service=UneditedResultReader(repos["current"], repos["analyses"]),
+        current_result_service=UneditedResultReader(repos["current"], repos["analyses"]),
         file_store=MagicMock(),
     )
 
@@ -206,6 +207,7 @@ def _document_app(repos) -> TestClient:
         file_store=MagicMock(),
     )
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState(
         document_service=service, current_analysis=repos["current"]

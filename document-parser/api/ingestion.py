@@ -15,6 +15,7 @@ from api.schemas import (
 )
 from domain.models import AnalysisStatus
 from domain.value_objects import IngestionSource
+from services.errors import ServiceError
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/ingestion", tags=["ingestion"])
@@ -46,7 +47,7 @@ async def ingest_analysis(
         result = await ingestion.ingest(source, job.chunks_json)
     except Exception as e:
         logger.exception("Ingestion failed for analysis %s", analysis_id)
-        raise HTTPException(status_code=500, detail=f"Ingestion failed: {e}") from e
+        raise ServiceError(f"Ingestion failed: {e}", http_status=500) from e
 
     return IngestionResponse(
         doc_id=result.doc_id,

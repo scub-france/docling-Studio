@@ -140,7 +140,10 @@ class StoreBackendResolver:
                 "backend environment)."
             )
         user = store.connection_username or self._env_neo4j_user
-        password = self._env_neo4j_password
+        # The server's password goes to the server's Neo4j only, never to
+        # another URI a store names.
+        on_env_server = not store.connection_uri or store.connection_uri == self._env_neo4j_uri
+        password = self._env_neo4j_password if on_env_server else ""
         if store.has_connection_password:
             stored = await self._stores.get_connection_password(store.id)
             if stored is not None:

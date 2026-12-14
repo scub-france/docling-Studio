@@ -2,14 +2,31 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import MISSING, dataclass, field, fields
 from typing import Any
 
-from domain.app_config import MAX_ITERATIONS_MAX as _MAX_ITERATIONS_MAX
-from domain.app_config import MAX_ITERATIONS_MIN as _MAX_ITERATIONS_MIN
+from domain.app_config import API_KEY_VARIABLES as _API_KEY_VARIABLES
+from domain.app_config import ASK_PROVIDERS as _ASK_PROVIDERS
+from domain.app_config import DEFAULT_ANTHROPIC_MODEL as _DEFAULT_ANTHROPIC_MODEL
+from domain.app_config import DEFAULT_OPENAI_MODEL as _DEFAULT_OPENAI_MODEL
+from domain.app_config import DEFAULT_TETRA_HOST as _DEFAULT_TETRA_HOST
+from domain.app_config import DEFAULT_TETRA_MODEL as _DEFAULT_TETRA_MODEL
+from domain.ask import ANSWER_TEMPERATURE as _ANSWER_TEMPERATURE
 from domain.mcp_config import MAX_ROUNDS_MAX as _MCP_ROUNDS_MAX
 from domain.mcp_config import MAX_ROUNDS_MIN as _MCP_ROUNDS_MIN
+
+logger = logging.getLogger(__name__)
+
+ASK_RANKERS = ("auto", "cross-encoder", "lexical")
+# The providers Ask can start on (ASK_CHAT_MODEL): those Settings offers, and
+# "stub", the model of the test suites.
+ASK_START_PROVIDERS = (*_ASK_PROVIDERS, "stub")
+ASK_SECTIONS_PER_ROUND_MAX = 10
+# The deployment mode of the Hugging Face Space: a public demo, so its
+# runtime settings are read-only and its MCP server is off by default.
+HUGGINGFACE_DEPLOYMENT = "huggingface"
 
 
 @dataclass(frozen=True)
@@ -47,27 +64,48 @@ class Settings:
     store_secret_key: str = ""
     # Embedder recorded on the seeded `default` store (deprecated, #421).
     default_embedder: str = "bge-m3"
-    # Live reasoning via docling-agent — off by default (heavy deps, needs an
-    # Ollama host reachable from the backend). Toggle REASONING_ENABLED=true +
-    # point OLLAMA_HOST at a running instance (default http://localhost:11434).
-    reasoning_enabled: bool = False
-    # DEPRECATED (04-4.2): the reasoning runner only talks to Ollama. Still
-    # read so existing configurations behave as before: any other value
-    # leaves Ask off, with a warning at start-up (`build_reasoning_runner`),
-    # and the admin panel shows it read-only.
-    llm_provider_type: str = "ollama"
+    # Whether a model writes Ask's answers (REASONING_ENABLED) — off by
+    # default: it needs a model host reachable from the backend. Off, Ask
+    # still finds the sections that speak of the question (level "find").
+    ask_model_enabled: bool = False
+    # Ollama's address (OLLAMA_HOST) and model (REASONING_MODEL_ID).
     ollama_host: str = "http://localhost:11434"
-    reasoning_model_id: str = "gpt-oss:20b"  # matches docling-agent's example_05
-    # RAG loop iteration cap threaded into DoclingRAGAgent (#317). Like the
-    # other reasoning vars this is a bootstrap default — the admin panel can
-    # override it at runtime via the `app_settings` store.
-    reasoning_max_iterations: int = 5
-    # Whether the UI shows Ask: "hidden" (default) or "visible". Hidden, the
-    # Parse view has no Ask tab and Settings has no Reasoning section, even
-    # when a value saved there turned reasoning on. It hides, it does not
-    # turn off: the reasoning routes still follow REASONING_ENABLED and the
-    # saved settings.
+    ollama_model: str = "gpt-oss:20b"
+    # Tetra (`llvq`), the second local runtime (#470): it speaks Ollama's API
+    # one port above it. Its address and model until Settings says otherwise.
+    tetra_host: str = _DEFAULT_TETRA_HOST
+    tetra_model: str = _DEFAULT_TETRA_MODEL
+    # Whether the UI shows Ask: "hidden" (default) or "visible". It hides, it
+    # does not turn off: the Ask routes answer either way.
     ask_mode: str = "hidden"
+    # What ranks the sections for a question (#462): "auto" (the cross-encoder
+    # when torch is installed and the model loads, lexical otherwise),
+    # "cross-encoder" or "lexical" (BM25, no dependency).
+    ask_ranker: str = "auto"
+    # The cross-encoder: a Hugging Face id, fetched on the first question, or
+    # a local folder.
+    ask_ranker_model: str = "ibm-granite/granite-embedding-reranker-english-r2"
+    # Sections read per round of a turn.
+    ask_sections_per_round: int = 3
+    # Who writes the answers until Settings says otherwise (ASK_CHAT_MODEL):
+    # "ollama" or "tetra" (a local model) or a hosted provider ("anthropic",
+    # "openai", "mistral", "gemini", "openrouter", "groq", "deepseek",
+    # "custom"), each with its key (`<PROVIDER>_API_KEY`): the passages read
+    # then leave the machine (#464, #468). Or "stub": a deterministic model
+    # for the test suites.
+    ask_provider: str = "ollama"
+    # The model of each hosted provider, until Settings says otherwise.
+    ask_anthropic_model: str = _DEFAULT_ANTHROPIC_MODEL
+    ask_openai_model: str = _DEFAULT_OPENAI_MODEL
+    # The key of each hosted provider from the environment, by provider id
+    # (`<PROVIDER>_API_KEY`, #468), None when unset. A key saved in Settings
+    # takes over. Secrets: out of `repr`, never logged.
+    hosted_api_keys: dict[str, str | None] = field(
+        default_factory=lambda: dict.fromkeys(_API_KEY_VARIABLES), repr=False
+    )
+    # Sampling temperature of the answers of a local model (ASK_TEMPERATURE).
+    # A host that only decodes greedily refuses anything but 0.
+    ask_temperature: float = _ANSWER_TEMPERATURE
     embedding_dimension: int = 384  # Granite Embedding 30M / all-MiniLM-L6-v2
     upload_dir: str = "./uploads"
     db_path: str = "./data/docling_studio.db"
@@ -111,6 +149,11 @@ class Settings:
     api_allowed_hosts: list[str] = field(
         default_factory=lambda: ["localhost", "127.0.0.1", "[::1]"]
     )
+    # The token that unlocks writes to the runtime settings (Ask, MCP, and
+    # the API keys saved there, #466). Empty: Settings is open to whoever
+    # reaches Studio, which the loopback-only defaults keep to this machine.
+    # A secret: out of `repr`, never logged.
+    admin_token: str = field(default="", repr=False)
     # Hard server-side ceiling on a single read. A client argument may lower
     # it, never raise it. Like the round cap and the deep-link base below, a
     # bootstrap default: the admin panel overrides it at runtime (#364).
@@ -134,6 +177,14 @@ class Settings:
     # Independent rollout switch for analysis editing; existing installs
     # retain the current enabled-by-default behavior.
     analysis_editor_enabled: bool = True
+    # Offer the sample document shipped with the application while the
+    # library is empty (#458).
+    sample_document_enabled: bool = True
+
+    @property
+    def read_only(self) -> bool:
+        """Whether the runtime settings refuse writes: on the public Space."""
+        return self.deployment_mode == HUGGINGFACE_DEPLOYMENT
 
     def __post_init__(self) -> None:
         errors = [
@@ -199,17 +250,34 @@ class Settings:
         errors: list[str] = []
         if not (self.studio_mode_enabled or self.rag_pipeline_enabled):
             errors.append("at least one of STUDIO_MODE_ENABLED / RAG_PIPELINE_ENABLED must be true")
-        if not (_MAX_ITERATIONS_MIN <= self.reasoning_max_iterations <= _MAX_ITERATIONS_MAX):
-            errors.append(
-                f"reasoning_max_iterations must be between {_MAX_ITERATIONS_MIN} and "
-                f"{_MAX_ITERATIONS_MAX} (got {self.reasoning_max_iterations})"
-            )
         if self.default_table_mode not in ("accurate", "fast"):
             errors.append(
                 f"default_table_mode must be 'accurate' or 'fast' (got '{self.default_table_mode}')"
             )
         if self.ask_mode not in ("hidden", "visible"):
             errors.append(f"ask_mode must be 'hidden' or 'visible' (got '{self.ask_mode}')")
+        errors.extend(self._check_ask())
+        return errors
+
+    def _check_ask(self) -> list[str]:
+        errors: list[str] = []
+        if self.ask_ranker not in ASK_RANKERS:
+            errors.append(f"ask_ranker must be one of {ASK_RANKERS} (got '{self.ask_ranker}')")
+        if not self.ask_ranker_model.strip():
+            errors.append("ask_ranker_model must not be empty")
+        if not (1 <= self.ask_sections_per_round <= ASK_SECTIONS_PER_ROUND_MAX):
+            errors.append(
+                f"ask_sections_per_round must be between 1 and {ASK_SECTIONS_PER_ROUND_MAX} "
+                f"(got {self.ask_sections_per_round})"
+            )
+        if not self.ask_anthropic_model.strip():
+            errors.append("ask_anthropic_model must not be empty")
+        if not self.ask_openai_model.strip():
+            errors.append("ask_openai_model must not be empty")
+        if self.ask_provider not in ASK_START_PROVIDERS:
+            errors.append(
+                f"ask_provider must be one of {ASK_START_PROVIDERS} (got '{self.ask_provider}')"
+            )
         return errors
 
     def _check_timeout_cascade(self) -> list[str]:
@@ -237,7 +305,7 @@ class Settings:
             **_read_conversion_env(),
             **_read_api_env(),
             **_read_storage_env(),
-            **_read_reasoning_env(),
+            **_read_ask_env(),
             **_read_surface_flags_env(),
             **_read_mcp_env(),
         )
@@ -318,6 +386,7 @@ def _read_api_env() -> dict[str, Any]:
             else [o.strip() for o in cors_raw.split(",")]
         ),
         "api_allowed_hosts": _read_api_allowed_hosts(),
+        "admin_token": (os.environ.get("ADMIN_TOKEN") or "").strip(),
     }
 
 
@@ -327,7 +396,7 @@ def _read_api_allowed_hosts() -> list[str]:
     if hosts:
         return hosts
     # The Space is reached by its own domain, through Hugging Face's proxy.
-    if os.environ.get("DEPLOYMENT_MODE") == "huggingface":
+    if _is_space():
         return ["*"]
     return _default("api_allowed_hosts")
 
@@ -347,22 +416,73 @@ def _read_storage_env() -> dict[str, Any]:
     }
 
 
+def _is_space() -> bool:
+    """Whether DEPLOYMENT_MODE names the Hugging Face Space: some defaults
+    differ there, before `Settings` exists to say so."""
+    return _str("DEPLOYMENT_MODE", "deployment_mode") == HUGGINGFACE_DEPLOYMENT
+
+
 def read_store_secret_key() -> str:
     """`STORE_SECRET_KEY`, read when asked rather than from the `settings`
     snapshot, so that the Fernet box sees a key set after import (tests)."""
     return _str("STORE_SECRET_KEY", "store_secret_key")
 
 
-def _read_reasoning_env() -> dict[str, Any]:
+def _read_ask_env() -> dict[str, Any]:
+    # The variables keep their names, the deployment contract: REASONING_*
+    # dates from the agent Ask replaced in 0.7.5.
     return {
-        "reasoning_enabled": _flag("REASONING_ENABLED", "reasoning_enabled"),
-        "llm_provider_type": _str("LLM_PROVIDER_TYPE", "llm_provider_type"),
+        "ask_model_enabled": _flag("REASONING_ENABLED", "ask_model_enabled"),
         "ollama_host": _str("OLLAMA_HOST", "ollama_host"),
-        "reasoning_model_id": _str("REASONING_MODEL_ID", "reasoning_model_id"),
-        "reasoning_max_iterations": _int("REASONING_MAX_ITERATIONS", "reasoning_max_iterations"),
+        "ollama_model": _str("REASONING_MODEL_ID", "ollama_model"),
+        "tetra_host": _text("TETRA_HOST", "tetra_host"),
+        "tetra_model": _text("TETRA_MODEL", "tetra_model"),
         # Empty counts as unset: compose passes `${ASK_MODE:-hidden}` through.
-        "ask_mode": (os.environ.get("ASK_MODE") or _default("ask_mode")).strip().lower(),
+        "ask_mode": _word("ASK_MODE", "ask_mode"),
+        "ask_ranker": _word("ASK_RANKER", "ask_ranker"),
+        "ask_ranker_model": _text("ASK_RANKER_MODEL", "ask_ranker_model"),
+        "ask_sections_per_round": int(
+            os.environ.get("ASK_SECTIONS_PER_ROUND") or _default("ask_sections_per_round")
+        ),
+        "ask_provider": _word("ASK_CHAT_MODEL", "ask_provider"),
+        "ask_anthropic_model": _text("ASK_ANTHROPIC_MODEL", "ask_anthropic_model"),
+        "ask_openai_model": _text("ASK_OPENAI_MODEL", "ask_openai_model"),
+        "hosted_api_keys": _read_hosted_api_keys(),
+        "ask_temperature": _read_temperature(),
     }
+
+
+def _text(env: str, name: str) -> str:
+    """A text setting, spaces around it ignored; empty counts as unset."""
+    return (os.environ.get(env) or "").strip() or _default(name)
+
+
+def _read_hosted_api_keys() -> dict[str, str | None]:
+    """`<PROVIDER>_API_KEY`, as each provider names it; blank is no key."""
+    return {
+        provider: os.environ.get(variable, "").strip() or None
+        for provider, variable in _API_KEY_VARIABLES.items()
+    }
+
+
+def _read_temperature() -> float:
+    """ASK_TEMPERATURE, or the default when it is unset or not a number: a
+    mistyped value must not keep the app from starting."""
+    raw = os.environ.get("ASK_TEMPERATURE")
+    if raw is None:
+        return _default("ask_temperature")
+    try:
+        return float(raw)
+    except ValueError:
+        default = _default("ask_temperature")
+        logger.warning("ASK_TEMPERATURE=%r is not a number, using %s", raw, default)
+        return default
+
+
+def _word(env: str, name: str) -> str:
+    """A keyword setting: case and spaces ignored, empty counts as unset
+    (compose passes `${NAME:-}` through)."""
+    return (os.environ.get(env) or _default(name)).strip().lower()
 
 
 def _read_surface_flags_env() -> dict[str, Any]:
@@ -374,16 +494,16 @@ def _read_surface_flags_env() -> dict[str, Any]:
         "inspect_mode_enabled": _flag("INSPECT_MODE_ENABLED", "inspect_mode_enabled"),
         "linked_mode_enabled": _flag("LINKED_MODE_ENABLED", "linked_mode_enabled"),
         "analysis_editor_enabled": _flag("ANALYSIS_EDITOR_ENABLED", "analysis_editor_enabled"),
+        "sample_document_enabled": _flag("SAMPLE_DOCUMENT_ENABLED", "sample_document_enabled"),
     }
 
 
 def _read_mcp_env() -> dict[str, Any]:
     # MCP document server (read-only agent surface).
     # On unless set off; the Hugging Face Space keeps it off by default.
-    on_space = os.environ.get("DEPLOYMENT_MODE") == "huggingface"
     hosts_raw = os.environ.get("MCP_ALLOWED_HOSTS")
     return {
-        "mcp_enabled": _flag("MCP_ENABLED", "mcp_enabled", default=False if on_space else None),
+        "mcp_enabled": _flag("MCP_ENABLED", "mcp_enabled", default=False if _is_space() else None),
         # Empty counts as unset: compose passes `${MCP_ALLOWED_HOSTS:-}` through.
         "mcp_allowed_hosts": (
             _read_list(hosts_raw) if hosts_raw else _default("mcp_allowed_hosts")

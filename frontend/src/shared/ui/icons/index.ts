@@ -6,3 +6,7 @@ export { default as ChevronRightIcon } from './ChevronRightIcon.vue'
 export { default as UploadIcon } from './UploadIcon.vue'
 export { default as CheckIcon } from './CheckIcon.vue'
 export { default as TrashIcon } from './TrashIcon.vue'
+
+// The close cross, a stroke icon: `.ui-icon` (16 px, stroke 2.2) unless the
+// call site adds a size or stroke modifier, or its own class.
+export { default as CloseIcon } from './CloseIcon.vue'

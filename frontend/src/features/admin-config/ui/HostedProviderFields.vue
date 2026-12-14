@@ -1,0 +1,254 @@
+<template>
+  <!-- Said before the key is typed: with a hosted model, what Ask reads leaves the machine. -->
+  <p class="out-notice" :data-e2e="`ask-model-config-${provider}-notice`">
+    {{ t('settings.askModel.remoteNotice', { company: recipient }) }}
+  </p>
+
+  <!-- A server of one's own: its address first, the rest is checked there. -->
+  <div v-if="provider === 'custom'" class="field">
+    <label for="ask-model-custom-url" class="ui-label field-label">
+      {{ t('settings.askModel.customUrl') }}
+      <span
+        v-if="store.view?.sources.customBaseUrl === 'db'"
+        class="ui-chip ui-chip--label ui-chip--accent"
+        >db</span
+      >
+    </label>
+    <input
+      id="ask-model-custom-url"
+      v-model="store.form.customBaseUrl"
+      class="ui-input ui-mono-field"
+      type="url"
+      spellcheck="false"
+      placeholder="http://localhost:1234/v1"
+      :disabled="readOnly"
+      data-e2e="ask-model-config-custom-url"
+    />
+    <p class="key-state">{{ t('settings.askModel.customUrlHint') }}</p>
+  </div>
+
+  <div class="field">
+    <div class="field-head">
+      <label :for="`ask-model-${provider}-key`" class="ui-label field-label">
+        {{
+          info.keyOptional ? t('settings.askModel.apiKeyOptional') : t('settings.askModel.apiKey')
+        }}
+        <span v-if="keySource === 'db'" class="ui-chip ui-chip--label ui-chip--accent">db</span>
+      </label>
+      <a
+        v-if="info.keyUrl"
+        class="key-link"
+        :href="info.keyUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        :data-e2e="`ask-model-config-${provider}-key-link`"
+      >
+        {{ t('settings.askModel.getKey') }}
+        <svg class="ui-icon ui-icon--12 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M7 17 17 7M9 7h8v8" />
+        </svg>
+      </a>
+    </div>
+    <div class="field-row">
+      <!-- Write-only: the saved key is never sent back to the page. -->
+      <input
+        :id="`ask-model-${provider}-key`"
+        v-model="store.form.apiKeys[provider]"
+        class="ui-input ui-mono-field"
+        type="password"
+        autocomplete="new-password"
+        spellcheck="false"
+        :placeholder="
+          keySource ? t('settings.askModel.keyReplace') : t('settings.askModel.keyPlaceholder')
+        "
+        :disabled="readOnly || store.form.forgetKeys[provider]"
+        :data-e2e="`ask-model-config-${provider}-key`"
+      />
+      <button
+        type="button"
+        class="ui-btn"
+        :disabled="readOnly || store.keyTesting !== null || !canTest"
+        :data-e2e="`ask-model-config-${provider}-test`"
+        @click="store.testKey(provider)"
+      >
+        {{
+          store.keyTesting === provider
+            ? t('settings.askModel.testing')
+            : t('settings.askModel.testKey')
+        }}
+      </button>
+    </div>
+    <p class="key-state" :data-e2e="`ask-model-config-${provider}-key-state`">
+      {{ keyState }}
+      <button
+        v-if="keySource === 'db' && !readOnly"
+        type="button"
+        class="key-forget"
+        :data-e2e="`ask-model-config-${provider}-forget`"
+        @click="store.form.forgetKeys[provider] = !store.form.forgetKeys[provider]"
+      >
+        {{
+          store.form.forgetKeys[provider]
+            ? t('settings.askModel.keyKeep')
+            : t('settings.askModel.keyForget')
+        }}
+      </button>
+    </p>
+    <div
+      v-if="result"
+      class="ui-test-result"
+      :class="result.reachable ? 'ui-test-result--ok' : 'ui-test-result--fail'"
+      :data-e2e="`ask-model-config-${provider}-test-result`"
+    >
+      <template v-if="result.reachable">
+        {{ t('settings.askModel.keyTestOk', { model: result.models[0] ?? model }) }}
+      </template>
+      <template v-else>{{ result.error ?? t('settings.askModel.keyTestFail') }}</template>
+    </div>
+  </div>
+
+  <div class="field">
+    <label :for="`ask-model-${provider}-model`" class="ui-label field-label">
+      {{ t('settings.askModel.model') }}
+      <span v-if="modelSource === 'db'" class="ui-chip ui-chip--label ui-chip--accent">db</span>
+    </label>
+    <!-- Known models are suggested; any other the account offers can be typed. -->
+    <input
+      :id="`ask-model-${provider}-model`"
+      v-model="store.form.models[provider]"
+      class="ui-input ui-mono-field"
+      type="text"
+      spellcheck="false"
+      autocomplete="off"
+      :list="info.models.length ? `ask-model-${provider}-models` : undefined"
+      :placeholder="provider === 'custom' ? t('settings.askModel.customModel') : undefined"
+      :disabled="readOnly"
+      :data-e2e="`ask-model-config-${provider}-model`"
+    />
+    <datalist v-if="info.models.length" :id="`ask-model-${provider}-models`">
+      <option v-for="option in info.models" :key="option" :value="option" />
+    </datalist>
+  </div>
+</template>
+
+<script setup lang="ts">
+/**
+ * What a hosted provider needs to write Ask's answers (#464, #468): its API
+ * key, a way to check it, the model, and for a server of one's own its
+ * address. The key is write-only: the panel says where the one in effect
+ * comes from, never what it is.
+ */
+import { computed } from 'vue'
+import { useI18n } from '../../../shared/i18n'
+import { findProvider } from '../providers'
+import { useAdminConfigStore } from '../store'
+import type { HostedProvider } from '../types'
+import { useRecipient } from './useRecipient'
+
+const props = defineProps<{ provider: HostedProvider }>()
+
+const store = useAdminConfigStore()
+const { t } = useI18n()
+
+const info = computed(() => findProvider(props.provider))
+/** Who the passages go to: the company, or the host of a server of one's own. */
+const recipient = useRecipient(() => props.provider)
+const readOnly = computed(() => store.view?.readOnly ?? true)
+const model = computed(() => store.form.models[props.provider])
+const result = computed(() => store.keyTestResults[props.provider])
+const keySource = computed(() => store.view?.hosted[props.provider].keySource ?? null)
+const modelSource = computed(() => store.view?.hosted[props.provider].modelSource)
+
+/** Where the key in effect comes from, in words; the key itself is never shown. */
+const keyState = computed(() => {
+  if (store.form.forgetKeys[props.provider]) return t('settings.askModel.keyForgetting')
+  if (keySource.value === 'db') return t('settings.askModel.keySaved')
+  if (keySource.value === 'env' && info.value.keyVariable)
+    return t('settings.askModel.keyFromEnv', { variable: info.value.keyVariable })
+  if (info.value.keyOptional) return t('settings.askModel.keyNoneOptional')
+  return t('settings.askModel.keyNone')
+})
+/** Something to check: the same rule as for using the provider (see `canUse`). */
+const canTest = computed(() => store.canUse(props.provider))
+</script>
+
+<style scoped>
+/* What leaves the machine: said in amber, it is a choice to make knowingly. */
+.out-notice {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--radius);
+  background: var(--warning-muted);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+}
+
+.field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.key-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent-text);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.key-link:hover {
+  text-decoration: underline;
+}
+
+.key-link:focus-visible {
+  outline: none;
+  border-radius: 4px;
+  box-shadow: var(--focus-ring);
+}
+
+.field-row {
+  display: flex;
+  gap: 8px;
+}
+
+.key-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.key-forget {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+
+.key-forget:focus-visible {
+  outline: none;
+  border-radius: 4px;
+  box-shadow: var(--focus-ring);
+}
+</style>

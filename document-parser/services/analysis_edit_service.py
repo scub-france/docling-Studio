@@ -33,6 +33,7 @@ if TYPE_CHECKING:
         AnalysisDocumentEngine,
         AnalysisEditRepository,
         AnalysisRepository,
+        AnalysisResultListener,
         ChunkRepository,
         CurrentAnalysisReader,
         DocumentAnalysisStateRepository,
@@ -41,7 +42,8 @@ if TYPE_CHECKING:
     )
 
 
-ENGINE_VERSION = "analysis-editor-1"
+# 2: the editor model carries the grid of each table (#461).
+ENGINE_VERSION = "analysis-editor-2"
 logger = logging.getLogger(__name__)
 
 
@@ -69,6 +71,11 @@ class AnalysisEditService:
         self._graph_writer = graph_writer
         self._chunks = chunk_repo
         self._unedited_projection: tuple[str, str, ProjectedAnalysis] | None = None
+        self._result_listener: AnalysisResultListener | None = None
+
+    def set_result_listener(self, listener: AnalysisResultListener) -> None:
+        """Who to tell when a saved edit changes an analysis result."""
+        self._result_listener = listener
 
     async def load_editor(self, document_id: str, analysis_id: str | None = None) -> EditorSnapshot:
         document = await self._require_document(document_id)
@@ -100,6 +107,12 @@ class AnalysisEditService:
         if not stored:
             self._unedited_projection = (base.id, base_hash, projection)
         return await self._build_snapshot(document, base, projection, sequence)
+
+    async def read_applied_sequence(self, analysis_id: str) -> int:
+        """The sequence `load_editor` reports for this analysis, without
+        loading or projecting it: enough to tell whether a reader of the
+        edited document already holds this one."""
+        return await self._edits.find_last_sequence(analysis_id)
 
     async def load_current_edited(self, document_id: str) -> EditorSnapshot:
         """The current analysis with its saved edits, as document features read it.
@@ -176,6 +189,7 @@ class AnalysisEditService:
         )
         if activate:
             await self._refresh_graph(document_id, document.filename, projection.document_json)
+        await self._notify_result_saved(base.id, projection.pages_json)
         return await self._build_snapshot(document, base, projection, sequence)
 
     async def set_command_active(
@@ -242,6 +256,15 @@ class AnalysisEditService:
             # SQLite is authoritative; graph storage is a rebuildable
             # projection and must not make a saved user edit disappear.
             logger.exception("Graph refresh failed after analysis edit for %s", document_id)
+
+    async def _notify_result_saved(self, analysis_id: str, pages_json: str) -> None:
+        if self._result_listener is None:
+            return
+        try:
+            await self._result_listener.on_result_saved(analysis_id, pages_json)
+        except Exception:
+            # The saved edit stands; the listener catches up on its next read.
+            logger.exception("Result listener failed after analysis edit for %s", analysis_id)
 
     async def _require_document(self, document_id: str):
         document = await self._documents.find_by_id(document_id)
@@ -332,6 +355,9 @@ class AnalysisEditService:
             content_html=projection.content_html,
             pages_json=projection.pages_json,
             document_json=projection.document_json,
+            # The scores are those of the conversion: edits do not change them,
+            # and an edited block simply no longer matches its block score.
+            confidence_json=base.confidence_json,
             document_filename=document.filename,
             completed_at=datetime.now(UTC),
             created_at=base.created_at,

@@ -10,12 +10,10 @@ Feature: UI — Upload a PDF and verify preview
     * waitFor('[data-e2e=upload-zone]')
 
     # Upload via hidden file input
-    * def filePath = karate.toAbsolutePath('classpath:common/data/generated/small.pdf')
-    * driver.inputFile('input[type=file]', filePath)
+    * driver.inputFile('[data-e2e=upload-zone] input[type=file]', 'classpath:common/data/generated/small.pdf')
 
-    # Verify document appears in the doc list sidebar
-    * waitFor('[data-e2e=doc-item]')
-    * match text('[data-e2e=doc-name]') contains 'small.pdf'
+    # The uploaded file is listed, whatever else the list already holds
+    * waitUntil("Array.from(document.querySelectorAll('[data-e2e=doc-name]')).some(function(e){ return e.textContent.includes('small.pdf') })")
 
     # Click the document to select it
     * click('[data-e2e=doc-item]')
@@ -32,11 +30,10 @@ Feature: UI — Upload a PDF and verify preview
     * driver uiBaseUrl + '/studio'
     * waitFor('[data-e2e=upload-zone]')
 
-    * def filePath = karate.toAbsolutePath('classpath:common/data/generated/medium.pdf')
-    * driver.inputFile('input[type=file]', filePath)
+    * driver.inputFile('[data-e2e=upload-zone] input[type=file]', 'classpath:common/data/generated/medium.pdf')
 
-    # Verify document appears
-    * waitFor('[data-e2e=doc-item]')
+    # The uploaded file is listed, whatever else the list already holds
+    * waitUntil("Array.from(document.querySelectorAll('[data-e2e=doc-name]')).some(function(e){ return e.textContent.includes('medium.pdf') })")
 
     # Click to select and verify preview loads
     * click('[data-e2e=doc-item]')

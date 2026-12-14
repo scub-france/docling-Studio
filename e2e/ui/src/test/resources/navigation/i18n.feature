@@ -9,14 +9,14 @@ Feature: UI — Language switch FR/EN
     # Ensure we start in EN (idempotent)
     * click('[data-e2e=lang-en]')
     * waitFor('[data-e2e=sidebar]')
-    * match text('[data-e2e=sidebar]') contains 'Home'
+    * match text('[data-e2e=sidebar]') contains 'Settings'
 
     # Switch to FR
     * click('[data-e2e=lang-fr]')
     * waitFor('[data-e2e=sidebar]')
-    * match text('[data-e2e=sidebar]') contains 'Accueil'
+    * match text('[data-e2e=sidebar]') contains 'Paramètres'
 
     # Switch back to EN (leave clean state)
     * click('[data-e2e=lang-en]')
     * waitFor('[data-e2e=sidebar]')
-    * match text('[data-e2e=sidebar]') contains 'Home'
+    * match text('[data-e2e=sidebar]') contains 'Settings'

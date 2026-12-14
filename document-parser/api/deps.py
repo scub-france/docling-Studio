@@ -7,15 +7,17 @@ receive a non-optional service and never touch `app.state` themselves.
 
 from __future__ import annotations
 
+import hmac
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, Header, HTTPException, Query
 
 from api.state import AppState, get_app_state, require
 from domain.ports import CurrentAnalysisReader
 from services.analysis_edit_service import AnalysisEditService
 from services.analysis_service import AnalysisService
 from services.app_config_service import AppConfigService
+from services.ask_service import AskService
 from services.chunk_push_service import ChunkPushService
 from services.chunk_service import ChunkService
 from services.document_service import DocumentService
@@ -23,9 +25,11 @@ from services.document_tree_service import DocumentTreeService
 from services.export_service import ExportService
 from services.graph_service import GraphService
 from services.ingestion_service import IngestionService
+from services.library_service import LibraryService
 from services.mcp_config_service import McpConfigService
+from services.page_review_service import PageReviewService
 from services.preview_service import PreviewService
-from services.reasoning_service import ReasoningService
+from services.sample_document_service import SampleDocumentService
 from services.store_service import StoreService
 from services.version_service import VersionService
 
@@ -34,6 +38,45 @@ from services.version_service import VersionService
 AnalysisIdQuery = Annotated[str | None, Query(alias="analysisId")]
 
 AppStateDep = Annotated[AppState, Depends(get_app_state)]
+
+# Said when a write to the runtime settings lacks the admin token (#466).
+SETTINGS_LOCKED = (
+    "Settings are locked: this server has an admin token. Unlock Settings with it to change them."
+)
+
+
+def is_settings_admin(
+    state: AppStateDep,
+    admin_token: Annotated[str | None, Header(alias="X-Admin-Token")] = None,
+) -> bool:
+    """Whether the request may change the runtime settings (#466): always
+    when the server has no admin token, otherwise only with that token,
+    compared in constant time."""
+    expected = state.admin_token
+    if not expected:
+        return True
+    return admin_token is not None and hmac.compare_digest(admin_token.encode(), expected.encode())
+
+
+SettingsAdminDep = Annotated[bool, Depends(is_settings_admin)]
+
+# Said when a store is changed on a deployment that allows no configuration.
+STORES_READ_ONLY = "Stores are read-only on this deployment."
+
+
+def require_settings_admin(admin: SettingsAdminDep) -> None:
+    """Refuse a write to the runtime settings without the admin token (401)."""
+    if not admin:
+        raise HTTPException(status_code=401, detail=SETTINGS_LOCKED)
+
+
+def require_store_admin(state: AppStateDep, admin: SettingsAdminDep) -> None:
+    """Guard what changes a store or connects to its backend: refused on a
+    read-only deployment (403), and without the admin token when the server
+    has one (401), as the runtime settings are."""
+    if state.read_only:
+        raise HTTPException(status_code=403, detail=STORES_READ_ONLY)
+    require_settings_admin(admin)
 
 
 def get_document_service(state: AppStateDep) -> DocumentService:
@@ -76,6 +119,30 @@ def get_analysis_edit_service(state: AppStateDep) -> AnalysisEditService:
 
 
 AnalysisEditServiceDep = Annotated[AnalysisEditService, Depends(get_analysis_edit_service)]
+
+
+def get_library_service(state: AppStateDep) -> LibraryService:
+    return require(state.library_service, detail="Library service not available")
+
+
+LibraryServiceDep = Annotated[LibraryService, Depends(get_library_service)]
+
+
+def get_page_review_service(state: AppStateDep) -> PageReviewService:
+    return require(state.page_review_service, detail="Page review service not available")
+
+
+PageReviewServiceDep = Annotated[PageReviewService, Depends(get_page_review_service)]
+
+
+def get_sample_document_service(state: AppStateDep) -> SampleDocumentService:
+    """Switched off, the sample has no route at all."""
+    if not state.sample_document_enabled:
+        raise HTTPException(status_code=404, detail="Sample document is disabled")
+    return require(state.sample_document_service, detail="Sample document not available")
+
+
+SampleDocumentServiceDep = Annotated[SampleDocumentService, Depends(get_sample_document_service)]
 
 
 def get_store_service(state: AppStateDep) -> StoreService:
@@ -137,11 +204,11 @@ def get_export_service(state: AppStateDep) -> ExportService:
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
 
 
-def get_reasoning_service(state: AppStateDep) -> ReasoningService:
-    return require(state.reasoning_service, detail="ReasoningService not wired", status_code=500)
+def get_ask_service(state: AppStateDep) -> AskService:
+    return require(state.ask_service, detail="Ask service not available")
 
 
-ReasoningServiceDep = Annotated[ReasoningService, Depends(get_reasoning_service)]
+AskServiceDep = Annotated[AskService, Depends(get_ask_service)]
 
 
 def get_app_config_service(state: AppStateDep) -> AppConfigService:

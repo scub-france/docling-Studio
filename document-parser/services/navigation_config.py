@@ -16,9 +16,9 @@ if TYPE_CHECKING:
     from domain.mcp_config import McpRuntimeConfig
 
 # The Chunkless RAG loop's round cap: one section read per round, at most this
-# many before answering with what was found. The same default as Studio's own
-# loop (`REASONING_MAX_ITERATIONS`, docling-agent's `max_iterations`), so the
-# two runners of one idea stop at the same point. The prompt states it and the
+# many before answering with what was found. Ask (#462) runs the same loop on
+# the server and stops at the same point: this is also the number of sections
+# one of its turns may read. For the MCP tools the prompt states it and the
 # sources card counts against it; nothing enforces it server-side — the server
 # is stateless and the client model drives the loop. A default only:
 # `MCP_MAX_ROUNDS` and the admin panel (#364) override it.

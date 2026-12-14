@@ -33,7 +33,7 @@ _CARD = TypeAdapter(SourcesCard)
 _DESCRIPTION = (
     "End the answer with its sources, as one card. `read`: one entry per round, in order: "
     "the read_element `uri`, a one-line `why`, what it `found`. `cited`: each verified "
-    "quote as `{uri, quote}`."
+    "quote as `{uri, quote}`. In the answer, mark each fact [1], [2]… in `cited` order."
 )
 
 

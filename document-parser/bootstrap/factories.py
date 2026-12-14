@@ -12,14 +12,21 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from domain.app_config import ReasoningConfig
-from domain.mcp_config import McpRuntimeConfig
-from infra.docling_agent_reasoning import (
-    DoclingAgentReasoningRunner,
-    describe_deps_provenance,
-    has_usable_deps,
+from domain.app_config import (
+    ASK_PROVIDERS,
+    DEFAULT_HOSTED_MODELS,
+    KEY_OPTIONAL_PROVIDERS,
+    AskModelConfig,
 )
-from infra.llm.ollama_provider import OllamaProvider
+from domain.mcp_config import McpRuntimeConfig
+from infra.llm.ollama_chat import OllamaChatModel
+from infra.llm.ollama_probe import is_resolved_target_blocked
+from infra.llm.openai_chat import OPENAI_ENDPOINTS, OpenAIChatModel, build_custom_endpoint
+from infra.llm.stub_chat import StubChatModel
+from infra.rankers.cross_encoder import CrossEncoderRanker, has_cross_encoder_deps
+from infra.rankers.fallback import FallbackRanker
+from infra.rankers.lexical import LexicalRanker
+from infra.rankers.prefilter import PrefilteredRanker
 from infra.settings import settings
 from persistence.store_repo import SqliteStoreRepository
 from services.analysis_service import AnalysisConfig, AnalysisService
@@ -35,6 +42,7 @@ from services.source_service import SourceService
 from services.store_backend_resolver import StoreBackendResolver
 
 if TYPE_CHECKING:
+    from domain.ports import ChatModel, SectionRanker
     from persistence.analysis_repo import SqliteAnalysisRepository
     from persistence.chunk_repo import SqliteChunkRepository
     from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
@@ -78,48 +86,163 @@ def build_chunker():
     return LocalChunker()
 
 
-def build_env_reasoning_config() -> ReasoningConfig:
-    """Bootstrap defaults for the runtime-configurable reasoning knobs (#317).
+def build_env_ask_model_config() -> AskModelConfig:
+    """Bootstrap defaults for the runtime-configurable knobs of the model that
+    writes Ask's answers (#317).
 
     Env vars seed the config; `app_settings` rows override them at runtime via
     `AppConfigService`.
     """
-    return ReasoningConfig(
-        enabled=settings.reasoning_enabled,
+    return AskModelConfig(
+        enabled=settings.ask_model_enabled,
         ollama_host=settings.ollama_host,
-        model_id=settings.reasoning_model_id,
-        max_iterations=settings.reasoning_max_iterations,
+        ollama_model=settings.ollama_model,
+        # The provider to start on; Settings can change it. "stub" is not one.
+        provider=(
+            settings.ask_provider  # type: ignore[arg-type]
+            if settings.ask_provider in ASK_PROVIDERS
+            else "ollama"
+        ),
+        tetra_host=settings.tetra_host,
+        tetra_model=settings.tetra_model,
+        hosted_models={
+            **DEFAULT_HOSTED_MODELS,
+            "anthropic": settings.ask_anthropic_model,
+            "openai": settings.ask_openai_model,
+        },
+        # Only handed on: a key in effect is this one unless Settings saved
+        # another. `<PROVIDER>_API_KEY`, as each provider names it (#468).
+        hosted_keys=dict(settings.hosted_api_keys),
     )
 
 
-def build_reasoning_runner(config: ReasoningConfig) -> DoclingAgentReasoningRunner | None:
-    """Wire the reasoning runner for `config` if enabled and deps are
-    importable. The runner talks to Ollama only; the deprecated
-    `LLM_PROVIDER_TYPE` set to anything else keeps Ask off, as before, with a
-    logged warning + None so the rest of the app boots cleanly (04-4.2).
+def build_section_ranker() -> SectionRanker | None:
+    """The ranker Ask chooses sections with (`ASK_RANKER`, #462).
+
+    `auto` prefers the cross-encoder and never leaves Ask without a ranker:
+    lexical where `torch` is not installed (the `remote` image), and lexical
+    from the first question on where the model cannot be loaded. Asked for by
+    name, the cross-encoder is not replaced: None without its dependencies,
+    and Ask is off.
     """
+    kind = settings.ask_ranker
+    if kind == "lexical":
+        return LexicalRanker()
+    if not has_cross_encoder_deps():
+        if kind == "cross-encoder":
+            logger.warning(
+                "ASK_RANKER=cross-encoder but torch and transformers are not installed: "
+                "Ask is off. Use ASK_RANKER=auto or lexical on this image."
+            )
+            return None
+        logger.info("Ask ranks sections lexically (torch is not installed)")
+        return LexicalRanker()
+    encoder = CrossEncoderRanker(settings.ask_ranker_model)
+    logger.info("Ask ranks sections with %s (loaded on the first question)", encoder.model_id)
+    # A long outline is narrowed lexically before the model reads it.
+    ranker = PrefilteredRanker(encoder, LexicalRanker())
+    return ranker if kind == "cross-encoder" else FallbackRanker(ranker, LexicalRanker())
+
+
+def describe_section_ranker(ranker: SectionRanker | None) -> str:
+    """One line for the admin panel: what ranks the sections right now."""
+    if ranker is None:
+        return "no section ranker"
+    if isinstance(ranker, LexicalRanker):
+        return "sections ranked lexically (BM25)"
+    if isinstance(ranker, FallbackRanker) and ranker.is_degraded:
+        return f"sections ranked lexically (BM25): {settings.ask_ranker_model} could not be loaded"
+    return f"sections ranked by {settings.ask_ranker_model}"
+
+
+def build_chat_model(config: AskModelConfig) -> ChatModel | None:
+    """The model that words Ask's answers, or None: Ask then stops at the
+    sections it found (level "find").
+
+    `ASK_CHAT_MODEL=stub` is the deterministic model of the test suites.
+    Otherwise the provider is the one of the config: a hosted one (#464,
+    #468), or a local runtime, Ollama or Tetra (#470).
+    """
+    if settings.ask_provider == "stub":
+        logger.warning("ASK_CHAT_MODEL=stub: Ask answers with the test model, not a real one")
+        return StubChatModel()
     if not config.enabled:
         return None
-    if not has_usable_deps():
-        logger.warning(
-            "Reasoning is enabled but the stack is unusable (%s) — runner "
-            "disabled, /api/reasoning will 503. Expected docling-agent >= 0.6.0 + mellea; "
-            "a bare `uvicorn` resolves against the ambient interpreter, not the project venv.",
-            describe_deps_provenance(),
-        )
-        return None
-    if settings.llm_provider_type != "ollama":
-        logger.warning(
-            "Unsupported LLM_PROVIDER_TYPE=%s — reasoning runner disabled. The variable "
-            "is deprecated: reasoning runs on Ollama only; unset it to turn Ask back on "
-            "(see https://github.com/docling-project/docling-agent/issues/26)",
-            settings.llm_provider_type,
-        )
-        return None
+    runtime = config.local_runtime(config.provider)
+    if runtime is None:
+        return _build_hosted_chat_model(config)
+    # Tetra speaks Ollama's API (#470): the same adapter, at its address.
+    return OllamaChatModel(runtime.host, runtime.model, temperature=settings.ask_temperature)
 
-    provider = OllamaProvider(host=config.ollama_host, default_model_id=config.model_id)
-    logger.info("Reasoning runner enabled (%s)", describe_deps_provenance())
-    return DoclingAgentReasoningRunner(provider=provider, max_iterations=config.max_iterations)
+
+def _build_hosted_chat_model(config: AskModelConfig) -> ChatModel | None:
+    """The model of a hosted provider, when it has what it needs: a key
+    (saved in Settings, or the server's), and for "custom" an address and a
+    model, its key being optional. Without them Ask finds and does not answer."""
+    provider = config.provider
+    model_id, api_key = config.hosted_model(provider), config.hosted_key(provider)
+    missing = _find_missing_hosted_setting(config)
+    if missing is not None:
+        logger.warning("%s Ask has no model to write answers.", missing)
+        return None
+    logger.warning(
+        "Ask answers with %s through %s: the passages it reads leave this machine",
+        model_id,
+        provider,
+    )
+    if provider == "anthropic":
+        from infra.llm.anthropic_chat import AnthropicChatModel
+
+        return AnthropicChatModel(model_id, api_key=api_key or "")
+    endpoint = (
+        build_custom_endpoint(config.custom_base_url.strip())
+        if provider == "custom"
+        else OPENAI_ENDPOINTS[provider]
+    )
+    return OpenAIChatModel(model_id, api_key, endpoint=endpoint)
+
+
+def _find_missing_hosted_setting(config: AskModelConfig) -> str | None:
+    """What keeps the hosted provider of `config` from answering, said for
+    the log, or None when it has all it needs."""
+    provider = config.provider
+    if not config.hosted_key(provider) and provider not in KEY_OPTIONAL_PROVIDERS:
+        return f"Ask is set to answer through {provider} but has no API key: enter one in Settings."
+    if provider != "custom":
+        return None
+    base_url = config.custom_base_url.strip()
+    if is_resolved_target_blocked(base_url):
+        return (
+            "Ask is set to answer through an OpenAI-compatible API at a link-local, "
+            "metadata or reserved address: refused."
+        )
+    if not (base_url and config.hosted_model(provider).strip()):
+        return (
+            "Ask is set to answer through an OpenAI-compatible API but has no address "
+            "or no model: set them in Settings."
+        )
+    return None
+
+
+_LOOPBACK_NAMES = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})
+
+
+def warn_if_settings_exposed(
+    admin_token: str, api_allowed_hosts: list[str], *, read_only: bool = False
+) -> None:
+    """Say at start when Settings is open to others (#466): `/api` answers
+    names other than loopback and no admin token guards the runtime settings,
+    so whoever reaches Studio can change them and the API keys saved there.
+    A read-only deployment (the Space) has nothing to guard."""
+    if admin_token or read_only:
+        return
+    exposed = [host for host in api_allowed_hosts if host.lower() not in _LOOPBACK_NAMES]
+    if exposed:
+        logger.warning(
+            "API_ALLOWED_HOSTS lets %s reach Studio and ADMIN_TOKEN is not set: anyone who "
+            "reaches it can change Settings and the API keys saved there. Set ADMIN_TOKEN.",
+            ", ".join(exposed),
+        )
 
 
 async def check_store_secret_key() -> None:

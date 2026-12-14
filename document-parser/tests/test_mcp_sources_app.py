@@ -70,6 +70,12 @@ class TestSurface:
         }
         assert tools["show_sources"].annotations.read_only_hint
 
+    async def test_the_tool_asks_for_the_card_s_numbers_in_the_answer(self):
+        """The card numbers its quotes in `cited` order; so does the answer."""
+        async with _client(make_document_tools()) as client:
+            tools = {t.name: t for t in (await client.list_tools()).tools}
+        assert "mark each fact [1], [2]… in `cited` order" in tools["show_sources"].description
+
     async def test_the_template_is_served_as_an_app_resource(self):
         async with _client(make_document_tools()) as client:
             read = await client.read_resource(SOURCES_APP_URI)
@@ -252,7 +258,8 @@ class TestTemplate:
         assert "</html>" in SOURCES_APP_HTML
 
     def test_loads_nothing_from_the_network(self):
-        for marker in ("http://", "https://", "<link", "<script src"):
+        # No font either: Inter and IBM Plex Mono when the system has them.
+        for marker in ("http://", "https://", "<link", "<script src", "@import", "@font-face"):
             assert marker not in SOURCES_APP_HTML, marker
 
     def test_it_only_listens_to_its_host_frame(self):
@@ -263,16 +270,20 @@ class TestTemplate:
         assert "structured?.hops && structured.totals" in SOURCES_APP_HTML
 
     def test_counts_and_boxes_render_as_numbers_only(self):
-        # Interpolated unescaped, so every count goes through `num()` or
-        # `decimal()`, and every box edge through `pct()`, each of which
-        # coerces before it formats.
-        assert SOURCES_APP_HTML.count("Number.isFinite(number)") >= 3
+        # Interpolated unescaped, so every count goes through `num()`,
+        # `decimal()` or `int()`, and every box edge through `pct()`, each of
+        # which coerces before it formats.
+        assert SOURCES_APP_HTML.count("Number.isFinite(number)") >= 4
         for marker in (
             "num(totals.tokens_read)",
             "decimal(totals.percent, 1)",
             "num(hop.ordinal)",
             "num(maxRounds)",
+            "num(item.n)",
+            "num(tag.n)",
+            "flex-grow: ${int(tokens)}",
             "pct(l - padX)",
+            "top: ${px(offset + top)}px",
         ):
             assert marker in SOURCES_APP_HTML, marker
 
@@ -285,18 +296,17 @@ class TestTemplate:
             "view.filename",
             "view.version_id",
             "name",
-            "loc",
+            "where",
+            "section",
             "s.title",
             "s.status",
             "hop.title",
             "hop.why",
             "hop.found",
             "passage.quote",
-            "passage.section",
-            "item.p.quote",
             "item.h.found",
-            "verdict(item.p)",
-            "shortVerdict(item.p)",
+            "verdict(passage)",
+            "shortVerdict(passage)",
             "link",
             "image.data_uri",
             "message",
@@ -308,37 +318,132 @@ class TestTemplate:
         assert "color-scheme: light;" in SOURCES_APP_HTML
         assert "prefers-color-scheme" not in SOURCES_APP_HTML
 
-    def test_two_tabs_the_sources_and_the_details(self):
-        assert 'role="tablist"' in SOURCES_APP_HTML
-        assert 'tab("sources", esc(L.sources))' in SOURCES_APP_HTML
-        assert 'tab("details", esc(L.details))' in SOURCES_APP_HTML
-        assert 'details: "Details"' in SOURCES_APP_HTML
-        assert 'details: "Détails"' in SOURCES_APP_HTML
+    def test_one_card_no_tabs(self):
+        """Design A (Ask's panel): header, coverage, the numbered sources, a
+        footer. Nothing hides behind a tab; the rounds fold under the
+        coverage instead."""
+        assert 'role="tablist"' not in SOURCES_APP_HTML
+        assert "data-tab" not in SOURCES_APP_HTML
+        for marker in (
+            "head(view) + coverage(view) + sourcesList(view) + foot(view)",
+            'class="kicker">Docling Studio · ${esc(L.sources)}',
+            '<p class="ask">${esc(view.question)}</p>',
+            '.replace(/\\.pdf$/i, "")',
+        ):
+            assert marker in SOURCES_APP_HTML, marker
 
-    def test_the_quote_is_highlighted_line_by_line_on_its_page(self):
-        """The lines the server found, multiplied over the ink; the passage's
-        block when no line was found. Every quote on the page is lit alike:
-        three rows quoted from one table are three rows lit."""
-        assert ".hl.other" not in SOURCES_APP_HTML
+    def test_the_coverage_is_the_documents_sections_as_bars(self):
+        """One bar per section, as wide and as tall as its text, the ones
+        read in Studio's orange; then the count, the share, the rounds."""
+        for marker in (
+            "--accent: #f97316",
+            ".bar.lit { background: var(--accent); }",
+            's.status === "read" || s.status === "cited"',
+            "Math.sqrt(tokens / widest)",
+            'data-status="${esc(s.status)}"',
+            "L.readCount(num(read), noun, read)",
+            "L.ofDocument(decimal(totals.percent, 1))",
+            "L.roundsCount(num(rounds), rounds)",
+            "readCount: (n, noun, count) => `${n} ${plural(count, noun)} read`",
+            "% of the document",
+            "% du document",
+        ):
+            assert marker in SOURCES_APP_HTML, marker
+
+    def test_the_rounds_fold_under_how_it_searched(self):
+        """Collapsed by default; open, every round in order with its page,
+        cost, the agent's why and found, and its quotes by number — so
+        nothing the old Details tab said is lost."""
+        for marker in (
+            'aria-expanded="${state.how}"',
+            "state.how = false;",
+            "state.how = !state.how;",
+            '${state.how ? howItSearched(view, noun) : ""}',
+            "<b>${esc(L.why)}</b>",
+            "<b>${esc(L.found)}</b>",
+            'howItSearched: "How it searched"',
+            'howItSearched: "Comment il a cherché"',
+            "roundFlag(hop)",
+        ):
+            assert marker in SOURCES_APP_HTML, marker
+
+    def test_the_rounds_show_against_the_cap(self):
+        assert "totals.over_cap === true" in SOURCES_APP_HTML
+        assert "Number(hop.ordinal) > maxRounds" in SOURCES_APP_HTML
+        for label in (
+            "cap exceeded",
+            "plafond dépassé",
+            "Unused rounds",
+            "Tours non utilisés",
+            'why: "Why"',
+            'why: "Pourquoi"',
+        ):
+            assert label in SOURCES_APP_HTML, label
+
+    def test_it_says_on_the_card_that_a_why_is_the_agents_word(self):
+        assert "are the agent\u2019s words" in SOURCES_APP_HTML
+        assert "come from the server" in SOURCES_APP_HTML
+        assert "sont les mots de l\u2019agent" in SOURCES_APP_HTML
+        assert "viennent du serveur" in SOURCES_APP_HTML
+
+    def test_the_quotes_are_numbered_in_cited_order_each_in_its_pen(self):
+        """Ask's four pens (pens.ts), taken in turn: citation n has pen n, on
+        its card, behind its words, on its page and on its margin tag. The
+        order is `passages`', which is the order the answer's [n] follow."""
+        for pen in (
+            '{ color: "#ffe14d", ink: "#7a5a00" }',
+            '{ color: "#ff9ec4", ink: "#8a1a4b" }',
+            '{ color: "#a8ec8f", ink: "#22601a" }',
+            '{ color: "#9ad8ff", ink: "#0f4f77" }',
+        ):
+            assert pen in SOURCES_APP_HTML, pen
+        for marker in (
+            "return PENS[index % PENS.length];",
+            '({ kind: "passage", n: index + 1, p, page: pageOf(p) })',
+            '<span class="pin">${num(item.n)}</span>',
+            '<span class="pen">${esc(passage.quote)}</span>',
+            "var(--serif)",
+        ):
+            assert marker in SOURCES_APP_HTML, marker
+        # Not sorted by page any more: the numbers would no longer match.
+        assert "passages.sort(" not in SOURCES_APP_HTML
+
+    def test_one_card_is_open_at_a_time_the_first_by_default(self):
+        for marker in (
+            "state.open = state.items.findIndex((item) => item.page !== null);",
+            "state.open = state.open === index ? -1 : index;",
+            "const open = state.open === index && item.page !== null;",
+            'aria-expanded="${open}"',
+            'data-card="${index}"',
+        ):
+            assert marker in SOURCES_APP_HTML, marker
+
+    def test_every_quote_is_highlighted_line_by_line_in_its_own_pen(self):
+        """The lines the server found, multiplied over the ink, each quote in
+        the pen of its number — not one orange for all; the passage's block
+        when no line was found."""
+        assert "--hl:" not in SOURCES_APP_HTML
         for marker in (
             "onPage(entry.p.marks, page)",
-            '`<span class="hl${look}"',
+            "const pen = penVars(entry.n);",
             "mix-blend-mode: multiply",
-            "block(r, tone(entry.p))",
+            "block(r, look, pen)",
         ):
             assert marker in SOURCES_APP_HTML, marker
 
-    def test_a_strip_of_pages_marks_where_each_quote_is(self):
-        """A thumbnail per page: unopened, read, or holding a quote with its
-        place marked; a long document folds its unopened runs."""
+    def test_each_quote_s_number_sits_in_the_margin_at_its_first_line(self):
+        """A tag per quote on the page, in its pen, in a rail left of the
+        page — nothing over the text but the highlights; tags that would
+        touch are stacked."""
         for marker in (
-            '"pg read"',
-            "data-pick=",
-            'aria-pressed="${pressed}"',
-            'class="mk${bad}"',
-            "fold = last > 24",
+            '<div class="rail" data-rail aria-hidden="true"></div>',
+            "marginTags(item, g, height, offset)",
+            "const first = found.reduce((a, b) => (b[1] < a[1] ? b : a));",
+            "Math.max(tag.top, floor)",
         ):
             assert marker in SOURCES_APP_HTML, marker
+        # The page number used to sit on the page; the card head says it now.
+        assert 'class="folio"' not in SOURCES_APP_HTML
 
     def test_the_page_is_a_window_onto_the_quote(self):
         """Drawn at the width that sets the column across the window, capped,
@@ -353,52 +458,53 @@ class TestTemplate:
         ):
             assert marker in SOURCES_APP_HTML, marker
 
+    def test_it_moves_as_ask_does_and_holds_still_when_asked(self):
+        for marker in (
+            "@keyframes grow",
+            "@keyframes ink",
+            "@keyframes rise",
+            "@media (prefers-reduced-motion: reduce)",
+            # The entrance plays once per result, not on every click.
+            'root.className = state.intro ? "card intro" : "card";',
+            "state.intro = false;",
+        ):
+            assert marker in SOURCES_APP_HTML, marker
+
     def test_a_host_that_relays_no_tool_call_still_shows_the_quote(self):
+        """The quote is on the card whatever the host; the page panel says
+        why there is no page."""
         assert "noServerTools" in SOURCES_APP_HTML
         assert "textOnly(item" in SOURCES_APP_HTML
+        # The card's words do not depend on a page having been fetched.
+        card = SOURCES_APP_HTML[SOURCES_APP_HTML.index("function sourceCard(") :]
+        card = card[: card.index("function isBare(")]
+        assert "pages.get(" not in card and "esc(passage.quote)" in card
 
     def test_a_citation_says_verified_only_on_the_servers_word(self):
         assert 'new Set(["verified", "stale_version"])' in SOURCES_APP_HTML
+        assert '${look === "ok" ? ICON.check : ""}' in SOURCES_APP_HTML
         for label in (
             "word for word · verified by the server",
             "not found at this place",
-            "not verified",
-            'verified: "verified"',
+            'verified: "Verified"',
+            'missing: "Not found in the text"',
+            'unchecked: "Not verified"',
             "mot pour mot · vérifiée par le serveur",
             "introuvable à cet endroit",
-            "non vérifiée",
-            'verified: "vérifiée"',
+            'verified: "Vérifiée"',
+            'missing: "Introuvable dans le texte"',
+            'unchecked: "Non vérifiée"',
         ):
             assert label in SOURCES_APP_HTML, label
 
-    def test_the_rounds_show_against_the_cap(self):
-        assert "totals.over_cap === true" in SOURCES_APP_HTML
-        assert "plafond dépassé" in SOURCES_APP_HTML
-        assert "Tours non utilisés" in SOURCES_APP_HTML
-        assert "cap exceeded" in SOURCES_APP_HTML
-        assert "Unused rounds" in SOURCES_APP_HTML
-        assert "<b>${esc(L.why)}</b>" in SOURCES_APP_HTML
-        for label in ('why: "Why"', 'why: "Pourquoi"', "Reading rounds", "Tours de lecture"):
-            assert label in SOURCES_APP_HTML, label
-
-    def test_the_details_lead_with_the_share_of_the_document_read(self):
-        for marker in (
-            "Document read",
-            "Tokens read",
-            "What the agent read",
-            "Document lu",
-            "Tokens lus",
-            'class="segments"',
-            "Ce que l\u2019agent a lu",
-        ):
-            assert marker in SOURCES_APP_HTML, marker
-        assert 'data-status="${esc(s.status)}"' in SOURCES_APP_HTML
-
-    def test_it_says_on_the_card_that_a_why_is_the_agents_word(self):
-        assert "are the agent\u2019s words" in SOURCES_APP_HTML
-        assert "come from the server" in SOURCES_APP_HTML
-        assert "sont les mots de l\u2019agent" in SOURCES_APP_HTML
-        assert "viennent du serveur" in SOURCES_APP_HTML
+    def test_the_footer_claims_no_more_than_the_server_checked(self):
+        """The full claim only when every quote was verified;
+        otherwise it says which ones were."""
+        assert 'passages.every((p) => tone(p) === "ok")' in SOURCES_APP_HTML
+        assert "Every quoted word was found in the document by Docling Studio" in SOURCES_APP_HTML
+        assert "Chaque mot cité a été retrouvé dans le document" in SOURCES_APP_HTML
+        assert "Only the citations marked Verified" in SOURCES_APP_HTML
+        assert "L.unknownAnchors(num(unknown.length))" in SOURCES_APP_HTML
 
     def test_a_studio_link_goes_through_the_host_and_only_if_absolute(self):
         assert '"ui/open-link"' in SOURCES_APP_HTML

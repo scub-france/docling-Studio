@@ -1,280 +1,223 @@
 <template>
-  <div class="home-page">
-    <div class="home-center">
-      <div class="hero">
-        <img src="/logo.png" alt="Docling Studio" class="hero-logo" />
-        <h1 class="hero-title">{{ t('home.title') }}</h1>
-        <p class="hero-subtitle">{{ t('home.subtitle') }}</p>
-      </div>
-
-      <!-- Quick upload -->
-      <div class="home-upload">
-        <DocumentUpload @uploaded="onUploaded" />
-      </div>
-
-      <!-- Stats -->
-      <div class="home-stats" v-if="docCount > 0 || analysisCount > 0">
-        <div class="stat-card" @click="$router.push('/documents')">
-          <DocumentIcon class="stat-icon" />
-          <div class="stat-value">{{ docCount }}</div>
-          <div class="stat-label">{{ t('home.documents') }}</div>
-        </div>
-        <div class="stat-card" @click="$router.push('/history')">
-          <svg class="stat-icon" viewBox="0 0 20 20" fill="currentColor">
-            <path
-              fill-rule="evenodd"
-              d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z"
-              clip-rule="evenodd"
+  <HomeLegacyPage v-if="!flags.ragPipelineEnabled" />
+  <div
+    v-else
+    class="home-page"
+    :class="{ 'home-page--stacks': docStore.documents.length }"
+    data-e2e="home-page"
+  >
+    <!-- The library, as stacks of pages on a table (#472). -->
+    <HomeStacks
+      v-if="docStore.documents.length"
+      :documents="docStore.documents"
+      :overview="library.overview"
+    />
+    <!-- Nothing imported yet: the way in, and the sample document. -->
+    <div v-else-if="docStore.loaded" class="home-inner">
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="ui-eyebrow">{{ t('nav.home') }}</div>
+          <h1 class="hero-title">{{ t('home.headline') }}</h1>
+          <p class="hero-lead">{{ t('home.lead') }}</p>
+          <div class="hero-actions">
+            <ImportButton
+              :label="t('home.import')"
+              primary
+              icon
+              button-class="hero-btn"
+              hook="home-import"
             />
-          </svg>
-          <div class="stat-value">{{ analysisCount }}</div>
-          <div class="stat-label">{{ t('home.analyses') }}</div>
+            <button
+              v-if="sampleOffer.offered.value"
+              type="button"
+              class="ui-btn hero-btn"
+              :disabled="openingSample"
+              data-e2e="home-sample"
+              @click="openSample"
+            >
+              {{ openingSample ? t('sample.opening') : t('sample.open') }}
+              <span v-if="sample" class="ui-mono hero-facts">
+                {{ t('home.sampleFacts', { pages: sample.pageCount, tables: sample.tableCount }) }}
+              </span>
+            </button>
+          </div>
+          <p v-if="sampleFailed" class="hero-error" role="alert">{{ t('sample.failed') }}</p>
         </div>
-      </div>
-
-      <!-- Recent documents -->
-      <div class="home-recent" v-if="documentStore.documents.length > 0">
-        <label class="section-label">{{ t('home.recentDocs') }}</label>
-        <div class="recent-list">
-          <button
-            v-for="doc in recentDocs"
-            :key="doc.id"
-            class="recent-item"
-            @click="openInStudio(doc)"
-          >
-            <DocumentIcon class="recent-icon" />
-            <div class="recent-meta">
-              <span class="recent-name">{{ doc.filename }}</span>
-              <span class="recent-detail">{{ doc.pageCount ? doc.pageCount + ' pages' : '' }}</span>
-            </div>
-            <ChevronRightIcon class="recent-arrow" />
-          </button>
-        </div>
-      </div>
+        <HomeScene class="hero-scene" />
+      </section>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useDocumentStore } from '../features/document/store'
-import { useHistoryStore } from '../features/history/index'
-import { DocumentUpload } from '../features/document/index'
-import { useI18n } from '../shared/i18n'
-import type { Document } from '../shared/types'
-import { ChevronRightIcon, DocumentIcon } from '@/shared/ui/icons'
 
+import { fetchSampleDocument, openSampleDocument } from '../features/document/api'
+import { ImportButton, useDocumentStore, useSampleOffer } from '../features/document'
+import { useFeatureFlagStore } from '../features/feature-flags/store'
+import { useLibraryStore } from '../features/library'
+import { useI18n } from '../shared/i18n'
+import { ROUTES } from '../shared/routing/names'
+import type { SampleDocument } from '../shared/types'
+import HomeLegacyPage from './HomeLegacyPage.vue'
+import HomeScene from './HomeScene.vue'
+import HomeStacks from './HomeStacks.vue'
+
+// An install with the docs surface off keeps the page it had (HomeLegacyPage).
+// Keep comments out of the template's root: in development Vue keeps them, the
+// root turns into a fragment, and the page transition of App.vue never ends
+// (the next page stays blank until a reload).
+const flags = useFeatureFlagStore()
+const docStore = useDocumentStore()
+const library = useLibraryStore()
+const sampleOffer = useSampleOffer()
 const router = useRouter()
-const documentStore = useDocumentStore()
-const historyStore = useHistoryStore()
 const { t } = useI18n()
 
-const docCount = computed(() => documentStore.documents.length)
-const analysisCount = computed(() => historyStore.analyses.length)
-const recentDocs = computed(() => documentStore.documents.slice(0, 5))
+// ---------------------------------------------------------------------------
+// The sample document (#458), while the library is empty
+// ---------------------------------------------------------------------------
+const sample = ref<SampleDocument | null>(null)
+const openingSample = ref(false)
+const sampleFailed = ref(false)
 
-function onUploaded() {
-  router.push('/studio')
+async function openSample(): Promise<void> {
+  openingSample.value = true
+  sampleFailed.value = false
+  try {
+    const opened = await openSampleDocument()
+    await router.push({ name: ROUTES.ANALYSIS_DETAIL, params: { id: opened.analysisId } })
+  } catch (error) {
+    console.error('Failed to open the sample document', error)
+    sampleFailed.value = true
+  } finally {
+    openingSample.value = false
+  }
 }
 
-function openInStudio(doc: Document) {
-  documentStore.select(doc.id)
-  router.push('/studio')
+async function loadSample(): Promise<void> {
+  if (!flags.isEnabled('sampleDocument')) return
+  try {
+    sample.value = await fetchSampleDocument()
+  } catch (error) {
+    console.error('Failed to load the sample document', error)
+  }
 }
 
+// ---------------------------------------------------------------------------
+// Lifecycle
+// ---------------------------------------------------------------------------
 onMounted(() => {
-  documentStore.load()
-  historyStore.load()
+  if (!flags.ragPipelineEnabled) return
+  void docStore.load()
+  // An analysis left running is followed to its end, as in the library.
+  void library.load().then(() => library.follow())
+  void loadSample()
 })
+onBeforeUnmount(() => library.stopFollowing())
 </script>
 
 <style scoped>
+/* The dotted ground of the scene, as behind a page being read. */
 .home-page {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   height: 100%;
-  padding: 40px;
-  overflow-y: auto;
+  overflow: auto;
+  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+/* The table fills the page and scrolls nothing: the camera moves instead. */
+.home-page--stacks {
+  overflow: clip;
+  background-image: none;
 }
 
-.home-center {
-  max-width: 520px;
-  width: 100%;
+.home-inner {
   display: flex;
+  max-width: 1120px;
   flex-direction: column;
-  align-items: center;
-  gap: 32px;
+  gap: 56px;
+  margin: 0 auto;
+  padding: 40px 48px 64px;
 }
 
-/* Hero */
 .hero {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  text-align: center;
+  gap: 24px;
 }
-
-.hero-logo {
-  width: 72px;
-  height: 72px;
-  object-fit: contain;
-  margin-bottom: 4px;
-  border-radius: var(--radius-lg);
-}
-
-.hero-title {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text);
-}
-
-.hero-subtitle {
-  font-size: 15px;
-  color: var(--text-secondary);
-  max-width: 400px;
-  line-height: 1.6;
-}
-
-/* Upload */
-.home-upload {
-  width: 100%;
-}
-
-/* Stats */
-.home-stats {
+.hero-copy {
   display: flex;
-  gap: 16px;
-  width: 100%;
-}
-
-.stat-card {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 16px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  cursor: pointer;
-  transition: all var(--transition);
-}
-
-.stat-card:hover {
-  border-color: var(--accent);
-  background: var(--bg-elevated);
-}
-
-.stat-icon {
-  width: 20px;
-  height: 20px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-}
-
-.stat-card:hover .stat-icon {
-  color: var(--accent);
-}
-
-.stat-value {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--accent);
-  font-family: 'IBM Plex Mono', monospace;
-}
-
-.stat-label {
-  font-size: 12px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 500;
-}
-
-/* Recent docs */
-.home-recent {
-  width: 100%;
-}
-
-.section-label {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
-  margin-bottom: 8px;
-}
-
-.recent-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.recent-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: all var(--transition);
-  text-align: left;
-  width: 100%;
-  color: inherit;
-}
-
-.recent-item:hover {
-  background: var(--bg-surface);
-  border-color: var(--border);
-}
-
-.recent-icon {
-  width: 16px;
-  height: 16px;
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
-.recent-meta {
-  flex: 1;
   min-width: 0;
-  display: flex;
+  flex: 1 1 420px;
   flex-direction: column;
+  gap: 22px;
+  animation: rise 600ms var(--ease-out) both;
 }
-
-.recent-name {
-  font-size: 14px;
-  font-weight: 500;
+.hero-scene {
+  min-width: 0;
+  flex: 1 1 440px;
+}
+.hero-title {
+  margin: 0;
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: clamp(44px, 6vw, 76px);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 0.98;
+  text-wrap: balance;
 }
-
-.recent-detail {
+.hero-lead {
+  max-width: 440px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 18px;
+  line-height: 1.5;
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.hero-btn {
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: 11px;
+  font-size: 15px;
+}
+.hero-facts {
+  color: var(--text-muted);
   font-size: 12px;
-  color: var(--text-muted);
-  font-family: 'IBM Plex Mono', monospace;
+}
+.hero-error {
+  margin: 0;
+  color: var(--error);
+  font-size: 14px;
 }
 
-.recent-arrow {
-  width: 14px;
-  height: 14px;
-  color: var(--text-muted);
-  flex-shrink: 0;
-  opacity: 0;
-  transition: opacity var(--transition);
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
-.recent-item:hover .recent-arrow {
-  opacity: 1;
+@media (prefers-reduced-motion: reduce) {
+  .hero-copy {
+    animation: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .home-inner {
+    gap: 40px;
+    padding: 24px 20px 48px;
+  }
 }
 </style>

@@ -13,6 +13,7 @@ from persistence.document_repo import SqliteDocumentRepository
 from persistence.document_store_link_repo import SqliteDocumentStoreLinkRepository
 from persistence.store_repo import SqliteStoreRepository
 from services.store_service import StoreService
+from tests.app_config_fakes import TEST_ADMIN_TOKEN
 from tests.app_state import state_override
 
 
@@ -74,6 +75,7 @@ class TestCreate:
     def test_create_invalid_kind_422(self, client):
         resp = client.post("/api/stores", json={**VALID_OS, "kind": "pinecone"})
         assert resp.status_code == 422
+        assert resp.json()["detail"].startswith("Unknown store kind 'pinecone'. Valid kinds: ")
 
     def test_create_missing_index_422(self, client):
         resp = client.post("/api/stores", json={**VALID_OS, "config": {}})
@@ -82,6 +84,36 @@ class TestCreate:
     def test_create_bad_slug_422(self, client):
         resp = client.post("/api/stores", json={**VALID_OS, "slug": "RH Corp"})
         assert resp.status_code == 422
+
+
+class TestConfigShape:
+    """`config` goes out typed (#audit-07): the index and the database only."""
+
+    def test_config_reads_back_typed(self, client):
+        resp = client.post(
+            "/api/stores",
+            json={
+                **VALID_OS,
+                "kind": "neo4j",
+                "config": {"indexName": "rh", "database": "rh-graph"},
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["config"] == {"indexName": "rh", "database": "rh-graph"}
+
+    def test_snake_case_index_name_reads_back_as_camel_case(self, client):
+        client.post("/api/stores", json={**VALID_OS, "config": {"index_name": "rh"}})
+        resp = client.get("/api/stores/rh")
+        assert resp.json()["config"] == {"indexName": "rh", "database": None}
+
+    def test_keys_outside_the_schema_never_go_out(self, client):
+        client.post(
+            "/api/stores",
+            json={**VALID_OS, "config": {"indexName": "rh", "password": "hunter2"}},
+        )
+        resp = client.get("/api/stores/rh")
+        assert resp.json()["config"] == {"indexName": "rh", "database": None}
+        assert "hunter2" not in resp.text
 
 
 class TestRead:
@@ -358,3 +390,46 @@ class TestTestConnectionEndpoint:
     def test_returns_404_when_slug_unknown(self, client):
         resp = client.post("/api/stores/ghost/test-connection")
         assert resp.status_code == 404
+
+
+TOKEN = TEST_ADMIN_TOKEN
+
+# Every route that changes a store, or reaches its backend with its credentials.
+GUARDED = [
+    ("post", "/api/stores", VALID_OS),
+    ("patch", "/api/stores/default", {"name": "renamed"}),
+    ("post", "/api/stores/default/test-connection", None),
+    ("delete", "/api/stores/default", None),
+    ("delete", "/api/stores/default/documents/doc-1", None),
+]
+
+
+def _send(client, method, url, body, headers=None):
+    kwargs = {"headers": headers or {}}
+    if body is not None:
+        kwargs["json"] = body
+    return getattr(client, method)(url, **kwargs)
+
+
+class TestGuard:
+    @pytest.mark.parametrize(("method", "url", "body"), GUARDED)
+    def test_a_write_needs_the_admin_token(self, client, method, url, body):
+        with state_override(app, admin_token=TOKEN):
+            assert _send(client, method, url, body).status_code == 401
+            wrong = _send(client, method, url, body, {"X-Admin-Token": "nope"})
+            assert wrong.status_code == 401
+
+    @pytest.mark.parametrize(("method", "url", "body"), GUARDED)
+    def test_nothing_changes_on_a_read_only_deployment(self, client, method, url, body):
+        with state_override(app, read_only=True):
+            assert _send(client, method, url, body).status_code == 403
+
+    def test_the_token_opens_the_writes(self, client):
+        with state_override(app, admin_token=TOKEN):
+            resp = _send(client, "post", "/api/stores", VALID_OS, {"X-Admin-Token": TOKEN})
+        assert resp.status_code == 201
+
+    def test_reading_stays_open(self, client):
+        with state_override(app, admin_token=TOKEN, read_only=True):
+            assert client.get("/api/stores").status_code == 200
+            assert client.get("/api/stores/default").status_code == 200

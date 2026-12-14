@@ -198,8 +198,17 @@ class TestNeo4jResolution:
         await resolver.resolve(store)
         assert neo4j_pool.get.await_args.kwargs["database"] == "prod-graph"
 
-    async def test_uses_env_password_when_store_has_no_seal(
-        self, store_repo, neo4j_pool, opensearch_pool
+    @pytest.mark.parametrize(
+        ("store_uri", "expected"),
+        [
+            # The server's own Neo4j: its password is used.
+            ("bolt://env:7687", "env-pwd"),
+            # Another host a store names: the server's password is not sent there.
+            ("bolt://elsewhere:7687", ""),
+        ],
+    )
+    async def test_env_password_only_reaches_the_env_server(
+        self, store_repo, neo4j_pool, opensearch_pool, store_uri, expected
     ):
         await store_repo.insert(
             Store(
@@ -208,18 +217,23 @@ class TestNeo4jResolution:
                 slug="nop",
                 kind=StoreKind.NEO4J,
                 embedder="b",
-                connection_uri="bolt://store:7687",
+                connection_uri=store_uri,
                 connection_username="neo4j",
             ),
             # No password kwarg — connection_password_sealed stays NULL.
         )
         store = await store_repo.find_by_id("s-nop")
         assert store.has_connection_password is False
-        resolver = _make_resolver(store_repo, neo4j_pool, opensearch_pool, neo4j_password="env-pwd")
+        resolver = _make_resolver(
+            store_repo,
+            neo4j_pool,
+            opensearch_pool,
+            neo4j_uri="bolt://env:7687",
+            neo4j_password="env-pwd",
+        )
 
         await resolver.resolve(store)
-        # The pool was called with the env-fallback password, not None.
-        assert neo4j_pool.get.await_args.args[2] == "env-pwd"
+        assert neo4j_pool.get.await_args.args[2] == expected
 
 
 class TestOpenSearchResolution:

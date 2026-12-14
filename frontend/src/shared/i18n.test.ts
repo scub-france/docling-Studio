@@ -92,22 +92,6 @@ describe('useI18n', () => {
     expect(t('workspace.previewUnavailable')).toBe('Preview unavailable: the PDF cannot be read.')
   })
 
-  it('has the Parse view show-all keys in French', () => {
-    const { t } = useI18n()
-    expect(t('parse.showAll')).toBe('Tout afficher')
-    expect(t('parse.showAllHint')).toBe(
-      'Désélectionne l’élément et remet toutes les bbox en surbrillance',
-    )
-  })
-
-  it('has the Parse view show-all keys in English', () => {
-    appLocale.value = 'en'
-
-    const { t } = useI18n()
-    expect(t('parse.showAll')).toBe('Show all')
-    expect(t('parse.showAllHint')).toBe('Clear the selection and highlight every bbox again')
-  })
-
   it('has the New analysis failure keys in French', () => {
     const { t } = useI18n()
     expect(t('newAnalysis.failed')).toBe("L'analyse a échoué.")
@@ -150,24 +134,6 @@ describe('useI18n', () => {
     expect(t('config.pictureDescriptionHint').length).toBeGreaterThan(40)
     expect(t('config.generatePictureImagesHint').length).toBeGreaterThan(40)
     expect(t('config.generatePageImagesHint').length).toBeGreaterThan(40)
-  })
-
-  it('has the LAYERS bar hide / show boxes keys in French', () => {
-    const { t } = useI18n()
-    expect(t('layers.hideBoxes')).toBe('Masquer les boîtes')
-    expect(t('layers.showBoxes')).toBe('Afficher les boîtes')
-    expect(t('layers.hideBoxesHint')).toBe('Masque toutes les bbox pour voir la page seule')
-    expect(t('layers.showBoxesHint')).toBe('Réaffiche toutes les bbox')
-  })
-
-  it('has the LAYERS bar hide / show boxes keys in English', () => {
-    appLocale.value = 'en'
-
-    const { t } = useI18n()
-    expect(t('layers.hideBoxes')).toBe('Hide boxes')
-    expect(t('layers.showBoxes')).toBe('Show boxes')
-    expect(t('layers.hideBoxesHint')).toBe('Hide every bbox to see the bare page')
-    expect(t('layers.showBoxesHint')).toBe('Show every bbox again')
   })
 
   it('has the batch analysis keys in French (#354)', () => {

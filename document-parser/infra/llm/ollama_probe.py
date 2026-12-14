@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 import httpx
 
 from domain.app_config import LLMHostProbeResult
+from infra.llm.provider_errors import describe_transport_error
 
 logger = logging.getLogger(__name__)
 
@@ -25,10 +26,10 @@ logger = logging.getLogger(__name__)
 _TAGS_PATH = "/api/tags"
 _PROBE_TIMEOUT_SECONDS = 3.0
 
-_BLOCKED_TARGET_ERROR = "blocked target address (link-local/metadata/reserved)"
+BLOCKED_TARGET_ERROR = "blocked target address (link-local/metadata/reserved)"
 
 
-def _is_resolved_target_blocked(host: str) -> bool:
+def is_resolved_target_blocked(host: str) -> bool:
     """SSRF guard for the user-supplied probe target (MAJ-08a).
 
     The legitimate target — an Ollama daemon — lives on loopback or the LAN by
@@ -79,16 +80,16 @@ class OllamaProbe:
     async def probe(self, host: str) -> LLMHostProbeResult:
         # Resolve and screen the target BEFORE any outbound request so a
         # blocked host never produces network traffic (SSRF, MAJ-08a).
-        if _is_resolved_target_blocked(host):
+        if is_resolved_target_blocked(host):
             logger.debug("Ollama probe blocked for %s: link-local/metadata/reserved", host)
-            return LLMHostProbeResult(reachable=False, error=_BLOCKED_TARGET_ERROR)
+            return LLMHostProbeResult(reachable=False, error=BLOCKED_TARGET_ERROR)
         url = f"{host.rstrip('/')}{_TAGS_PATH}"
         try:
             async with httpx.AsyncClient(timeout=_PROBE_TIMEOUT_SECONDS) as client:
                 resp = await client.get(url)
         except httpx.HTTPError as e:
             logger.debug("Ollama probe failed for %s: %s", host, e)
-            return LLMHostProbeResult(reachable=False, error=str(e) or type(e).__name__)
+            return LLMHostProbeResult(reachable=False, error=describe_transport_error(e))
         if resp.status_code != 200:
             return LLMHostProbeResult(
                 reachable=False,

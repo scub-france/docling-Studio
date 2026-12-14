@@ -55,6 +55,8 @@ class Document:
     created_at: datetime = field(default_factory=get_utc_now)
     lifecycle_state: DocumentLifecycleState = DocumentLifecycleState.UPLOADED
     lifecycle_state_at: datetime | None = None
+    # The sample document shipped with the application (#458), not an upload.
+    is_sample: bool = False
 
     def transition_to(
         self,
@@ -96,20 +98,20 @@ class DocumentChunkSource:
 
 @dataclass(frozen=True)
 class DocumentAnalysisState:
-    """A document's analysis state: its active analysis and the source of its chunks.
+    """A document's analysis state: its current analysis and the source of its chunks.
 
     Aggregate root of the document-level state (02-2.4.3), read as a whole
-    and written in two independent parts. The active analysis is the
-    document's current analysis (see `resolve_current_analysis_id`); the
+    and written in two independent parts. The current analysis is the
+    one the document opens on (see `resolve_current_analysis_id`); the
     chunk source is the analysis result the live chunks were generated from.
     Each writer changes only the part it owns, with its own write: completing
-    an analysis or deleting the active one writes the selection, a rechunk
+    an analysis or deleting the current one writes the selection, a rechunk
     the chunk source, a restore both. So a rechunk never rewrites a selection
     made meanwhile, and a completion never erases the chunk source.
     """
 
     document_id: str
-    active_analysis_id: str | None = None
+    current_analysis_id: str | None = None
     chunk_source: DocumentChunkSource | None = None
 
     def are_chunks_stale(self, analysis_id: str, result_hash: str, *, has_chunks: bool) -> bool:
@@ -129,15 +131,15 @@ class DocumentAnalysisState:
     def resolve_selection_after_deleting(
         self, analysis_id: str, latest_remaining_parsed_id: str | None
     ) -> str | None:
-        """The active analysis once `analysis_id` is deleted.
+        """The current analysis once `analysis_id` is deleted.
 
-        Deleting another analysis keeps the selection. Deleting the active one
+        Deleting another analysis keeps the selection. Deleting the current one
         hands it to the latest remaining completed analysis with a Docling
         document (the one the fallback rule would pick), or to none: Ask and
         MCP must not lose their analysis while a usable one remains.
         """
-        if self.active_analysis_id != analysis_id:
-            return self.active_analysis_id
+        if self.current_analysis_id != analysis_id:
+            return self.current_analysis_id
         return latest_remaining_parsed_id
 
 
@@ -152,12 +154,12 @@ def resolve_current_analysis_id(
     state row at all: one never analysed, whose fallback is None too, or a
     row-less database the 0.7.3 upgrade did not reach. Only then does the
     latest completed analysis with a Docling document stand in. A row whose
-    active analysis is NULL is a choice (a restored version without an
-    analysis, or the active analysis deleted with no completed analysis with
+    current analysis is NULL is a choice (a restored version without an
+    analysis, or the current analysis deleted with no completed analysis with
     a Docling document left to take over): the document has no current one.
     """
     if state is not None:
-        return state.active_analysis_id
+        return state.current_analysis_id
     return latest_parsed_analysis_id
 
 
@@ -166,7 +168,7 @@ def resolve_selection_after_restore(
     version_analysis_id: str | None,
     fallback_analysis_id: str | None,
 ) -> str | None:
-    """The active analysis once a version is restored.
+    """The current analysis once a version is restored.
 
     A version with an analysis selects it. A version without one clears the
     selection of a document that has a state row; a document with no row
@@ -190,6 +192,7 @@ class AnalysisOutput:
     pages_json: str
     document_json: str | None = None
     chunks_json: str | None = None
+    confidence_json: str | None = None
 
 
 @dataclass
@@ -202,6 +205,9 @@ class AnalysisJob:
     pages_json: str | None = None
     document_json: str | None = None
     chunks_json: str | None = None
+    # Docling's confidence scores (`domain.confidence.serialize_confidence`),
+    # None when the engine returned none.
+    confidence_json: str | None = None
     error_message: str | None = None
     progress_current: int | None = None
     progress_total: int | None = None
@@ -213,7 +219,7 @@ class AnalysisJob:
     document_filename: str | None = None
 
     def can_be_current(self) -> bool:
-        """Only a completed analysis can be a document's current (active) one."""
+        """Only a completed analysis can be a document's current one."""
         return self.status == AnalysisStatus.COMPLETED
 
     def can_be_current_of(self, document_id: str) -> bool:
@@ -242,6 +248,7 @@ class AnalysisJob:
         self.pages_json = output.pages_json
         self.document_json = output.document_json
         self.chunks_json = output.chunks_json
+        self.confidence_json = output.confidence_json
         self.completed_at = get_utc_now()
 
     def update_progress(self, current: int, total: int) -> None:
@@ -378,7 +385,7 @@ class ChunkReplacement:
     chunks: list[Chunk]
     at: datetime
     chunk_source: DocumentChunkSource | None
-    active_analysis_id: str | None
+    current_analysis_id: str | None
 
 
 @dataclass(frozen=True)

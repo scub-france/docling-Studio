@@ -31,9 +31,10 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('../../pages/HistoryPage.vue'),
   },
   {
+    // The list of every analysis is gone (#460): a document carries its own
+    // analyses, in the library. Old links land there.
     path: '/analyses',
-    name: ROUTES.ANALYSIS_LIBRARY,
-    component: () => import('../../pages/AnalysisLibraryPage.vue'),
+    redirect: { name: ROUTES.DOCS_LIBRARY },
   },
   {
     // Also where the MCP server's citation deep links land: `?ref=` focuses an
@@ -57,8 +58,8 @@ export const routes: RouteRecordRaw[] = [
     name: ROUTES.SEARCH,
     component: () => import('../../pages/SearchPage.vue'),
   },
-  // #303 — the standalone /reasoning workspace was retired; reasoning now
-  // lives inside the doc workspace's Parse view. Redirect circulating deep
+  // #303 — the standalone /reasoning workspace is gone; questions are asked
+  // from Ask, the panel of an analysis (#462). Redirect circulating deep
   // links so shared URLs don't 404 (mode defaults to parse on /docs/:id).
   {
     path: '/reasoning',
@@ -83,11 +84,8 @@ export const routes: RouteRecordRaw[] = [
     name: ROUTES.DOCS_LIBRARY,
     component: () => import('../../pages/DocsLibraryPage.vue'),
   },
-  {
-    path: '/docs/new',
-    name: ROUTES.DOCS_NEW,
-    component: () => import('../../pages/DocsNewPage.vue'),
-  },
+  // Import opens the file picker from where it is (#472): the old page leads to the library.
+  { path: '/docs/new', redirect: { name: ROUTES.DOCS_LIBRARY } },
   {
     path: '/docs/:id',
     name: ROUTES.DOC_WORKSPACE,
@@ -96,17 +94,6 @@ export const routes: RouteRecordRaw[] = [
       id: String(route.params.id),
       mode: parseMode(route.query.mode),
     }),
-  },
-  {
-    path: '/runs',
-    name: ROUTES.RUNS,
-    component: () => import('../../pages/RunsPage.vue'),
-  },
-  {
-    path: '/runs/:id',
-    name: ROUTES.RUN_DETAIL,
-    component: () => import('../../pages/RunDetailPage.vue'),
-    props: true,
   },
 
   // ---------------------------------------------------------------------------

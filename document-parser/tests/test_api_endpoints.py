@@ -14,6 +14,12 @@ from infra.pdf_inspector import PdfiumInspector
 from infra.preview_cache import PreviewCache
 from infra.settings import settings
 from main import app
+from services.analysis_service import (
+    AnalysisDocumentNotFoundError,
+    AnalysisRefusedError,
+    InvalidDoclingDocumentError,
+)
+from services.document_service import UploadRefusedError
 from services.preview_service import PreviewService
 from tests.app_state import state_override
 
@@ -37,7 +43,8 @@ def client():
 def mock_analysis_service(client):
     """Inject a mock AnalysisService into app.state for the duration of the test."""
     mock_svc = MagicMock()
-    with state_override(app, analysis_service=mock_svc):
+    reviews = MagicMock(count_verified=AsyncMock(return_value={"j1": 3}))
+    with state_override(app, analysis_service=mock_svc, page_review_service=reviews):
         yield mock_svc
 
 
@@ -121,6 +128,19 @@ class TestHealthEndpoint:
         data = client.get("/api/health").json()
         assert data["askMode"] == "visible"
 
+    def test_health_says_ask_is_off_until_it_is_wired(self, client):
+        with state_override(app, ask_service=None):
+            data = client.get("/api/health").json()
+        assert data["askLevel"] == "off"
+
+    @pytest.mark.parametrize("level", ["off", "find", "answer"])
+    def test_health_says_how_far_ask_goes(self, client, level):
+        """#462: `askLevel` alone; `reasoningAvailable` is gone."""
+        with state_override(app, ask_service=MagicMock(level=level)):
+            data = client.get("/api/health").json()
+        assert data["askLevel"] == level
+        assert "reasoningAvailable" not in data
+
     def test_health_exposes_doc_mode_flags(self, client):
         """0.6.0 (#210, renamed in #257): /api/health surfaces inspect/linked sub-flags."""
         resp = client.get("/api/health")
@@ -141,6 +161,13 @@ class TestHealthEndpoint:
         monkeypatch.setattr(main, "settings", replace(main.settings, analysis_editor_enabled=False))
         data = client.get("/api/health").json()
         assert data["analysisEditorEnabled"] is False
+
+    def test_health_exposes_the_sample_document_flag(self, client, monkeypatch):
+        import main
+
+        assert client.get("/api/health").json()["sampleDocumentEnabled"] is True
+        monkeypatch.setattr(main, "settings", replace(main.settings, sample_document_enabled=False))
+        assert client.get("/api/health").json()["sampleDocumentEnabled"] is False
 
 
 class TestDocumentEndpoints:
@@ -263,7 +290,7 @@ class TestDocumentEndpoints:
 
     def test_upload_too_large(self, client, mock_document_service):
         mock_document_service.upload = AsyncMock(
-            side_effect=ValueError("File too large (max 5 MB)")
+            side_effect=UploadRefusedError("File too large (max 5 MB)")
         )
 
         resp = client.post(
@@ -271,6 +298,7 @@ class TestDocumentEndpoints:
             files={"file": ("big.pdf", b"x", "application/pdf")},
         )
         assert resp.status_code == 400
+        assert resp.json() == {"detail": "File too large (max 5 MB)"}
 
     @pytest.mark.skipif(
         shutil.which("pdfinfo") is None,
@@ -574,6 +602,34 @@ class TestDocumentEndpoints:
         assert resp.json() == {"ok": True}
         assert resp.headers["content-disposition"] == 'attachment; filename="report.json"'
 
+    def test_export_document_doclang(self, client, mock_export_service):
+        from services.export_service import ExportFormat
+
+        mock_export_service.export.return_value.file_path = None
+        mock_export_service.export.return_value.content = '<doclang version="0.7"/>\n'
+        mock_export_service.export.return_value.media_type = "application/xml; charset=utf-8"
+        mock_export_service.export.return_value.filename = "report.dclg.xml"
+
+        resp = client.get("/api/documents/d1/export?format=doclang&analysisId=a1")
+
+        assert resp.status_code == 200
+        assert resp.text == '<doclang version="0.7"/>\n'
+        assert resp.headers["content-type"] == "application/xml; charset=utf-8"
+        assert resp.headers["content-disposition"] == 'attachment; filename="report.dclg.xml"'
+        mock_export_service.export.assert_awaited_once_with("d1", ExportFormat.DOCLANG, "a1")
+
+    def test_export_document_doclang_failure_is_422(self, client, mock_export_service):
+        from services.export_service import ExportFailedError
+
+        mock_export_service.export.side_effect = ExportFailedError(
+            "This analysis cannot be exported as DocLang"
+        )
+
+        resp = client.get("/api/documents/d1/export?format=doclang")
+
+        assert resp.status_code == 422
+        assert resp.json() == {"detail": "This analysis cannot be exported as DocLang"}
+
     @pytest.mark.parametrize(
         ("query", "analysis_id"),
         [("format=md", None), ("format=md&analysisId=a1", "a1")],
@@ -694,6 +750,8 @@ class TestAnalysisEndpoints:
         assert summary["status"] == "PENDING"
         assert summary["progressCurrent"] == 5
         assert summary["progressTotal"] == 10
+        # #459 — pages verified and unchanged since, counted without the result.
+        assert summary["verifiedPageCount"] == 3
         assert "contentMarkdown" not in summary
         assert "pagesJson" not in summary
         mock_analysis_service.find_all_summaries.assert_awaited_once()
@@ -830,10 +888,13 @@ class TestAnalysisEndpoints:
         assert opts["do_code_enrichment"] is False
 
     def test_create_analysis_document_not_found(self, client, mock_analysis_service):
-        mock_analysis_service.create = AsyncMock(side_effect=ValueError("Document not found: d99"))
+        mock_analysis_service.create = AsyncMock(
+            side_effect=AnalysisDocumentNotFoundError("Document not found: d99")
+        )
 
         resp = client.post("/api/analyses", json={"documentId": "d99"})
         assert resp.status_code == 404
+        assert resp.json() == {"detail": "Document not found: d99"}
 
     def test_create_analysis_empty_document_id(self, client, mock_analysis_service):
         resp = client.post("/api/analyses", json={"documentId": ""})
@@ -866,10 +927,8 @@ class TestAnalysisEndpoints:
         assert resp.json() == {"detail": "documentId is required"}
 
     def test_import_analysis_rejects_missing_document(self, client, mock_analysis_service):
-        from services.analysis_service import ImportDocumentNotFoundError
-
         mock_analysis_service.import_docling_document = AsyncMock(
-            side_effect=ImportDocumentNotFoundError("Document not found: missing")
+            side_effect=AnalysisDocumentNotFoundError("Document not found: missing")
         )
 
         resp = client.post("/api/analyses/import", json={"documentId": "missing", "document": {}})
@@ -880,8 +939,6 @@ class TestAnalysisEndpoints:
     def test_import_analysis_rejects_an_invalid_docling_document(
         self, client, mock_analysis_service
     ):
-        from services.analysis_service import InvalidDoclingDocumentError
-
         mock_analysis_service.import_docling_document = AsyncMock(
             side_effect=InvalidDoclingDocumentError("Invalid Docling document: bad payload")
         )
@@ -895,7 +952,7 @@ class TestAnalysisEndpoints:
         self, client, mock_analysis_service
     ):
         mock_analysis_service.import_docling_document = AsyncMock(
-            side_effect=ValueError("Analysis not found: j1")
+            side_effect=AnalysisRefusedError("Analysis not found: j1")
         )
 
         resp = client.post("/api/analyses/import", json={"documentId": "d1", "document": {}})
@@ -924,7 +981,7 @@ class TestCors:
         origin = settings.cors_origins[0]
 
         resp = client.options(
-            "/api/config/reasoning",
+            "/api/config/ask",
             headers={"Origin": origin, "Access-Control-Request-Method": method},
         )
 

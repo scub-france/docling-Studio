@@ -41,7 +41,63 @@ def configure_database(db_path: str, default_embedder: str) -> None:
 # `domain/value_objects.py` and `domain/models.py`. Triggers maintain
 # `updated_at` on mutable rows (documents, stores) so the column
 # reflects the last write without service-layer plumbing.
-_SCHEMA = """
+# The command types an edit stream may hold: `domain.analysis_editing.CommandType`.
+_EDIT_COMMAND_TYPES = (
+    "replaceText",
+    "mergeText",
+    "setHeadingLevel",
+    "moveElement",
+    "deleteElement",
+    "deleteElements",
+    "editTable",
+    "setCommandActive",
+)
+
+
+def _edit_commands_ddl(table: str) -> str:
+    """The `analysis_edit_commands` table, under the name given: its own, or
+    a temporary one while an older database is rebuilt around a new CHECK."""
+    types = ",".join(f"'{name}'" for name in _EDIT_COMMAND_TYPES)
+    return f"""
+CREATE TABLE IF NOT EXISTS {table} (
+    id TEXT PRIMARY KEY,
+    analysis_id TEXT NOT NULL REFERENCES analysis_edit_streams(analysis_id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL CHECK(sequence > 0),
+    command_version INTEGER NOT NULL CHECK(command_version > 0),
+    command_type TEXT NOT NULL CHECK(command_type IN ({types})),
+    payload_json TEXT NOT NULL,
+    previous_hash TEXT,
+    command_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(analysis_id, sequence),
+    UNIQUE(analysis_id, command_hash)
+);
+"""
+
+
+# The current analysis of a document must be one of its own analyses. Kept
+# apart from the schema so `_rename_active_analysis_column` can recreate them.
+_ANALYSIS_STATE_TRIGGERS = {
+    name: f"""
+CREATE TRIGGER IF NOT EXISTS {name}
+BEFORE {event} ON document_analysis_state
+WHEN NEW.current_analysis_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM analysis_jobs
+    WHERE id = NEW.current_analysis_id AND document_id = NEW.document_id
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Current analysis must belong to the document');
+END;
+"""
+    for name, event in (
+        ("document_analysis_state_validate_insert", "INSERT"),
+        ("document_analysis_state_validate_update", "UPDATE OF current_analysis_id"),
+    )
+}
+
+
+_SCHEMA = (
+    """
 -- Documents — aggregate root. Lifecycle state machine (#202) lives
 -- inline; CHECK enforces the six canonical states from
 -- DocumentLifecycleState. `updated_at` mirrors `lifecycle_state_at` for
@@ -57,6 +113,7 @@ CREATE TABLE IF NOT EXISTS documents (
                         CHECK (lifecycle_state IN
                             ('Uploaded','Parsed','Chunked','Ingested','Stale','Failed')),
     lifecycle_state_at  TEXT,
+    is_sample           INTEGER NOT NULL DEFAULT 0,
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -85,6 +142,7 @@ CREATE TABLE IF NOT EXISTS analysis_jobs (
     pages_json        TEXT,
     document_json     TEXT,
     chunks_json       TEXT,
+    confidence_json   TEXT,
     progress_current  INTEGER,
     progress_total    INTEGER,
     error_message     TEXT,
@@ -97,36 +155,20 @@ CREATE INDEX IF NOT EXISTS idx_analysis_jobs_created_at ON analysis_jobs(created
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_doc_status ON analysis_jobs(document_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_analysis_jobs_doc_id ON analysis_jobs(document_id, id);
 
--- One document-level connection for the active analysis and the result that
+-- One document-level connection for the current analysis and the result that
 -- produced the live chunks. The chunk source is soft so deleting an analysis
--- does not erase stale provenance; the active FK clears on analysis deletion.
+-- does not erase stale provenance; deleting the current analysis clears its FK.
+-- Its triggers are `_ANALYSIS_STATE_TRIGGERS`.
 CREATE TABLE IF NOT EXISTS document_analysis_state (
     document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
-    active_analysis_id TEXT REFERENCES analysis_jobs(id) ON DELETE SET NULL,
+    current_analysis_id TEXT REFERENCES analysis_jobs(id) ON DELETE SET NULL,
     chunks_source_analysis_id TEXT,
     chunks_source_result_hash TEXT,
     CHECK ((chunks_source_analysis_id IS NULL) = (chunks_source_result_hash IS NULL))
 );
-
-CREATE TRIGGER IF NOT EXISTS document_analysis_state_validate_insert
-BEFORE INSERT ON document_analysis_state
-WHEN NEW.active_analysis_id IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM analysis_jobs
-    WHERE id = NEW.active_analysis_id AND document_id = NEW.document_id
-)
-BEGIN
-    SELECT RAISE(ABORT, 'Active analysis must belong to the document');
-END;
-
-CREATE TRIGGER IF NOT EXISTS document_analysis_state_validate_update
-BEFORE UPDATE OF active_analysis_id ON document_analysis_state
-WHEN NEW.active_analysis_id IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM analysis_jobs
-    WHERE id = NEW.active_analysis_id AND document_id = NEW.document_id
-)
-BEGIN
-    SELECT RAISE(ABORT, 'Active analysis must belong to the document');
-END;
+"""
+    + "\n".join(_ANALYSIS_STATE_TRIGGERS.values())
+    + """
 
 -- Stores — logical ingestion destinations (#203). Connection fields
 -- (#279) are introduced here in 0.6.1: URI, username, and an
@@ -213,7 +255,7 @@ CREATE INDEX IF NOT EXISTS idx_chunk_pushes_doc_store_pushed
 -- Runtime config overrides (#317) — namespaced key/value store. Values
 -- are opaque TEXT; the consuming service owns (de)serialization. Env
 -- vars are bootstrap defaults, rows here override them at runtime.
--- `reasoning` is the first namespace.
+-- Namespaces: `ask` (the model that writes Ask's answers), `mcp`.
 CREATE TABLE IF NOT EXISTS app_settings (
     namespace   TEXT NOT NULL,
     key         TEXT NOT NULL,
@@ -245,6 +287,51 @@ CREATE INDEX IF NOT EXISTS idx_document_versions_doc_created
 CREATE INDEX IF NOT EXISTS idx_document_versions_doc_kind_created
     ON document_versions(document_id, kind, created_at DESC);
 
+-- Pages of an analysis a reader marked verified (#459). `content_hash` is the
+-- fingerprint of the page when it was verified; `modified_since` says the
+-- page no longer matches it, kept up to date by `PageReviewService`.
+CREATE TABLE IF NOT EXISTS analysis_page_reviews (
+    analysis_id     TEXT NOT NULL REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+    page_number     INTEGER NOT NULL CHECK (page_number > 0),
+    content_hash    TEXT NOT NULL,
+    modified_since  INTEGER NOT NULL DEFAULT 0,
+    verified_at     TEXT NOT NULL,
+    PRIMARY KEY (analysis_id, page_number)
+);
+
+-- The conversation kept with an analysis (#462): one thread each, gone with
+-- the analysis. A turn stores two messages, the question and the answer; the
+-- answer keeps what the turn showed (candidates, reads, citations, sources)
+-- as JSON, and `applied_sequence`, the saved-edit sequence of the document it
+-- read, against which staleness is told.
+CREATE TABLE IF NOT EXISTS ask_threads (
+    id          TEXT PRIMARY KEY,
+    analysis_id TEXT NOT NULL UNIQUE REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ask_messages (
+    id               TEXT PRIMARY KEY,
+    thread_id        TEXT NOT NULL REFERENCES ask_threads(id) ON DELETE CASCADE,
+    position         INTEGER NOT NULL,
+    role             TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content          TEXT NOT NULL,
+    scope_json       TEXT,
+    level            TEXT,
+    found            INTEGER,
+    confidence       TEXT,
+    section_count    INTEGER,
+    unreadable_sections INTEGER NOT NULL DEFAULT 0,
+    candidates_json  TEXT,
+    reads_json       TEXT,
+    citations_json   TEXT,
+    sources_json     TEXT,
+    applied_sequence INTEGER,
+    model_id         TEXT,
+    created_at       TEXT NOT NULL,
+    UNIQUE (thread_id, position)
+);
+
 -- One edit stream per immutable conversion analysis. Commands are durable
 -- user intent; edited_analysis_cache is a replaceable projection.
 CREATE TABLE IF NOT EXISTS analysis_edit_streams (
@@ -254,21 +341,9 @@ CREATE TABLE IF NOT EXISTS analysis_edit_streams (
     created_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS analysis_edit_commands (
-    id TEXT PRIMARY KEY,
-    analysis_id TEXT NOT NULL REFERENCES analysis_edit_streams(analysis_id) ON DELETE CASCADE,
-    sequence INTEGER NOT NULL CHECK(sequence > 0),
-    command_version INTEGER NOT NULL CHECK(command_version > 0),
-    command_type TEXT NOT NULL CHECK(command_type IN
-        ('replaceText','mergeText','setHeadingLevel','moveElement','deleteElement','deleteElements',
-         'setCommandActive')),
-    payload_json TEXT NOT NULL,
-    previous_hash TEXT,
-    command_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    UNIQUE(analysis_id, sequence),
-    UNIQUE(analysis_id, command_hash)
-);
+"""
+    + _edit_commands_ddl("analysis_edit_commands")
+    + """
 
 CREATE TABLE IF NOT EXISTS edited_analysis_cache (
     analysis_id TEXT PRIMARY KEY REFERENCES analysis_edit_streams(analysis_id) ON DELETE CASCADE,
@@ -283,18 +358,24 @@ CREATE TABLE IF NOT EXISTS edited_analysis_cache (
     updated_at TEXT NOT NULL
 );
 """
+)
 
 
 async def init_db() -> None:
     """Create database file and tables if they don't exist.
 
-    Runs the canonical schema, upgrades a 0.7.3 database in place and seeds
+    Runs the canonical schema, upgrades an older database in place and seeds
     the default store.
     """
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
     async with aiosqlite.connect(DB_PATH) as db:
         await db.executescript(_SCHEMA)
+        await _rename_active_analysis_column(db)
         await _upgrade_from_0_7_3(db)
+        await _add_missing_columns(db, _ADDED_COLUMNS_0_7_5)
+        await _add_missing_columns(db, _ADDED_COLUMNS_ASK)
+        await _rebuild_edit_commands_for_new_types(db)
+        await _rename_ask_settings(db)
         await _seed_default_store(db)
         await db.commit()
     logger.info("Database initialized at %s", DB_PATH)
@@ -309,11 +390,26 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("document_versions", "chunks_source_result_hash", "TEXT"),
 )
 
-# One active analysis per document that has none yet: the latest COMPLETED
+# Columns 0.7.5 added to tables that already existed in 0.7.4.
+_ADDED_COLUMNS_0_7_5: tuple[tuple[str, str, str], ...] = (
+    # The sample document shipped with the application (#458).
+    ("documents", "is_sample", "INTEGER NOT NULL DEFAULT 0"),
+    # Docling's confidence scores of an analysis. Analyses made before stay
+    # NULL: the scores only exist at conversion time.
+    ("analysis_jobs", "confidence_json", "TEXT"),
+)
+
+# Columns added to the tables of Ask (#462) after they were first created: a
+# database made by an earlier build of 0.7.5 has the tables without them.
+_ADDED_COLUMNS_ASK: tuple[tuple[str, str, str], ...] = (
+    ("ask_messages", "unreadable_sections", "INTEGER NOT NULL DEFAULT 0"),
+)
+
+# One current analysis per document that has none yet: the latest COMPLETED
 # analysis, preferring one that kept its Docling document (the editor, chunks
 # and JSON export need it), as 0.7.3 picked it for chunking.
-_BACKFILL_ACTIVE_ANALYSIS = """
-INSERT INTO document_analysis_state (document_id, active_analysis_id)
+_BACKFILL_CURRENT_ANALYSIS = """
+INSERT INTO document_analysis_state (document_id, current_analysis_id)
 SELECT d.id,
        (SELECT aj.id FROM analysis_jobs aj
         WHERE aj.document_id = d.id AND aj.status = 'COMPLETED'
@@ -326,23 +422,112 @@ WHERE NOT EXISTS (SELECT 1 FROM document_analysis_state s WHERE s.document_id = 
 """
 
 
+async def _rename_active_analysis_column(db: aiosqlite.Connection) -> None:
+    """Rename 0.7.4's `document_analysis_state.active_analysis_id` to
+    `current_analysis_id`, the word the API and the domain use (02-2.3.1).
+
+    Idempotent: a database that has no `active_analysis_id` (created by 0.7.5,
+    upgraded already, or by 0.7.3, whose table `_SCHEMA` has just created) is
+    left alone. Runs before `_upgrade_from_0_7_3`, whose backfill names the
+    new column. The two triggers that name the column are dropped and
+    recreated around the rename, so the upgraded table matches a new one,
+    message included. One savepoint: a failure leaves the old column and its
+    triggers. `RENAME COLUMN` needs SQLite 3.25 (Python 3.12 bundles later).
+    """
+    cursor = await db.execute("PRAGMA table_info(document_analysis_state)")
+    if "active_analysis_id" not in {row[1] for row in await cursor.fetchall()}:
+        return
+    await db.execute("SAVEPOINT rename_current_analysis")
+    for trigger in _ANALYSIS_STATE_TRIGGERS:
+        await db.execute(f"DROP TRIGGER IF EXISTS {trigger}")
+    await db.execute(
+        "ALTER TABLE document_analysis_state "
+        "RENAME COLUMN active_analysis_id TO current_analysis_id"
+    )
+    for ddl in _ANALYSIS_STATE_TRIGGERS.values():
+        await db.execute(ddl)
+    await db.execute("RELEASE rename_current_analysis")
+    logger.info("Upgraded database: renamed document_analysis_state.active_analysis_id")
+
+
 async def _upgrade_from_0_7_3(db: aiosqlite.Connection) -> None:
     """Bring a 0.7.3 database to the 0.7.4 shape (#391). Idempotent.
 
     A document that already has a state row is left alone, even when its
-    active analysis is NULL: that is a choice the user made, not a gap.
+    current analysis is NULL: that is a choice the user made, not a gap.
     """
-    for table, column, sql_type in _ADDED_COLUMNS:
+    await _add_missing_columns(db, _ADDED_COLUMNS)
+    cursor = await db.execute(_BACKFILL_CURRENT_ANALYSIS)
+    if cursor.rowcount > 0:
+        logger.info(
+            "Upgraded database: selected a current analysis for %d documents", cursor.rowcount
+        )
+
+
+async def _add_missing_columns(
+    db: aiosqlite.Connection, columns: tuple[tuple[str, str, str], ...]
+) -> None:
+    """Add each `(table, column, sql_type)` the database does not have yet."""
+    for table, column, sql_type in columns:
         cursor = await db.execute(f"PRAGMA table_info({table})")
         existing = {row[1] for row in await cursor.fetchall()}
         if column not in existing:
             await db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
             logger.info("Upgraded database: added %s.%s", table, column)
-    cursor = await db.execute(_BACKFILL_ACTIVE_ANALYSIS)
-    if cursor.rowcount > 0:
-        logger.info(
-            "Upgraded database: selected an active analysis for %d documents", cursor.rowcount
-        )
+
+
+# The Ask model config was saved under `reasoning` until 0.7.5, Ollama's model
+# as `model_id`. A row that already exists under the new name wins (OR IGNORE).
+# Rows no field reads any more (`max_iterations`) are left: reads ignore them,
+# the next save drops them.
+_RENAME_ASK_SETTINGS = (
+    "UPDATE OR IGNORE app_settings SET namespace = 'ask' WHERE namespace = 'reasoning'",
+    "UPDATE OR IGNORE app_settings SET key = 'ollama_model' "
+    "WHERE namespace = 'ask' AND key = 'model_id'",
+)
+
+
+async def _rename_ask_settings(db: aiosqlite.Connection) -> None:
+    """Move the saved Ask model config to the names 0.7.5 reads. Idempotent."""
+    renamed = 0
+    for statement in _RENAME_ASK_SETTINGS:
+        cursor = await db.execute(statement)
+        renamed += max(cursor.rowcount, 0)
+    if renamed:
+        logger.info("Upgraded database: renamed %d saved Ask setting(s)", renamed)
+
+
+_EDIT_COMMAND_COLUMNS = (
+    "id, analysis_id, sequence, command_version, command_type, payload_json, "
+    "previous_hash, command_hash, created_at"
+)
+
+
+async def _rebuild_edit_commands_for_new_types(db: aiosqlite.Connection) -> None:
+    """Let an older database store the command types added since (#461).
+
+    The types are a CHECK of `analysis_edit_commands`, and SQLite cannot
+    change a CHECK: the table is rebuilt around the current one, its rows
+    copied as they are. Idempotent: a table that already allows every type
+    is left alone. Runs inside the caller's transaction, so a failure leaves
+    the old table in place.
+    """
+    cursor = await db.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'analysis_edit_commands'"
+    )
+    row = await cursor.fetchone()
+    if row is None or all(f"'{name}'" in row[0] for name in _EDIT_COMMAND_TYPES):
+        return
+    rebuilt = "analysis_edit_commands_rebuilt"
+    await db.execute(f"DROP TABLE IF EXISTS {rebuilt}")
+    await db.execute(_edit_commands_ddl(rebuilt))
+    await db.execute(
+        f"INSERT INTO {rebuilt} ({_EDIT_COMMAND_COLUMNS}) "
+        f"SELECT {_EDIT_COMMAND_COLUMNS} FROM analysis_edit_commands"
+    )
+    await db.execute("DROP TABLE analysis_edit_commands")
+    await db.execute(f"ALTER TABLE {rebuilt} RENAME TO analysis_edit_commands")
+    logger.info("Upgraded database: analysis_edit_commands accepts the new command types")
 
 
 async def _seed_default_store(db: aiosqlite.Connection) -> None:

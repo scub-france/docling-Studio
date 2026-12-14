@@ -310,7 +310,7 @@ class TestTemplate:
     def test_escapes_document_text_before_it_becomes_markup(self):
         assert "&amp;" in CITATION_APP_HTML and "&lt;" in CITATION_APP_HTML
         # Every interpolation of document-derived text goes through esc().
-        for field in ("color", "kind", 'view.page ?? "—"', "h"):
+        for field in ("where", "L.exactText", 'view.page ?? "—"', "h"):
             assert f"esc({field})" in CITATION_APP_HTML, field
 
     def test_it_states_one_claim_and_shows_no_ids(self):
@@ -537,16 +537,32 @@ class TestTemplate:
         assert '<div class="md-table">' in CITATION_APP_HTML
         assert "isDelimiter" in CITATION_APP_HTML
 
-    def test_the_element_palette_matches_the_studio_one(self):
-        # Same element, same colour on both surfaces — the values are the ones
-        # in frontend/src/shared/elementColors.ts.
-        for label, color in (
-            ("table", "#8B5CF6"),
-            ("section_header", "#F97316"),
-            ("text", "#3B82F6"),
+    def test_it_reads_as_one_unfolded_source_of_the_sources_card(self):
+        """Design A: citation 1 — its pin, kind and page, the server's word,
+        its section, its words under Ask's first pen, and the page as a
+        window onto the passage with its number in the margin."""
+        for marker in (
+            "--pen: #ffe14d;",
+            "--pen-ink: #7a5a00;",
+            '<span class="pin" aria-hidden="true">1</span>',
+            '<span class="pageno">${esc(where)} · page ${esc(view.page ?? "—")}</span>',
+            '<span class="pen">${inline(paragraph.join(" "))}</span>',
+            '<aside class="rail" id="rail" aria-hidden="true"></aside>',
+            '<span class="tag" style="top: ${top.toFixed(1)}px">1</span>',
+            "mix-blend-mode: multiply",
+            "-webkit-mask-image",
+            "@media (prefers-reduced-motion: reduce)",
         ):
-            assert f'{label}: "{color}"' in CITATION_APP_HTML, label
-        assert "#94A3B8" in CITATION_APP_HTML  # the unknown-type fallback
+            assert marker in CITATION_APP_HTML, marker
+        # The pen is the stylesheet's, never the result's.
+        assert "ELEMENT_COLORS" not in CITATION_APP_HTML
+        assert 'style="background:${' not in CITATION_APP_HTML
+
+    def test_the_window_is_fetched_at_the_width_it_is_drawn(self):
+        assert "arguments: { uri: view.uri, max_width: WINDOW_WIDTH }" in CITATION_APP_HTML
+        assert "placeWindow()" in CITATION_APP_HTML
+        # Offsets, not client rects: `main` may carry the fit zoom.
+        assert "sheet.offsetTop - rail.offsetTop" in CITATION_APP_HTML
 
 
 @pytest.mark.parametrize("html", [CITATION_APP_HTML, SOURCES_APP_HTML], ids=["citation", "sources"])

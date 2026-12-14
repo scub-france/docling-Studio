@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.analysis_edits import router
+from api.errors import install_error_handlers
 from api.schemas import (
     MAX_ELEMENT_ID_LENGTH,
     MAX_ELEMENT_TEXT_LENGTH,
@@ -74,6 +75,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "editor-api.db"))
     service = asyncio.run(_seed_service())
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState(analysis_edit_service=service)
     with TestClient(app) as test_client:
@@ -109,7 +111,7 @@ def _replace(element_id: str, text: str) -> dict:
 # --- Happy paths: one per route ---------------------------------------------
 
 
-def test_load_returns_the_active_analysis_with_its_editor_model(client):
+def test_load_returns_the_current_analysis_with_its_editor_model(client):
     response = client.get(f"{BASE}/analysis-editor")
 
     assert response.status_code == 200
@@ -153,6 +155,7 @@ def test_load_answers_the_full_typed_editor_shape(client):
             "deleteElements",
         ],
         "nonEditableReason": None,
+        "table": None,
     }
     assert by_id["analysis-1:#/texts/0"]["headingLevel"] == 1
     assert by_id["analysis-1:#/texts/0"]["supportedOperations"] == [

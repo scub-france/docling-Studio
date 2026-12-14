@@ -1,4 +1,4 @@
-"""The document's analysis state: active analysis and live chunk provenance.
+"""The document's analysis state: current analysis and live chunk provenance.
 
 The only module with SQL on `document_analysis_state` (02-2.4.3). The state is
 written in two independent parts, each by the writer that changes it: the
@@ -18,18 +18,18 @@ if TYPE_CHECKING:
     import aiosqlite
 
 _SELECT_SQL = """INSERT INTO document_analysis_state
-   (document_id, active_analysis_id) VALUES (?, ?)
+   (document_id, current_analysis_id) VALUES (?, ?)
    ON CONFLICT(document_id) DO UPDATE SET
-     active_analysis_id = excluded.active_analysis_id"""
+     current_analysis_id = excluded.current_analysis_id"""
 
 _ADOPT_SQL = """INSERT INTO document_analysis_state
-   (document_id, active_analysis_id) VALUES (?, ?)
+   (document_id, current_analysis_id) VALUES (?, ?)
    ON CONFLICT(document_id) DO NOTHING"""
 
 # An UPDATE, not an upsert: clearing never creates a row (#391 reads a missing
 # row and a NULL selection differently).
 _CLEAR_SELECTION_SQL = (
-    "UPDATE document_analysis_state SET active_analysis_id = NULL WHERE document_id = ?"
+    "UPDATE document_analysis_state SET current_analysis_id = NULL WHERE document_id = ?"
 )
 
 _RECORD_CHUNK_SOURCE_SQL = """INSERT INTO document_analysis_state
@@ -55,7 +55,7 @@ def _row_to_state(row) -> DocumentAnalysisState:
             row["chunks_source_analysis_id"],
             row["chunks_source_result_hash"],
         )
-    return DocumentAnalysisState(row["document_id"], row["active_analysis_id"], source)
+    return DocumentAnalysisState(row["document_id"], row["current_analysis_id"], source)
 
 
 async def read_document_analysis_state(
@@ -72,7 +72,7 @@ async def read_document_analysis_state(
 async def write_selection(
     db: aiosqlite.Connection, document_id: str, analysis_id: str | None
 ) -> None:
-    """Make `analysis_id` the document's active analysis, without committing.
+    """Make `analysis_id` the document's current analysis, without committing.
 
     None clears an existing selection and never creates a row. The chunk
     source is left as it is.

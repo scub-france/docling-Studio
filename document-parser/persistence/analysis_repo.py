@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from domain.exceptions import AnalysisNotSelectableError
 from domain.models import AnalysisJob, AnalysisStatus
 from persistence.database import get_connection
 from persistence.document_analysis_repo import read_document_analysis_state, write_selection
@@ -25,6 +27,7 @@ def _row_to_job(row) -> AnalysisJob:
         pages_json=row["pages_json"] if "pages_json" in keys else None,
         document_json=row["document_json"] if "document_json" in keys else None,
         chunks_json=row["chunks_json"] if "chunks_json" in keys else None,
+        confidence_json=row["confidence_json"] if "confidence_json" in keys else None,
         error_message=row["error_message"],
         progress_current=row["progress_current"] if "progress_current" in keys else None,
         progress_total=row["progress_total"] if "progress_total" in keys else None,
@@ -119,6 +122,14 @@ class SqliteAnalysisRepository:
             row = await cursor.fetchone()
             return _row_to_job(row) if row else None
 
+    async def find_summary_by_id(self, analysis_id: str) -> AnalysisJob | None:
+        """Like `find_by_id`, without the content: a row carries the Docling
+        JSON, the HTML and the Markdown, and knowing it exists needs none."""
+        async with get_connection() as db:
+            cursor = await db.execute(f"{_SELECT_SUMMARY} WHERE aj.id = ?", (analysis_id,))
+            row = await cursor.fetchone()
+            return _row_to_job(row) if row else None
+
     async def find_latest_parsed_ids(self, document_ids: list[str]) -> dict[str, str]:
         """For each document, the id of its latest completed analysis with a parse.
 
@@ -129,6 +140,53 @@ class SqliteAnalysisRepository:
             return {}
         async with get_connection() as db:
             return await _find_latest_parsed_ids(db, document_ids)
+
+    async def find_latest_summaries(self, document_ids: list[str]) -> dict[str, AnalysisJob]:
+        """For each document that has any analysis, its most recent one,
+        without its content, whatever its status (#460)."""
+        if not document_ids:
+            return {}
+        placeholders = ",".join("?" for _ in document_ids)
+        async with get_connection() as db:
+            cursor = await db.execute(
+                f"""{_SELECT_SUMMARY}
+                    WHERE aj.document_id IN ({placeholders})
+                      AND aj.rowid = (
+                          SELECT l.rowid FROM analysis_jobs l
+                          WHERE l.document_id = aj.document_id
+                          ORDER BY l.created_at DESC, l.rowid DESC LIMIT 1)""",
+                tuple(document_ids),
+            )
+            return {row["document_id"]: _row_to_job(row) for row in await cursor.fetchall()}
+
+    async def count_by_document(self, document_ids: list[str]) -> dict[str, int]:
+        """How many analyses each document has; documents with none are left out (#460)."""
+        if not document_ids:
+            return {}
+        placeholders = ",".join("?" for _ in document_ids)
+        async with get_connection() as db:
+            cursor = await db.execute(
+                f"""SELECT document_id, COUNT(*) AS analyses FROM analysis_jobs
+                    WHERE document_id IN ({placeholders}) GROUP BY document_id""",
+                tuple(document_ids),
+            )
+            return {row["document_id"]: row["analyses"] for row in await cursor.fetchall()}
+
+    async def select_as_current(self, document_id: str, analysis_id: str) -> None:
+        """Make `analysis_id` the current analysis of `document_id` (#460).
+
+        Raises:
+            AnalysisNotSelectableError: the analysis is gone or belongs to
+                another document (the state triggers refuse it).
+        """
+        async with get_connection() as db:
+            try:
+                await write_selection(db, document_id, analysis_id)
+            except sqlite3.IntegrityError as exc:
+                raise AnalysisNotSelectableError(
+                    f"Analysis {analysis_id} cannot be selected"
+                ) from exc
+            await db.commit()
 
     async def find_parsed_document_id(self, analysis_id: str) -> str | None:
         """The document an analysis with a parse belongs to, or None."""
@@ -169,13 +227,13 @@ class SqliteAnalysisRepository:
             await db.commit()
 
     async def complete_and_select(self, job: AnalysisJob) -> None:
-        """Persist a completed analysis and make it the document's active one.
+        """Persist a completed analysis and make it the document's current one.
 
         Both writes share one transaction: a completed job never exists
         without its selection, and a failed selection rolls the job back.
         """
         if not job.can_be_current():
-            raise ValueError("Only a completed analysis can become active")
+            raise ValueError("Only a completed analysis can become current")
         async with get_connection() as db:
             await _write_job_state(db, job)
             # Only the selection: the chunk source stays as the last rechunk
@@ -206,7 +264,7 @@ class SqliteAnalysisRepository:
     async def delete(self, analysis_id: str) -> bool:
         """Delete an analysis job by ID. Returns True if a row was removed.
 
-        Deleting the document's active analysis hands the selection to the
+        Deleting the document's current analysis hands the selection to the
         latest remaining completed analysis with a Docling document
         (`DocumentAnalysisState.resolve_selection_after_deleting`), in the same
         transaction: the foreign key alone would leave the document without
@@ -226,7 +284,7 @@ class SqliteAnalysisRepository:
             document_id = row["document_id"]
             state = await read_document_analysis_state(db, document_id)
             await db.execute("DELETE FROM analysis_jobs WHERE id = ?", (analysis_id,))
-            if state is not None and state.active_analysis_id == analysis_id:
+            if state is not None and state.current_analysis_id == analysis_id:
                 latest = await _find_latest_parsed_ids(db, [document_id])
                 await write_selection(
                     db,
@@ -273,7 +331,7 @@ async def _write_job_state(db, job: AnalysisJob) -> None:
         """UPDATE analysis_jobs
            SET status = ?, content_markdown = ?, content_html = ?,
                pages_json = ?, document_json = ?, chunks_json = ?,
-               error_message = ?, progress_current = ?, progress_total = ?,
+               confidence_json = ?, error_message = ?, progress_current = ?, progress_total = ?,
                started_at = ?, completed_at = ?
            WHERE id = ?""",
         (
@@ -283,6 +341,7 @@ async def _write_job_state(db, job: AnalysisJob) -> None:
             job.pages_json,
             job.document_json,
             job.chunks_json,
+            job.confidence_json,
             job.error_message,
             job.progress_current,
             job.progress_total,

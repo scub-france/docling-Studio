@@ -115,7 +115,7 @@ class TestRecordOnAnalysis:
         assert version.chunks_source_result_hash == "a" * 64
         await service.restore(doc.id, version.id)
         state = await repos["analysis_state"].find_state(doc.id)
-        assert state.active_analysis_id == "a2"
+        assert state.current_analysis_id == "a2"
         assert state.chunk_source.analysis_id == "old"
 
 
@@ -152,7 +152,7 @@ class TestRestore:
         live = await repos["chunks"].find_for_document(doc.id)
         assert sorted(c.text for c in live) == ["v1-a", "v1-b"]
         state = await repos["analysis_state"].find_state(doc.id)
-        assert state.active_analysis_id == "a1"
+        assert state.current_analysis_id == "a1"
         assert state.chunk_source.result_hash == "a" * 64
 
     async def test_restores_analysis_selection_and_chunk_provenance(self, service, repos, doc):
@@ -163,7 +163,7 @@ class TestRestore:
         version = await service.record_on_rechunk(doc.id, "a1", "c" * 64)
         await service.restore(doc.id, version.id)
         state = await repos["analysis_state"].find_state(doc.id)
-        assert state.active_analysis_id == "a1"
+        assert state.current_analysis_id == "a1"
         assert state.chunk_source.analysis_id == "a1"
         assert state.chunk_source.result_hash == "c" * 64
 
@@ -178,11 +178,11 @@ class TestRestore:
             )
             await repos["analyses"].complete_and_select(job)
         older = await service.record_on_rechunk(doc.id, "a1", "e" * 64)
-        assert (await repos["analysis_state"].find_state(doc.id)).active_analysis_id == "a2"
+        assert (await repos["analysis_state"].find_state(doc.id)).current_analysis_id == "a2"
 
         await service.restore(doc.id, older.id)
 
-        assert (await repos["analysis_state"].find_state(doc.id)).active_analysis_id == "a1"
+        assert (await repos["analysis_state"].find_state(doc.id)).current_analysis_id == "a1"
 
     async def test_restore_replaces_live_chunks_in_one_transaction(
         self, service, repos, doc, monkeypatch
@@ -259,7 +259,7 @@ class TestRestore:
         await service.restore(doc.id, version.id)
 
         state = await repos["analysis_state"].find_state(doc.id)
-        assert state.active_analysis_id == "a1"
+        assert state.current_analysis_id == "a1"
         assert state.chunk_source.analysis_id == "a1"
 
     async def test_an_analysis_deleted_after_the_check_answers_409(
@@ -311,7 +311,7 @@ class TestRestore:
         await service.restore(doc.id, version.id)
 
         state = await repos["analysis_state"].find_state(doc.id)
-        assert state.active_analysis_id == "a1"
+        assert state.current_analysis_id == "a1"
         assert state.chunk_source is None
 
     async def test_restore_unknown_version_raises(self, service, doc):

@@ -1,5 +1,5 @@
 import { computed, ref, type Ref } from 'vue'
-import { defineStore } from 'pinia'
+import { acceptHMRUpdate, defineStore } from 'pinia'
 import * as api from './api'
 import {
   findSavedRedoTarget,
@@ -10,7 +10,7 @@ import {
   type CommandStacks,
 } from './commandStacks'
 import { canMerge, sortInReadingOrder, validateMerge } from './commands'
-import { toggleSelectedId, toggleSelectedIds } from './mergeSelection'
+import { applyMove, collectDescendants } from './readingMoves'
 import { buildPendingDraftKey, readPendingDraft, writePendingDraft } from './pendingDraft'
 import { PreviewScheduler } from './previewScheduler'
 import type {
@@ -18,7 +18,7 @@ import type {
   AnalysisEditHistoryEntry,
   AnalysisEditorResponse,
   EditorElement,
-  EditorTreeNode,
+  TableOperation,
 } from './types'
 import { parseAnalysisPages } from './types'
 
@@ -30,6 +30,11 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
   const saved = ref<AnalysisEditorResponse | null>(null)
   const history = ref<AnalysisEditHistoryEntry[]>([])
   const preview = ref<AnalysisEditorResponse | null>(null)
+  /**
+   * The reading order a move just asked for, shown until the server has
+   * replayed it: a move is seen at once, not after a round trip.
+   */
+  const optimisticOrder = ref<string[] | null>(null)
   const pendingCommands = ref<AnalysisEditCommand[]>([])
   const redoCommands = ref<AnalysisEditCommand[]>([])
   const recoveredPendingCommands = ref<AnalysisEditCommand[] | null>(null)
@@ -41,6 +46,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
   const error = ref<string | null>(null)
   const conflict = ref<string | null>(null)
   const previewError = ref<string | null>(null)
+  /** Why the table refused the last correction, which was taken back. */
+  const tableEditError = ref<string | null>(null)
   /** A save the server refused (not a 409): the pending edits stay on screen. */
   const saveError = ref<string | null>(null)
   const historyError = ref<string | null>(null)
@@ -48,7 +55,14 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
 
   const effective = computed(() => preview.value ?? saved.value)
   const elements = computed(() => effective.value?.model.elements ?? [])
-  const tree = computed<EditorTreeNode[]>(() => effective.value?.tree ?? [])
+  const elementsById = computed(() => new Map(elements.value.map((item) => [item.id, item])))
+  /** The order the draft is read in: the one a move just asked for, else the server's. */
+  const readingOrder = computed(
+    () =>
+      optimisticOrder.value ??
+      effective.value?.readingOrder ??
+      elements.value.map((element) => element.id),
+  )
   const pages = computed(() => parseAnalysisPages(effective.value?.result ?? null))
   const selectedElement = computed<EditorElement | null>(
     () => elements.value.find((element) => element.id === selectedElementId.value) ?? null,
@@ -124,6 +138,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
   }
 
   function setCommandStacks(stacks: CommandStacks): void {
+    // Any other change to the draft makes the guessed order stale.
+    optimisticOrder.value = null
     pendingCommands.value = stacks.pending
     redoCommands.value = stacks.redo
     saveError.value = null
@@ -175,28 +191,33 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     mergeSelection.value = []
   }
 
-  function toggleMergeSelection(elementId: string): void {
-    mergeSelection.value = toggleSelectedId(mergeSelection.value, elementId)
-  }
-
-  function selectMergeSelection(elementId: string): void {
-    mergeSelection.value = [elementId]
-  }
-
-  function toggleMergeSelectionMany(elementIds: string[]): void {
-    mergeSelection.value = toggleSelectedIds(mergeSelection.value, elementIds)
-  }
-
   function mergeSelected(separator = ' '): void {
     if (!mergeAllowed.value) return
-    const elementIds = sortInReadingOrder(
-      mergeSelection.value,
-      effective.value?.readingOrder ?? elements.value.map((element) => element.id),
-    )
+    const elementIds = sortInReadingOrder(mergeSelection.value, readingOrder.value)
     const targetId = elementIds[0]
     queue({ type: 'mergeText', elementIds, separator })
     selectedElementId.value = targetId
     mergeSelection.value = [targetId]
+  }
+
+  /**
+   * Correct the grid of a table (#461). One deliberate gesture: previewed at once.
+   *
+   * A correction the table refuses (a 400 says why) is taken back: left in
+   * the queue, it would make every later correction fail with it.
+   */
+  async function queueTableEdit(elementId: string, operation: TableOperation): Promise<void> {
+    const before = { pending: pendingCommands.value, redo: redoCommands.value }
+    tableEditError.value = null
+    queue({ type: 'editTable', elementId, ...operation })
+    previewScheduler.clearDebounce()
+    await previewNow()
+    const refusal = previewError.value
+    if (!refusal?.startsWith('400:')) return
+    tableEditError.value = refusal.slice(4).trim()
+    setCommandStacks(before)
+    persistPendingCommands()
+    refreshPreview()
   }
 
   function moveElement(
@@ -204,8 +225,19 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     targetElementId: string,
     placement: 'before' | 'after' | 'inside',
   ): void {
+    const moving = [elementId, ...collectDescendants(elementsById.value, elementId)]
+    const order = applyMove(
+      readingOrder.value,
+      moving,
+      targetElementId,
+      placement === 'before' ? 'before' : 'after',
+    )
     queue({ type: 'moveElement', elementId, targetElementId, placement })
     selectedElementId.value = elementId
+    optimisticOrder.value = order
+    // A move is one deliberate gesture, not typing: no need to wait for more.
+    previewScheduler.clearDebounce()
+    void previewNow()
   }
 
   async function previewNow(): Promise<void> {
@@ -223,11 +255,15 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
         controller.signal,
         baseAnalysisId.value ?? undefined,
       )
-      if (previewScheduler.isCurrent(controller) && !controller.signal.aborted)
+      if (previewScheduler.isCurrent(controller) && !controller.signal.aborted) {
         preview.value = result
+        optimisticOrder.value = null
+      }
     } catch (e) {
-      if (previewScheduler.isCurrent(controller) && (e as Error).name !== 'AbortError')
+      if (previewScheduler.isCurrent(controller) && (e as Error).name !== 'AbortError') {
         previewError.value = (e as Error).message
+        optimisticOrder.value = null
+      }
     } finally {
       if (previewScheduler.isCurrent(controller)) previewing.value = false
     }
@@ -372,9 +408,10 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     saved,
     history,
     preview,
+    pendingCommands,
     effective,
+    readingOrder,
     elements,
-    tree,
     pages,
     selectedElement,
     selectedElementId,
@@ -400,11 +437,10 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     queueHeadingLevel,
     queueDelete,
     queueDeleteElements,
+    queueTableEdit,
+    tableEditError,
     undo,
     redo,
-    toggleMergeSelection,
-    selectMergeSelection,
-    toggleMergeSelectionMany,
     mergeSelected,
     moveElement,
     previewNow,
@@ -418,3 +454,10 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     discardConflict,
   }
 })
+
+// In development, a change to this file replaces the store in place. Without
+// it a tab left open keeps the old store, which lacks whatever the new code
+// reads from it, and the editor breaks there until the page is reloaded.
+if (import.meta.hot) {
+  import.meta.hot.accept(acceptHMRUpdate(useAnalysisEditorStore, import.meta.hot))
+}

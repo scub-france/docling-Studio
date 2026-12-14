@@ -17,6 +17,38 @@ export type AnalysisEditCommand =
     }
   | { type: 'deleteElement'; elementId: string }
   | { type: 'deleteElements'; elementIds: string[] }
+  | ({ type: 'editTable'; elementId: string } & TableOperation)
+
+/** One correction of a table's grid (#461). Rows and columns count from 0. */
+export type TableOperation =
+  | { operation: 'setCellText'; row: number; col: number; text: string }
+  | { operation: 'mergeCells'; row: number; col: number; rowSpan: number; colSpan: number }
+  | { operation: 'splitCell'; row: number; col: number }
+  | { operation: 'insertRow'; row: number }
+  | { operation: 'deleteRow'; row: number }
+  | { operation: 'insertColumn'; col: number }
+  | { operation: 'deleteColumn'; col: number }
+  | { operation: 'setHeaderRow'; row: number; header: boolean }
+
+/** One cell of a table; a merged cell spans several rows or columns. */
+export interface EditorTableCell {
+  row: number
+  col: number
+  rowSpan: number
+  colSpan: number
+  text: string
+  columnHeader: boolean
+  rowHeader: boolean
+  /** `[left, top, right, bottom]` on the table's page; null when unknown. */
+  bbox: [number, number, number, number] | null
+}
+
+/** The grid of a table element: its size and its cells in reading order. */
+export interface EditorTable {
+  rowCount: number
+  colCount: number
+  cells: EditorTableCell[]
+}
 
 export interface EditorElement {
   id: string
@@ -30,6 +62,8 @@ export interface EditorElement {
   editable: boolean
   supportedOperations: string[]
   nonEditableReason: string | null
+  /** The grid of a table element (#461); null or missing for the others. */
+  table?: EditorTable | null
 }
 
 export interface EditorTreeNode {

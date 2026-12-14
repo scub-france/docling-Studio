@@ -18,6 +18,7 @@ from domain.mcp_config import (
 )
 from services.config_overrides import AppConfigReadOnlyError, AppConfigValidationError
 from services.mcp_config_service import McpConfigService, load_effective_mcp_config
+from tests.app_config_fakes import FakeAppSettingsRepo
 
 ENV = McpRuntimeConfig(max_rounds=5, max_read_tokens=4000, studio_base_url="")
 STATUS = McpServerStatus(
@@ -31,34 +32,10 @@ STATUS = McpServerStatus(
 )
 
 
-class _FakeRepo:
-    def __init__(self, rows: dict[str, str] | None = None) -> None:
-        self.rows = dict(rows or {})
-        self.namespaces: list[str] = []
-
-    async def get_namespace(self, namespace: str) -> dict[str, str]:
-        self.namespaces.append(namespace)
-        return dict(self.rows)
-
-    async def set_many(self, namespace: str, values: dict[str, str]) -> None:
-        self.namespaces.append(namespace)
-        self.rows.update(values)
-
-    async def delete_namespace(self, namespace: str) -> int:
-        self.namespaces.append(namespace)
-        removed = len(self.rows)
-        self.rows.clear()
-        return removed
-
-    async def replace_namespace(self, namespace: str, values: dict[str, str]) -> None:
-        self.namespaces.append(namespace)
-        self.rows = dict(values)
-
-
 def _service(
     *, rows: dict[str, str] | None = None, read_only: bool = False, mounted: bool = True
-) -> tuple[McpConfigService, _FakeRepo, list[McpRuntimeConfig]]:
-    repo = _FakeRepo(rows)
+) -> tuple[McpConfigService, FakeAppSettingsRepo, list[McpRuntimeConfig]]:
+    repo = FakeAppSettingsRepo(rows)
     applied: list[McpRuntimeConfig] = []
 
     async def status() -> McpServerStatus:
@@ -224,7 +201,7 @@ class TestBootAndStatus:
         assert await service.get_server_status() == STATUS
 
     async def test_stdio_resolves_the_same_precedence(self):
-        repo = _FakeRepo({"max_rounds": "2"})
+        repo = FakeAppSettingsRepo({"max_rounds": "2"})
         assert await load_effective_mcp_config(repo, ENV) == McpRuntimeConfig(2, 4000, "")
 
 
@@ -316,7 +293,7 @@ class TestServerSwitch:
 
     async def test_it_cannot_turn_on_a_server_that_is_not_mounted(self):
         env_off = McpRuntimeConfig(5, 4000, "", enabled=False)
-        repo = _FakeRepo()
+        repo = FakeAppSettingsRepo()
         applied: list[McpRuntimeConfig] = []
 
         async def status() -> McpServerStatus:

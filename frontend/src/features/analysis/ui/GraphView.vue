@@ -1,12 +1,14 @@
 <template>
   <div class="graph-view" data-e2e="graph-view">
     <div v-if="loading" class="graph-placeholder">
-      <div class="spinner-large" />
+      <span class="ui-spinner spinner-large" />
       <span>{{ t('results.graphLoading') }}</span>
     </div>
     <div v-else-if="error" class="graph-placeholder error" data-e2e="graph-error">
       <span>{{ error }}</span>
-      <button class="retry-btn" @click="load">{{ t('results.retry') }}</button>
+      <button type="button" class="ui-btn ui-btn--sm" @click="load">
+        {{ t('results.retry') }}
+      </button>
     </div>
     <div v-else-if="empty" class="graph-placeholder">
       <span>{{ t('results.graphEmpty') }}</span>
@@ -18,13 +20,14 @@
           {{ payload?.page_count }} pages
         </span>
         <span class="graph-legend">
+          <!-- The node colour sits on the dot: the same hue as on the canvas,
+               while the label stays in a readable ink. -->
           <button
             v-for="chip in visibleChips"
             :key="chip.key"
             type="button"
-            class="legend-chip"
+            class="ui-chip legend-chip"
             :class="[`legend-${chip.key}`, { 'legend-off': hiddenChips.has(chip.key) }]"
-            :style="{ background: chip.color }"
             :data-e2e="`legend-${chip.key}`"
             :title="
               hiddenChips.has(chip.key) ? `Show ${chip.label} nodes` : `Hide ${chip.label} nodes`
@@ -32,18 +35,19 @@
             :aria-pressed="!hiddenChips.has(chip.key)"
             @click="toggleChip(chip.key)"
           >
+            <span class="ui-chip__dot" :style="{ background: chip.color }" />
             {{ chip.label }}
           </button>
         </span>
       </div>
       <div class="graph-body">
         <div class="graph-canvas-wrap">
-          <div ref="containerRef" class="graph-canvas" data-e2e="graph-canvas" />
+          <div ref="containerRef" class="graph-canvas ui-canvas" data-e2e="graph-canvas" />
           <!-- Hover tooltip, positioned inside the canvas wrap so its
                coords match cy.renderedPosition() exactly. -->
           <div
             v-if="tooltip"
-            class="graph-tooltip"
+            class="graph-tooltip ui-glass"
             data-e2e="graph-tooltip"
             :style="{ left: tooltip.x + 'px', top: tooltip.y + 'px' }"
           >
@@ -67,7 +71,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue'
 import { useI18n } from '../../../shared/i18n'
 import { fetchDocumentGraph, type GraphNode, type GraphPayload } from '../graphApi'
 import { LEGEND_CHIPS, findChip } from '../legendFilters'
-import { GRAPH_NODE_COLORS, graphNodeColor } from '../graphColors'
+import { GRAPH_INK, GRAPH_NODE_COLORS, graphNodeColor } from '../graphColors'
 import { computeSectionParents, buildExplicitParentMap, mergeParentMaps } from '../sectionParenting'
 import NodeDetailsPanel from './NodeDetailsPanel.vue'
 
@@ -121,9 +125,9 @@ const selectedNodeContents = computed<GraphNode[]>(() => {
 })
 
 // Only surface chips that actually have matching nodes in the current
-// payload. Keeps the legend in sync with the source (e.g. Reasoning view
-// never emits Chunk nodes, so the Chunk chip would dangle) without
-// hardcoding per-view chip lists.
+// payload. Keeps the legend in sync with the source (e.g. a document that
+// was never chunked has no Chunk nodes, so the Chunk chip would dangle)
+// without hardcoding a chip list per payload.
 const visibleChips = computed(() => {
   const nodes = payload.value?.nodes ?? []
   if (nodes.length === 0) return []
@@ -219,13 +223,15 @@ function buildGraphElements(graph: GraphPayload, computedParentMap: Map<string, 
   ]
 }
 
+// Drawn by Cytoscape on its own canvas, which cannot read CSS variables: the
+// node palette and the inks come from graphColors.ts.
 const GRAPH_STYLE: StylesheetJson = [
   {
     selector: 'node',
     style: {
       'background-color': 'data(bg)',
       label: 'data(label)',
-      color: '#0F172A',
+      color: GRAPH_INK.label,
       'font-size': 10,
       'text-wrap': 'ellipsis',
       'text-max-width': '140px',
@@ -234,12 +240,12 @@ const GRAPH_STYLE: StylesheetJson = [
       width: 28,
       height: 28,
       'border-width': 1,
-      'border-color': '#0F172A',
+      'border-color': GRAPH_INK.label,
     },
   },
   {
     selector: 'node[group = "document"]',
-    style: { shape: 'round-rectangle', width: 60, height: 36, color: '#F8FAFC' },
+    style: { shape: 'round-rectangle', width: 60, height: 36, color: GRAPH_INK.labelOnDark },
   },
   {
     selector: 'node[group = "page"]',
@@ -247,18 +253,18 @@ const GRAPH_STYLE: StylesheetJson = [
   },
   {
     selector: 'node[group = "chunk"]',
-    style: { shape: 'diamond', color: '#F8FAFC' },
+    style: { shape: 'diamond', color: GRAPH_INK.labelOnDark },
   },
   {
     selector: 'edge',
     style: {
       width: 1,
-      'line-color': '#94A3B8',
-      'target-arrow-color': '#94A3B8',
+      'line-color': GRAPH_INK.edge,
+      'target-arrow-color': GRAPH_INK.edge,
       'target-arrow-shape': 'triangle',
       'curve-style': 'bezier',
       'font-size': 8,
-      color: '#64748B',
+      color: GRAPH_INK.edgeLabel,
     },
   },
   {
@@ -271,11 +277,11 @@ const GRAPH_STYLE: StylesheetJson = [
   },
   {
     selector: 'edge[type = "NEXT"]',
-    style: { 'line-style': 'dashed', 'line-color': '#64748B' },
+    style: { 'line-style': 'dashed', 'line-color': GRAPH_INK.edgeNext },
   },
   {
     selector: 'edge[type = "ON_PAGE"]',
-    style: { 'line-color': '#CBD5E1', width: 1 },
+    style: { 'line-color': GRAPH_INK.edgeOnPage, width: 1 },
   },
   {
     selector: 'edge[type = "DERIVED_FROM"]',
@@ -292,8 +298,8 @@ const GRAPH_STYLE: StylesheetJson = [
     selector: ':parent',
     style: {
       'background-opacity': 0.08,
-      'background-color': '#F97316',
-      'border-color': '#FDBA74',
+      'background-color': GRAPH_INK.groupFill,
+      'border-color': GRAPH_INK.groupBorder,
       'border-width': 1,
       'padding-top': '12px',
       'padding-bottom': '12px',
@@ -311,8 +317,8 @@ const GRAPH_STYLE: StylesheetJson = [
     selector: 'node.nd-selected',
     style: {
       'border-width': 4,
-      'border-color': '#0EA5E9',
-      'overlay-color': '#0EA5E9',
+      'border-color': GRAPH_INK.selected,
+      'overlay-color': GRAPH_INK.selected,
       'overlay-opacity': 0.12,
       'overlay-padding': 4,
       'z-index': 60,
@@ -517,53 +523,52 @@ defineExpose({ load })
 
 .graph-toolbar {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  gap: 12px;
+  flex-shrink: 0;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
 }
 
 .graph-stats {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
   color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 
 .graph-legend {
   display: flex;
-  gap: 6px;
   flex-wrap: wrap;
+  gap: 4px;
 }
 
 .legend-chip {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 10px;
-  color: #f8fafc;
-  border: 0;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  font: inherit;
+  font-size: 12px;
   cursor: pointer;
-  font-family: inherit;
-  transition: opacity var(--transition);
+  transition:
+    background-color var(--transition),
+    opacity var(--transition);
 }
 
 .legend-chip:hover {
-  filter: brightness(1.12);
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+.legend-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 /* Inactive (user clicked the chip to hide that node kind). */
 .legend-chip.legend-off {
-  opacity: 0.32;
+  opacity: 0.5;
   text-decoration: line-through;
-  filter: saturate(0.4);
-}
-
-/* The chip's background comes from the graph palette (inline style); only the
-   light page swatch needs dark ink. */
-.legend-page {
-  color: #0f172a;
 }
 
 .graph-body {
@@ -584,23 +589,20 @@ defineExpose({ load })
 .graph-canvas {
   position: absolute;
   inset: 0;
-  background: var(--bg);
 }
 
+/* Floating over the graph: the dark glass of the Studio look. */
 .graph-tooltip {
   position: absolute;
-  transform: translate(-50%, calc(-100% - 14px));
-  max-width: 280px;
-  padding: 6px 10px;
-  background: rgba(15, 23, 42, 0.94);
-  color: #f8fafc;
-  font-size: 11px;
-  line-height: 1.4;
-  border-radius: var(--radius-sm);
-  pointer-events: none;
-  white-space: pre-wrap;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
   z-index: 20;
+  max-width: 280px;
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 14px));
 }
 
 .graph-placeholder {
@@ -608,11 +610,11 @@ defineExpose({ load })
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 100%;
   gap: 12px;
-  color: var(--text-muted);
-  font-size: 14px;
+  height: 100%;
   padding: 32px;
+  color: var(--text-secondary);
+  font-size: 13px;
   text-align: center;
 }
 
@@ -620,22 +622,13 @@ defineExpose({ load })
   color: var(--error);
 }
 
-.retry-btn {
-  background: var(--accent);
-  color: white;
-  border: none;
-  padding: 6px 16px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font-size: 12px;
+.spinner-large {
+  font-size: 28px;
 }
 
-.spinner-large {
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--border-light);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+@media (prefers-reduced-motion: reduce) {
+  .legend-chip {
+    transition: none;
+  }
 }
 </style>

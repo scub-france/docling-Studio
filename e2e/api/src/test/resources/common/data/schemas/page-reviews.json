@@ -1,0 +1,6 @@
+{
+  "analysisId": "#string",
+  "pageCount": "#number",
+  "verifiedCount": "#number",
+  "pages": "#array"
+}

@@ -94,6 +94,13 @@ class TestLoop:
         assert "your rounds in order" in text
         assert "`{uri, why, found}`" in text
 
+    async def test_numbers_the_answer_the_way_the_card_numbers_its_quotes(self):
+        """The card numbers its quotes 1..n in `cited` order, each in its pen;
+        an answer marked [1], [2]… in that order points at the same cards."""
+        text = await _render(ARGS)
+        assert "mark each cited fact [1], [2]… in `cited` order" in text
+        assert "[1]" not in await _render(ARGS, apps=False)
+
     async def test_refuses_to_fill_a_gap_from_memory(self):
         text = await _render(ARGS)
         assert "Do not complete the answer from what you already know" in text

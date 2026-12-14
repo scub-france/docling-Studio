@@ -5,10 +5,12 @@
 | Branch | Starts from | Pull request to | Merge with |
 |--------|-------------|-----------------|------------|
 | `feature/*`, `fix/*`, `docs/*`, `test/*`, `chore/*` | `release/x.y.z` | `release/x.y.z` | Merge commit or squash |
-| `release/x.y.z` | `main` | `main` | Rebase and merge |
+| `release/x.y.z` | `main` | `main` | Merge commit |
 | `hotfix/*` | `main` | `main` | Squash |
 
 `main` only receives releases and hotfixes.
+
+A release branch cannot be rebased onto `main`: it holds the merge commits of its own pull requests, and GitHub refuses "Rebase and merge" for it. 0.7.3 and 0.7.4 went to `main` as merge commits.
 
 ## Before merging
 

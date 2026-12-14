@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 
 from domain.anchors import AnchorParseError, DocumentAnchor
 from domain.element_reader import read_element_text, resolve
+from domain.navigation import FURNITURE_LABELS
 from domain.parse_index import get_label
 from domain.quote_marks import find_quote_marks
 from domain.source_map import SourceCited, SourceRead, build_source_map
@@ -48,10 +49,6 @@ if TYPE_CHECKING:
 _MAP_DEPTH = 6
 
 logger = logging.getLogger(__name__)
-
-# Running headers and footers come first in reading order on many pages; the
-# document's title is never one of them.
-_FURNITURE = frozenset({"page_header", "page_footer"})
 
 
 @dataclass(frozen=True)
@@ -262,7 +259,8 @@ def _find_document_title(index: DocumentIndex) -> str:
             return read_flat_text(ref)
     for ref in index.order:
         label = get_label(index.by_ref.get(ref) or {})
-        if label in _FURNITURE or not read_flat_text(ref):
+        # Running headers come first on many pages; the title is never one.
+        if label in FURNITURE_LABELS or not read_flat_text(ref):
             continue
         opens = label == "section_header" and index.page_of.get(ref) == 1
         return read_flat_text(ref) if opens and not read_flat_text(ref)[:1].isdigit() else ""
