@@ -1,0 +1,174 @@
+"""Chat (#487): the golden event streams, the contract the client is built
+against (docs/design/chat-tab.md §12.2).
+
+`fixtures/chat_sse/<scenario>.sse` is the body of `GET …/events` for one
+turn, byte for byte; `<scenario>.view.json` is the turn those events build,
+as `GET /api/chat/conversations/{id}` returns it. The pipeline runs over the
+manual of the e2e suites with the lexical ranker, a clock that moves 250 ms
+each time it is read, and ids that count: it writes the same bytes every time.
+
+Three things are held equal to the files: what the pipeline sends, what
+applying those events one by one to a new turn gives, and what is read back
+from the database once the turn is over.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from api.chat_event_schemas import encode_record
+from api.chat_schemas import TurnResponse
+from domain.chat import ChatTurn
+from domain.chat_events import TurnCancelled, TurnCompleted, TurnFailed
+from domain.perimeter import Perimeter
+from persistence import database
+from tests.chat_helpers import IN_MANUAL, TURN_1, ChatRig, build_chat
+from tests.chat_library import BLANK, FILTER_QUESTION, GatedRanker, seed_library
+from tests.test_chat_api import CONVERSATIONS, Served
+
+FIXTURES = Path(__file__).parent / "fixtures" / "chat_sse"
+# Set to write the files instead of comparing with them. Only for a change
+# meant to alter what Chat sends: the diff of the files is then what the
+# change does, and is reviewed as such.
+RECORD = os.environ.get("CHAT_FIXTURES") == "record"
+TERMINAL = (TurnCompleted, TurnFailed, TurnCancelled)
+
+
+@pytest.fixture
+async def library(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "golden.db"))
+    await seed_library()
+
+
+async def _ask(rig: ChatRig, perimeter: Perimeter) -> str:
+    conversation_id = (await rig.service.create(perimeter, None)).conversation.id
+    await rig.service.ask(conversation_id, TURN_1, FILTER_QUESTION)
+    return conversation_id
+
+
+async def _play_one_document(rig: ChatRig) -> str:
+    """A turn over the manual, to its end."""
+    return await _ask(rig, IN_MANUAL)
+
+
+async def _play_nothing_readable(rig: ChatRig) -> str:
+    """A turn over a scan without a text layer: it fails, and says why."""
+    return await _ask(rig, Perimeter("document", document_id=BLANK))
+
+
+async def _play_cancelled(rig: ChatRig) -> str:
+    """A turn stopped while it ranks: after it said which document it reads."""
+    conversation_id = await _ask(rig, IN_MANUAL)
+    stream = await rig.runner.subscribe(TURN_1)
+    for _ in range(2):
+        await asyncio.wait_for(anext(stream), 10)
+    await rig.runner.cancel(TURN_1)
+    return conversation_id
+
+
+SCENARIOS = {
+    "one_document": _play_one_document,
+    "find_nothing_readable": _play_nothing_readable,
+    "cancelled": _play_cancelled,
+}
+
+
+def _view_json(turn: ChatTurn) -> str:
+    return TurnResponse.from_turn(turn).model_dump_json(by_alias=True, indent=1) + "\n"
+
+
+def _replay(records: list) -> ChatTurn:
+    """A new turn, made of the first event, taken through the others: what a
+    reader who only ever saw the stream holds at its end."""
+    started = records[0].event
+    turn = ChatTurn(
+        id=started.turn_id,
+        conversation_id=started.conversation_id,
+        question=started.question,
+        level=started.level,
+        perimeter=started.perimeter,
+        created_at=started.created_at,
+        position=started.position,
+    )
+    assert turn.open() == records[0]
+    for record in records[1:]:
+        event = record.event
+        replayed = turn.close(event) if isinstance(event, TERMINAL) else turn.advance(event)
+        assert replayed == record
+    return turn
+
+
+def _check(name: str, content: str) -> None:
+    path = FIXTURES / name
+    if RECORD:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content.encode())
+    assert content.encode() == path.read_bytes(), f"{name} is no longer what Chat sends"
+
+
+@pytest.mark.parametrize("scenario", sorted(SCENARIOS))
+async def test_a_turn_sends_and_stores_what_its_golden_files_say(library, scenario: str):
+    ranker = GatedRanker()
+    if scenario != "cancelled":
+        ranker.gate.set()
+    rig = build_chat(ranker=ranker)
+    try:
+        conversation_id = await SCENARIOS[scenario](rig)
+        stream = await rig.runner.subscribe(TURN_1)
+        records = await asyncio.wait_for(_drain(stream), 10)
+        await rig.runner.settle(TURN_1)
+        (stored,) = (await rig.service.read(conversation_id)).turns
+        (from_the_row,) = await rig.turns.list_for_conversation(conversation_id)
+    finally:
+        ranker.gate.set()
+        await rig.runner.shutdown()
+
+    # What the pipeline sent, byte for byte.
+    _check(f"{scenario}.sse", "".join(encode_record(record) for record in records))
+    # What those events add up to, for who applies them one by one…
+    _check(f"{scenario}.view.json", _view_json(_replay(records)))
+    # …and it is what the conversation returns, while the turn is still held
+    # and from the row alone.
+    assert _view_json(stored) == (FIXTURES / f"{scenario}.view.json").read_text()
+    assert _view_json(from_the_row) == (FIXTURES / f"{scenario}.view.json").read_text()
+
+
+async def _drain(stream) -> list:
+    return [record async for record in stream]
+
+
+async def test_the_route_sends_the_golden_stream_and_returns_the_golden_turn(library):
+    """The same turn, read through HTTP: the bytes of the body, and the JSON
+    of the conversation."""
+    served = Served(build_chat())
+    conversation_id = await served.open()
+    await served.ask(conversation_id)
+
+    stream = await served.events()
+    read = await served.client.get(f"{CONVERSATIONS}/{conversation_id}")
+    await served.client.aclose()
+    await served.rig.runner.shutdown()
+
+    assert stream.content == (FIXTURES / "one_document.sse").read_bytes()
+    assert read.json()["turns"] == [json.loads((FIXTURES / "one_document.view.json").read_text())]
+
+
+def test_the_golden_files_cover_the_three_ways_a_turn_ends():
+    last_events = {
+        path.stem: path.read_text().split("\n\n")[-2].split("\n")[1]
+        for path in sorted(FIXTURES.glob("*.sse"))
+    }
+
+    assert last_events == {
+        "cancelled": "event: turn.cancelled",
+        "find_nothing_readable": "event: turn.failed",
+        "one_document": "event: turn.completed",
+    }
+    assert {path.name for path in FIXTURES.iterdir()} == {
+        f"{scenario}.{suffix}" for scenario in SCENARIOS for suffix in ("sse", "view.json")
+    }

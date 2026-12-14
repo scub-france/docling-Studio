@@ -1,0 +1,45 @@
+{
+ "id": "00000000-0000-4000-8000-000000000001",
+ "conversationId": "00000000-0000-0000-0000-000000000001",
+ "position": 1,
+ "status": "cancelled",
+ "lastEventId": 3,
+ "level": "find",
+ "question": "How often should the water filter be replaced?",
+ "perimeter": {
+  "kind": "document",
+  "label": "manual.pdf",
+  "size": 1,
+  "preparing": 0
+ },
+ "createdAt": "2026-12-14T09:00:00.250000Z",
+ "confidence": "ok",
+ "ranked": 0,
+ "notShown": 0,
+ "documents": [
+  {
+   "label": "D1",
+   "documentId": "doc-manual",
+   "analysisId": "analysis-manual",
+   "appliedSequence": 0,
+   "title": "manual.pdf",
+   "filename": "manual.pdf",
+   "pageCount": 2,
+   "sectionCount": 5,
+   "rank": 1,
+   "score": 1.0,
+   "kept": true,
+   "reason": "perimeter"
+  }
+ ],
+ "skipped": [],
+ "sectionCount": 0,
+ "unreadableSections": 0,
+ "candidates": [],
+ "reads": [],
+ "sources": null,
+ "found": null,
+ "summary": null,
+ "failure": null,
+ "finishedAt": "2026-12-14T09:00:01Z"
+}
