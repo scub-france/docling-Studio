@@ -13,11 +13,14 @@ from typing import Annotated
 from fastapi import Depends, Header, HTTPException, Query
 
 from api.state import AppState, get_app_state, require
+from domain.chat import ChatLevel, ChatOffError
 from domain.ports import CurrentAnalysisReader
 from services.analysis_edit_service import AnalysisEditService
 from services.analysis_service import AnalysisService
 from services.app_config_service import AppConfigService
 from services.ask_service import AskService
+from services.chat_conversation_service import ChatConversationService
+from services.chat_turn_runner import ChatTurnRunner
 from services.chunk_push_service import ChunkPushService
 from services.chunk_service import ChunkService
 from services.document_service import DocumentService
@@ -217,6 +220,35 @@ def get_ask_service(state: AppStateDep) -> AskService:
 
 
 AskServiceDep = Annotated[AskService, Depends(get_ask_service)]
+
+
+def read_chat_level(state: AppState) -> ChatLevel:
+    """How far Chat goes on this server: off without a ranker, and on a
+    read-only deployment, where every visitor would share the conversations."""
+    if state.read_only or state.chat_service is None:
+        return "off"
+    return state.chat_service.level
+
+
+def get_chat_service(state: AppStateDep) -> ChatConversationService:
+    """Chat, where it runs: not hidden (CHAT_MODE), and not off."""
+    if not state.chat_visible or read_chat_level(state) == "off":
+        raise ChatOffError("Chat does not run on this server")
+    return require(state.chat_service, detail="Chat service not available")
+
+
+ChatServiceDep = Annotated[ChatConversationService, Depends(get_chat_service)]
+
+
+def get_chat_turn_runner(
+    state: AppStateDep,
+    # Not used: asked for, so that the runner is refused where the conversations are.
+    _service: ChatServiceDep,
+) -> ChatTurnRunner:
+    return require(state.chat_turn_runner, detail="Chat turn runner not available")
+
+
+ChatTurnRunnerDep = Annotated[ChatTurnRunner, Depends(get_chat_turn_runner)]
 
 
 def get_app_config_service(state: AppStateDep) -> AppConfigService:

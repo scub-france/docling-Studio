@@ -1,9 +1,10 @@
 """Server-sent events, as every stream of the API writes them.
 
-One frame per event: its name, and one JSON object on one line. While a
-stream has nothing to say (a model loading, a reasoning model thinking), a
-comment line goes out every few seconds: a proxy or a browser that sees
-nothing for a while takes the stream for dead.
+One frame per event: its name, and one JSON object on one line; before
+them, the number of the event when its stream can be taken up again from
+one. While a stream has nothing to say (a model loading, a reasoning model
+thinking), a comment line goes out every few seconds: a proxy or a browser
+that sees nothing for a while takes the stream for dead.
 """
 
 from __future__ import annotations
@@ -39,9 +40,11 @@ def get_heartbeat_seconds() -> float:
 HeartbeatDep = Annotated[float, Depends(get_heartbeat_seconds)]
 
 
-def encode_frame(name: str, data: BaseModel) -> str:
-    """One server-sent event: its name, and one JSON object on one line."""
-    return f"event: {name}\ndata: {data.model_dump_json(by_alias=True)}\n\n"
+def encode_frame(name: str, data: BaseModel, *, event_id: int | None = None) -> str:
+    """One server-sent event: its name, and one JSON object on one line.
+    With `event_id`, its number in a stream a reader can take up again."""
+    numbered = "" if event_id is None else f"id: {event_id}\n"
+    return f"{numbered}event: {name}\ndata: {data.model_dump_json(by_alias=True)}\n\n"
 
 
 async def keep_alive(frames: AsyncGenerator[str, None], interval: float) -> AsyncIterator[str]:

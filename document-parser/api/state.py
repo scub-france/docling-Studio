@@ -31,6 +31,8 @@ if TYPE_CHECKING:
     from services.analysis_service import AnalysisService
     from services.app_config_service import AppConfigService
     from services.ask_service import AskService
+    from services.chat_conversation_service import ChatConversationService
+    from services.chat_turn_runner import ChatTurnRunner
     from services.chunk_push_service import ChunkPushService
     from services.chunk_service import ChunkService
     from services.document_service import DocumentService
@@ -96,6 +98,11 @@ class AppState:
     # change in Settings.
     ask_service: AskService | None = None
     app_config_service: AppConfigService | None = None
+    # Chat (#487): the conversations, rebuilt with Ask; the runner of their
+    # turns, built once; and CHAT_MODE, copied from Settings at boot.
+    chat_service: ChatConversationService | None = None
+    chat_turn_runner: ChatTurnRunner | None = None
+    chat_visible: bool = False
     # MCP runtime config (#364) — owns the `document_tools` rebuild.
     mcp_config_service: McpConfigService | None = None
     # Whether the mounted `/mcp` answers. Turned off in Settings, it answers
