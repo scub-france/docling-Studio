@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
 
     from domain.ask import AskHistoryEntry, AskRead
-    from domain.ask_events import AskEvent
+    from domain.ask_events import ReadingEvent
     from domain.ask_ranking import ReadingBudget
     from domain.ask_sections import AskSection
     from services.ask_answer import AnswerWriter, Outline
@@ -112,7 +112,7 @@ class ReadingRounds:
         whatever their number, then the best ranked."""
         return self._take_round(pool, queue, 0, forced=forced)
 
-    async def run(self, request: ReadingRequest, reading: Reading) -> AsyncIterator[AskEvent]:
+    async def run(self, request: ReadingRequest, reading: Reading) -> AsyncIterator[ReadingEvent]:
         """The rounds, from `reading.batch` on. `reading.answer.found` says
         afterwards whether the model answered."""
         round_number = 1

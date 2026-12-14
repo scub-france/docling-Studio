@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from domain.chat_events import ChatEvent, ProgressEvent, TerminalEvent, TurnDurations
+    from domain.chat_failures import TurnFailure
     from domain.chat_view import TurnView
     from domain.perimeter import Perimeter, PerimeterSnapshot
 
@@ -41,13 +42,10 @@ if TYPE_CHECKING:
 TurnLevel = Literal["find", "answer"]
 ChatLevel = Literal["off", "find", "answer"]
 TurnStatus = Literal["running", "completed", "failed", "cancelled", "interrupted"]
-FailureCode = Literal["ranker_failed", "nothing_readable", "internal"]
 # Why a perimeter gives a question nothing to read.
 EmptyReason = Literal["no_document", "none_analysed", "preparing", "tag_gone", "document_gone"]
 
 TERMINAL: frozenset[TurnStatus] = frozenset({"completed", "failed", "cancelled", "interrupted"})
-# The failures asking again may get past.
-RETRYABLE: frozenset[FailureCode] = frozenset({"ranker_failed"})
 TITLE_MAX_CHARS = 120
 # A conversation without a title takes the start of its first question.
 DEFAULT_TITLE_CHARS = 60
@@ -108,14 +106,6 @@ class TurnClosedError(Exception):
     """An event for a turn that is over, or out of its place in a turn."""
 
 
-class TurnAbortedError(Exception):
-    """A turn that cannot go on: `failure` is what the reader is told."""
-
-    def __init__(self, failure: TurnFailure) -> None:
-        super().__init__(failure.message)
-        self.failure = failure
-
-
 def check_question(text: str) -> str:
     """The question as it is kept, or a refusal."""
     question = text.strip()
@@ -142,17 +132,6 @@ def check_title(text: str) -> str:
 
 
 @dataclass(frozen=True)
-class TurnFailure:
-    code: FailureCode
-    # Shown to the reader: never a host, never the text of a document.
-    message: str
-
-    @property
-    def retryable(self) -> bool:
-        return self.code in RETRYABLE
-
-
-@dataclass(frozen=True)
 class DocumentPin:
     """Exactly which text a turn read of one document."""
 
@@ -175,6 +154,10 @@ class ChatTurn:
     created_at: datetime
     # Its place in the conversation, from 1: given when it is stored.
     position: int = 0
+    # Who writes its answer, and who that is sent to when it is outside this
+    # machine; None at level "find", where no model writes.
+    model_id: str | None = None
+    remote_provider: str | None = None
     status: TurnStatus = "running"
     view: TurnView = EMPTY_VIEW
     failure: TurnFailure | None = None
@@ -212,6 +195,8 @@ class ChatTurn:
                 level=self.level,
                 perimeter=self.perimeter,
                 created_at=self.created_at,
+                model_id=self.model_id,
+                remote_provider=self.remote_provider,
             )
         )
 

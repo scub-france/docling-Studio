@@ -5,9 +5,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from domain.chat import ChatTurn, TurnFailure
+from domain.ask import AskMark
+from domain.chat import ChatTurn
 from domain.chat_events import (
+    AnswerDelta,
+    CitationAdded,
     DocumentsSelected,
+    QuestionRewritten,
+    RoundStarted,
     SectionOpened,
     SectionsRanked,
     SourcesSummarised,
@@ -16,16 +21,20 @@ from domain.chat_events import (
     TurnDurations,
     TurnFailed,
 )
+from domain.chat_failures import TurnFailure
 from domain.chat_view import (
+    ChatCitation,
     ChatSources,
     Coverage,
     DocumentCandidate,
     DocumentCoverage,
     SectionCandidate,
     SectionRead,
+    Sent,
     SkippedDocument,
     TurnSummary,
 )
+from domain.evidence import PassageProof
 from domain.perimeter import PerimeterSnapshot
 
 T0 = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
@@ -92,6 +101,30 @@ def make_read(order: int = 1) -> SectionRead:
     )
 
 
+def make_citation(n: int = 1, *, anchoring: str = "exact", claimed: str = "") -> ChatCitation:
+    """A citation of the first section read of D1."""
+    return ChatCitation(
+        n=n,
+        label="D1",
+        document_id="doc-D1",
+        analysis_id="analysis-D1",
+        applied_sequence=3,
+        document_title="Heat pump manual",
+        ref="#/texts/1",
+        element_label="text",
+        section_ref="#/texts/1",
+        section_title="Section 1",
+        section_position=1,
+        page=1,
+        bbox=(50.0, 80.0, 550.0, 110.0),
+        quote="Replace the water filter every six months.",
+        marks=(AskMark(page=1, rect=(0.1, 0.1, 0.9, 0.14)),),
+        passage=PassageProof(
+            anchoring=anchoring, passage_hash="sha256:feed", on_page=True, claimed=claimed
+        ),
+    )
+
+
 COVERAGE = Coverage(
     sections_read=2, sections_total=5, tokens_read=200, tokens_total=800, percent=25
 )
@@ -112,7 +145,9 @@ SOURCES = ChatSources(
     ),
 )
 SUMMARY = TurnSummary(documents_read=1, sections_read=2, sections_total=5)
-DURATIONS = TurnDurations(selection=10, ranking=20, reading=30, total=60)
+DURATIONS = TurnDurations(selection=10, ranking=20, reading=30, answering=0, total=60)
+# What a turn no model answered sent to one: nothing.
+NOTHING_SENT = Sent(provider=None, sections=0, documents=0)
 FAILURE = TurnFailure("ranker_failed", "The sections could not be ranked. Ask again.")
 
 SELECTED = DocumentsSelected(
@@ -143,10 +178,46 @@ RANKED = SectionsRanked(
     ),
 )
 OPENED = SectionOpened(make_read(1))
+REWRITTEN = QuestionRewritten("How often should the water filter of the heat pump be replaced?")
+NEXT_ROUND = RoundStarted(2)
+DELTA = AnswerDelta("Every six months.")
+MARK = AnswerDelta("\u27e61\u27e7")
+CITED = CitationAdded(make_citation())
 SUMMARISED = SourcesSummarised(SOURCES)
-COMPLETED = TurnCompleted(found=True, summary=SUMMARY, durations=DURATIONS, finished_at=ENDED_AT)
+COMPLETED = TurnCompleted(
+    found=True,
+    answer=None,
+    summary=SUMMARY,
+    sent=NOTHING_SENT,
+    durations=DURATIONS,
+    finished_at=ENDED_AT,
+)
 FAILED = TurnFailed(FAILURE, ENDED_AT)
 CANCELLED = TurnCancelled(ENDED_AT)
 
 # A whole turn after its first event, in the order a pipeline sends it.
 PROGRESS = (SELECTED, RANKED, OPENED, SectionOpened(make_read(2)), SUMMARISED)
+# A whole turn a model answered, after its first event: a follow-up, whose
+# first round did not answer.
+ANSWER = "Every six months.\u27e61\u27e7"
+ANSWERED = (
+    REWRITTEN,
+    SELECTED,
+    RANKED,
+    OPENED,
+    NEXT_ROUND,
+    SectionOpened(make_read(2)),
+    DELTA,
+    MARK,
+    CITED,
+    SUMMARISED,
+)
+SENT = Sent(provider="anthropic", sections=2, documents=1)
+ANSWER_COMPLETED = TurnCompleted(
+    found=True,
+    answer=ANSWER,
+    summary=SUMMARY,
+    sent=SENT,
+    durations=DURATIONS,
+    finished_at=ENDED_AT,
+)

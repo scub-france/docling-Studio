@@ -11,12 +11,13 @@ from domain.chat_selection import (
     MAX_STICKY,
     Choice,
     allocate_labels,
+    build_shortlist,
     keep_documents,
     list_previous_documents,
     order_first_round,
 )
 from domain.chat_view import EMPTY_VIEW, MAX_DOCUMENT_CANDIDATES
-from tests.chat_samples import make_read
+from tests.chat_samples import make_citation, make_read
 
 
 def _stand(*scores: float):
@@ -113,15 +114,30 @@ def test_over_one_document_the_first_round_goes_by_score():
     assert order_first_round([2, 0, 1], ["a", "a", "a"]) == [2, 0, 1]
 
 
-def test_the_documents_of_a_turn_are_those_it_read_a_section_of_in_the_order_read():
-    reads = (
-        replace(make_read(), document_id="b"),
-        replace(make_read(), document_id="a"),
-        replace(make_read(), document_id="b"),
+def test_the_documents_of_a_turn_are_those_its_answer_cited_in_the_order_cited():
+    reads = (replace(make_read(), document_id="c"), replace(make_read(), document_id="b"))
+    citations = (
+        replace(make_citation(1), document_id="b"),
+        replace(make_citation(2), document_id="a"),
+        replace(make_citation(3), document_id="b"),
     )
 
-    assert list_previous_documents(replace(EMPTY_VIEW, reads=reads)) == ("b", "a")
+    view = replace(EMPTY_VIEW, reads=reads, citations=citations)
+
+    assert list_previous_documents(view) == ("b", "a")
+    # A document read and not cited was not leaned on.
+    assert list_previous_documents(replace(EMPTY_VIEW, reads=reads)) == ()
     assert list_previous_documents(EMPTY_VIEW) == ()
+
+
+def test_the_shortlist_is_the_best_ranked_sections_not_opened_yet():
+    order = [4, 0, 3, 1, 2]
+
+    assert build_shortlist(order, opened=[], limit=24) == (4, 0, 3, 1, 2)
+    assert build_shortlist(order, opened=[4, 3], limit=24) == (0, 1, 2)
+    assert build_shortlist(order, opened=[4, 3], limit=2) == (0, 1)
+    assert build_shortlist(order, opened=order, limit=24) == ()
+    assert build_shortlist([], opened=[], limit=24) == ()
 
 
 def test_documents_are_labelled_in_the_order_they_come():

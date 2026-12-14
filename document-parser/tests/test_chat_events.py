@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import get_args
 
 import pytest
@@ -9,13 +10,22 @@ import pytest
 from domain.chat_events import ChatEvent, EventRecord, ProgressEvent, TerminalEvent, reduce_turn
 from domain.chat_view import EMPTY_VIEW, TurnView
 from tests.chat_samples import (
+    ANSWER,
+    ANSWER_COMPLETED,
+    ANSWERED,
     CANCELLED,
+    CITED,
     COMPLETED,
+    DELTA,
     FAILED,
+    MARK,
+    NEXT_ROUND,
     OPENED,
     PROGRESS,
     RANKED,
+    REWRITTEN,
     SELECTED,
+    SENT,
     SOURCES,
     SUMMARISED,
     SUMMARY,
@@ -24,7 +34,21 @@ from tests.chat_samples import (
 
 STARTED = make_turn().open().event
 WHOLE_TURN = (STARTED, *PROGRESS, COMPLETED)
-ONE_OF_EACH = (STARTED, SELECTED, RANKED, OPENED, SUMMARISED, COMPLETED, FAILED, CANCELLED)
+ANSWERED_TURN = (STARTED, *ANSWERED, ANSWER_COMPLETED)
+ONE_OF_EACH = (
+    STARTED,
+    REWRITTEN,
+    SELECTED,
+    RANKED,
+    OPENED,
+    NEXT_ROUND,
+    DELTA,
+    CITED,
+    SUMMARISED,
+    COMPLETED,
+    FAILED,
+    CANCELLED,
+)
 
 
 def _reduce(events, view: TurnView = EMPTY_VIEW, first: int = 1) -> TurnView:
@@ -76,6 +100,38 @@ def test_a_completed_turn_says_whether_it_found_and_sums_up():
     assert (view.found, view.summary, view.last_event_id) == (True, SUMMARY, 7)
 
 
+def test_the_answer_is_its_pieces_in_the_order_sent_and_a_citation_follows_its_mark():
+    view = _reduce([STARTED, *ANSWERED])
+
+    assert view.answer == ANSWER
+    assert view.citations == (CITED.citation,)
+    assert view.standalone == REWRITTEN.standalone
+    assert [(read.order, read.round) for read in view.reads] == [(1, 1), (2, 1)]
+
+
+def test_a_new_round_changes_nothing_of_what_is_shown():
+    shown = _reduce([STARTED, SELECTED, RANKED, OPENED])
+
+    assert reduce_turn(shown, EventRecord(5, NEXT_ROUND)) == replace(shown, last_event_id=5)
+
+
+def test_an_answered_turn_says_what_was_sent_to_its_model():
+    view = _reduce(ANSWERED_TURN)
+
+    assert (view.found, view.sent, view.answer) == (True, SENT, ANSWER)
+    assert _reduce(WHOLE_TURN).sent.sections == 0
+
+
+@pytest.mark.parametrize("ending", [FAILED, CANCELLED], ids=["failed", "cancelled"])
+def test_a_turn_cut_short_keeps_the_answer_it_had_written(ending):
+    written = _reduce([STARTED, SELECTED, RANKED, OPENED, DELTA, MARK, CITED])
+
+    view = reduce_turn(written, EventRecord(8, ending))
+
+    assert (view.answer, view.citations) == (ANSWER, (CITED.citation,))
+    assert (view.found, view.summary, view.sent) == (None, None, None)
+
+
 @pytest.mark.parametrize("ending", [FAILED, CANCELLED], ids=["failed", "cancelled"])
 def test_a_turn_cut_short_keeps_what_it_showed_and_says_nothing_more(ending):
     shown = _reduce([STARTED, SELECTED, OPENED])
@@ -91,15 +147,16 @@ def test_a_turn_cut_short_keeps_what_it_showed_and_says_nothing_more(ending):
     )
 
 
-@pytest.mark.parametrize("cut", range(1, len(WHOLE_TURN) + 1))
-def test_events_sent_again_after_a_reconnection_change_nothing(cut: int):
-    """A reader that had the first `cut` events and is sent them again."""
-    whole = _reduce(WHOLE_TURN)
-    partial = _reduce(WHOLE_TURN[:cut])
+@pytest.mark.parametrize("turn", [WHOLE_TURN, ANSWERED_TURN], ids=["find", "answer"])
+def test_events_sent_again_after_a_reconnection_change_nothing(turn):
+    """A reader that had the first events, however many, and is sent them again."""
+    whole = _reduce(turn)
+    for cut in range(1, len(turn) + 1):
+        partial = _reduce(turn[:cut])
 
-    assert _reduce(WHOLE_TURN[:cut], partial) == partial
-    assert _reduce(WHOLE_TURN, partial) == whole
-    assert _reduce(WHOLE_TURN[:cut], whole) == whole
+        assert _reduce(turn[:cut], partial) == partial
+        assert _reduce(turn, partial) == whole
+        assert _reduce(turn[:cut], whole) == whole
 
 
 def test_an_event_that_would_leave_a_gap_is_not_counted():

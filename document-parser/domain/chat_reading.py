@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from domain.ask_ranking import summarise_sources
 from domain.chat_view import (
     MAX_SECTION_CANDIDATES,
+    ChatCitation,
     ChatSources,
     Coverage,
     DocumentCoverage,
@@ -27,9 +28,10 @@ from domain.chat_view import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from domain.ask import AskRead
+    from domain.ask import AskCitation, AskRead
     from domain.ask_ranking import Standing
     from domain.ask_sections import AskSection
+    from domain.evidence import PassageProof
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,11 @@ class ReadableDocument:
     label: str
     document_id: str
     analysis_id: str
+    # The saved edit its text was read at: with the analysis, what pins it.
+    applied_sequence: int
+    title: str
+    filename: str
+    page_count: int | None
     sections: tuple[AskSection, ...]
     total_tokens: int
     unreadable_sections: int
@@ -117,10 +124,39 @@ def describe_read(opened: OpenedSection, order: int) -> SectionRead:
     )
 
 
+def describe_citation(
+    document: ReadableDocument, citation: AskCitation, passage: PassageProof
+) -> ChatCitation:
+    """A citation of the reading core as the reader is shown it: in its
+    document, pinned to the text the turn read."""
+    refs = [section.ref for section in document.sections]
+    return ChatCitation(
+        n=citation.n,
+        label=document.label,
+        document_id=document.document_id,
+        analysis_id=document.analysis_id,
+        applied_sequence=document.applied_sequence,
+        document_title=document.title,
+        ref=citation.ref,
+        element_label=citation.label,
+        section_ref=citation.section_ref,
+        section_title=citation.section_title,
+        section_position=refs.index(citation.section_ref),
+        page=citation.page,
+        bbox=citation.bbox,
+        quote=citation.quote,
+        marks=citation.marks,
+        passage=passage,
+    )
+
+
 def summarise_reading(
-    documents: Sequence[ReadableDocument], opened: Sequence[OpenedSection]
+    documents: Sequence[ReadableDocument],
+    opened: Sequence[OpenedSection],
+    citations: Sequence[ChatCitation] = (),
 ) -> ChatSources:
-    """How much the turn read, in all and of each document."""
+    """How much the turn read, in all and of each document, and what its
+    answer cites of each."""
     totals = summarise_sources(
         [section.read for section in opened],
         sections_total=sum(len(document.sections) for document in documents),
@@ -128,28 +164,39 @@ def summarise_reading(
     )
     return ChatSources(
         totals=Coverage(**asdict(totals)),
-        by_document=tuple(_cover(document, opened) for document in documents),
+        by_document=tuple(
+            _cover(
+                document,
+                [section.read for section in opened if section.place.document is document],
+                [c for c in citations if c.analysis_id == document.analysis_id],
+            )
+            for document in documents
+        ),
     )
 
 
-def _cover(document: ReadableDocument, opened: Sequence[OpenedSection]) -> DocumentCoverage:
+def _cover(
+    document: ReadableDocument, reads: Sequence[AskRead], citations: Sequence[ChatCitation]
+) -> DocumentCoverage:
     read = summarise_sources(
-        [section.read for section in opened if section.place.document is document],
-        sections_total=len(document.sections),
-        tokens_total=document.total_tokens,
+        reads, sections_total=len(document.sections), tokens_total=document.total_tokens
     )
+    cited_sections = {citation.section_ref for citation in citations}
     return DocumentCoverage(
         label=document.label,
         document_id=document.document_id,
         analysis_id=document.analysis_id,
         unreadable_sections=document.unreadable_sections,
+        cited=tuple(citation.n for citation in citations),
+        read_uncited=tuple(r.ref for r in reads if r.ref not in cited_sections),
         **asdict(read),
     )
 
 
-def summarise_turn(sources: ChatSources) -> TurnSummary:
+def summarise_turn(sources: ChatSources, *, dropped_markers: int = 0) -> TurnSummary:
     return TurnSummary(
         documents_read=sum(1 for document in sources.by_document if document.sections_read),
         sections_read=sources.totals.sections_read,
         sections_total=sources.totals.sections_total,
+        dropped_markers=dropped_markers,
     )

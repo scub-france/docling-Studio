@@ -1,7 +1,8 @@
 """What a chat turn shows (#483), as immutable values.
 
 A `TurnView` is everything a reader sees of one turn: the documents kept,
-the sections offered and opened, how much was read. It is only ever made by
+the sections offered and opened, the answer and the passages it stands on,
+how much was read. It is only ever made by
 `domain.chat_events.reduce_turn`, one event at a time: while a turn runs it
 is what the events sent so far have built, and once it is over it is what is
 stored. Reopening a conversation shows the objects the live turn showed.
@@ -13,7 +14,11 @@ the turn ran, whatever happened to the documents since.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from domain.ask import AskMark
+    from domain.evidence import PassageProof
 
 # "low": the ranker itself doubts any document answers. Shown, never acted on.
 SelectionConfidence = Literal["ok", "low"]
@@ -102,6 +107,50 @@ class SectionRead:
 
 
 @dataclass(frozen=True)
+class ChatCitation:
+    """A passage an answer stands on: where the document holds it, the text
+    shown for it, and what binds it to the text the turn read.
+
+    `quote` is the document's own characters, never the model's
+    (`domain.evidence`). `analysis_id`, `applied_sequence`, `ref` and the
+    hash of `passage` are its anchor: enough to find the passage again, or
+    to know the document has changed since.
+    """
+
+    # Its number in the answer: the mark it is shown under.
+    n: int
+    # The label of its document.
+    label: str
+    document_id: str
+    analysis_id: str
+    applied_sequence: int
+    document_title: str
+    ref: str
+    element_label: str
+    section_ref: str
+    section_title: str
+    # The place of its section among those of its document, from 0.
+    section_position: int
+    page: int | None
+    # Page points from the top-left corner.
+    bbox: tuple[float, float, float, float] | None
+    quote: str
+    marks: tuple[AskMark, ...]
+    # Link 1 of its proof: how the passage was obtained.
+    passage: PassageProof
+
+
+@dataclass(frozen=True)
+class Sent:
+    """What a turn sent to the model that wrote its answer."""
+
+    # Who it was sent to, when that is outside this machine.
+    provider: str | None
+    sections: int
+    documents: int
+
+
+@dataclass(frozen=True)
 class Coverage:
     """How much was read, of how much there was to read."""
 
@@ -126,6 +175,10 @@ class DocumentCoverage:
     percent: int
     # Sections left out because their text layer cannot be read.
     unreadable_sections: int
+    # The citations of the answer that are in it, by their number.
+    cited: tuple[int, ...] = ()
+    # The sections read of it that the answer does not cite.
+    read_uncited: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -143,12 +196,16 @@ class TurnSummary:
     documents_read: int
     sections_read: int
     sections_total: int
+    # Markers of the model that named no element read, and cite nothing.
+    dropped_markers: int = 0
 
 
 @dataclass(frozen=True)
 class TurnView:
     # How many events of the turn this view holds: the next one is this + 1.
     last_event_id: int = 0
+    # The question as it was rewritten to stand alone, when that differs.
+    standalone: str | None = None
     # The documents: None and empty until they are selected.
     confidence: SelectionConfidence | None = None
     # Documents the ranker scored, and those of the perimeter not listed.
@@ -161,10 +218,14 @@ class TurnView:
     unreadable_sections: int = 0
     candidates: tuple[SectionCandidate, ...] = ()
     reads: tuple[SectionRead, ...] = ()
+    # The answer as sent so far, with its marks, and what it cites.
+    answer: str = ""
+    citations: tuple[ChatCitation, ...] = ()
     sources: ChatSources | None = None
     # Said by a turn that completed.
     found: bool | None = None
     summary: TurnSummary | None = None
+    sent: Sent | None = None
 
 
 EMPTY_VIEW = TurnView()

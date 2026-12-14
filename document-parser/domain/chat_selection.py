@@ -5,7 +5,7 @@ the ranker scores the card of each one, and a fixed rule keeps a few. The
 model never chooses a document.
 
     kept     the `keep` best ranked ("ranked"), and the documents the turn
-             before read that the ranking would have left out ("previous",
+             before cited that the ranking would have left out ("previous",
              `MAX_STICKY` at most): a follow-up stays on what it was about.
     shown    the kept ones, then the best of the others, set aside:
              `MAX_DOCUMENT_CANDIDATES` in all.
@@ -22,12 +22,12 @@ from typing import TYPE_CHECKING
 from domain.chat_view import MAX_DOCUMENT_CANDIDATES
 
 if TYPE_CHECKING:
-    from collections.abc import Hashable, Mapping, Sequence
+    from collections.abc import Collection, Hashable, Mapping, Sequence
 
     from domain.ask_ranking import Standing
     from domain.chat_view import KeptReason, TurnView
 
-# Documents kept because the turn before read them, whatever their rank.
+# Documents kept because the turn before cited them, whatever their rank.
 MAX_STICKY = 2
 
 
@@ -52,7 +52,7 @@ def keep_documents(standing: Standing, sticky: Sequence[int], keep: int) -> tupl
     """The documents shown for a question: those kept, then the best of
     those set aside, each list best ranked first.
 
-    `sticky` are the positions of the documents the turn before read. One
+    `sticky` are the positions of the documents the turn before cited. One
     the ranking keeps anyway is kept as "ranked"; the best `MAX_STICKY` of
     the others are kept as "previous".
     """
@@ -87,10 +87,19 @@ def order_first_round(order: Sequence[int], owners: Sequence[Hashable]) -> list[
     return [*first, *(position for position in order if position not in opened)]
 
 
+def build_shortlist(order: Sequence[int], opened: Collection[int], limit: int) -> tuple[int, ...]:
+    """The sections a model may ask to open next: the best ranked of the
+    pool that are not opened yet, `limit` at most, best first. Its lines are
+    numbered S1, S2… as they stand here, for the round they are shown in."""
+    waiting = (position for position in order if position not in opened)
+    return tuple(position for position, _ in zip(waiting, range(limit), strict=False))
+
+
 def list_previous_documents(view: TurnView) -> tuple[str, ...]:
     """The documents a completed turn leaned on, for the question after it:
-    those it read a section of, in the order read."""
-    return tuple(dict.fromkeys(read.document_id for read in view.reads))
+    those its answer cited, in the order cited. A turn no model answered
+    cited none."""
+    return tuple(dict.fromkeys(citation.document_id for citation in view.citations))
 
 
 def allocate_labels(known: Mapping[str, str], document_ids: Sequence[str]) -> dict[str, str]:

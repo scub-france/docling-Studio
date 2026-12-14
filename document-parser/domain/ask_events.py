@@ -90,3 +90,6 @@ AskEvent = (
     | DoneEvent
     | ErrorEvent
 )
+
+# Those the reading core sends, for whoever runs it.
+ReadingEvent = ReadEvent | RoundEvent | DeltaEvent | CitationEvent
