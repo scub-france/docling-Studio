@@ -1,0 +1,296 @@
+{
+ "id": "00000000-0000-4000-8000-000000000001",
+ "conversationId": "00000000-0000-0000-0000-000000000001",
+ "position": 1,
+ "status": "completed",
+ "lastEventId": 18,
+ "level": "answer",
+ "modelId": "stub",
+ "question": "How often should the water filter be replaced?",
+ "standalone": null,
+ "perimeter": {
+  "kind": "document",
+  "label": "manual.pdf",
+  "size": 1,
+  "preparing": 0
+ },
+ "createdAt": "2026-12-14T09:00:00.250000Z",
+ "confidence": "ok",
+ "ranked": 0,
+ "notShown": 0,
+ "documents": [
+  {
+   "label": "D1",
+   "documentId": "doc-manual",
+   "analysisId": "analysis-manual",
+   "appliedSequence": 0,
+   "title": "manual.pdf",
+   "filename": "manual.pdf",
+   "pageCount": 2,
+   "sectionCount": 5,
+   "rank": 1,
+   "score": 1.0,
+   "kept": true,
+   "reason": "perimeter"
+  }
+ ],
+ "skipped": [],
+ "sectionCount": 5,
+ "unreadableSections": 0,
+ "candidates": [
+  {
+   "label": "D1",
+   "documentId": "doc-manual",
+   "ref": "#/texts/4",
+   "title": "2 Maintenance",
+   "breadcrumb": "2 Maintenance",
+   "position": 2,
+   "pageStart": 1,
+   "pageEnd": 1,
+   "estTokens": 233,
+   "rank": 1,
+   "score": 1.0,
+   "snippet": "Replace the water filter every six months. Clean the evaporator fins with a soft brush. Interval Task Monthly Check the pressure gauge Yearly Descale the exchanger"
+  },
+  {
+   "label": "D1",
+   "documentId": "doc-manual",
+   "ref": "#/texts/0..#/texts/1",
+   "title": "Heat pump manual",
+   "breadcrumb": "Heat pump manual",
+   "position": 0,
+   "pageStart": 1,
+   "pageEnd": 1,
+   "estTokens": 144,
+   "rank": 2,
+   "score": 0.0293,
+   "snippet": "This manual covers the installation, the upkeep and the guarantee of the unit."
+  },
+  {
+   "label": "D1",
+   "documentId": "doc-manual",
+   "ref": "#/texts/8",
+   "title": "4 Safety",
+   "breadcrumb": "4 Safety",
+   "position": 4,
+   "pageStart": 2,
+   "pageEnd": 2,
+   "estTokens": 146,
+   "rank": 3,
+   "score": 0.0232,
+   "snippet": "Disconnect the power supply before opening the casing. Never run the unit without its grille."
+  },
+  {
+   "label": "D1",
+   "documentId": "doc-manual",
+   "ref": "#/texts/2",
+   "title": "1 Installation",
+   "breadcrumb": "1 Installation",
+   "position": 1,
+   "pageStart": 1,
+   "pageEnd": 1,
+   "estTokens": 149,
+   "rank": 4,
+   "score": 0.0112,
+   "snippet": "Fix the unit on a level base. Tighten the four bolts to twelve newton metres with a torque wrench."
+  },
+  {
+   "label": "D1",
+   "documentId": "doc-manual",
+   "ref": "#/texts/6",
+   "title": "3 Warranty",
+   "breadcrumb": "3 Warranty",
+   "position": 3,
+   "pageStart": 2,
+   "pageEnd": 2,
+   "estTokens": 143,
+   "rank": 5,
+   "score": 0.0,
+   "snippet": "The compressor is covered for five years. Other parts are covered for two years."
+  }
+ ],
+ "reads": [
+  {
+   "order": 1,
+   "round": 1,
+   "label": "D1",
+   "documentId": "doc-manual",
+   "analysisId": "analysis-manual",
+   "ref": "#/texts/4",
+   "title": "2 Maintenance",
+   "position": 2,
+   "pageStart": 1,
+   "pageEnd": 1,
+   "tokens": 233,
+   "elementRefs": [
+    "#/texts/4",
+    "#/texts/5",
+    "#/tables/0"
+   ]
+  },
+  {
+   "order": 2,
+   "round": 1,
+   "label": "D1",
+   "documentId": "doc-manual",
+   "analysisId": "analysis-manual",
+   "ref": "#/texts/0..#/texts/1",
+   "title": "Heat pump manual",
+   "position": 0,
+   "pageStart": 1,
+   "pageEnd": 1,
+   "tokens": 144,
+   "elementRefs": [
+    "#/texts/0",
+    "#/texts/1"
+   ]
+  },
+  {
+   "order": 3,
+   "round": 1,
+   "label": "D1",
+   "documentId": "doc-manual",
+   "analysisId": "analysis-manual",
+   "ref": "#/texts/8",
+   "title": "4 Safety",
+   "position": 4,
+   "pageStart": 2,
+   "pageEnd": 2,
+   "tokens": 146,
+   "elementRefs": [
+    "#/texts/8",
+    "#/texts/9"
+   ]
+  }
+ ],
+ "answer": "Replace the water filter every six months. ⟦1⟧",
+ "citations": [
+  {
+   "n": 1,
+   "label": "D1",
+   "documentId": "doc-manual",
+   "analysisId": "analysis-manual",
+   "documentTitle": "manual.pdf",
+   "ref": "#/texts/5",
+   "elementLabel": "text",
+   "sectionRef": "#/texts/4",
+   "sectionTitle": "2 Maintenance",
+   "sectionPosition": 2,
+   "page": 1,
+   "bbox": [
+    60.0,
+    272.0,
+    535.0,
+    302.0
+   ],
+   "quote": "Replace the water filter every six months.",
+   "marks": [],
+   "anchor": {
+    "appliedSequence": 0,
+    "passageHash": "sha256:3c55a2570f59d6407e14d09973bd63249e7e323370e1d0d6ecb00877599f4b9b"
+   },
+   "proof": {
+    "passage": {
+     "anchoring": "exact",
+     "onPage": false,
+     "pointed": [
+      0,
+      41
+     ]
+    },
+    "extraction": {
+     "status": "unmeasured",
+     "reasons": [
+      "not_in_text_layer"
+     ],
+     "ocr": false,
+     "scores": {},
+     "block": null
+    },
+    "figures": "none",
+    "missingFigures": [],
+    "relates": {
+     "status": "unmeasured",
+     "closer": null
+    }
+   },
+   "certainty": {
+    "level": "solid",
+    "reasons": []
+   },
+   "anchorState": {
+    "state": "edited",
+    "recheck": {
+     "result": "moved",
+     "analysisId": "analysis-manual",
+     "ref": "#/texts/7",
+     "page": 2,
+     "checkedAt": "2026-12-14T09:00:04.750000Z"
+    }
+   }
+  }
+ ],
+ "claims": [
+  {
+   "index": 0,
+   "start": 0,
+   "end": 46,
+   "cites": [
+    1
+   ]
+  }
+ ],
+ "relatesMethod": "off",
+ "sources": {
+  "totals": {
+   "sectionsRead": 3,
+   "sectionsTotal": 5,
+   "tokensRead": 523,
+   "tokensTotal": 815,
+   "percent": 64
+  },
+  "byDocument": [
+   {
+    "sectionsRead": 3,
+    "sectionsTotal": 5,
+    "tokensRead": 523,
+    "tokensTotal": 815,
+    "percent": 64,
+    "label": "D1",
+    "documentId": "doc-manual",
+    "analysisId": "analysis-manual",
+    "unreadableSections": 0,
+    "cited": [
+     1
+    ],
+    "readUncited": [
+     "#/texts/0..#/texts/1",
+     "#/texts/8"
+    ]
+   }
+  ]
+ },
+ "found": true,
+ "summary": {
+  "documentsRead": 1,
+  "sectionsRead": 3,
+  "sectionsTotal": 5,
+  "citations": {
+   "total": 1,
+   "solid": 1,
+   "uncertain": 0
+  },
+  "claims": {
+   "total": 1,
+   "unsourced": 0
+  },
+  "droppedMarkers": 0
+ },
+ "sent": {
+  "provider": null,
+  "sections": 3,
+  "documents": 1
+ },
+ "failure": null,
+ "finishedAt": "2026-12-14T09:00:04.500000Z"
+}

@@ -1,0 +1,36 @@
+{
+ "citations": [
+  {
+   "n": 1,
+   "anchorState": {
+    "state": "edited",
+    "recheck": {
+     "result": "moved",
+     "analysisId": "analysis-manual",
+     "ref": "#/texts/7",
+     "page": 2,
+     "checkedAt": "2026-12-14T09:00:04.750000Z"
+    }
+   },
+   "certainty": {
+    "level": "solid",
+    "reasons": []
+   }
+  }
+ ],
+ "summary": {
+  "documentsRead": 1,
+  "sectionsRead": 3,
+  "sectionsTotal": 5,
+  "citations": {
+   "total": 1,
+   "solid": 1,
+   "uncertain": 0
+  },
+  "claims": {
+   "total": 1,
+   "unsourced": 0
+  },
+  "droppedMarkers": 0
+ }
+}
