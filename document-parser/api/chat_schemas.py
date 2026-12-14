@@ -13,13 +13,16 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from api.chat_citation_schemas import CitationResponse, SentResponse
 from api.schemas import _CamelModel
-from domain.chat import FailureCode, TurnLevel, TurnStatus
+from domain.chat import TurnLevel, TurnStatus
+from domain.chat_failures import FailureCode
 from domain.chat_view import KeptReason, SelectionConfidence, SkippedReason
 from domain.perimeter import Perimeter, PerimeterKind
 
 if TYPE_CHECKING:
-    from domain.chat import ChatTurn, Conversation, TurnFailure
+    from domain.chat import ChatTurn, Conversation
+    from domain.chat_failures import TurnFailure
     from services.chat_conversation_service import (
         ConversationDetail,
         ConversationPage,
@@ -130,6 +133,10 @@ class DocumentCoverageResponse(CoverageResponse):
     document_id: str
     analysis_id: str
     unreadable_sections: int
+    # The numbers of the citations that are in this document, and the
+    # sections read of it that the answer does not cite.
+    cited: list[int]
+    read_uncited: list[str]
 
 
 class SourcesResponse(_CamelModel):
@@ -141,6 +148,7 @@ class TurnSummaryResponse(_CamelModel):
     documents_read: int
     sections_read: int
     sections_total: int
+    dropped_markers: int
 
 
 class TurnFailureResponse(_CamelModel):
@@ -166,7 +174,10 @@ class TurnResponse(_CamelModel):
     status: TurnStatus
     last_event_id: int
     level: TurnLevel
+    model_id: str | None
     question: str
+    # The question as it was rewritten to stand alone, when that differs.
+    standalone: str | None
     perimeter: PerimeterSnapshotResponse
     created_at: datetime
     confidence: SelectionConfidence | None
@@ -178,26 +189,35 @@ class TurnResponse(_CamelModel):
     unreadable_sections: int
     candidates: list[SectionCandidateResponse]
     reads: list[SectionReadResponse]
+    # The answer as written so far, with its marks; kept by a turn that
+    # failed or was stopped.
+    answer: str
+    citations: list[CitationResponse]
     sources: SourcesResponse | None
     found: bool | None
     summary: TurnSummaryResponse | None
+    sent: SentResponse | None
     failure: TurnFailureResponse | None
     finished_at: datetime | None
 
     @classmethod
     def from_turn(cls, turn: ChatTurn) -> TurnResponse:
+        shown = asdict(turn.view) | {
+            "citations": [CitationResponse.from_citation(c) for c in turn.view.citations]
+        }
         return cls(
             id=turn.id,
             conversation_id=turn.conversation_id,
             position=turn.position,
             status=turn.status,
             level=turn.level,
+            model_id=turn.model_id,
             question=turn.question,
             perimeter=asdict(turn.perimeter),
             created_at=turn.created_at,
             failure=TurnFailureResponse.from_failure(turn.failure) if turn.failure else None,
             finished_at=turn.finished_at,
-            **asdict(turn.view),
+            **shown,
         )
 
 

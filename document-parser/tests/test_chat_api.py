@@ -18,6 +18,7 @@ from api.errors import CHAT_ERRORS, install_error_handlers
 from api.sse import HEARTBEAT, get_heartbeat_seconds
 from api.state import AppState, get_app_state
 from domain.chat import ChatError
+from infra.llm.stub_chat import MISQUOTED, StubChatModel
 from persistence import database
 from tests.chat_helpers import TURN_1, TURN_2, ChatRig, build_chat
 from tests.chat_library import BLANK, FILTER_QUESTION, MANUAL, GatedRanker, seed_library
@@ -191,7 +192,9 @@ async def test_asking_answers_201_with_the_turn_running(held):
         "status": "running",
         "lastEventId": 1,
         "level": "find",
+        "modelId": None,
         "question": FILTER_QUESTION,
+        "standalone": None,
         "perimeter": {"kind": "document", "label": "manual.pdf", "size": 1, "preparing": 0},
         "createdAt": "2026-12-14T09:00:00.250000Z",
         "confidence": None,
@@ -203,9 +206,12 @@ async def test_asking_answers_201_with_the_turn_running(held):
         "unreadableSections": 0,
         "candidates": [],
         "reads": [],
+        "answer": "",
+        "citations": [],
         "sources": None,
         "found": None,
         "summary": None,
+        "sent": None,
         "failure": None,
         "finishedAt": None,
     }
@@ -585,3 +591,86 @@ async def test_every_chat_route_answers_503_where_chat_does_not_run(
 
     assert response.status_code == 503
     assert response.json() == {"detail": "Chat does not run on this server", "code": "chat_off"}
+
+
+# --- A turn a model answers (#489) -------------------------------------------------
+
+CITATION_KEYS = {
+    "n",
+    "label",
+    "documentId",
+    "analysisId",
+    "documentTitle",
+    "ref",
+    "elementLabel",
+    "sectionRef",
+    "sectionTitle",
+    "sectionPosition",
+    "page",
+    "bbox",
+    "quote",
+    "marks",
+    "anchor",
+    "proof",
+}
+
+
+@pytest.fixture
+async def answering(tmp_path, monkeypatch):
+    """Chat whose answers the stub model writes."""
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "chat-api-answers.db"))
+    await seed_library()
+    served = Served(build_chat(chat=StubChatModel()))
+    yield served
+    await served.client.aclose()
+    await served.rig.runner.shutdown()
+
+
+async def test_an_answered_turn_streams_its_answer_and_each_citation_after_its_mark(answering):
+    conversation_id = await answering.open()
+    await answering.ask(conversation_id)
+
+    frames = _frames(await answering.events())
+
+    names = [name for _, name, _ in frames]
+    assert [number for number, _, _ in frames] == list(range(1, len(frames) + 1))
+    assert names[:6] == [*EVENT_NAMES[:3], *["section.read"] * 3]
+    assert set(names[6:-3]) == {"answer.delta"}
+    assert names[-3:] == ["citation.added", "sources.summarised", "turn.completed"]
+    started, cited, sources, completed = frames[0][2], frames[-3][2], frames[-2][2], frames[-1][2]
+    assert (started["level"], started["modelId"], started["remoteProvider"]) == (
+        "answer",
+        "stub",
+        None,
+    )
+    assert frames[-4][2] == {"text": "\u27e61\u27e7"}
+    assert set(cited) == CITATION_KEYS
+    assert cited["quote"] == "Replace the water filter every six months."
+    assert set(cited["anchor"]) == {"appliedSequence", "passageHash"}
+    assert cited["proof"] == {"passage": {"anchoring": "exact", "onPage": False}}
+    assert sources["byDocument"][0]["cited"] == [1]
+    assert len(sources["byDocument"][0]["readUncited"]) == 2
+    assert completed["answer"] == "".join(
+        data["text"] for _, name, data in frames if name == "answer.delta"
+    )
+    assert completed["sent"] == {"provider": None, "sections": 3, "documents": 1}
+    assert completed["durationsMs"]["answering"] > 0
+
+
+async def test_an_answered_turn_is_read_back_as_its_events_built_it(answering):
+    conversation_id = await answering.open()
+    await answering.ask(conversation_id, question="How often is the filter replaced? misquote")
+    frames = _frames(await answering.events())
+
+    read = await answering.client.get(f"{CONVERSATIONS}/{conversation_id}")
+
+    (turn,) = read.json()["turns"]
+    cited = next(data for _, name, data in frames if name == "citation.added")
+    assert turn["citations"] == [cited]
+    assert cited["proof"]["passage"]["anchoring"] == "mismatch"
+    assert (turn["status"], turn["level"], turn["modelId"]) == ("completed", "answer", "stub")
+    assert turn["answer"] == frames[-1][2]["answer"]
+    assert turn["sent"] == frames[-1][2]["sent"]
+    # What the model gave as the document's words is in neither.
+    assert MISQUOTED not in read.text
+    assert "claimed" not in read.text
