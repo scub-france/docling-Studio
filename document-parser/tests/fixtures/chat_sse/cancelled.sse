@@ -1,6 +1,6 @@
 id: 1
 event: turn.started
-data: {"protocol":1,"turnId":"00000000-0000-4000-8000-000000000001","conversationId":"00000000-0000-0000-0000-000000000001","position":1,"question":"How often should the water filter be replaced?","level":"find","perimeter":{"kind":"document","label":"manual.pdf","size":1,"preparing":0},"createdAt":"2026-12-14T09:00:00.250000Z"}
+data: {"protocol":1,"turnId":"00000000-0000-4000-8000-000000000001","conversationId":"00000000-0000-0000-0000-000000000001","position":1,"question":"How often should the water filter be replaced?","level":"find","perimeter":{"kind":"document","label":"manual.pdf","size":1,"preparing":0},"modelId":null,"remoteProvider":null,"createdAt":"2026-12-14T09:00:00.250000Z"}
 
 id: 2
 event: documents.selected

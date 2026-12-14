@@ -5,7 +5,9 @@
  "status": "completed",
  "lastEventId": 8,
  "level": "find",
+ "modelId": null,
  "question": "How often should the water filter be replaced?",
+ "standalone": null,
  "perimeter": {
   "kind": "document",
   "label": "manual.pdf",
@@ -161,6 +163,8 @@
    ]
   }
  ],
+ "answer": "",
+ "citations": [],
  "sources": {
   "totals": {
    "sectionsRead": 3,
@@ -179,7 +183,13 @@
     "label": "D1",
     "documentId": "doc-manual",
     "analysisId": "analysis-manual",
-    "unreadableSections": 0
+    "unreadableSections": 0,
+    "cited": [],
+    "readUncited": [
+     "#/texts/4",
+     "#/texts/0..#/texts/1",
+     "#/texts/8"
+    ]
    }
   ]
  },
@@ -187,8 +197,14 @@
  "summary": {
   "documentsRead": 1,
   "sectionsRead": 3,
-  "sectionsTotal": 5
+  "sectionsTotal": 5,
+  "droppedMarkers": 0
+ },
+ "sent": {
+  "provider": null,
+  "sections": 0,
+  "documents": 0
  },
  "failure": null,
- "finishedAt": "2026-12-14T09:00:01.250000Z"
+ "finishedAt": "2026-12-14T09:00:02Z"
 }

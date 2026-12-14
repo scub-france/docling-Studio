@@ -5,7 +5,9 @@
  "status": "cancelled",
  "lastEventId": 3,
  "level": "find",
+ "modelId": null,
  "question": "How often should the water filter be replaced?",
+ "standalone": null,
  "perimeter": {
   "kind": "document",
   "label": "manual.pdf",
@@ -37,9 +39,12 @@
  "unreadableSections": 0,
  "candidates": [],
  "reads": [],
+ "answer": "",
+ "citations": [],
  "sources": null,
  "found": null,
  "summary": null,
+ "sent": null,
  "failure": null,
  "finishedAt": "2026-12-14T09:00:01Z"
 }

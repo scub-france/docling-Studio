@@ -5,7 +5,9 @@
  "status": "completed",
  "lastEventId": 8,
  "level": "find",
+ "modelId": null,
  "question": "How long is the compressor covered, and which notice ends the contract?",
+ "standalone": null,
  "perimeter": {
   "kind": "library",
   "label": "",
@@ -314,6 +316,8 @@
    ]
   }
  ],
+ "answer": "",
+ "citations": [],
  "sources": {
   "totals": {
    "sectionsRead": 3,
@@ -332,7 +336,11 @@
     "label": "D1",
     "documentId": "doc-contract",
     "analysisId": "analysis-contract",
-    "unreadableSections": 0
+    "unreadableSections": 0,
+    "cited": [],
+    "readUncited": [
+     "#/texts/3"
+    ]
    },
    {
     "sectionsRead": 1,
@@ -343,7 +351,11 @@
     "label": "D2",
     "documentId": "doc-manual",
     "analysisId": "analysis-manual",
-    "unreadableSections": 0
+    "unreadableSections": 0,
+    "cited": [],
+    "readUncited": [
+     "#/texts/6"
+    ]
    },
    {
     "sectionsRead": 1,
@@ -354,7 +366,11 @@
     "label": "D3",
     "documentId": "doc-warranty",
     "analysisId": "analysis-warranty",
-    "unreadableSections": 0
+    "unreadableSections": 0,
+    "cited": [],
+    "readUncited": [
+     "#/texts/1"
+    ]
    }
   ]
  },
@@ -362,8 +378,14 @@
  "summary": {
   "documentsRead": 3,
   "sectionsRead": 3,
-  "sectionsTotal": 9
+  "sectionsTotal": 9,
+  "droppedMarkers": 0
+ },
+ "sent": {
+  "provider": null,
+  "sections": 0,
+  "documents": 0
  },
  "failure": null,
- "finishedAt": "2026-12-14T09:00:01.250000Z"
+ "finishedAt": "2026-12-14T09:00:02Z"
 }

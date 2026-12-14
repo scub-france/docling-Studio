@@ -1,6 +1,6 @@
 id: 1
 event: turn.started
-data: {"protocol":1,"turnId":"00000000-0000-4000-8000-000000000001","conversationId":"00000000-0000-0000-0000-000000000001","position":1,"question":"How often should the water filter be replaced?","level":"find","perimeter":{"kind":"document","label":"manual.pdf","size":1,"preparing":0},"createdAt":"2026-12-14T09:00:00.250000Z"}
+data: {"protocol":1,"turnId":"00000000-0000-4000-8000-000000000001","conversationId":"00000000-0000-0000-0000-000000000001","position":1,"question":"How often should the water filter be replaced?","level":"find","perimeter":{"kind":"document","label":"manual.pdf","size":1,"preparing":0},"modelId":null,"remoteProvider":null,"createdAt":"2026-12-14T09:00:00.250000Z"}
 
 id: 2
 event: documents.selected
@@ -24,9 +24,9 @@ data: {"order":3,"round":1,"label":"D1","documentId":"doc-manual","analysisId":"
 
 id: 7
 event: sources.summarised
-data: {"totals":{"sectionsRead":3,"sectionsTotal":5,"tokensRead":523,"tokensTotal":815,"percent":64},"byDocument":[{"sectionsRead":3,"sectionsTotal":5,"tokensRead":523,"tokensTotal":815,"percent":64,"label":"D1","documentId":"doc-manual","analysisId":"analysis-manual","unreadableSections":0}]}
+data: {"totals":{"sectionsRead":3,"sectionsTotal":5,"tokensRead":523,"tokensTotal":815,"percent":64},"byDocument":[{"sectionsRead":3,"sectionsTotal":5,"tokensRead":523,"tokensTotal":815,"percent":64,"label":"D1","documentId":"doc-manual","analysisId":"analysis-manual","unreadableSections":0,"cited":[],"readUncited":["#/texts/4","#/texts/0..#/texts/1","#/texts/8"]}]}
 
 id: 8
 event: turn.completed
-data: {"found":true,"summary":{"documentsRead":1,"sectionsRead":3,"sectionsTotal":5},"durationsMs":{"selection":250,"ranking":250,"reading":250,"total":750},"finishedAt":"2026-12-14T09:00:01.250000Z"}
+data: {"found":true,"answer":null,"summary":{"documentsRead":1,"sectionsRead":3,"sectionsTotal":5,"droppedMarkers":0},"sent":{"provider":null,"sections":0,"documents":0},"durationsMs":{"selection":250,"ranking":250,"reading":1000,"answering":0,"total":1500},"finishedAt":"2026-12-14T09:00:02Z"}
 
