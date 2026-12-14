@@ -1,6 +1,6 @@
 """The bench's own tests: not part of the CI suite. Run from this folder:
 
-    ../../document-parser/.venv/bin/python -m pytest
+../../document-parser/.venv/bin/python -m pytest
 """
 
 from __future__ import annotations

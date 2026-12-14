@@ -1,0 +1,6 @@
+# The bench follows the product's lint rules; its reports and docstrings write
+# minus signs and dashes on purpose.
+extend = "../../document-parser/pyproject.toml"
+
+[lint]
+extend-ignore = ["RUF001", "RUF002", "RUF003"]

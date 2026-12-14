@@ -139,7 +139,9 @@ def paired_precision_diff(
     were run on, rows resampled whole (paired)."""
     rows = sorted(set(first) & set(second), key=str)
 
-    def share(counts: Mapping[Hashable, tuple[int, int]], drawn: Sequence[Hashable]) -> float | None:
+    def share(
+        counts: Mapping[Hashable, tuple[int, int]], drawn: Sequence[Hashable]
+    ) -> float | None:
         cited = sum(counts[row][1] for row in drawn)
         return sum(counts[row][0] for row in drawn) / cited if cited else None
 

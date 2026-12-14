@@ -18,9 +18,10 @@ could not be measured makes the rule inconclusive.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
-from chatbench.stats import Estimate
+if TYPE_CHECKING:
+    from chatbench.stats import Estimate
 
 Kind = Literal["gain", "loss", "level", "zero", "exceeds"]
 Reading = Literal["met", "not met", "inconclusive", "not measured"]
