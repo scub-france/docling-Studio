@@ -105,6 +105,14 @@ def locate_cited(
     return element, None, False
 
 
+def holds(text: str, claimed: str) -> bool:
+    """Whether `text` holds the normalised quote `claimed`, by the rule its
+    length calls for: a few characters on their own, longer words loosely."""
+    if len(claimed) < MIN_SEARCH_CHARS:
+        return _stands_alone(text, claimed)
+    return _holds_loosely(text, claimed)
+
+
 def _loosen(value: str) -> str:
     return " ".join(value.replace("|", " ").casefold().split())
 
