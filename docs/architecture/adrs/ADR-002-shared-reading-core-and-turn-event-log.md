@@ -52,7 +52,7 @@ The pure modules under the core keep their `ask_` names in 0.7.6. Renaming them 
 
 ### Negative
 
-- **One process only.** Several workers, or several backends on one database, would need the log in the database: a reader on another process than its turn gets `410` while the turn runs. Documented in [Running Chat](../../operations/chat.md).
+- **One process only.** Several workers, or several backends on one database, would need the log in the database: a second process would take a turn the first one runs for a leftover and mark it interrupted. Documented in [Running Chat](../../operations/chat.md).
 - **A restart loses the turns that run.** They read `interrupted`, with their question and nothing of their answer, because the view is stored only at the end.
 - **The animation is not replayable** after the 120 seconds: only the view is kept. Nothing in the product needs it today.
 - **Two reducers**, one in Python and one in TypeScript, must stay equal. The golden fixtures are the only thing that holds them together; a change to an event changes both and the fixtures.

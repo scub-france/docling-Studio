@@ -78,12 +78,12 @@ Each stored citation keeps the analysis it read, the saved-edit sequence it read
 ### Negative
 
 - **A valid pointer to the wrong element still passes link 1.** A handle without words that names the wrong element shows a real passage of the wrong element; links 2 and 3 are what can catch it, and link 2 is only the figures check by default.
-- **The figures check has blind spots, and they cost false alarms.** A count the model made itself ("the 2 documents"), a converted unit (months for years, a fraction for a percent) and a value computed otherwise than a sum or a difference read as `mismatch`; a number written in words in the sentence is not read; the same number in another role (30 days for 30 %) reads `match`. Its precision has not been measured yet.
+- **The figures check has blind spots, and they cost false alarms.** A count the model made itself ("the 2 documents"), a converted unit (months for years, a fraction for a percent) and a value computed otherwise than a sum or a difference read as `mismatch`; a number written in words in the sentence is not read; the same number in another role (30 days for 30 %) reads `match`. Words that are as often something else ("may", "one", "second", "un", "mai") and a month with no day or year never make a figure match; they leave it `unchecked`. Its precision has not been measured yet.
 - **The relation signal is off.** By default, nothing judges whether a passage backs a sentence in meaning. When on, it uses a reranker trained on English for relevance, an unvalidated use.
 - **Link 3 is coarse.** OCR is known per page, not per element; block scores exist with the local engine only; analyses made before 0.7.5 have no scores at all (`unmeasured`).
 - The quote shown is a full sentence of the document, not the few words the model chose: longer to read, and the words are marked inside it.
 - Two citation models live in the product until 0.8.0: Ask keeps quote-then-verify.
-- The bench meant to measure this design (evidence precision of each contract, the validity of the relation signal, the precision of the figures check: design §12.5) had not run when this ADR was proposed. The Karate scenarios covering it were written but not run; pytest and Vitest, golden fixtures included, were.
+- The bench meant to measure this design (evidence precision of each contract, the validity of the relation signal, the precision of the figures check: design §12.5) had not run when this ADR was proposed: it is preregistered in `experiments/chat-bench/` (`PREREGISTRATION.md`), and only its dry run has been run. The Karate scenarios covering it were written but not run; pytest and Vitest, golden fixtures included, were.
 
 ### Neutral
 
