@@ -9,7 +9,8 @@ Feature: Chat — conversations, turns that run on the server, a stream that can
   # events, each with its number (`id:`), from the start or from a number on
   # (`after`); the stream closes after the last event of the turn.
   # GET /api/chat/conversations/{id} returns the turn those events built.
-  # Without a model a turn stops at the sections read: level "find".
+  # Without a model a turn stops at the sections read: level "find". With one
+  # it answers: chat-answer.feature.
   #
   # The document is the small manual imported as a Docling document
   # (common/data/fixtures/manual.docling.json): a title, a preamble and four
@@ -17,8 +18,8 @@ Feature: Chat — conversations, turns that run on the server, a stream that can
   #
   # Two backends, two sets of scenarios:
   # - @env=chat: a backend started with CHAT_MODE=visible and
-  #   ASK_RANKER=lexical. Run with -Dkarate.env=chat and -Dkarate.options
-  #   naming this feature.
+  #   ASK_RANKER=lexical, and no model that answers. Run with
+  #   -Dkarate.env=chat and -Dkarate.options naming this feature.
   # - @envnot=chat: the default of a backend, CHAT_MODE unset: Chat does not
   #   run, and every route says so. These run in the usual suite.
 
@@ -170,7 +171,7 @@ Feature: Chat — conversations, turns that run on the server, a stream that can
     * match each middle == 'section.read'
 
     * def started = of(stream, 'turn.started')[0]
-    * match started == { protocol: 1, turnId: '#(turnId)', conversationId: '#(conversationId)', position: 1, question: '#(question)', level: 'find', perimeter: { kind: 'document', label: 'medium.pdf', size: 1, preparing: 0 }, createdAt: '#string' }
+    * match started == { protocol: 1, turnId: '#(turnId)', conversationId: '#(conversationId)', position: 1, question: '#(question)', level: 'find', perimeter: { kind: 'document', label: 'medium.pdf', size: 1, preparing: 0 }, modelId: '#null', remoteProvider: '#null', createdAt: '#string' }
 
     # One document in the perimeter: it is kept without being ranked.
     * def selected = of(stream, 'documents.selected')[0]
@@ -196,10 +197,12 @@ Feature: Chat — conversations, turns that run on the server, a stream that can
     * def sources = of(stream, 'sources.summarised')[0]
     * match sources.totals == { sectionsRead: '#(reads.length)', sectionsTotal: '#(ranked.sectionCount)', tokensRead: '#number', tokensTotal: '#number', percent: '#number' }
     * match sources.byDocument == '#[1]'
-    * match sources.byDocument[0] contains { label: 'D1', documentId: '#(docId)', analysisId: '#(analysisId)', sectionsRead: '#(reads.length)', unreadableSections: 0 }
+    * match sources.byDocument[0] contains { label: 'D1', documentId: '#(docId)', analysisId: '#(analysisId)', sectionsRead: '#(reads.length)', unreadableSections: 0, cited: [] }
+    # No model answered: every section read is one the turn does not cite.
+    * match sources.byDocument[0].readUncited == karate.map(reads, function(r){ return r.ref })
 
     * def completed = of(stream, 'turn.completed')[0]
-    * match completed == { found: true, summary: { documentsRead: 1, sectionsRead: '#(reads.length)', sectionsTotal: '#(ranked.sectionCount)' }, durationsMs: { selection: '#number', ranking: '#number', reading: '#number', total: '#number' }, finishedAt: '#string' }
+    * match completed == { found: true, answer: '#null', summary: { documentsRead: 1, sectionsRead: '#(reads.length)', sectionsTotal: '#(ranked.sectionCount)', droppedMarkers: 0 }, sent: { provider: '#null', sections: 0, documents: 0 }, durationsMs: { selection: '#number', ranking: '#number', reading: '#number', answering: 0, total: '#number' }, finishedAt: '#string' }
 
     # The conversation returns the turn those events built, and is named after its first question.
     Given path '/api/chat/conversations', conversationId
@@ -214,6 +217,7 @@ Feature: Chat — conversations, turns that run on the server, a stream that can
     * match turn.reads == reads
     * match turn.sources == sources
     * match turn.summary == completed.summary
+    * match turn contains { level: 'find', modelId: '#null', standalone: '#null', answer: '', citations: [], sent: '#(completed.sent)' }
 
   @env=chat
   Scenario: The same turn id posted twice starts one turn

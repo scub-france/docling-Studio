@@ -40,7 +40,7 @@ Features are in `src/test/resources/`, one folder per area:
 - `health/`: the health endpoint. Tagged `@smoke`.
 - `documents/`: upload, size limit, read, delete, page preview. Tagged `@regression`.
 - `analyses/`: analysis jobs, pipeline options, batching, rechunking, deletion. Tagged `@regression`.
-- `chat/`: the chat conversations, their turns and the event stream of a turn. Tagged `@regression`. Most scenarios need a backend started with `CHAT_MODE=visible` and `ASK_RANKER=lexical`, and run only with `-Dkarate.env=chat`; the others check that Chat is off by default.
+- `chat/`: the chat conversations, their turns and the event stream of a turn. Tagged `@regression`. Most scenarios need a backend started with `CHAT_MODE=visible` and `ASK_RANKER=lexical`, and run only with `-Dkarate.env=chat`; the others check that Chat is off by default. `chat-answer.feature` needs `ASK_CHAT_MODEL=stub` as well, and runs with `-Dkarate.env=chat-stub`.
 - `workflows/`: journeys across documents and analyses. Tagged `@e2e`.
 - `ingestion/`: chunks sent to OpenSearch. Tagged `@e2e @ingestion`. Deprecated, removed in 0.8.0 with ingestion.
 - `common/helpers/`: callable helpers to upload, analyze and clean up. Tagged `@ignore`.
