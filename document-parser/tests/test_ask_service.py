@@ -1494,7 +1494,7 @@ async def test_headings_left_out_of_the_candidates_are_said_once_in_the_log(
 ):
     from services import ask_document
 
-    monkeypatch.setattr(ask_document, "_MAX_OUTLINE_NODES", 3)
+    monkeypatch.setattr(ask_document, "MAX_OUTLINE_NODES", 3)
     service = wired.service()
 
     with caplog.at_level(logging.WARNING, logger="services.ask_document"):

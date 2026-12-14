@@ -23,6 +23,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from api.state import AppState
+from bootstrap.chat_wiring import DocumentCardParts, wire_document_cards
 from bootstrap.factories import (
     Repositories,
     build_analysis_service,
@@ -157,6 +158,16 @@ class AppStateBuilder:
         backend_resolver = build_backend_resolver(repos.store_repo)
         current_analysis = _build_current_analysis(repos)
         core = _build_analysis_services(repos, current_analysis, graph_writer)
+        # Cards (#486) follow every completed analysis and every saved edit.
+        wire_document_cards(
+            DocumentCardParts(
+                document_repo=repos.document_repo,
+                analysis_repo=repos.analysis_repo,
+                current_analysis=current_analysis,
+                analysis_service=core.analysis_service,
+                analysis_edit_service=core.analysis_edit_service,
+            )
+        )
         files = _build_file_services(repos, core.analysis_edit_service)
         stores = _build_store_services(repos, backend_resolver, ingestion_service)
         structure = _build_structure_services(repos, core.analysis_edit_service, graph_reader)

@@ -31,6 +31,7 @@ from services.errors import ServiceError
 
 if TYPE_CHECKING:
     from domain.ports import (
+        AnalysisCompletionListener,
         AnalysisRepository,
         DoclingDocumentImporter,
         DocumentChunker,
@@ -135,6 +136,11 @@ class AnalysisService:
         # to `VersionService.record_on_analysis` so each
         # successful analysis appends a frozen pair to History.
         self._version_recorder = None
+        self._completion_listeners: list[AnalysisCompletionListener] = []
+
+    def add_completion_listener(self, listener: AnalysisCompletionListener) -> None:
+        """One more to tell when an analysis has completed (#486)."""
+        self._completion_listeners.append(listener)
 
     def set_version_recorder(self, version_service) -> None:
         """Inject the document-version recorder (#267, post-construction
@@ -524,6 +530,16 @@ class AnalysisService:
         await self._analysis_repo.complete_and_select(job)
         await self._update_document_after_analysis(job, result, chunks_json)
         logger.info("Analysis completed: %s (%d pages)", analysis_id, result.page_count)
+        await self._notify_completed(analysis_id)
+
+    async def _notify_completed(self, analysis_id: str) -> None:
+        for listener in self._completion_listeners:
+            try:
+                await listener.on_analysis_completed(analysis_id)
+            except Exception:
+                # The analysis stands; what a listener derives from it is
+                # rebuildable and must not fail it.
+                logger.exception("Completion listener failed for analysis %s", analysis_id)
 
     async def _update_document_after_analysis(
         self, job: AnalysisJob, result: ConversionResult, chunks_json: str | None
