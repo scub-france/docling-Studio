@@ -336,6 +336,15 @@ async def test_the_stub_gives_words_no_passage_holds_when_the_question_holds_mis
     assert MISQUOTED not in _TWO_DOCUMENTS
 
 
+async def test_the_stub_writes_an_answer_to_doubt_when_the_question_holds_doubtful():
+    """Words no passage holds, then a figure of its own under the same
+    handle, then a sentence that cites nothing."""
+    assert await _reply("Is it doubtful?", _TWO_DOCUMENTS) == (
+        f'FOUND\nReplace the water filter every six months. [E1: "{MISQUOTED}"] '
+        "It says so 30 times. [E1] Nothing else is said."
+    )
+
+
 async def test_the_stub_asks_for_the_section_the_question_names_while_it_may():
     offered = "- After NOT FOUND, name up to three of them: READ S4, S12."
 

@@ -15,6 +15,9 @@ real model does from time to time:
                that section while it may: `READ S2`
     bare       every marker is a handle without words
     misquote   every marker gives words no passage holds
+    doubtful   an answer to doubt three ways: its first marker gives words
+               no passage holds, a second sentence states a figure the
+               passage does not hold, a third cites nothing
     unplugged  the model fails after its first sentence
 
 Never a model for readers: it understands nothing.
@@ -44,10 +47,15 @@ NOT_FOUND_SENTENCE = "The sections read do not answer this question."
 # What "misquote" gives as the words relied on.
 MISQUOTED = "These words are in none of the passages."
 UNPLUGGED = "The model stub stopped answering."
+# What "doubtful" adds after the first sentence: a figure of its own under
+# the same handle, then a sentence of its own.
+MISCOUNTED = "It says so 30 times."
+UNSOURCED = "Nothing else is said."
 _NOT_FOUND_WORD = re.compile(r"\bnowhere\b", re.IGNORECASE)
 _BARE_WORD = re.compile(r"\bbare\b", re.IGNORECASE)
 _MISQUOTE_WORD = re.compile(r"\bmisquote\b", re.IGNORECASE)
 _UNPLUGGED_WORD = re.compile(r"\bunplugged\b", re.IGNORECASE)
+_DOUBTFUL_WORD = re.compile(r"\bdoubtful\b", re.IGNORECASE)
 _SECTION_NAMED = re.compile(r"\bS(\d{1,3})\b")
 _SENTENCE = re.compile(r"^(.+?[.!?])(?:\s|$)")
 # An element under its handle, or the line that says which document an
@@ -88,6 +96,12 @@ def _reply(rules: str, prompt: str, question: str) -> str:
         return question
     if _NOT_FOUND_WORD.search(question):
         return f"{VERDICT_NOT_FOUND}\n{_look_elsewhere(rules, question)}"
+    if _DOUBTFUL_WORD.search(question):
+        handle, sentence = cited[0]
+        return (
+            f'{VERDICT_FOUND}\n{sentence} [E{handle}: "{MISQUOTED}"] '
+            f"{MISCOUNTED} [E{handle}] {UNSOURCED}"
+        )
     if _UNPLUGGED_WORD.search(question):
         cited = cited[:1]
     sentences = [
