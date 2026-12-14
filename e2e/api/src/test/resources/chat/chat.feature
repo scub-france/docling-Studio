@@ -202,7 +202,7 @@ Feature: Chat — conversations, turns that run on the server, a stream that can
     * match sources.byDocument[0].readUncited == karate.map(reads, function(r){ return r.ref })
 
     * def completed = of(stream, 'turn.completed')[0]
-    * match completed == { found: true, answer: '#null', summary: { documentsRead: 1, sectionsRead: '#(reads.length)', sectionsTotal: '#(ranked.sectionCount)', droppedMarkers: 0 }, sent: { provider: '#null', sections: 0, documents: 0 }, durationsMs: { selection: '#number', ranking: '#number', reading: '#number', answering: 0, total: '#number' }, finishedAt: '#string' }
+    * match completed == { found: true, answer: '#null', summary: { documentsRead: 1, sectionsRead: '#(reads.length)', sectionsTotal: '#(ranked.sectionCount)', citations: { total: 0, solid: 0, uncertain: 0 }, claims: { total: 0, unsourced: 0 }, droppedMarkers: 0 }, sent: { provider: '#null', sections: 0, documents: 0 }, durationsMs: { selection: '#number', ranking: '#number', reading: '#number', answering: 0, proving: 0, total: '#number' }, finishedAt: '#string' }
 
     # The conversation returns the turn those events built, and is named after its first question.
     Given path '/api/chat/conversations', conversationId
@@ -217,7 +217,7 @@ Feature: Chat — conversations, turns that run on the server, a stream that can
     * match turn.reads == reads
     * match turn.sources == sources
     * match turn.summary == completed.summary
-    * match turn contains { level: 'find', modelId: '#null', standalone: '#null', answer: '', citations: [], sent: '#(completed.sent)' }
+    * match turn contains { level: 'find', modelId: '#null', standalone: '#null', answer: '', citations: [], claims: [], relatesMethod: '#null', sent: '#(completed.sent)' }
 
   @env=chat
   Scenario: The same turn id posted twice starts one turn
