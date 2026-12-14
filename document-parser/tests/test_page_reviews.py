@@ -154,7 +154,7 @@ async def _seed(*, status=AnalysisStatus.COMPLETED, with_docling=True):
     reviews = PageReviewService(
         analysis_repo=analyses, review_repo=SqlitePageReviewRepository(), results=edits
     )
-    edits.set_result_listener(reviews)
+    edits.add_result_listener(reviews)
     return edits, reviews, analyses
 
 
@@ -231,6 +231,34 @@ async def test_the_flag_is_stored_as_soon_as_the_edit_is_saved(wired):
     )
 
     assert await reviews.count_verified([ANALYSIS]) == {ANALYSIS: 1}
+
+
+async def test_every_listener_hears_of_a_saved_edit_even_after_one_that_fails(wired):
+    """The edit service tells a list (#486): a listener added later does not
+    take the place of the page reviews, and one that fails silences nobody."""
+    edits, reviews, _ = wired
+    heard: list[str] = []
+
+    class _Failing:
+        async def on_result_saved(self, analysis_id: str, pages_json: str) -> None:
+            raise RuntimeError("boom")
+
+    class _Recording:
+        async def on_result_saved(self, analysis_id: str, pages_json: str) -> None:
+            heard.append(analysis_id)
+
+    edits.add_result_listener(_Failing())
+    edits.add_result_listener(_Recording())
+    await reviews.verify(ANALYSIS, 1)
+
+    await edits.save(
+        DOC,
+        [EditCommand("replaceText", {"elementId": await _id_of(edits, "First"), "text": "Fixed"})],
+        0,
+    )
+
+    assert heard == [ANALYSIS]
+    assert await reviews.count_verified([ANALYSIS]) == {}
 
 
 async def test_reverting_the_edit_gives_the_verified_mark_back(wired):

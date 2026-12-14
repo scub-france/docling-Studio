@@ -404,7 +404,7 @@ def _build_analysis_services(
         review_repo=review_repo,
         results=analysis_edit_service,
     )
-    analysis_edit_service.set_result_listener(page_review_service)
+    analysis_edit_service.add_result_listener(page_review_service)
     library_service = LibraryService(
         document_repo=repos.document_repo,
         analysis_repo=repos.analysis_repo,
