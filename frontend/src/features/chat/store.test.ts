@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import {
   ChatApiError,
@@ -16,6 +16,7 @@ import {
 import { staleOf } from './fixtures/stale'
 import { STORED_TURNS, turnOf } from './fixtures/streams'
 import { asWire, closedStream, conversationOf, framesOf, openStream } from './fixtures/wire'
+import { PREPARING_POLL_MS } from './conversationList'
 import { useChatStore } from './store'
 import type { Conversation, ConversationDetail } from './types'
 
@@ -388,6 +389,43 @@ describe('the perimeter', () => {
     await store.loadLibrary()
     expect(store.librarySize).toBe(206)
     expect(store.perimeter?.size).toBe(206)
+    store.stopLibrary()
+  })
+})
+
+describe('a library whose documents are being prepared', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('says how many are prepared, and asks again until none is left', async () => {
+    vi.useFakeTimers()
+    vi.mocked(fetchPerimeters)
+      .mockResolvedValueOnce({ library: { size: 0, preparing: 6 }, tags: [], documents: [] })
+      .mockResolvedValueOnce({ library: { size: 4, preparing: 2 }, tags: [], documents: [] })
+      .mockResolvedValueOnce({ library: { size: 6, preparing: 0 }, tags: [], documents: [] })
+    const store = useChatStore()
+
+    await store.loadLibrary()
+    expect([store.librarySize, store.libraryPreparing]).toEqual([0, 6])
+    await vi.advanceTimersByTimeAsync(PREPARING_POLL_MS)
+    expect([store.librarySize, store.libraryPreparing]).toEqual([4, 2])
+    await vi.advanceTimersByTimeAsync(PREPARING_POLL_MS)
+    expect([store.librarySize, store.libraryPreparing]).toEqual([6, 0])
+    await vi.advanceTimersByTimeAsync(5 * PREPARING_POLL_MS)
+    expect(fetchPerimeters).toHaveBeenCalledTimes(3)
+  })
+
+  it('stops asking once the page is left', async () => {
+    vi.useFakeTimers()
+    vi.mocked(fetchPerimeters).mockResolvedValue({
+      library: { size: 0, preparing: 6 },
+      tags: [],
+      documents: [],
+    })
+    const store = useChatStore()
+    await store.loadLibrary()
+    store.stopLibrary()
+    await vi.advanceTimersByTimeAsync(5 * PREPARING_POLL_MS)
+    expect(fetchPerimeters).toHaveBeenCalledTimes(1)
   })
 })
 

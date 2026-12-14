@@ -26,6 +26,9 @@ function listedAfter(item: ConversationSummary, last: ConversationSummary): bool
   return time < lastTime || (time === lastTime && item.id < last.id)
 }
 
+/** How often the size of a library whose documents are being prepared is asked again. */
+export const PREPARING_POLL_MS = 3000
+
 function cursorOf(page: ConversationPage): ConversationCursor | null {
   return page.nextBefore ? { before: page.nextBefore, beforeId: page.nextBeforeId ?? null } : null
 }
@@ -37,6 +40,9 @@ export function createConversationList(refusal: Ref<ChatRefusal | null>) {
   const nextBefore = computed(() => next.value?.before ?? null)
   /** The readable documents of the library; null until the server said. */
   const librarySize = ref<number | null>(null)
+  /** Documents whose card is still being built: readable once it is. */
+  const libraryPreparing = ref(0)
+  let preparingTimer: ReturnType<typeof setTimeout> | null = null
 
   /** The conversations, last changed first; with `more`, the page after those listed. */
   async function loadConversations(more = false): Promise<void> {
@@ -74,13 +80,26 @@ export function createConversationList(refusal: Ref<ChatRefusal | null>) {
     }
   }
 
-  /** How large the library is, to say it before any question is asked. */
+  /**
+   * How large the library is, to say it before any question is asked. While
+   * documents are being prepared, it is asked again until none is left.
+   */
   async function loadLibrary(): Promise<void> {
+    stopLibrary()
     try {
-      librarySize.value = (await fetchPerimeters('')).library.size
+      const { library } = await fetchPerimeters('')
+      librarySize.value = library.size
+      libraryPreparing.value = library.preparing
+      if (library.preparing > 0) preparingTimer = setTimeout(loadLibrary, PREPARING_POLL_MS)
     } catch {
       // The size stays unsaid: the perimeter is still named.
     }
+  }
+
+  /** Stop asking how the preparing documents are getting on. */
+  function stopLibrary(): void {
+    if (preparingTimer !== null) clearTimeout(preparingTimer)
+    preparingTimer = null
   }
 
   /** Rename a conversation on the server and in the list; null when refused. */
@@ -112,9 +131,11 @@ export function createConversationList(refusal: Ref<ChatRefusal | null>) {
     conversations,
     nextBefore,
     librarySize,
+    libraryPreparing,
     loadConversations,
     refreshConversations,
     loadLibrary,
+    stopLibrary,
     renameListed,
     forgetListed,
   }

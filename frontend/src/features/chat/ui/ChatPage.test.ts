@@ -154,6 +154,27 @@ describe('ChatPage, with a model outside this machine', () => {
   })
 })
 
+describe('ChatPage, while the documents of the library are being prepared', () => {
+  it('says how many are being prepared rather than an empty library', async () => {
+    vi.mocked(fetchPerimeters).mockResolvedValue({
+      library: { size: 0, preparing: 6 },
+      tags: [],
+      documents: [],
+    })
+    await load('/chat')
+    expect(wrapper.get(hook('chat-preparing')).text()).toMatch(/6 documents/)
+    wrapper.unmount()
+
+    vi.mocked(fetchPerimeters).mockResolvedValue({
+      library: { size: 6, preparing: 0 },
+      tags: [],
+      documents: [],
+    })
+    await load('/chat')
+    expect(wrapper.find(hook('chat-preparing')).exists()).toBe(false)
+  })
+})
+
 describe('ChatPage, before any question', () => {
   it('invites to ask over the whole library, and opens no conversation yet', async () => {
     await load('/chat')

@@ -8,6 +8,12 @@
             <span aria-hidden="true">·</span>
             <span>{{ t('chat.analysed', { documents: count(store.librarySize) }) }}</span>
           </template>
+          <template v-if="store.libraryPreparing > 0">
+            <span aria-hidden="true">·</span>
+            <span role="status" data-e2e="chat-preparing">{{
+              t('chat.preparing', { documents: count(store.libraryPreparing) })
+            }}</span>
+          </template>
         </div>
         <h1 class="ui-title" data-e2e="chat-title">{{ title }}</h1>
       </div>
@@ -358,7 +364,10 @@ onMounted(() => {
   void store.loadLibrary()
 })
 // Leaving the tab stops listening; the turn goes on, and is found again on return.
-onBeforeUnmount(() => store.close())
+onBeforeUnmount(() => {
+  store.close()
+  store.stopLibrary()
+})
 </script>
 
 <style scoped>
