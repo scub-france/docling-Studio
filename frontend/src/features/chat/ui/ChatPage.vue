@@ -131,7 +131,7 @@
         :citations="unfolded.citations"
         :citation="unfolded.citation"
         @go="(n) => page && unfold(page.turnId, n)"
-        @close="page = null"
+        @close="fold"
       />
     </div>
   </div>
@@ -279,11 +279,29 @@ function check(turnId: string): void {
   focus.value = first ? { turnId, n: first.n } : null
 }
 
+/** The citation whose clipping unfolded the page: the focus goes back to it when the page folds. */
+let opener: CitationAt | null = null
+
 /** Unfold the page of a citation, where the margin was. */
 function unfold(turnId: string, n: number): void {
+  if (!page.value) opener = { turnId, n }
   page.value = { turnId, n }
   focus.value = { turnId, n }
   shownTurnId.value = turnId
+}
+
+/** Fold the page back: the clippings return, and the focus to the one that unfolded it. */
+async function fold(): Promise<void> {
+  const back = opener
+  page.value = null
+  opener = null
+  if (!back) return
+  await nextTick()
+  const turn = scroll.value?.querySelector(`[data-e2e="chat-turn"][data-id="${back.turnId}"]`)
+  const clip = `[data-e2e="chat-clip"][data-n="${back.n}"] [data-e2e="chat-clip-open"]`
+  const mark = `[data-e2e="chat-cite"][data-n="${back.n}"]`
+  const target = turn?.querySelector<HTMLElement>(clip) ?? turn?.querySelector<HTMLElement>(mark)
+  target?.focus()
 }
 
 async function remove(id: string): Promise<void> {

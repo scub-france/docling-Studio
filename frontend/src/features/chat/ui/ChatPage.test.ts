@@ -457,6 +457,23 @@ describe('ChatPage, a finished answer', () => {
     )
   })
 
+  it('reads a failure that came before the conversation was opened, and announces only one that happens', async () => {
+    serve(conversationOf([turnOf('failed_model')]))
+    await load(`/chat/${CONV}`)
+    expect(wrapper.get(hook('chat-failure')).attributes('role')).toBeUndefined()
+    wrapper.unmount()
+
+    const frames = framesOf('failed_model')
+    serve(conversationOf([turnOf('failed_model', 3)]))
+    const stream = openStream()
+    vi.mocked(openTurnEvents).mockResolvedValue(stream.response)
+    await load(`/chat/${CONV}`)
+    stream.send(...frames.slice(3))
+    stream.end()
+    await settle()
+    expect(wrapper.get(hook('chat-failure')).attributes('role')).toBe('alert')
+  })
+
   it('says a refusal under the composer, in words of its own when it knows the code', async () => {
     serve(conversationOf([], { id: CONV }))
     await load(`/chat/${CONV}`)
@@ -648,6 +665,22 @@ describe('ChatPage, the margin of clippings', () => {
     expect(wrapper.find(hook('chat-page-unfolded')).exists()).toBe(false)
     expect(clips()).toEqual(['1', '2'])
     expect(wrapper.get(hook('chat-rail')).classes()).not.toContain('rail--compact')
+  })
+
+  it('gives the focus back to the clipping that unfolded the page when the page folds', async () => {
+    await opened()
+    await pick('all').trigger('click')
+    await wrapper.findAll(hook('chat-clip'))[1].trigger('click')
+    await flushPromises()
+    const page = wrapper.get(hook('chat-page-unfolded'))
+    await page.get(hook('chat-page-next')).trigger('click')
+
+    await page.get(hook('chat-page-close')).trigger('click')
+    await flushPromises()
+
+    const focused = document.activeElement as HTMLElement
+    expect(focused.getAttribute('data-e2e')).toBe('chat-clip-open')
+    expect(focused.closest(hook('chat-clip'))?.getAttribute('data-n')).toBe('2')
   })
 
   it('closes with the conversation: the next one opens with no clipping and no page', async () => {

@@ -63,7 +63,7 @@
         <span class="ui-chip ui-chip--label">{{ t('chat.turn.stopped') }}</span>
         {{ t('chat.turn.stoppedNote') }}
       </p>
-      <p v-if="turn.status === 'interrupted'" class="turn-end" role="alert">
+      <p v-if="turn.status === 'interrupted'" class="turn-end" :role="announced">
         <span class="ui-chip ui-chip--label ui-chip--warning">{{
           t('chat.turn.interrupted')
         }}</span>
@@ -81,7 +81,7 @@
       <p
         v-if="turn.failure"
         class="turn-end"
-        role="alert"
+        :role="announced"
         :data-code="turn.failure.code"
         data-e2e="chat-failure"
       >
@@ -138,7 +138,7 @@
  * an answer, a "not found" with what was read, a stop or a failure, each
  * with what was written until then.
  */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from '@/shared/i18n'
 import { ROUTES } from '@/shared/routing/names'
@@ -186,6 +186,15 @@ const { t } = useI18n()
 const { count, plural } = useChatWords()
 
 const running = computed(() => props.turn.status === 'running')
+/**
+ * It ran while on screen: how it ended is news, and an alert says it. A
+ * turn that ended before the conversation was opened is read, not announced.
+ */
+const watched = ref(running.value)
+watch(running, (now) => {
+  if (now) watched.value = true
+})
+const announced = computed(() => (watched.value ? 'alert' : undefined))
 
 /** What a running turn is doing, in words. */
 function sayStatus(turn: ChatTurn): string {
