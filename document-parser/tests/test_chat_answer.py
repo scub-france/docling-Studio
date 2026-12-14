@@ -276,6 +276,20 @@ async def test_a_marker_whose_handle_names_nothing_is_dropped_and_counted(shelf)
     assert "[E" not in turn.view.answer
 
 
+async def test_a_marker_the_model_never_closed_is_never_sent(shelf):
+    """The model stopped inside its marker: its words may be anything, and
+    no words of its own are shown where the document's would be."""
+    invented = "frost is covered once in a blue moon"
+    chat = PointingChat(lambda p: f'FOUND\nFrost is excluded {cite(p, FROST)}. [E1: "{invented}')
+
+    answered = await _answer(chat)
+
+    assert answered.turn.view.answer == f"Frost is excluded {MARK_OPEN}1{MARK_CLOSE}. "
+    assert answered.turn.view.summary.dropped_markers == 1
+    assert "blue moon" not in answered.wire
+    assert "[E1" not in answered.wire
+
+
 async def test_an_answer_keeps_sixteen_citations(shelf):
     words = FROST.split()
     # Twenty different pieces of one sentence, each given as the words relied on.

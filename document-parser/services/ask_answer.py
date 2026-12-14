@@ -113,8 +113,8 @@ class _RoundState:
     handles: dict[int, CitableElement]
     outline: Outline
     answer: TurnAnswer
+    parser: MarkerParser
     gate: VerdictGate = field(default_factory=VerdictGate)
-    parser: MarkerParser = field(default_factory=MarkerParser)
     # What follows a "not found" while sections are left: where the model
     # would look next.
     aside: str = ""
@@ -127,10 +127,13 @@ class AnswerWriter:
         chat: ChatModel,
         citations: CitationBuilder,
         context_tokens: int | None = None,
+        drop_unclosed_markers: bool = False,
     ) -> None:
         self._chat = chat
         self._context_tokens = context_tokens
         self._citations = citations
+        # A marker the reply ends inside is dropped, not shown (Chat).
+        self._drop_unclosed = drop_unclosed_markers
 
     async def write(self, request: AnswerRound, answer: TurnAnswer) -> AsyncIterator[AskEvent]:
         """Ask the model about the sections just read. `answer.found` says
@@ -139,7 +142,12 @@ class AnswerWriter:
         excerpts, handles = assign_handles(request.readings, first=answer.next_handle)
         answer.next_handle += len(handles)
         answer.readings.extend(request.readings)
-        state = _RoundState(handles=handles, outline=request.outline, answer=answer)
+        state = _RoundState(
+            handles=handles,
+            outline=request.outline,
+            answer=answer,
+            parser=MarkerParser(drop_unclosed=self._drop_unclosed),
+        )
         prompt = AnswerPrompt(
             question=request.question,
             rules=request.rules,
@@ -193,6 +201,7 @@ class AnswerWriter:
             answer.wanted = _read_wanted(state.outline, state.aside + held)
             return
         tail = [*state.parser.feed(held), *state.parser.close()]
+        answer.dropped_markers += state.parser.unclosed
         async for event in self._send(state, tail):
             yield event
         if not answer.found and not answer.text.strip():

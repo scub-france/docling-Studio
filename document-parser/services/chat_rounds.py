@@ -101,6 +101,7 @@ def build_answering(parts: AnsweringParts) -> ChatAnswering:
             chat=chat,
             citations=CitationBuilder(page_text=parts.page_text, rules=citing),
             context_tokens=window.context_tokens,
+            drop_unclosed_markers=True,
         )
     rewriter = None
     if parts.ranker is not None:

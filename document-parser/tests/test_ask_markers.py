@@ -207,6 +207,27 @@ def test_a_marker_never_closed_is_read_leniently_at_the_end():
     assert _parse('yes [E2: "five years') == ['yes [E2: "five years']
 
 
+@pytest.mark.parametrize(
+    "tail", ['[E2: "five years', "[E2", "[E2: five", '[ e12 , "words [3.5'], ids=str
+)
+def test_a_marker_the_stream_ends_inside_is_dropped_where_asked_and_counted(tail):
+    parser = MarkerParser(drop_unclosed=True)
+
+    out = [*parser.feed(f"yes {tail}"), *parser.close()]
+
+    assert (out, parser.unclosed) == (["yes "], 1)
+    # Ask's own parser still shows it as text.
+    assert _parse(f"yes {tail}") == [f"yes {tail}"]
+
+
+def test_only_a_handle_left_open_is_dropped_at_the_end():
+    parser = MarkerParser(drop_unclosed=True)
+
+    out = [*parser.feed("a [note] then [E2 is cited] and [x"), *parser.close()]
+
+    assert ("".join(out), parser.unclosed) == ("a [note] then [E2 is cited] and [x", 0)
+
+
 def test_a_marker_far_too_long_stops_holding_the_stream():
     parser = MarkerParser()
     runaway = "[E2: " + "x" * (MAX_MARKER_CHARS + 10)

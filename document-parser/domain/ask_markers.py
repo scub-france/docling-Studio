@@ -228,10 +228,17 @@ class MarkerParser:
 
     Text goes through as it arrives, except from a `[` that may open a
     marker: that is held until the marker closes, or proves not to be one.
+
+    With `drop_unclosed`, a marker the stream ends inside (`[E7: "words…`,
+    the model stopped or cut) is dropped rather than shown as text: its
+    words may be anything, and only a passage of the document may be shown
+    as one. `unclosed` counts them. Ask shows them as text (#462).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, drop_unclosed: bool = False) -> None:
         self._held = ""
+        self._drop_unclosed = drop_unclosed
+        self.unclosed = 0
 
     def feed(self, piece: str) -> list[str | Marker]:
         self._held += piece
@@ -264,6 +271,10 @@ class MarkerParser:
                 out.extend(markers)
                 self._held = self._held[length:]
                 continue
+            if final and self._drop_unclosed and _is_unclosed(self._held):
+                self.unclosed += 1
+                self._held = ""
+                break
             out.append("[")
             self._held = self._held[1:]
         return _join_text(out)
@@ -318,6 +329,11 @@ def _may_become_marker(text: str) -> bool:
     # Without a quote mark the first bracket closes the marker: once it is
     # there, what is held is a marker or it is not.
     return "]" not in rest
+
+
+def _is_unclosed(text: str) -> bool:
+    """A handle opened and never closed: "[E7", "[E7: \"words"."""
+    return _STARTED.match(text) is not None and "]" not in text
 
 
 def _join_text(pieces: list[str | Marker]) -> list[str | Marker]:
