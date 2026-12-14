@@ -13,6 +13,7 @@ Rules enforced:
 - domain   -> no import of fastapi, sqlalchemy, httpx, opensearchpy
 - services -> no import of API or infrastructure adapter packages
 - services -> no filesystem access (`os`, `shutil`, `pathlib.Path`, `open()`)
+- ports    -> defined in `domain/ports.py` or a port module it re-exports
 """
 
 from __future__ import annotations
@@ -394,14 +395,39 @@ def test_filesystem_scanner_detects_each_access(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+# Port modules beside `domain/ports.py`, which re-exports every port they hold.
+_EXTRA_PORT_MODULES = ("chat_ports",)
+
+
+def _protocol_names(py_file: Path) -> list[str]:
+    tree = ast.parse(py_file.read_text(), filename=str(py_file))
+    return [
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+        and any(_get_name(base) == "Protocol" for base in node.bases)
+    ]
+
+
 class TestPortConvention:
-    """Protocol definitions (ports) must live in domain.ports only."""
+    """Protocol definitions (ports) live in the domain's port modules, and
+    every one of them is reachable from domain.ports."""
+
+    @pytest.mark.parametrize("module", _EXTRA_PORT_MODULES)
+    def test_every_port_is_reachable_from_domain_ports(self, module: str):
+        import domain.ports
+
+        names = _protocol_names(Path(_PROJECT_ROOT) / "domain" / f"{module}.py")
+        assert names, f"domain/{module}.py defines no port"
+        missing = [name for name in names if not hasattr(domain.ports, name)]
+        assert not missing, f"domain/ports.py does not re-export {missing} of domain/{module}.py"
 
     def test_no_protocol_outside_domain_ports(self):
-        """No Protocol subclass should be defined outside domain/ports.py."""
-        ports_file = Path(_PROJECT_ROOT) / "domain" / "ports.py"
+        """No Protocol subclass should be defined outside the port modules."""
+        domain = Path(_PROJECT_ROOT) / "domain"
+        port_files = {domain / "ports.py", *(domain / f"{m}.py" for m in _EXTRA_PORT_MODULES)}
         for py_file in Path(_PROJECT_ROOT).rglob("*.py"):
-            if py_file == ports_file:
+            if py_file in port_files:
                 continue
             if "tests" in py_file.parts or any(part in _SKIP_PATH_PARTS for part in py_file.parts):
                 continue

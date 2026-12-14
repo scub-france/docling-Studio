@@ -34,7 +34,7 @@ The commands to run are in [CONTRIBUTING](https://github.com/scub-france/Docling
 
 ### Layers
 
-The backend uses ports and adapters. The ports are `Protocol` classes, all in `domain/ports.py`. `infra/` and `persistence/` implement them. `bootstrap/` builds the adapters and passes them to the services.
+The backend uses ports and adapters. The ports are `Protocol` classes, all reachable from `domain/ports.py`: it defines them, or re-exports those of a port module such as `domain/chat_ports.py`. `infra/` and `persistence/` implement them. `bootstrap/` builds the adapters and passes them to the services.
 
 `tests/test_architecture.py` fails when a layer imports something it must not:
 

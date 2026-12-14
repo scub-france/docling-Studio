@@ -9,6 +9,10 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, runtime_checkable
 
+# The ports of the Chat tab (#483) live in their own module and are
+# re-exported here: every port is reachable from `domain.ports`.
+from domain.chat_ports import TagRepository as TagRepository
+
 if TYPE_CHECKING:
     from datetime import datetime
 
