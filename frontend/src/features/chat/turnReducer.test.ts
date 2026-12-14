@@ -1,72 +1,66 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { createSseParser } from '@/shared/api/sse'
-import { BACKEND_STREAMS, HANDMADE_STREAMS, eventsOf, turnOf } from './fixtures/streams'
-import { applyChatEvent, blankTurn, emptyAnswer, placeOf, turnFromWire } from './turnReducer'
+import { STORED_TURNS, STREAMS, eventsOf, streamOf, turnOf } from './fixtures/streams'
+import { applyChatEvent, blankTurn, placeOf } from './turnReducer'
 import { readChatEvent } from './turnStream'
 import type { ChatEventRecord } from './events'
 import type { ChatTurn } from './types'
 
-const viewOf = (url: URL): unknown => JSON.parse(readFileSync(url, 'utf-8'))
-const backendView = (name: string): unknown =>
-  viewOf(
-    new URL(
-      `../../../../document-parser/tests/fixtures/chat_sse/${name}.view.json`,
-      import.meta.url,
-    ),
-  )
-const handmadeView = (name: string): unknown =>
-  viewOf(new URL(`./fixtures/${name}.view.json`, import.meta.url))
-
 const reduce = (events: ChatEventRecord[], from = blankTurn()): ChatTurn =>
   events.reduce(applyChatEvent, from)
 
-const ALL = [...Object.keys(BACKEND_STREAMS), ...Object.keys(HANDMADE_STREAMS)]
+/** A turn as a reload returns it: through JSON. */
+const reloaded = (turn: ChatTurn): ChatTurn => JSON.parse(JSON.stringify(turn)) as ChatTurn
+
+const SCENARIOS = Object.keys(STREAMS)
 
 describe('the golden streams of the backend', () => {
-  it('are all read: the three scenarios the backend asserts', () => {
-    expect(Object.keys(BACKEND_STREAMS).sort()).toEqual([
+  it('are all read, each with the turn the server stores for it', () => {
+    expect(SCENARIOS.sort()).toEqual([
+      'answer_two_documents',
       'cancelled',
+      'cancelled_answer',
+      'failed_model',
+      'find_library',
       'find_nothing_readable',
+      'mismatch_and_figures',
+      'not_found_two_rounds',
       'one_document',
     ])
+    expect(Object.keys(STORED_TURNS).sort()).toEqual(SCENARIOS)
   })
 
-  it.each(Object.keys(BACKEND_STREAMS))('%s reduces to the turn the server stores', (name) => {
-    // The backend stops at the sections read: its files do not hold the
-    // fields a model fills, which a turn keeps empty.
-    expect(turnOf(name)).toEqual({ ...emptyAnswer(), ...(backendView(name) as object) })
+  it.each(SCENARIOS)('%s reduces to the turn the server stores', (name) => {
+    expect(turnOf(name)).toEqual(STORED_TURNS[name])
   })
-})
 
-describe('the streams written by hand from the protocol', () => {
-  it.each(Object.keys(HANDMADE_STREAMS))('%s reduces to its recorded turn', (name) => {
-    expect(turnOf(name)).toEqual(handmadeView(name))
+  it.each(SCENARIOS)('%s holds no event this client does not know', (name) => {
+    expect(eventsOf(name).filter((record) => record.event === null)).toEqual([])
   })
 })
 
 describe('applyChatEvent, cut and resumed', () => {
-  it.each(ALL)('%s gives the same turn when cut at any frame and resumed', (name) => {
+  it.each(SCENARIOS)('%s gives the same turn when cut at any frame and resumed', (name) => {
     const events = eventsOf(name)
-    const whole = reduce(events)
     for (let cut = 0; cut <= events.length; cut += 1) {
       // What a reload returns at that point, then the stream from there on.
-      const stored = turnFromWire(JSON.parse(JSON.stringify(reduce(events.slice(0, cut)))))
-      expect(reduce(events.slice(cut), stored), `cut after event ${cut}`).toEqual(whole)
+      const stored = reloaded(reduce(events.slice(0, cut)))
+      expect(reduce(events.slice(cut), stored), `cut after event ${cut}`).toEqual(
+        STORED_TURNS[name],
+      )
     }
   })
 
-  it.each(ALL)('%s gives the same turn when a reconnection replays events', (name) => {
+  it.each(SCENARIOS)('%s gives the same turn when a reconnection replays events', (name) => {
     const events = eventsOf(name)
-    const whole = reduce(events)
     for (let cut = 1; cut <= events.length; cut += 1) {
       const replayed = [...events.slice(0, cut), ...events.slice(Math.max(0, cut - 3))]
-      expect(reduce(replayed), `replayed from before event ${cut}`).toEqual(whole)
+      expect(reduce(replayed), `replayed from before event ${cut}`).toEqual(STORED_TURNS[name])
     }
   })
 
-  it.each(ALL)('%s is read the same whatever the size of the chunks', (name) => {
-    const text = HANDMADE_STREAMS[name] ?? BACKEND_STREAMS[name]
+  it.each(SCENARIOS)('%s is read the same whatever the size of the chunks', (name) => {
+    const text = streamOf(name)
     for (const size of [1, 7, 64, 1000]) {
       const parser = createSseParser()
       const events: ChatEventRecord[] = []
@@ -76,7 +70,7 @@ describe('applyChatEvent, cut and resumed', () => {
           if (record) events.push(record)
         }
       }
-      expect(reduce(events)).toEqual(turnOf(name))
+      expect(reduce(events)).toEqual(STORED_TURNS[name])
     }
   })
 
@@ -122,39 +116,44 @@ describe('applyChatEvent, cut and resumed', () => {
 describe('what the events of an answer build', () => {
   it('writes the answer delta by delta, and numbers its citations as they come', () => {
     const events = eventsOf('answer_two_documents')
-    const midway = reduce(events.slice(0, 9))
-    expect(midway.answer).toBe('The compressor is covered for five years ⟦1⟧')
+    const first = events.findIndex((record) => record.event?.event === 'citation.added')
+    const midway = reduce(events.slice(0, first + 1))
+    expect(midway.answer).toBe('Either party ends the contract with a notice of sixty days. ⟦1⟧')
     expect(midway.citations.map((citation) => citation.n)).toEqual([1])
     expect(midway.status).toBe('running')
-    expect(midway.standalone).toBe(
-      'How long is the heat pump compressor covered, and what voids the warranty?',
-    )
-    expect(midway.modelId).toBe('qwen3:4b')
+    expect(midway.modelId).toBe('stub')
   })
 
-  it('lets the proof turn a citation uncertain and name the figures it misses', () => {
+  it('keeps the second link of a citation unknown until the proof says it', () => {
     const events = eventsOf('mismatch_and_figures')
     const proofAt = events.findIndex((record) => record.event?.event === 'proof.updated')
     const before = reduce(events.slice(0, proofAt))
     const after = reduce(events.slice(0, proofAt + 1))
-    expect(before.citations.map((citation) => citation.certainty.level)).toEqual([
-      'solid',
-      'solid',
-      'uncertain',
-    ])
-    expect(before.citations[1].proof.figures).toBeUndefined()
-    expect(after.citations.map((citation) => citation.certainty.level)).toEqual([
-      'solid',
-      'uncertain',
-      'uncertain',
-    ])
+    expect(before.citations.map((citation) => citation.proof.figures)).toEqual([null, null])
+    expect(before.citations.map((citation) => citation.proof.relates)).toEqual([null, null])
+    expect(before.claims).toEqual([])
+    expect(after.citations.map((citation) => citation.proof.figures)).toEqual(['none', 'mismatch'])
     expect(after.citations[1].proof).toMatchObject({
-      figures: 'mismatch',
-      missingFigures: ['15'],
+      missingFigures: ['30'],
+      relates: { status: 'unmeasured', closer: null },
       passage: { anchoring: 'selected' },
     })
     expect(after.claims.filter((claim) => claim.cites.length === 0)).toHaveLength(1)
     expect(after.relatesMethod).toBe('off')
+  })
+
+  it('lets the proof add a reason to a citation, and take none away', () => {
+    const events = eventsOf('mismatch_and_figures')
+    const proofAt = events.findIndex((record) => record.event?.event === 'proof.updated')
+    const reasons = (turn: ChatTurn) => turn.citations.map((citation) => citation.certainty.reasons)
+    expect(reasons(reduce(events.slice(0, proofAt)))).toEqual([
+      ['words_not_in_document', 'fragile_extraction'],
+      ['fragile_extraction'],
+    ])
+    expect(reasons(reduce(events.slice(0, proofAt + 1)))).toEqual([
+      ['words_not_in_document', 'fragile_extraction'],
+      ['figure_mismatch', 'fragile_extraction'],
+    ])
   })
 
   it('keeps what was written when the turn fails or is stopped', () => {
@@ -162,41 +161,45 @@ describe('what the events of an answer build', () => {
     expect(failed.status).toBe('failed')
     expect(failed.failure).toEqual({
       code: 'model_unavailable',
-      message: 'The model qwen3:4b stopped answering.',
+      message: 'The model stub stopped answering.',
       retryable: true,
     })
-    expect(failed.answer).toBe('The compressor is covered for five years ⟦1⟧. Other parts')
+    expect(failed.answer).toBe('Replace the water filter every six months. ⟦1⟧')
     expect(failed.citations).toHaveLength(1)
 
     const stopped = turnOf('cancelled_answer')
     expect(stopped.status).toBe('cancelled')
-    expect(stopped.answer).toBe('The compressor is covered for five years ⟦1⟧. Other parts are')
-    expect(stopped.finishedAt).toBe('2026-12-14T09:00:02Z')
+    expect(stopped.answer).toBe(
+      'Either party ends the contract with a notice of sixty days. ⟦1⟧ Frost damage ',
+    )
+    expect(stopped.citations.map((citation) => citation.proof.figures)).toEqual([null])
+    expect(stopped.finishedAt).toBe('2026-12-14T09:00:06Z')
   })
 
-  it('ends a turn that found nothing without an answer, with what was read', () => {
+  it('ends a turn that found nothing on what the model said of it, with what was read', () => {
     const turn = turnOf('not_found_two_rounds')
     expect(turn.found).toBe(false)
-    expect(turn.answer).toBe('')
-    expect(turn.reads.map((read) => read.round)).toEqual([1, 1, 2])
-    expect(turn.sources?.byDocument.map((document) => document.sectionsRead)).toEqual([2, 1])
-    expect(turn.confidence).toBe('low')
+    expect(turn.answer).toBe('The sections read do not answer this question.')
+    expect(turn.citations).toEqual([])
+    // Nothing was proved: a turn that found nothing sends no `proof.updated`.
+    expect(turn.claims).toEqual([])
+    expect(turn.relatesMethod).toBeNull()
+    expect(turn.reads.map((read) => read.round)).toEqual([1, 1, 1, 2, 2])
+    expect(turn.sources?.byDocument.map((document) => document.sectionsRead)).toEqual([5])
   })
 
-  it('takes the final answer and what was sent away from the last event', () => {
+  it('takes the counts and what was sent to the model from the last event', () => {
     const turn = turnOf('mismatch_and_figures')
-    expect(turn.sent).toEqual({ provider: 'Anthropic', sections: 3, documents: 1 })
-    expect(turn.summary?.citations).toEqual({ total: 3, solid: 1, uncertain: 2 })
-    expect(turn.remoteProvider).toBe('Anthropic')
+    expect(turn.sent).toEqual({ provider: null, sections: 3, documents: 1 })
+    expect(turn.summary?.citations).toEqual({ total: 2, solid: 0, uncertain: 2 })
+    expect(turn.summary?.claims).toEqual({ total: 3, unsourced: 1 })
   })
-})
 
-describe('turnFromWire', () => {
-  it('fills the answer fields a backend leaves out, each turn with its own lists', () => {
-    const wire = backendView('one_document') as Parameters<typeof turnFromWire>[0]
-    const first = turnFromWire(wire)
-    const second = turnFromWire(wire)
-    expect(first).toMatchObject({ answer: '', citations: [], claims: [], standalone: null })
-    expect(first.citations).not.toBe(second.citations)
+  it('says of a turn no model answers that nothing was sent, and counts no citation', () => {
+    const turn = turnOf('find_library')
+    expect(turn.level).toBe('find')
+    expect(turn.modelId).toBeNull()
+    expect(turn.sent).toEqual({ provider: null, sections: 0, documents: 0 })
+    expect(turn.summary?.citations.total).toBe(0)
   })
 })

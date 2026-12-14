@@ -12,27 +12,30 @@ import {
 } from './pageBinding'
 
 const TURN = turnOf('answer_two_documents')
-const [MANUAL, WARRANTY] = TURN.citations
+// The documents of the golden files have no text layer, so no citation of
+// theirs has marks: the warranty's is given one here, as a PDF with text has.
+const RECT: [number, number, number, number] = [0.09, 0.21, 0.61, 0.23]
+const [MANUAL, SCANNED] = TURN.citations
+const WARRANTY = { ...SCANNED, marks: [{ page: 1, rect: RECT }] }
 
 describe('quotesOf', () => {
   it('gives the scene the citations of one analysis, in the colour of their document', () => {
-    const quotes = quotesOf(TURN.citations, 'analysis-warranty')
-    expect(quotes).toEqual([
+    expect(quotesOf([MANUAL, WARRANTY], 'analysis-warranty')).toEqual([
       {
         n: 2,
         color: penOfDocument('D2').color,
         ink: penOfDocument('D2').ink,
-        strokes: [{ pageNumber: 1, rect: WARRANTY.marks[0].rect }],
+        strokes: [{ pageNumber: 1, rect: RECT }],
         elementIds: [],
       },
     ])
   })
 
   it('lights the block instead when the page holds no mark for the words', () => {
-    const scanned = { ...MANUAL, marks: [] }
-    expect(quotesOf([scanned], 'analysis-manual')[0]).toMatchObject({
+    expect(SCANNED.marks).toEqual([])
+    expect(quotesOf(TURN.citations, 'analysis-warranty')[0]).toMatchObject({
       strokes: [],
-      elementIds: ['#/texts/7'],
+      elementIds: ['#/texts/2'],
     })
   })
 })

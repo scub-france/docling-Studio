@@ -11,7 +11,7 @@ import {
 } from './api'
 import { createConversationList } from './conversationList'
 import { sizeOfPerimeter } from './perimeter'
-import { applyChatEvent, pendingTurn, turnFromWire } from './turnReducer'
+import { applyChatEvent, pendingTurn } from './turnReducer'
 import { followTurn, submitTurn } from './turnStream'
 import type { ChatTurn, ConversationDetail, OpenConversation, PerimeterChoice } from './types'
 
@@ -103,7 +103,7 @@ export const useChatStore = defineStore('chat', () => {
 
   function show(detail: ConversationDetail, chosenSize: number | null): void {
     const { turns, runningTurnId, ...conversation } = detail
-    active.value = { conversation, turns: turns.map(turnFromWire), chosenSize }
+    active.value = { conversation, turns, chosenSize }
     if (runningTurnId) void follow(runningTurnId)
   }
 
@@ -218,7 +218,7 @@ export const useChatStore = defineStore('chat', () => {
     try {
       const accepted = await submitTurn(open.conversation.id, turnId, text)
       if (mine !== epoch) return
-      replaceTurn(turnId, () => turnFromWire(accepted))
+      replaceTurn(turnId, () => accepted)
     } catch (e) {
       if (mine !== epoch) return
       replaceTurn(turnId, () => null)

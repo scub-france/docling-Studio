@@ -74,9 +74,9 @@ const analysis = (id: string) => ({
   confidenceJson: null,
 })
 
-function mountPage(n = 1) {
+function mountPage(n = 1, citations = TURN.citations) {
   return mount(ChatPageView, {
-    props: { citations: TURN.citations, citation: TURN.citations[n - 1] },
+    props: { citations, citation: citations[n - 1] },
     global: { stubs: { RouterLink: RouterLinkStub } },
     attachTo: document.body,
   })
@@ -115,7 +115,7 @@ describe('ChatPageView', () => {
     await flushPromises()
     const scene = sceneOf(wrapper)
     const quotes = scene.props('quotes') as { n: number; color: string }[]
-    expect(quotes.map((quote) => quote.n)).toEqual([1, 2, 3])
+    expect(quotes.map((quote) => quote.n)).toEqual([1, 2])
     expect(quotes.every((quote) => quote.color === penOfDocument('D1').color)).toBe(true)
     expect(scene.props('quoteFocus')).toMatchObject({ n: 2 })
     expect(reveal).toHaveBeenLastCalledWith(TURN.citations[1].ref)
@@ -123,7 +123,9 @@ describe('ChatPageView', () => {
   })
 
   it('steps through the citations of the turn, round and round, and reveals each', async () => {
-    const wrapper = mountPage(3)
+    // A third citation of the same passage, so that the round has a middle.
+    const three = [...TURN.citations, { ...TURN.citations[1], n: 3 }]
+    const wrapper = mountPage(3, three)
     await flushPromises()
     expect(wrapper.get(hook('chat-page-count')).text()).toBe('3 / 3')
     await wrapper.get(hook('chat-page-next')).trigger('click')
@@ -142,12 +144,12 @@ describe('ChatPageView', () => {
     const disc = wrapper.get(hook('chat-page-cite'))
     expect(disc.text()).toBe('2?')
     expect(disc.attributes('data-certainty')).toBe('uncertain')
-    expect(wrapper.text()).toContain('manual.pdf › 1 Installation')
+    expect(wrapper.text()).toContain('manual.pdf › 2 Maintenance')
     const studio = wrapper.findComponent(RouterLinkStub)
     expect(studio.props('to')).toEqual({
       name: ROUTES.ANALYSIS_DETAIL,
       params: { id: 'analysis-manual' },
-      query: { ref: '#/texts/3', page: 1 },
+      query: { ref: '#/texts/5', page: 1 },
     })
     wrapper.unmount()
   })

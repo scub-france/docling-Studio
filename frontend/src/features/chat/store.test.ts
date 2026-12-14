@@ -12,7 +12,7 @@ import {
   startTurn,
   updateConversation,
 } from './api'
-import { turnOf } from './fixtures/streams'
+import { STORED_TURNS, turnOf } from './fixtures/streams'
 import { asWire, closedStream, conversationOf, framesOf, openStream } from './fixtures/wire'
 import { useChatStore } from './store'
 import type { Conversation, ConversationDetail } from './types'
@@ -247,7 +247,9 @@ describe('asking', () => {
     vi.mocked(startTurn).mockResolvedValue(asWire({ ...turnOf('one_document', 1), id: TURN }))
     vi.mocked(openTurnEvents).mockResolvedValue(closedStream())
     void store.retry(TURN)
-    expect(vi.mocked(startTurn).mock.calls[0][2]).toBe('How long is the compressor covered?')
+    expect(vi.mocked(startTurn).mock.calls[0][2]).toBe(
+      'How often should the water filter be replaced, unplugged?',
+    )
     store.close()
   })
 })
@@ -255,7 +257,9 @@ describe('asking', () => {
 describe('stopping', () => {
   it('asks the server to stop, and keeps what was written once the stream says it stopped', async () => {
     const frames = framesOf('cancelled_answer')
-    vi.mocked(readConversation).mockResolvedValue(conversationOf([turnOf('cancelled_answer', 5)]))
+    // The reader stops while the second sentence is being written.
+    const at = frames.length - 3
+    vi.mocked(readConversation).mockResolvedValue(conversationOf([turnOf('cancelled_answer', at)]))
     const stream = openStream()
     vi.mocked(openTurnEvents).mockResolvedValue(stream.response)
     vi.mocked(cancelTurn).mockResolvedValue('running')
@@ -268,17 +272,20 @@ describe('stopping', () => {
     expect(signalOf(0).aborted).toBe(false)
     expect(store.runningTurn).not.toBeNull()
 
-    stream.send(...frames.slice(5))
+    stream.send(...frames.slice(at))
     stream.end()
     await settle()
     const stopped = store.active?.turns[0]
     expect(stopped?.status).toBe('cancelled')
-    expect(stopped?.answer).toBe('The compressor is covered for five years ⟦1⟧. Other parts are')
+    expect(stopped?.answer).toBe(
+      'Either party ends the contract with a notice of sixty days. ⟦1⟧ Frost damage ',
+    )
     expect(stopped?.citations).toHaveLength(1)
 
     // After a reload the server returns the same turn: still stopped, with its text.
     store.close()
-    vi.mocked(readConversation).mockResolvedValue(conversationOf([asWireTurn(stopped!)]))
+    expect(stopped).toEqual(STORED_TURNS.cancelled_answer)
+    vi.mocked(readConversation).mockResolvedValue(conversationOf([STORED_TURNS.cancelled_answer]))
     await store.open(CONV)
     expect(store.active?.turns[0]).toEqual(turnOf('cancelled_answer'))
     expect(openTurnEvents).toHaveBeenCalledTimes(1)
@@ -297,8 +304,6 @@ describe('stopping', () => {
     store.close()
   })
 })
-
-const asWireTurn = (turn: ReturnType<typeof turnOf>) => JSON.parse(JSON.stringify(turn))
 
 describe('the perimeter', () => {
   it('is changed on the server, and its size is the one the menu gave', async () => {
@@ -351,7 +356,7 @@ describe('the perimeter', () => {
     vi.mocked(readConversation).mockResolvedValue(conversationOf([turnOf('find_library')]))
     const store = useChatStore()
     await store.open(CONV)
-    expect(store.perimeter?.size).toBe(12)
+    expect(store.perimeter?.size).toBe(11)
     await store.loadLibrary()
     expect(store.librarySize).toBe(206)
     expect(store.perimeter?.size).toBe(206)

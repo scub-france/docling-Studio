@@ -7,11 +7,27 @@ import { CLIP_DPI } from '../pageBinding'
 import ChatMargin from './ChatMargin.vue'
 
 const hook = (name: string) => `[data-e2e="${name}"]`
-const [SOLID, FIGURES, WORDS] = turnOf('mismatch_and_figures').citations
+// A citation nothing doubts, of the contract; then, of the manual, one whose
+// words the document does not hold and one whose sentence states a figure
+// its passage does not hold, both read on a page whose OCR scored low.
+const [SOLID] = turnOf('answer_two_documents').citations
+const [WORDS, FIGURES] = turnOf('mismatch_and_figures').citations
+// The documents of the golden files have no text layer, so their citations
+// have no marks: one is given two here, as a PDF with text has.
+const MARKED: ChatCitation = {
+  ...SOLID,
+  marks: [
+    { page: 1, rect: [0.08, 0.3, 0.9, 0.32] },
+    { page: 1, rect: [0.08, 0.33, 0.4, 0.35] },
+  ],
+}
 const GONE: ChatCitation = {
   ...WORDS,
   anchorState: { state: 'gone', recheck: null },
-  certainty: { level: 'uncertain', reasons: ['words_not_in_document', 'changed_since'] },
+  certainty: {
+    level: 'uncertain',
+    reasons: ['words_not_in_document', 'fragile_extraction', 'changed_since'],
+  },
 }
 const EDITED: ChatCitation = { ...SOLID, anchorState: { state: 'edited', recheck: null } }
 
@@ -20,32 +36,39 @@ const mountMargin = (citations: ChatCitation[], focus: number | null = null) =>
 
 describe('a clipping', () => {
   it('shows the piece of page, the sentence of the document, and where it comes from', () => {
-    const clip = mountMargin([SOLID]).get(hook('chat-clip'))
+    const clip = mountMargin([MARKED]).get(hook('chat-clip'))
     expect(clip.attributes('data-n')).toBe('1')
     expect(clip.attributes('data-certainty')).toBe('solid')
     const image = clip.get(`${hook('chat-clip-image')} img`)
     expect(image.attributes('src')).toBe(
-      `/api/documents/doc-manual/preview?page=1&dpi=${CLIP_DPI}&format=webp`,
+      `/api/documents/doc-contract/preview?page=1&dpi=${CLIP_DPI}&format=webp`,
     )
     // The words pointed at are passed over on the page itself.
-    expect(clip.findAll('.clip-stroke')).toHaveLength(SOLID.marks.length)
+    expect(clip.findAll('.clip-stroke')).toHaveLength(2)
     expect(clip.get(hook('chat-clip-quote')).text()).toBe(
-      'Replace the water filter every six months.',
+      'Either party ends the contract with a notice of sixty days.',
     )
-    expect(clip.get(hook('chat-clip-where')).text()).toBe('D1 · 2 Maintenance · p. 1')
+    expect(clip.get(hook('chat-clip-where')).text()).toBe('D1 · Termination · p. 1')
+  })
+
+  it('frames the block of a citation the page holds no mark for', () => {
+    const clip = mountMargin([SOLID]).get(hook('chat-clip'))
+    expect(SOLID.marks).toEqual([])
+    expect(clip.find(`${hook('chat-clip-image')} img`).exists()).toBe(true)
+    expect(clip.findAll('.clip-stroke')).toHaveLength(0)
   })
 
   it('says one line per link of the proof, each with its status', () => {
-    const clips = mountMargin([SOLID, FIGURES, WORDS]).findAll(hook('chat-clip'))
+    const clips = mountMargin([SOLID, WORDS, FIGURES]).findAll(hook('chat-clip'))
     const statuses = clips.map((clip) =>
       ['passage', 'relation', 'extraction'].map((link) =>
         clip.get(hook(`chat-proof-${link}`)).attributes('data-status'),
       ),
     )
     expect(statuses).toEqual([
-      ['exact', 'unmeasured', 'sound'],
-      ['selected', 'figure_mismatch', 'sound'],
-      ['mismatch', 'unmeasured', 'sound'],
+      ['exact', 'unmeasured', 'unmeasured'],
+      ['mismatch', 'unmeasured', 'fragile'],
+      ['selected', 'figure_mismatch', 'fragile'],
     ])
     for (const clip of clips) {
       for (const link of ['passage', 'relation', 'extraction']) {
@@ -54,7 +77,14 @@ describe('a clipping', () => {
         expect(line.get('dd').text()).not.toBe('')
       }
     }
-    expect(clips[1].get(hook('chat-proof-relation')).text()).toContain('15')
+    expect(clips[2].get(hook('chat-proof-relation')).text()).toContain('30')
+    expect(clips[2].get(hook('chat-proof-extraction')).text()).toContain('0.62')
+  })
+
+  it('says the relation was not checked for a citation of an answer that never ended', () => {
+    const [stopped] = turnOf('cancelled_answer').citations
+    const clip = mountMargin([stopped]).get(hook('chat-clip'))
+    expect(clip.get(hook('chat-proof-relation')).attributes('data-status')).toBe('pending')
   })
 
   it('tells a citation to check by its shape and its words, and says why', () => {
@@ -65,6 +95,7 @@ describe('a clipping', () => {
     expect(clips[1].get('.clip-n').text()).toBe('2?')
     expect(clips[1].findAll(hook('chat-reason')).map((r) => r.attributes('data-reason'))).toEqual([
       'figure_mismatch',
+      'fragile_extraction',
     ])
   })
 
@@ -74,7 +105,7 @@ describe('a clipping', () => {
     expect(clip.find(hook('chat-clip-image')).exists()).toBe(false)
     expect(clip.get(hook('chat-clip-no-image')).text()).not.toBe('')
     expect(clip.get(hook('chat-clip-quote')).text()).toBe(GONE.quote)
-    expect(clip.get(hook('chat-clip-where')).text()).toContain('4 Safety')
+    expect(clip.get(hook('chat-clip-where')).text()).toContain('2 Maintenance')
     expect(clip.get(hook('chat-anchor')).attributes('data-state')).toBe('gone')
   })
 
@@ -119,9 +150,14 @@ describe('the key of the margin', () => {
       wrapper.findAll(hook('chat-reason')).map((r) => r.attributes('data-reason')),
     )
     const keyed = wrapper.findAll(hook('chat-key-reason')).map((r) => r.attributes('data-reason'))
-    expect(shown.size).toBe(3)
+    expect(shown.size).toBe(4)
     expect(new Set(keyed)).toEqual(shown)
-    expect(keyed).toEqual(['words_not_in_document', 'figure_mismatch', 'changed_since'])
+    expect(keyed).toEqual([
+      'words_not_in_document',
+      'figure_mismatch',
+      'fragile_extraction',
+      'changed_since',
+    ])
     for (const entry of wrapper.findAll(hook('chat-key-reason'))) {
       expect(entry.get('b').text()).not.toBe('')
       expect(entry.text().length).toBeGreaterThan(entry.get('b').text().length + 5)

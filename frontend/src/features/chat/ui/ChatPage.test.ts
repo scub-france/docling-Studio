@@ -15,7 +15,8 @@ import {
   startTurn,
   updateConversation,
 } from '../api'
-import { turnOf } from '../fixtures/streams'
+import { STORED_TURNS, turnOf } from '../fixtures/streams'
+import { mixedTurn } from '../fixtures/variants'
 import { asWire, closedStream, conversationOf, framesOf, openStream } from '../fixtures/wire'
 import type { ChatTurn, ConversationDetail } from '../types'
 import ChatPage from './ChatPage.vue'
@@ -119,7 +120,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(listConversations).mockResolvedValue({ items: [], nextBefore: null })
   vi.mocked(fetchPerimeters).mockResolvedValue({
-    library: { size: 12, preparing: 0 },
+    library: { size: 11, preparing: 0 },
     tags: [{ key: 'heat-pump', label: 'heat-pump', size: 2 }],
     documents: [],
   })
@@ -134,7 +135,7 @@ describe('ChatPage, before any question', () => {
     expect(wrapper.find(hook('chat-invitation')).exists()).toBe(true)
     const menu = wrapper.get(hook('chat-perimeter-menu'))
     expect(menu.attributes('data-kind')).toBe('library')
-    expect(menu.attributes('data-size')).toBe('12')
+    expect(menu.attributes('data-size')).toBe('11')
     expect(wrapper.findAll(hook('chat-staff'))).toHaveLength(0)
     expect(createConversation).not.toHaveBeenCalled()
     expect(readConversation).not.toHaveBeenCalled()
@@ -155,7 +156,7 @@ describe('ChatPage, before any question', () => {
     vi.mocked(openTurnEvents).mockResolvedValue(stream.response)
     const frames = framesOf('find_library')
 
-    await ask('How often should the water filter be replaced?')
+    await ask('How long is the compressor covered, and which notice ends the contract?')
     expect(createConversation).toHaveBeenCalledWith({ kind: 'library' })
     expect(router.currentRoute.value.params.conversationId).toBe(CONV)
     expect(readConversation).not.toHaveBeenCalled()
@@ -163,12 +164,13 @@ describe('ChatPage, before any question', () => {
     expect(wrapper.find(hook('chat-invitation')).exists()).toBe(false)
     expect(wrapper.find(hook('chat-stop')).exists()).toBe(true)
 
+    // The documents, the ranking, then the first two sections read.
     stream.send(...frames.slice(1, 5))
     await settle()
     expect(wrapper.findAll(hook('chat-staff')).map((s) => s.attributes('data-label'))).toEqual([
       'D1',
-      'D3',
       'D2',
+      'D3',
     ])
     expect(barsRead()).toBe(2)
 
@@ -176,11 +178,11 @@ describe('ChatPage, before any question', () => {
     stream.end()
     await settle()
     expect(turnStatus()).toEqual(['completed'])
-    expect(barsRead()).toBe(4)
-    expect(wrapper.get(hook('chat-not-shown')).attributes('data-count')).toBe('4')
+    expect(barsRead()).toBe(3)
+    expect(wrapper.get(hook('chat-not-shown')).attributes('data-count')).toBe('3')
     expect(wrapper.find(hook('chat-run')).exists()).toBe(true)
     // Without a model, the sections read are the result, each a way into its analysis.
-    expect(wrapper.findAll(hook('chat-found-section'))).toHaveLength(4)
+    expect(wrapper.findAll(hook('chat-found-section'))).toHaveLength(3)
     expect(wrapper.find(hook('chat-find-note')).exists()).toBe(true)
   })
 })
@@ -227,31 +229,35 @@ describe('ChatPage, reloaded during a turn', () => {
 
 describe('ChatPage, stopping a turn', () => {
   it('leaves the partial answer on screen, marked stopped, after a reload too', async () => {
-    serve(conversationOf([turnOf('cancelled_answer', 6)]))
+    const frames = framesOf('cancelled_answer')
+    // The reader stops while the second sentence is being written.
+    const at = frames.length - 3
+    serve(conversationOf([turnOf('cancelled_answer', at)]))
     const stream = openStream()
     vi.mocked(openTurnEvents).mockResolvedValue(stream.response)
     vi.mocked(cancelTurn).mockResolvedValue('running')
     await load(`/chat/${CONV}`)
-    expect(wrapper.get(hook('chat-answer')).text()).toContain('covered for five years')
+    expect(wrapper.get(hook('chat-answer')).text()).toContain('a notice of sixty days')
 
     await wrapper.get(hook('chat-stop')).trigger('click')
     expect(cancelTurn).toHaveBeenCalledWith(TURN)
-    stream.send(...framesOf('cancelled_answer').slice(6))
+    stream.send(...frames.slice(at))
     stream.end()
     await settle()
     expect(turnStatus()).toEqual(['cancelled'])
     expect(wrapper.find(hook('chat-stopped')).exists()).toBe(true)
-    expect(wrapper.get(hook('chat-answer')).text()).toContain('Other parts are')
+    expect(wrapper.get(hook('chat-answer')).text()).toContain('Frost damage')
     expect(wrapper.findAll(hook('chat-cite'))).toHaveLength(1)
     expect(wrapper.get(hook('chat-answer')).attributes('aria-busy')).toBe('false')
 
     // The reload: the server returns the turn it stored when it was stopped.
     wrapper.unmount()
-    serve(conversationOf([turnOf('cancelled_answer')]))
+    serve(conversationOf([STORED_TURNS.cancelled_answer]))
     await load(`/chat/${CONV}`)
     expect(turnStatus()).toEqual(['cancelled'])
     expect(wrapper.find(hook('chat-stopped')).exists()).toBe(true)
-    expect(wrapper.get(hook('chat-answer')).text()).toContain('Other parts are')
+    expect(wrapper.get(hook('chat-answer')).text()).toContain('Frost damage')
+    expect(wrapper.findAll(hook('chat-cite'))).toHaveLength(1)
     expect(wrapper.find(hook('chat-stop')).exists()).toBe(false)
   })
 })
@@ -262,23 +268,45 @@ describe('ChatPage, a finished answer', () => {
     await load(`/chat/${CONV}`)
     const certainty = (name: string) =>
       wrapper.findAll(hook(name)).map((cite) => cite.attributes('data-certainty'))
-    expect(certainty('chat-cite')).toEqual(['solid', 'uncertain', 'uncertain'])
-    expect(certainty('chat-staff-cite')).toEqual(['solid', 'uncertain', 'uncertain'])
+    expect(certainty('chat-cite')).toEqual(['uncertain', 'uncertain'])
+    expect(certainty('chat-staff-cite')).toEqual(['uncertain', 'uncertain'])
     for (const name of ['chat-cite', 'chat-staff-cite']) {
       const hollow = wrapper.findAll(`${hook(name)}[data-certainty="uncertain"]`)
       expect(hollow.every((cite) => cite.classes().includes('cite--uncertain'))).toBe(true)
-      expect(hollow.map((cite) => cite.text())).toEqual(['2?', '3?'])
+      expect(hollow.map((cite) => cite.text())).toEqual(['1?', '2?'])
     }
     const summary = wrapper.get(hook('chat-summary'))
-    expect(summary.attributes('data-solid')).toBe('1')
+    expect(summary.attributes('data-solid')).toBe('0')
     expect(summary.attributes('data-uncertain')).toBe('2')
     expect(summary.attributes('data-unsourced')).toBe('1')
     expect(wrapper.get(hook('chat-summary-check')).text()).toContain('2')
     expect(wrapper.findAll(hook('chat-unsourced'))).toHaveLength(1)
-    expect(wrapper.get(hook('chat-sent')).text()).toContain('Anthropic')
+    // Written on this machine: nothing says the excerpts left it.
+    expect(wrapper.find(hook('chat-sent')).exists()).toBe(false)
     // All of it with the margin closed, as it is when a conversation opens.
     expect(wrapper.get(hook('chat-margin-toggle')).attributes('data-mode')).toBe('none')
     expect(wrapper.findAll(hook('chat-clip'))).toHaveLength(0)
+  })
+
+  it('tells a solid citation from one to check in the same answer, and counts each', async () => {
+    serve(conversationOf([mixedTurn()]))
+    await load(`/chat/${CONV}`)
+    expect(wrapper.findAll(hook('chat-cite')).map((cite) => cite.text())).toEqual(['1', '2?'])
+    expect(wrapper.findAll(hook('chat-staff-cite')).map((cite) => cite.text())).toEqual(['1', '2?'])
+    const summary = wrapper.get(hook('chat-summary'))
+    expect(summary.attributes('data-solid')).toBe('1')
+    expect(summary.attributes('data-uncertain')).toBe('1')
+    expect(summary.attributes('data-unsourced')).toBe('0')
+  })
+
+  it('says who the excerpts were sent to when the answer was written outside this machine', async () => {
+    const turn = turnOf('answer_two_documents')
+    serve(conversationOf([{ ...turn, sent: { provider: 'Anthropic', sections: 3, documents: 2 } }]))
+    await load(`/chat/${CONV}`)
+    const sent = wrapper.get(hook('chat-sent')).text()
+    expect(sent).toContain('Anthropic')
+    expect(sent).toMatch(/3 sections/)
+    expect(sent).toMatch(/2 documents/)
   })
 
   it('points at a citation from either side: its mark in the answer, its number on the staff', async () => {
@@ -287,50 +315,76 @@ describe('ChatPage, a finished answer', () => {
     const pressed = (name: string) =>
       wrapper.findAll(hook(name)).map((cite) => cite.attributes('aria-pressed'))
     await wrapper.findAll(hook('chat-staff-cite'))[1].trigger('click')
-    expect(pressed('chat-cite')).toEqual(['false', 'true', 'false'])
-    expect(pressed('chat-staff-cite')).toEqual(['false', 'true', 'false'])
+    expect(pressed('chat-cite')).toEqual(['false', 'true'])
+    expect(pressed('chat-staff-cite')).toEqual(['false', 'true'])
     await wrapper.findAll(hook('chat-cite'))[1].trigger('click')
-    expect(pressed('chat-cite')).toEqual(['false', 'false', 'false'])
+    expect(pressed('chat-cite')).toEqual(['false', 'false'])
     // The count of citations to check leads to the first of them.
     await wrapper.get(hook('chat-summary-check')).trigger('click')
-    expect(pressed('chat-staff-cite')).toEqual(['false', 'true', 'false'])
+    expect(pressed('chat-staff-cite')).toEqual(['true', 'false'])
   })
 
-  it('says how the question was understood, and who wrote', async () => {
-    serve(conversationOf([turnOf('answer_two_documents')]))
+  it('says how the question was understood, who wrote, and why each document is read', async () => {
+    // A follow-up: the question was rewritten to stand alone, and the
+    // document the turn before cited is read again.
+    const turn = turnOf('answer_two_documents')
+    const [first, cited] = turn.documents
+    serve(
+      conversationOf([
+        {
+          ...turn,
+          standalone: 'Is frost damage excluded from the warranty?',
+          documents: [first, { ...cited, reason: 'previous' }],
+        },
+      ]),
+    )
     await load(`/chat/${CONV}`)
     expect(wrapper.get(hook('chat-understood-as')).text()).toContain(
-      'How long is the heat pump compressor covered',
+      'Is frost damage excluded from the warranty?',
     )
-    expect(wrapper.get('.chat-model').text()).toBe('qwen3:4b')
+    expect(wrapper.get('.chat-model').text()).toBe('stub')
     expect(wrapper.findAll(hook('chat-staff')).map((s) => s.attributes('data-reason'))).toEqual([
       'ranked',
       'previous',
     ])
   })
 
+  it('says nothing of how a question was understood when it was asked as it stands', async () => {
+    serve(conversationOf([turnOf('answer_two_documents')]))
+    await load(`/chat/${CONV}`)
+    expect(wrapper.find(hook('chat-understood-as')).exists()).toBe(false)
+  })
+
   it('says "not found" as an outcome, with what was read of each document', async () => {
-    serve(conversationOf([turnOf('not_found_two_rounds')]))
+    const turn = turnOf('not_found_two_rounds')
+    const skipped = [{ documentId: 'doc-blank', title: 'scan.pdf', reason: 'unreadable' as const }]
+    serve(conversationOf([{ ...turn, skipped }]))
     await load(`/chat/${CONV}`)
     const miss = wrapper.get(hook('chat-not-found'))
     const rows = miss.findAll(hook('chat-not-found-document'))
-    expect(rows.map((row) => row.attributes('data-label'))).toEqual(['D1', 'D2'])
-    expect(rows[0].text()).toMatch(/2\D+5\D+36/)
+    expect(rows.map((row) => row.attributes('data-label'))).toEqual(['D1'])
+    expect(rows[0].text()).toMatch(/5\D+5\D+100/)
     expect(miss.text()).toContain('scan.pdf')
+    // The sentence the model ended on is not an answer: the outcome says it.
+    expect(turn.answer).not.toBe('')
     expect(wrapper.find(hook('chat-answer')).exists()).toBe(false)
+    expect(wrapper.get(hook('chat-turn')).attributes('data-found')).toBe('false')
   })
 
   it('keeps what a failed turn wrote, says why it failed, and asks again on demand', async () => {
     serve(conversationOf([turnOf('failed_model')]))
     await load(`/chat/${CONV}`)
     expect(turnStatus()).toEqual(['failed'])
-    expect(wrapper.get(hook('chat-answer')).text()).toContain('covered for five years')
+    expect(wrapper.get(hook('chat-answer')).text()).toContain('every six months')
+    expect(wrapper.findAll(hook('chat-cite'))).toHaveLength(1)
     expect(wrapper.get(hook('chat-failure')).attributes('data-code')).toBe('model_unavailable')
     vi.mocked(startTurn).mockResolvedValue(asWire(second(turnOf('one_document', 1))))
     vi.mocked(openTurnEvents).mockResolvedValue(closedStream())
     await wrapper.get(hook('chat-retry')).trigger('click')
     await flushPromises()
-    expect(vi.mocked(startTurn).mock.calls[0][2]).toBe('How long is the compressor covered?')
+    expect(vi.mocked(startTurn).mock.calls[0][2]).toBe(
+      'How often should the water filter be replaced, unplugged?',
+    )
   })
 
   it('says a refusal under the composer, in words of its own when it knows the code', async () => {
@@ -357,7 +411,7 @@ describe('ChatPage, the perimeter between two turns', () => {
     await load(`/chat/${CONV}`)
     const dividers = wrapper.findAll(hook('chat-perimeter-divider'))
     expect(dividers).toHaveLength(1)
-    expect(dividers[0].text()).toMatch(/12 documents/)
+    expect(dividers[0].text()).toMatch(/11 documents/)
     expect(dividers[0].text()).toContain('manual.pdf')
     // It stands between the two turns.
     const order = wrapper
@@ -408,7 +462,7 @@ describe('ChatPage, the perimeter between two turns', () => {
     const questions = wrapper.findAll(hook('chat-question'))
     expect(questions.map((q) => q.attributes('aria-pressed'))).toEqual(['false', 'true'])
     await questions[0].trigger('click')
-    expect(labels()).toEqual(['D1', 'D3', 'D2'])
+    expect(labels()).toEqual(['D1', 'D2', 'D3'])
   })
 })
 
@@ -418,8 +472,9 @@ describe('ChatPage, the margin of clippings', () => {
   const pick = (name: string) => wrapper.get(`${hook('chat-margin-mode')}[data-mode="${name}"]`)
   const lit = (name: string, cls: string) =>
     wrapper.findAll(hook(name)).map((item) => item.classes().includes(cls))
+  /** An answer with a solid citation, then one to check. */
   async function opened() {
-    serve(conversationOf([turnOf('mismatch_and_figures')]))
+    serve(conversationOf([mixedTurn()]))
     await load(`/chat/${CONV}`)
   }
 
@@ -436,10 +491,10 @@ describe('ChatPage, the margin of clippings', () => {
     await opened()
     expect(wrapper.findAll(hook('chat-margin-mode'))).toHaveLength(3)
     await pick('all').trigger('click')
-    expect(clips()).toEqual(['1', '2', '3'])
+    expect(clips()).toEqual(['1', '2'])
     expect(pick('all').attributes('aria-pressed')).toBe('true')
     await pick('uncertain').trigger('click')
-    expect(clips()).toEqual(['2', '3'])
+    expect(clips()).toEqual(['2'])
     await pick('none').trigger('click')
     expect(clips()).toEqual([])
   })
@@ -457,7 +512,7 @@ describe('ChatPage, the margin of clippings', () => {
     expect(clips()).toEqual(['1'])
     await wrapper.get(hook('chat-summary-check')).trigger('click')
     expect(mode()).toBe('uncertain')
-    expect(clips()).toEqual(['2', '3'])
+    expect(clips()).toEqual(['2'])
     expect(wrapper.findAll(`${hook('chat-clip')}[data-certainty="solid"]`)).toHaveLength(0)
   })
 
@@ -476,19 +531,19 @@ describe('ChatPage, the margin of clippings', () => {
     await pick('all').trigger('click')
     // From its mark in the answer: its clipping and its number on the staff.
     await wrapper.findAll(hook('chat-cite'))[1].trigger('mouseenter')
-    expect(lit('chat-clip', 'clip--lit')).toEqual([false, true, false])
-    expect(lit('chat-staff-cite', 'cite--focus')).toEqual([false, true, false])
+    expect(lit('chat-clip', 'clip--lit')).toEqual([false, true])
+    expect(lit('chat-staff-cite', 'cite--focus')).toEqual([false, true])
     await wrapper.findAll(hook('chat-cite'))[1].trigger('mouseleave')
-    expect(lit('chat-clip', 'clip--lit')).toEqual([false, false, false])
+    expect(lit('chat-clip', 'clip--lit')).toEqual([false, false])
     // And back, from its clipping: its mark in the answer and on the staff.
-    await wrapper.findAll(hook('chat-clip'))[2].trigger('mouseenter')
-    expect(lit('chat-cite', 'cite--focus')).toEqual([false, false, true])
-    expect(lit('chat-staff-cite', 'cite--focus')).toEqual([false, false, true])
-    await wrapper.findAll(hook('chat-clip'))[2].trigger('mouseleave')
+    await wrapper.findAll(hook('chat-clip'))[1].trigger('mouseenter')
+    expect(lit('chat-cite', 'cite--focus')).toEqual([false, true])
+    expect(lit('chat-staff-cite', 'cite--focus')).toEqual([false, true])
+    await wrapper.findAll(hook('chat-clip'))[1].trigger('mouseleave')
     // From the staff, with the keyboard.
     await wrapper.findAll(hook('chat-staff-cite'))[0].trigger('focus')
-    expect(lit('chat-clip', 'clip--lit')).toEqual([true, false, false])
-    expect(lit('chat-cite', 'cite--focus')).toEqual([true, false, false])
+    expect(lit('chat-clip', 'clip--lit')).toEqual([true, false])
+    expect(lit('chat-cite', 'cite--focus')).toEqual([true, false])
   })
 
   it('unfolds the page of a clipping in a column of its own, in the place of the margin, and folds it back', async () => {
@@ -512,14 +567,16 @@ describe('ChatPage, the margin of clippings', () => {
     expect(wrapper.find(hook('chat-answer')).exists()).toBe(true)
 
     // A citation picked now moves the page to it; the arrows step through the turn.
-    await wrapper.findAll(hook('chat-cite'))[2].trigger('click')
-    expect(page.get(hook('chat-page-cite')).attributes('data-n')).toBe('3')
+    await wrapper.findAll(hook('chat-cite'))[0].trigger('click')
+    expect(page.get(hook('chat-page-cite')).attributes('data-n')).toBe('1')
+    await page.get(hook('chat-page-next')).trigger('click')
+    expect(page.get(hook('chat-page-cite')).attributes('data-n')).toBe('2')
     await page.get(hook('chat-page-next')).trigger('click')
     expect(page.get(hook('chat-page-cite')).attributes('data-n')).toBe('1')
 
     await page.get(hook('chat-page-close')).trigger('click')
     expect(wrapper.find(hook('chat-page-unfolded')).exists()).toBe(false)
-    expect(clips()).toEqual(['1', '2', '3'])
+    expect(clips()).toEqual(['1', '2'])
     expect(wrapper.get(hook('chat-rail')).classes()).not.toContain('rail--compact')
   })
 

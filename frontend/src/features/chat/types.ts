@@ -117,8 +117,8 @@ export interface DocumentCoverage extends Coverage {
   analysisId: string
   unreadableSections: number
   /** The citations taken from this document, and the sections read that none cites. */
-  cited?: number[]
-  readUncited?: string[]
+  cited: number[]
+  readUncited: string[]
 }
 
 export interface ChatSources {
@@ -130,10 +130,11 @@ export interface TurnSummary {
   documentsRead: number
   sectionsRead: number
   sectionsTotal: number
-  /** Said by a turn a model answered. */
-  citations?: { total: number; solid: number; uncertain: number }
-  claims?: { total: number; unsourced: number }
-  droppedMarkers?: number
+  /** All zero for a turn no model answered. */
+  citations: { total: number; solid: number; uncertain: number }
+  claims: { total: number; unsourced: number }
+  /** Markers of the model that named nothing it had read: they cite nothing. */
+  droppedMarkers: number
 }
 
 export type FailureCode =
@@ -177,7 +178,7 @@ export interface Claim {
 
 export type RelatesMethod = 'cross-encoder' | 'off' | 'unmeasured'
 
-/** What left the machine to write the answer. */
+/** What was sent to the model that wrote the answer; `provider` names one outside this machine. */
 export interface SentAway {
   provider: string | null
   sections: number
@@ -185,8 +186,9 @@ export interface SentAway {
 }
 
 /**
- * A turn as it is shown: stored, or built by the events received so far.
- * Only `applyChatEvent` and `turnFromWire` make one.
+ * A turn as it is shown: stored, as a conversation returns it, or built by
+ * the events received so far (`applyChatEvent`). The two are one object: the
+ * events of a turn, counted in one by one, give the turn the server stores.
  */
 export interface ChatTurn {
   id: string
@@ -213,35 +215,18 @@ export interface ChatTurn {
   summary: TurnSummary | null
   failure: TurnFailure | null
   finishedAt: string | null
-  // What a model adds (§7.2).
+  // What a model adds (§7.2); empty at level find.
+  /** The question as it was rewritten to stand alone, when that differs. */
   standalone: string | null
+  /** The answer as written so far, with its marks; kept by a turn that failed or was stopped. */
   answer: string
   citations: ChatCitation[]
+  /** The sentences of the answer, once it was proved. */
   claims: Claim[]
   relatesMethod: RelatesMethod | null
   modelId: string | null
-  remoteProvider: string | null
   sent: SentAway | null
 }
-
-/**
- * The fields of a turn a model fills. A backend that stops at the sections
- * read (level find) does not send them.
- */
-export type AnswerFields = Pick<
-  ChatTurn,
-  | 'standalone'
-  | 'answer'
-  | 'citations'
-  | 'claims'
-  | 'relatesMethod'
-  | 'modelId'
-  | 'remoteProvider'
-  | 'sent'
->
-
-/** A turn as the API returns it: the answer fields may be missing. */
-export type WireTurn = Omit<ChatTurn, keyof AnswerFields> & Partial<AnswerFields>
 
 // --- Conversations (§9.3) ------------------------------------------------------
 
@@ -266,7 +251,7 @@ export interface ConversationPage {
 
 export interface ConversationDetail extends Conversation {
   runningTurnId: string | null
-  turns: WireTurn[]
+  turns: ChatTurn[]
 }
 
 /** The conversation on screen, with its turns, oldest first. */

@@ -38,17 +38,21 @@ export function passageLine(citation: ChatCitation): ProofLine {
  * Link 2 — whether the passage backs the sentence. Only ever a reason to
  * doubt: figures of the sentence the passage does not hold, or a passage
  * read that is closer to the sentence. Until the answer is complete, and for
- * a turn that stopped before, it was not checked.
+ * a turn that stopped before, it was not checked: the server says null.
  */
 export function relationLine(citation: ChatCitation): ProofLine {
   const { figures, missingFigures, relates } = citation.proof
-  if (figures === undefined) return line('pending', 'relation.pending')
+  if (figures === null) return line('pending', 'relation.pending')
   if (figures === 'mismatch') {
-    const missing = (missingFigures ?? []).join(', ')
+    const missing = missingFigures.join(', ')
     return line('figure_mismatch', 'relation.figure_mismatch', 'doubt', { figures: missing })
   }
   if (relates?.status === 'weak') {
     return line('weak', 'relation.weak', 'doubt', { label: relates.closer?.label ?? '' })
+  }
+  if (figures === 'unchecked') {
+    const missing = missingFigures.join(', ')
+    return line('unchecked', 'relation.unchecked', 'plain', { figures: missing })
   }
   if (figures === 'match') return line('match', 'relation.match')
   if (relates?.status === 'related') return line('related', 'relation.related')

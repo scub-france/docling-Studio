@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { appLocale } from '@/shared/appConfig'
 import { useI18n } from '@/shared/i18n'
 import type { ChatCitation } from './citationTypes'
-import { turnOf } from './fixtures/streams'
+import { eventsOf, turnOf } from './fixtures/streams'
 import {
   REASONS,
   anchorLine,
@@ -16,7 +16,10 @@ import {
   type ProofLine,
 } from './proofLabels'
 
-const [SOLID, FIGURES, WORDS] = turnOf('mismatch_and_figures').citations
+// A citation nothing doubts; then one whose words the document does not
+// hold, and one whose sentence states a figure its passage does not hold.
+const [SOLID] = turnOf('answer_two_documents').citations
+const [WORDS, FIGURES] = turnOf('mismatch_and_figures').citations
 const withProof = (over: Partial<ChatCitation['proof']>): ChatCitation => ({
   ...SOLID,
   proof: { ...SOLID.proof, ...over },
@@ -44,9 +47,14 @@ describe('passageLine', () => {
 })
 
 describe('relationLine', () => {
-  it('knows nothing until the proof arrives', () => {
-    const before = turnOf('mismatch_and_figures', 13).citations[1]
+  it('knows nothing until the proof arrives, nor for a turn that stopped before', () => {
+    const events = eventsOf('mismatch_and_figures')
+    const proofAt = events.findIndex((record) => record.event?.event === 'proof.updated')
+    const before = turnOf('mismatch_and_figures', proofAt).citations[1]
+    expect(before.proof.figures).toBeNull()
     expect(relationLine(before).status).toBe('pending')
+    expect(relationLine(turnOf('cancelled_answer').citations[0]).status).toBe('pending')
+    expect(relationLine(turnOf('failed_model').citations[0]).status).toBe('pending')
   })
 
   it('names the figures of the sentence the passage does not hold', () => {
@@ -54,9 +62,16 @@ describe('relationLine', () => {
     expect(line).toMatchObject({
       status: 'figure_mismatch',
       tone: 'doubt',
-      params: { figures: '15' },
+      params: { figures: '30' },
     })
-    expect(said(line)).toContain('15')
+    expect(said(line)).toContain('30')
+  })
+
+  it('says of a figure that may still be right that it is not there as written, without doubting', () => {
+    const line = relationLine(withProof({ figures: 'unchecked', missingFigures: ['1,200'] }))
+    expect(line).toMatchObject({ status: 'unchecked', tone: 'plain' })
+    expect(said(line)).toContain('1,200')
+    expect(said(line, 'fr')).toContain('1,200')
   })
 
   it('says a closer passage was read, and which', () => {
@@ -72,7 +87,8 @@ describe('relationLine', () => {
   it('says the figures match, or the passage relates, without ever certifying more', () => {
     expect(relationLine(withProof({ figures: 'match' })).status).toBe('match')
     expect(
-      relationLine(withProof({ figures: 'none', relates: { status: 'related' } })).status,
+      relationLine(withProof({ figures: 'none', relates: { status: 'related', closer: null } }))
+        .status,
     ).toBe('related')
     expect(relationLine(SOLID).status).toBe('unmeasured')
     expect(said(relationLine(SOLID))).not.toMatch(/support|confirm/i)
@@ -107,7 +123,7 @@ describe('extractionLine', () => {
   })
 
   it('says what is not measured, and why when it knows', () => {
-    expect(extractionLine(extraction({ status: 'unmeasured' })).key).toBe(
+    expect(extractionLine(extraction({ status: 'unmeasured', reasons: [] })).key).toBe(
       'chat.proof.extraction.unmeasured',
     )
     expect(
@@ -116,7 +132,21 @@ describe('extractionLine', () => {
     expect(
       extractionLine(extraction({ status: 'sound', reasons: ['not_in_text_layer'] })).key,
     ).toBe('chat.proof.extraction.not_in_text_layer')
-    expect(extractionLine(SOLID)).toMatchObject({ status: 'sound', tone: 'plain' })
+    expect(extractionLine(extraction({ status: 'sound', reasons: [] }))).toMatchObject({
+      status: 'sound',
+      tone: 'plain',
+    })
+    // The documents of the golden files have no text layer: their citations say so.
+    expect(extractionLine(SOLID)).toMatchObject({
+      status: 'unmeasured',
+      key: 'chat.proof.extraction.not_in_text_layer',
+    })
+    expect(extractionLine(WORDS)).toMatchObject({
+      status: 'fragile',
+      tone: 'doubt',
+      key: 'chat.proof.extraction.ocr_low',
+      params: { score: '0.62' },
+    })
   })
 })
 
@@ -162,9 +192,10 @@ describe('the reasons a citation is to check for', () => {
 
   it('are listed once each, in the order of the links, for the citations shown', () => {
     expect(reasonsShown([SOLID])).toEqual([])
-    expect(reasonsShown([WORDS, FIGURES, WORDS])).toEqual([
+    expect(reasonsShown([FIGURES, WORDS, FIGURES])).toEqual([
       'words_not_in_document',
       'figure_mismatch',
+      'fragile_extraction',
     ])
   })
 })

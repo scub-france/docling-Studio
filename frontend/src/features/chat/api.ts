@@ -5,7 +5,7 @@ import type {
   Perimeter,
   PerimeterOffer,
   TurnStatus,
-  WireTurn,
+  ChatTurn,
 } from './types'
 
 const BASE = '/api/chat'
@@ -110,8 +110,8 @@ export async function startTurn(
   conversationId: string,
   turnId: string,
   question: string,
-): Promise<WireTurn> {
-  const admission = await call<{ turn: WireTurn }>(
+): Promise<ChatTurn> {
+  const admission = await call<{ turn: ChatTurn }>(
     `${conversation(conversationId)}/turns`,
     post({ turnId, question }),
   )

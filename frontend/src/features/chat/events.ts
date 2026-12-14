@@ -31,8 +31,10 @@ export interface TurnStartedData {
   level: ChatLevel
   perimeter: PerimeterSnapshot
   createdAt: string
-  modelId?: string | null
-  remoteProvider?: string | null
+  /** Who writes the answer; null at level find. */
+  modelId: string | null
+  /** Who the excerpts are sent to, when that is outside this machine. */
+  remoteProvider: string | null
 }
 
 export interface DocumentsSelectedData {
@@ -63,9 +65,12 @@ export interface ProofUpdatedData {
 
 export interface TurnCompletedData {
   found: boolean
-  answer?: string | null
+  /** The whole answer, as its deltas spelled it; null at level find. */
+  answer: string | null
   summary: TurnSummary
-  sent?: SentAway
+  sent: SentAway
+  /** Where the time of the turn went, in milliseconds. */
+  durationsMs: Record<string, number>
   finishedAt: string
 }
 

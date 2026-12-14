@@ -7,7 +7,11 @@
 
 /** How the passage shown was obtained from what the model pointed at. */
 export type Anchoring = 'exact' | 'relocated' | 'selected' | 'mismatch'
-export type FiguresCheck = 'none' | 'match' | 'mismatch'
+/**
+ * The figures of the sentence against the passage. `unchecked`: one is not
+ * there as written and may still be right (rounded, a total, cited next door).
+ */
+export type FiguresCheck = 'none' | 'match' | 'mismatch' | 'unchecked'
 export type RelatesStatus = 'unmeasured' | 'related' | 'weak'
 export type ExtractionStatus = 'checked' | 'corrected' | 'sound' | 'fragile' | 'unmeasured'
 export type CertaintyReason =
@@ -19,7 +23,8 @@ export type CertaintyReason =
 
 export interface RelatesProof {
   status: RelatesStatus
-  closer?: { ref: string; label: string }
+  /** A passage read that stands closer to the sentence, when it is weak. */
+  closer: { ref: string; label: string } | null
 }
 
 export interface CitationProof {
@@ -31,10 +36,10 @@ export interface CitationProof {
     scores: { parse?: number; layout?: number; ocr?: number }
     block: number | null
   }
-  /** Known once the answer is complete (`proof.updated`). */
-  figures?: FiguresCheck
-  missingFigures?: string[]
-  relates?: RelatesProof
+  /** Null until the answer is complete (`proof.updated`), and for a turn that stopped before. */
+  figures: FiguresCheck | null
+  missingFigures: string[]
+  relates: RelatesProof | null
 }
 
 export interface Certainty {

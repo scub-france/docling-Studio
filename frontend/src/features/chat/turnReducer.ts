@@ -6,21 +6,7 @@
  * network or the screen.
  */
 import type { ChatEvent, ChatEventRecord, ProofUpdatedData } from './events'
-import type { AnswerFields, ChatCitation, ChatTurn, OpenConversation, WireTurn } from './types'
-
-/** The answer fields of a turn no model has written to yet. */
-export function emptyAnswer(): AnswerFields {
-  return {
-    standalone: null,
-    answer: '',
-    citations: [],
-    claims: [],
-    relatesMethod: null,
-    modelId: null,
-    remoteProvider: null,
-    sent: null,
-  }
-}
+import type { ChatCitation, ChatTurn, OpenConversation } from './types'
 
 /** A turn before its first event. */
 export function blankTurn(): ChatTurn {
@@ -48,7 +34,13 @@ export function blankTurn(): ChatTurn {
     summary: null,
     failure: null,
     finishedAt: null,
-    ...emptyAnswer(),
+    standalone: null,
+    answer: '',
+    citations: [],
+    claims: [],
+    relatesMethod: null,
+    modelId: null,
+    sent: null,
   }
 }
 
@@ -79,11 +71,6 @@ export function pendingTurn(
     },
     createdAt,
   }
-}
-
-/** A turn the API returned, with the fields an older backend leaves out. */
-export function turnFromWire(wire: WireTurn): ChatTurn {
-  return { ...emptyAnswer(), ...wire }
 }
 
 /** Where an event stands against what a turn already holds. */
@@ -121,8 +108,7 @@ function reduce(turn: ChatTurn, event: ChatEvent): ChatTurn {
         perimeter: started.perimeter,
         createdAt: started.createdAt,
         status: 'running',
-        modelId: started.modelId ?? null,
-        remoteProvider: started.remoteProvider ?? null,
+        modelId: started.modelId,
       }
     }
     case 'question.rewritten':
@@ -155,8 +141,8 @@ function reduce(turn: ChatTurn, event: ChatEvent): ChatTurn {
         status: 'completed',
         found: event.data.found,
         summary: event.data.summary,
-        answer: event.data.answer ?? turn.answer,
-        sent: event.data.sent ?? null,
+        // The deltas already spelled the answer: `answer` only repeats it.
+        sent: event.data.sent,
         finishedAt: event.data.finishedAt,
       }
     case 'turn.failed': {

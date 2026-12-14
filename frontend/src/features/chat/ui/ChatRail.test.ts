@@ -9,7 +9,7 @@ import ChatRail from './ChatRail.vue'
 vi.mock('../api', () => ({ fetchPerimeters: vi.fn() }))
 
 const hook = (name: string) => `[data-e2e="${name}"]`
-const LIBRARY: PerimeterChoice = { perimeter: { kind: 'library' }, label: '', size: 12 }
+const LIBRARY: PerimeterChoice = { perimeter: { kind: 'library' }, label: '', size: 11 }
 const MANUAL: PerimeterChoice = {
   perimeter: { kind: 'document', documentId: 'doc-manual' },
   label: 'manual.pdf',
@@ -35,10 +35,10 @@ describe('ChatRail', () => {
   it('shows one staff per document kept, in rank order, each under its label and colour', () => {
     const wrapper = mountRail(turnOf('find_library'))
     const staffs = wrapper.findAll(hook('chat-staff'))
-    expect(staffs.map((staff) => staff.attributes('data-label'))).toEqual(['D1', 'D3', 'D2'])
+    expect(staffs.map((staff) => staff.attributes('data-label'))).toEqual(['D1', 'D2', 'D3'])
     expect(staffs.every((staff) => staff.attributes('data-kept') === 'true')).toBe(true)
     expect(staffs.every((staff) => staff.attributes('data-reason') === 'ranked')).toBe(true)
-    expect(staffs.map((staff) => staff.get('.doc-mark').text())).toEqual(['D1', 'D3', 'D2'])
+    expect(staffs.map((staff) => staff.get('.doc-mark').text())).toEqual(['D1', 'D2', 'D3'])
     const pens = staffs.map((staff) => /--pen: (#\w+)/.exec(staff.attributes('style') ?? '')?.[1])
     expect(new Set(pens).size).toBe(3)
   })
@@ -76,8 +76,8 @@ describe('ChatRail', () => {
   it('says how many documents the ranking set aside, and how many more are not shown', async () => {
     const wrapper = mountRail(turnOf('find_library'))
     const notShown = wrapper.get(hook('chat-not-shown'))
-    expect(notShown.attributes('data-count')).toBe('4')
-    expect(notShown.text()).toContain('4')
+    expect(notShown.attributes('data-count')).toBe('3')
+    expect(notShown.text()).toContain('3')
     const aside = wrapper.get(hook('chat-set-aside'))
     expect(aside.attributes('data-count')).toBe('5')
     expect(aside.attributes('aria-expanded')).toBe('false')
@@ -89,6 +89,8 @@ describe('ChatRail', () => {
     const all = wrapper.findAll(hook('chat-staff'))
     expect(all).toHaveLength(8)
     expect(all.slice(3).every((staff) => staff.attributes('data-kept') === 'false')).toBe(true)
+    // A document set aside has no reason to be read: its staff says none.
+    expect(all.slice(3).every((staff) => staff.attributes('data-reason') === undefined)).toBe(true)
   })
 
   it('shows neither line when every document of the perimeter is on a staff', () => {
@@ -98,27 +100,36 @@ describe('ChatRail', () => {
   })
 
   it('puts each citation on its staff: a number when solid, a hollow one with a question mark to check', () => {
+    const solid = mountRail(turnOf('answer_two_documents'))
+    const sure = solid.findAll(hook('chat-staff-cite'))
+    expect(
+      sure.map((cite) => [cite.attributes('data-n'), cite.attributes('data-certainty')]),
+    ).toEqual([
+      ['1', 'solid'],
+      ['2', 'solid'],
+    ])
+    expect(sure.map((cite) => cite.text())).toEqual(['1', '2'])
+    expect(sure[0].classes()).not.toContain('cite--uncertain')
+
     const wrapper = mountRail(turnOf('mismatch_and_figures'), { perimeter: MANUAL })
     const cites = wrapper.findAll(hook('chat-staff-cite'))
     expect(
       cites.map((cite) => [cite.attributes('data-n'), cite.attributes('data-certainty')]),
     ).toEqual([
-      ['1', 'solid'],
+      ['1', 'uncertain'],
       ['2', 'uncertain'],
-      ['3', 'uncertain'],
     ])
-    expect(cites.map((cite) => cite.text())).toEqual(['1', '2?', '3?'])
+    expect(cites.map((cite) => cite.text())).toEqual(['1?', '2?'])
     expect(cites[1].classes()).toContain('cite--uncertain')
-    expect(cites[0].classes()).not.toContain('cite--uncertain')
     expect(cites[1].attributes('aria-label')).toMatch(/à vérifier|to check/)
   })
 
   it('reports the citation clicked, and the first citation of a section read', async () => {
     const wrapper = mountRail(turnOf('mismatch_and_figures'), { perimeter: MANUAL, focus: 2 })
     expect(wrapper.findAll(hook('chat-staff-cite'))[1].attributes('aria-pressed')).toBe('true')
-    await wrapper.findAll(hook('chat-staff-cite'))[2].trigger('click')
+    await wrapper.findAll(hook('chat-staff-cite'))[1].trigger('click')
     await wrapper.findAll(hook('chat-read'))[0].trigger('click')
-    expect(wrapper.emitted('cite')).toEqual([[3], [1]])
+    expect(wrapper.emitted('cite')).toEqual([[2], [1]])
   })
 
   it('unfolds what the ranking saw of a section the answer does not cite', async () => {

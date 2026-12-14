@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { documentPenStyle } from '../colours'
-import { turnOf } from '../fixtures/streams'
+import { eventsOf, turnOf } from '../fixtures/streams'
 import type { ChatTurn } from '../types'
 import ChatAnswer from './ChatAnswer.vue'
 
@@ -24,7 +24,7 @@ describe('ChatAnswer', () => {
   it('writes the answer as text, with a numbered mark per citation', () => {
     const wrapper = mountAnswer(turnOf('answer_two_documents'))
     expect(wrapper.text().replace(/\s+/g, ' ')).toBe(
-      'The compressor is covered for five years 1. The warranty is void when the casing is opened by a technician the maker has not approved 2.',
+      'Either party ends the contract with a notice of sixty days. 1 Frost damage is excluded from the cover. 2',
     )
     expect(wrapper.findAll(hook('chat-cite')).map((cite) => cite.attributes('data-n'))).toEqual([
       '1',
@@ -46,12 +46,18 @@ describe('ChatAnswer', () => {
   })
 
   it('tells a citation to check by its shape and its name, not by colour alone', () => {
+    const solid = mountAnswer(turnOf('answer_two_documents'))
+    for (const cite of solid.findAll(hook('chat-cite'))) {
+      expect(cite.attributes('data-certainty')).toBe('solid')
+      expect(cite.classes()).not.toContain('cite--uncertain')
+      expect(cite.text()).toMatch(/^\d$/)
+    }
+    expect(solid.findAll('.span--uncertain')).toHaveLength(0)
+
     const wrapper = mountAnswer(turnOf('mismatch_and_figures'))
-    const [solid, figures, words] = wrapper.findAll(hook('chat-cite'))
-    expect(solid.attributes('data-certainty')).toBe('solid')
-    expect(solid.classes()).not.toContain('cite--uncertain')
-    expect(solid.text()).toBe('1')
-    for (const cite of [figures, words]) {
+    const cites = wrapper.findAll(hook('chat-cite'))
+    expect(cites).toHaveLength(2)
+    for (const cite of cites) {
       expect(cite.attributes('data-certainty')).toBe('uncertain')
       expect(cite.classes()).toContain('cite--uncertain')
       // The question mark is drawn; the accessible name says what it means.
@@ -60,15 +66,18 @@ describe('ChatAnswer', () => {
     }
     const uncertain = wrapper.findAll('.span--uncertain')
     expect(uncertain).toHaveLength(2)
-    expect(uncertain[0].text()).toContain('15 newton metres')
+    expect(uncertain[1].text()).toContain('It says so 30 times.')
   })
 
-  it('shows a citation solid until the proof says otherwise', () => {
-    const proofAt = 14
+  it('ties each mark to its sentence while the answer is written, and calls nothing unsourced', () => {
+    const events = eventsOf('mismatch_and_figures')
+    const proofAt = events.findIndex((record) => record.event?.event === 'proof.updated')
     const before = mountAnswer(turnOf('mismatch_and_figures', proofAt), { live: true })
-    expect(
-      before.findAll(hook('chat-cite')).map((cite) => cite.attributes('data-certainty')),
-    ).toEqual(['solid', 'solid', 'uncertain'])
+    // The server has not cut the answer yet: the sentences are guessed.
+    expect(before.findAll(hook('chat-cited')).map((sentence) => sentence.text())).toEqual([
+      'Replace the water filter every six months. 1?',
+      'It says so 30 times. 2?',
+    ])
     expect(before.find(hook('chat-unsourced')).exists()).toBe(false)
   })
 
@@ -76,7 +85,7 @@ describe('ChatAnswer', () => {
     const wrapper = mountAnswer(turnOf('mismatch_and_figures'))
     const unsourced = wrapper.findAll(hook('chat-unsourced'))
     expect(unsourced).toHaveLength(1)
-    expect(unsourced[0].text()).toBe('Regular upkeep keeps the unit efficient.')
+    expect(unsourced[0].text()).toBe('Nothing else is said.')
     expect(unsourced[0].classes()).toContain('span--unsourced')
     expect(unsourced[0].classes()).not.toContain('span--cited')
     expect(unsourced[0].attributes('title')).toBeTruthy()
@@ -86,7 +95,10 @@ describe('ChatAnswer', () => {
   })
 
   it('holds a mark whose citation has not arrived yet, without a colour', () => {
-    const wrapper = mountAnswer(turnOf('answer_two_documents', 8), { live: true })
+    const events = eventsOf('answer_two_documents')
+    const first = events.findIndex((record) => record.event?.event === 'citation.added')
+    // The mark is written; the event that says what it cites comes next.
+    const wrapper = mountAnswer(turnOf('answer_two_documents', first), { live: true })
     const cite = wrapper.get(hook('chat-cite'))
     expect(cite.attributes('disabled')).toBeDefined()
     expect(cite.classes()).toContain('cite--unknown')
@@ -95,7 +107,7 @@ describe('ChatAnswer', () => {
   })
 
   it('announces the answer once it is written, not word by word', () => {
-    const live = mountAnswer(turnOf('answer_two_documents', 8), { live: true })
+    const live = mountAnswer(turnOf('answer_two_documents', 12), { live: true })
     expect(live.attributes('aria-live')).toBe('polite')
     expect(live.attributes('aria-busy')).toBe('true')
     expect(live.find('.caret').exists()).toBe(true)

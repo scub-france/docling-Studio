@@ -94,7 +94,7 @@ const cited = computed(() => summary.value?.citations ?? null)
 /** The server's count once the turn is complete; the sentences it marked until then. */
 const unsourced = computed(
   () =>
-    summary.value?.claims?.unsourced ??
+    summary.value?.claims.unsourced ??
     props.turn.claims.filter((claim) => !claim.cites.length).length,
 )
 const hasCitations = computed(() => props.turn.citations.length > 0)

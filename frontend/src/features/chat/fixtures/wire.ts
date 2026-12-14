@@ -2,13 +2,12 @@
  * What the Chat API answers, for the tests: a stream that can be fed frame
  * by frame, and a conversation as `GET /api/chat/conversations/{id}` returns it.
  */
-import type { ChatTurn, ConversationDetail, WireTurn } from '../types'
-import { BACKEND_STREAMS, HANDMADE_STREAMS } from './streams'
+import type { ChatTurn, ConversationDetail } from '../types'
+import { streamOf } from './streams'
 
 /** The frames of a stream, each as the text the server sends; comments left out. */
 export function framesOf(name: string): string[] {
-  const text = HANDMADE_STREAMS[name] ?? BACKEND_STREAMS[name]
-  return text
+  return streamOf(name)
     .split('\n\n')
     .filter((frame) => frame.startsWith('id:'))
     .map((frame) => `${frame}\n\n`)
@@ -39,7 +38,7 @@ export function closedStream(...frames: string[]): Response {
 }
 
 /** A turn as the API returns it: through JSON, as it travels. */
-export const asWire = (turn: ChatTurn): WireTurn => JSON.parse(JSON.stringify(turn)) as WireTurn
+export const asWire = (turn: ChatTurn): ChatTurn => JSON.parse(JSON.stringify(turn)) as ChatTurn
 
 export function conversationOf(
   turns: ChatTurn[],

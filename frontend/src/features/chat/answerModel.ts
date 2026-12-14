@@ -36,8 +36,12 @@ function sentence(kind: AnswerSentence['kind'], text: string, live = false): Ans
   return [{ kind, pieces, cites }]
 }
 
-/** A sentence ends at its punctuation, with the marks stuck to it, or at a line end. */
-const SENTENCE = /[\s\S]*?(?:[.!?…]+(?:⟦\d+⟧)*(?=\s|$)|\n|$)/g
+/**
+ * A sentence ends at its punctuation or at a line end. The marks written
+ * right after its full stop are its own, as the server counts them
+ * (`domain/claims.py`): a model points once its sentence is said.
+ */
+const SENTENCE = /[\s\S]*?(?:[.!?…]+(?:[ \t]*⟦\d+⟧)*(?=\s|$)|\n|$)/g
 
 /** The sentences of an answer the server has not cut yet. */
 function guessSentences(answer: string, live: boolean): AnswerSentence[] {

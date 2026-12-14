@@ -156,6 +156,11 @@ const messages: Messages = {
     'chat.refusal.question_invalid': 'Cette question ne peut pas être posée telle quelle.',
     'chat.refusal.turn_running': 'Une question est déjà en cours dans cette conversation.',
     'chat.refusal.chat_off': 'Discuter n’est pas disponible sur ce serveur.',
+    'chat.refusal.conversation_not_found': 'Cette conversation n’existe plus.',
+    'chat.refusal.turn_not_found': 'Cette question n’existe plus.',
+    'chat.refusal.turn_finished': 'Cette question est terminée.',
+    'chat.refusal.title_invalid': 'Un titre fait entre 1 et 120 caractères.',
+    'chat.refusal.perimeter_invalid': 'Ce périmètre ne peut pas être choisi.',
     // Chat (#492): the clippings of the margin, the proof of a citation, the unfolded page.
     'chat.margin.title': 'Passages cités',
     'chat.margin.switch': 'Découpes en marge',
@@ -179,6 +184,8 @@ const messages: Messages = {
     'chat.proof.relation.pending': 'non vérifiée',
     'chat.proof.relation.figure_mismatch': '{figures} n’est pas dans ce passage',
     'chat.proof.relation.weak': 'un passage plus proche a été lu ({label})',
+    'chat.proof.relation.unchecked':
+      '{figures} n’est pas écrit ainsi dans ce passage : arrondi, total ou cité à côté',
     'chat.proof.relation.match': 'les chiffres concordent',
     'chat.proof.relation.related': 'le passage est proche de la phrase',
     'chat.proof.relation.unmeasured': 'non mesurée',
@@ -1195,6 +1202,11 @@ const messages: Messages = {
     'chat.refusal.question_invalid': 'This question cannot be asked as it is.',
     'chat.refusal.turn_running': 'A question already runs in this conversation.',
     'chat.refusal.chat_off': 'Chat is not available on this server.',
+    'chat.refusal.conversation_not_found': 'This conversation no longer exists.',
+    'chat.refusal.turn_not_found': 'This question no longer exists.',
+    'chat.refusal.turn_finished': 'This question is over.',
+    'chat.refusal.title_invalid': 'A title is 1 to 120 characters long.',
+    'chat.refusal.perimeter_invalid': 'This perimeter cannot be chosen.',
     // Chat (#492): the clippings of the margin, the proof of a citation, the unfolded page.
     'chat.margin.title': 'Passages cited',
     'chat.margin.switch': 'Clippings in the margin',
@@ -1218,6 +1230,8 @@ const messages: Messages = {
     'chat.proof.relation.pending': 'not checked',
     'chat.proof.relation.figure_mismatch': '{figures} is not in this passage',
     'chat.proof.relation.weak': 'a closer passage was read ({label})',
+    'chat.proof.relation.unchecked':
+      '{figures} is not written so in this passage: rounded, a total, or cited next to it',
     'chat.proof.relation.match': 'the figures match',
     'chat.proof.relation.related': 'the passage is close to the sentence',
     'chat.proof.relation.unmeasured': 'not measured',

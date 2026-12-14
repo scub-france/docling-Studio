@@ -11,13 +11,11 @@ describe('buildAnswer, cut by the server', () => {
   it('draws each claim as a sentence: cited, or without a source', () => {
     const turn = turnOf('mismatch_and_figures')
     expect(shape(buildAnswer(turn.answer, turn.claims))).toEqual([
-      ['cited', 'Replace the water filter every six months ⟦1⟧.'],
+      ['cited', 'Replace the water filter every six months. ⟦1⟧'],
       ['plain', ' '],
-      ['cited', 'The four bolts are tightened to 15 newton metres ⟦2⟧.'],
+      ['cited', 'It says so 30 times. ⟦2⟧'],
       ['plain', ' '],
-      ['unsourced', 'Regular upkeep keeps the unit efficient.'],
-      ['plain', ' '],
-      ['cited', 'The unit must never run without its grille ⟦3⟧.'],
+      ['unsourced', 'Nothing else is said.'],
     ])
   })
 
@@ -75,6 +73,16 @@ describe('buildAnswer, before the server has cut it', () => {
     ])
   })
 
+  it('gives a sentence the marks written after its full stop, as the server does', () => {
+    for (const name of ['answer_two_documents', 'mismatch_and_figures']) {
+      const turn = turnOf(name)
+      const cut = buildAnswer(turn.answer, turn.claims)
+      const guessed = buildAnswer(turn.answer, [])
+      expect(guessed.map(textOf)).toEqual(cut.map(textOf))
+      expect(guessed.map((sentence) => sentence.cites)).toEqual(cut.map((s) => s.cites))
+    }
+  })
+
   it('holds back a mark the stream has not finished writing', () => {
     expect(shape(buildAnswer('Covered for five years ⟦1', [], true))).toEqual([
       ['plain', 'Covered for five years '],
@@ -86,10 +94,12 @@ describe('buildAnswer, before the server has cut it', () => {
 
   it('reads the partial answer of a stopped turn', () => {
     const turn = turnOf('cancelled_answer')
+    expect(turn.claims).toEqual([])
     expect(shape(buildAnswer(turn.answer, turn.claims))).toEqual([
-      ['cited', 'The compressor is covered for five years ⟦1⟧.'],
+      ['cited', 'Either party ends the contract with a notice of sixty days. ⟦1⟧'],
       ['plain', ' '],
-      ['plain', 'Other parts are'],
+      ['plain', 'Frost damage'],
+      ['plain', ' '],
     ])
   })
 
