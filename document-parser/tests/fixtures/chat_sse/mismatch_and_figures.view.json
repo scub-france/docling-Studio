@@ -192,7 +192,8 @@
    "proof": {
     "passage": {
      "anchoring": "mismatch",
-     "onPage": false
+     "onPage": false,
+     "pointed": null
     },
     "extraction": {
      "status": "fragile",
@@ -250,7 +251,8 @@
    "proof": {
     "passage": {
      "anchoring": "selected",
-     "onPage": false
+     "onPage": false,
+     "pointed": null
     },
     "extraction": {
      "status": "fragile",

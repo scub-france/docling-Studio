@@ -33,7 +33,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from domain.anchors import hash_quote, normalise_quote
-from domain.ask_citations import holds, locate_cited, open_passage, quotes_itself
+from domain.ask_citations import (
+    find_held,
+    holds,
+    locate_cited,
+    open_passage,
+    quotes_itself,
+)
 from domain.claims import read_open_claim
 from domain.element_reader import list_section_refs
 from domain.sentences import UNIT_MAX_CHARS, join_units, split_units
@@ -75,6 +81,11 @@ class PassageProof:
     # The model's words, when the document does not hold them. Kept for the
     # audit of a turn; never shown as a quote, never sent to a client.
     claimed: str = ""
+    # Where, in the text shown, the words the model pointed with stand: the
+    # place of the first character, and one past the last. None when it gave
+    # no words, or words the document does not hold. Only ever places in the
+    # document's own text.
+    pointed: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -106,7 +117,15 @@ class PointedEvidence:
             passage_hash=hash_quote(self.element.text),
             on_page=on_page,
             claimed=self.claimed,
+            pointed=self._find_pointed(),
         )
+
+    def _find_pointed(self) -> tuple[int, int] | None:
+        """Where the words of the model stand in the text shown, when the
+        document holds them: `highlight` is then those words."""
+        if self.anchoring not in ("exact", "relocated"):
+            return None
+        return find_held(self.shown, normalise_quote(self.highlight))
 
 
 # The evidence of a marker in the document of its handle, or None when the

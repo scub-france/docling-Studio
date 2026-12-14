@@ -191,7 +191,11 @@
    "proof": {
     "passage": {
      "anchoring": "exact",
-     "onPage": false
+     "onPage": false,
+     "pointed": [
+      0,
+      58
+     ]
     },
     "extraction": {
      "status": "unmeasured",
@@ -241,7 +245,8 @@
    "proof": {
     "passage": {
      "anchoring": "selected",
-     "onPage": false
+     "onPage": false,
+     "pointed": null
     },
     "extraction": {
      "status": "unmeasured",

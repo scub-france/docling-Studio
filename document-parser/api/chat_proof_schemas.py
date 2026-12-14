@@ -3,7 +3,9 @@
     proof: { passage, extraction, figures, missingFigures, relates }
     certainty: { level, reasons }
 
-`passage` and `extraction` are known when a citation is sent. `figures`
+`passage` and `extraction` are known when a citation is sent. `passage`
+says how the text shown was obtained, and where in it the words the model
+pointed with stand: places in the document's text, never the model's words. `figures`
 and `relates` are null until `proof.updated`, which comes once the answer
 is whole and may turn a citation from solid to uncertain, never the other
 way round. Every reason of `certainty` names the link that raised it.
@@ -28,6 +30,10 @@ if TYPE_CHECKING:
 class PassageProofResponse(_CamelModel):
     anchoring: Anchoring
     on_page: bool
+    # Where the words the model pointed with stand in `quote`: the place of
+    # the first character and one past the last, counted in characters. Null
+    # when it gave none, or words the document does not hold.
+    pointed: tuple[int, int] | None
 
 
 class ExtractionProofResponse(_CamelModel):
@@ -71,7 +77,9 @@ class CitationProofResponse(_CamelModel):
         proof = citation.proof
         return cls(
             passage=PassageProofResponse(
-                anchoring=proof.passage.anchoring, on_page=proof.passage.on_page
+                anchoring=proof.passage.anchoring,
+                on_page=proof.passage.on_page,
+                pointed=proof.passage.pointed,
             ),
             extraction=asdict(proof.extraction),
             figures=proof.figures,

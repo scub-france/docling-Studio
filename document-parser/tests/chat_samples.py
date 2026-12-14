@@ -109,7 +109,12 @@ def make_read(order: int = 1) -> SectionRead:
 def make_citation(n: int = 1, *, anchoring: str = "exact", claimed: str = "") -> ChatCitation:
     """A citation of the first section read of D1."""
     passage = PassageProof(
-        anchoring=anchoring, passage_hash="sha256:feed", on_page=True, claimed=claimed
+        anchoring=anchoring,
+        passage_hash="sha256:feed",
+        on_page=True,
+        claimed=claimed,
+        # "water filter every six months", in the quote below.
+        pointed=(12, 41) if anchoring == "exact" else None,
     )
     proof = CitationProof(passage=passage, extraction=ExtractionProof("unmeasured"))
     return ChatCitation(

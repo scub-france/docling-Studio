@@ -113,18 +113,61 @@ def holds(text: str, claimed: str) -> bool:
     return _holds_loosely(text, claimed)
 
 
+def find_held(text: str, claimed: str) -> tuple[int, int] | None:
+    """Where `text` holds the normalised quote `claimed`, by the rule of
+    `holds`: the place of its first character in `text`, and one past its
+    last. What stands between the two is the document's own writing of the
+    quote, whatever the model changed of it.
+
+    None when `text` does not hold it, and when the place cannot be told
+    character for character (a text whose normal form joins or reorders
+    characters): what is returned always reads as the quote."""
+    needle = _loosen(claimed.rstrip(_TRAILING))
+    if not needle:
+        return None
+    folded, origins = _loosen_in_place(text)
+    if len(claimed) < MIN_SEARCH_CHARS:
+        match = _whole(needle).search(folded)
+        at = match.start() if match else -1
+    else:
+        at = folded.find(needle)
+    if at < 0:
+        return None
+    start, end = origins[at], origins[at + len(needle) - 1] + 1
+    return (start, end) if _loosen(normalise_quote(text[start:end])) == needle else None
+
+
 def _loosen(value: str) -> str:
     return " ".join(value.replace("|", " ").casefold().split())
 
 
+def _loosen_in_place(text: str) -> tuple[str, list[int]]:
+    """`text` as quotes are compared, character by character, and for each
+    character of that form the place in `text` of the one it comes from."""
+    folded: list[str] = []
+    origins: list[int] = []
+    for place, character in enumerate(text):
+        form = " " if character.isspace() else _loosen(normalise_quote(character)) or " "
+        for piece in form:
+            if piece == " " and (not folded or folded[-1] == " "):
+                continue
+            folded.append(piece)
+            origins.append(place)
+    return "".join(folded), origins
+
+
+def _whole(needle: str) -> re.Pattern[str]:
+    """Finds `needle` as whole words or a whole number: not a piece of a
+    longer word, nor of a longer number ("1" in "1.5")."""
+    return re.compile(rf"(?<!\w)(?<!\d[.,]){re.escape(needle)}(?!\w)(?![.,]\d)")
+
+
 def _stands_alone(text: str, claimed: str) -> bool:
-    """Whether a short quote is in `text` as whole words or a whole number:
-    not a piece of a longer word, nor of a longer number ("1" in "1.5")."""
+    """Whether a short quote is in `text` as whole words or a whole number."""
     needle = _loosen(claimed.rstrip(_TRAILING))
     if not needle:
         return False
-    whole = rf"(?<!\w)(?<!\d[.,]){re.escape(needle)}(?!\w)(?![.,]\d)"
-    return re.search(whole, _loosen(normalise_quote(text))) is not None
+    return _whole(needle).search(_loosen(normalise_quote(text))) is not None
 
 
 def _holds_loosely(text: str, claimed: str) -> bool:

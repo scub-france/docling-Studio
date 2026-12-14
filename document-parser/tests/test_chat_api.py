@@ -653,7 +653,8 @@ async def test_an_answered_turn_streams_its_answer_and_each_citation_after_its_m
     # As it is sent, a citation has its passage and the reading of its page;
     # the sentence it backs is read against it once the answer is whole.
     assert cited["proof"] == {
-        "passage": {"anchoring": "exact", "onPage": False},
+        # The words pointed with are the whole sentence but its full stop.
+        "passage": {"anchoring": "exact", "onPage": False, "pointed": [0, 41]},
         "extraction": {
             "status": "unmeasured",
             "reasons": ["not_in_text_layer"],

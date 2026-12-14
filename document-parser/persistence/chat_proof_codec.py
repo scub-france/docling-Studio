@@ -48,12 +48,19 @@ def _to_relates(data: Any) -> RelatesProof | None:
     )
 
 
+def _to_span(value: Any) -> tuple[int, int] | None:
+    if not isinstance(value, list) or len(value) != 2:
+        return None
+    return (value[0], value[1]) if all(isinstance(place, int) for place in value) else None
+
+
 def load_proof(data: Any) -> CitationProof:
     """The links of a citation as stored."""
     proof = _object(data)
     extraction = _object(proof.get("extraction"))
+    passage = _object(proof.get("passage"))
     return CitationProof(
-        passage=PassageProof(**_pick(_object(proof.get("passage")), _PASSAGE)),
+        passage=PassageProof(**_pick(passage, _PASSAGE), pointed=_to_span(passage.get("pointed"))),
         extraction=ExtractionProof(
             **_pick(extraction, _EXTRACTION),
             reasons=tuple(extraction.get("reasons") or ()),

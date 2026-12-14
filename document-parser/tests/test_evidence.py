@@ -9,6 +9,7 @@ import pytest
 from docling_core.types.doc import DocItemLabel, DoclingDocument, Size
 
 from domain.anchors import hash_quote
+from domain.ask_citations import find_held, holds
 from domain.ask_sections import list_sections
 from domain.claims import read_open_claim
 from domain.element_reader import resolve
@@ -325,6 +326,76 @@ def test_the_proof_of_a_passage_binds_it_to_the_text_of_its_element():
         on_page=True,
         claimed="It never needs a filter",
     )
+
+
+# --- The words pointed with, in the text shown ---------------------------------------
+
+# What the document writes where the model pointed, by the case above. Not
+# listed: the model gave no words, or words the document does not hold.
+POINTED = {
+    "words the element holds: the sentence holding them": "water filter every six months",
+    "case and an ellipsis the model added": "Replace the water filter every six months",
+    "straight quotes for typographic ones, a ligature, non-breaking spaces": (
+        f"L\u2019appareil est \u00ab{NBSP}e\ufb03cace{NBSP}\u00bb \u00e0 95{NBSP}%"
+    ),
+    "a word wrapped on two lines, quoted on one": "The serial num-\nber is under it",
+    "a quote over two sentences: both": "every six months. Clean the fins",
+    "a sentence the element holds twice": "Drain the tank",
+    "a row of a table, with its bars": "Water filter | 6 months",
+    "a row of a table, without them": "Fins | 12 months",
+    "a few characters, where they stand alone": "20 hours",
+    "the wrong handle of the same section": "Other parts are covered for two years",
+    "the wrong handle, the words in another section read": "A claim is sent within thirty days",
+}
+# Held by the document, at a place that cannot be told character for
+# character: the citation shows its sentence, and marks no word of it.
+UNPLACED = {"a soft hyphen the model did not copy"}
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_words_pointed_with_are_placed_in_the_text_shown(case: Case, request):
+    name = request.node.callspec.id
+    evidence = _point(case.handle, case.quote, case.answer)
+
+    pointed = evidence.prove(on_page=True).pointed
+
+    if case.anchoring in ("selected", "mismatch") or name in UNPLACED:
+        assert pointed is None
+        assert name not in POINTED
+    else:
+        start, end = pointed
+        assert evidence.shown[start:end] == POINTED[name]
+
+
+def test_the_place_pointed_at_never_holds_words_the_document_does_not():
+    invented = "It never needs a filter"
+
+    proof = _point("upkeep", invented, "The unit needs nothing").prove(on_page=True)
+
+    assert (proof.anchoring, proof.claimed, proof.pointed) == ("mismatch", invented, None)
+
+
+@pytest.mark.parametrize(
+    ("text", "claimed", "held"),
+    [
+        ("Replace the filter.", "replace the filter", "Replace the filter"),
+        ("  Replace   the\nfilter.", "Replace the filter", "Replace   the\nfilter"),
+        ("| Fins | 12 months |", "Fins 12 months", "Fins | 12 months"),
+        ("It runs 20 hours.", "20", "20"),
+        ("Fitted in 2023.", "20", None),
+        ("Costs 1.5 euros.", "1", None),
+        ("Replace the filter.", "Replace the pump", None),
+        ("Replace the filter.", "", None),
+        # A decomposed accent: its normal form joins two characters into one.
+        ("Re\u0301gler la pompe sans outil.", "R\u00e9gler la pompe", None),
+    ],
+)
+def test_a_quote_held_is_placed_where_the_text_writes_it(text: str, claimed: str, held):
+    place = find_held(text, claimed)
+
+    assert (text[place[0] : place[1]] if place else None) == held
+    # Never a place where the rule of `holds` finds nothing.
+    assert place is None or holds(text, claimed)
 
 
 # --- The sentence a marker backs, and the unit closest to it ------------------------
