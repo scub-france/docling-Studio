@@ -1,13 +1,15 @@
 """Tests for persistence repositories using a temporary SQLite database."""
 
+import asyncio
 from datetime import UTC, datetime
 
+import aiosqlite
 import pytest
 
 from domain.models import AnalysisJob, AnalysisOutput, AnalysisStatus, Document
 from domain.value_objects import DocumentLifecycleState
 from persistence.analysis_repo import SqliteAnalysisRepository
-from persistence.database import init_db
+from persistence.database import get_db, init_db
 from persistence.document_repo import SqliteDocumentRepository
 
 
@@ -319,3 +321,24 @@ class TestAnalysisRepo:
 
         all_jobs = await analysis_repo.find_all()
         assert len(all_jobs) == 0
+
+
+class TestConnection:
+    @pytest.mark.parametrize("cut", [asyncio.CancelledError(), RuntimeError("disk")])
+    async def test_a_connection_whose_opening_is_cut_short_is_closed(self, monkeypatch, cut):
+        """The task that opens it is cancelled before the connection is
+        handed over: nobody else could close it."""
+        opened: list[aiosqlite.Connection] = []
+
+        async def stop_there(self, *args):
+            opened.append(self)
+            raise cut
+
+        with monkeypatch.context() as patched:
+            patched.setattr(aiosqlite.Connection, "execute", stop_there)
+            with pytest.raises(type(cut)):
+                await get_db()
+
+        (connection,) = opened
+        with pytest.raises(ValueError, match="no active connection"):
+            await connection.execute("SELECT 1")
