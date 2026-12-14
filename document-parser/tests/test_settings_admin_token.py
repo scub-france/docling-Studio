@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.config import router
+from api.errors import install_error_handlers
 from bootstrap.factories import warn_if_settings_exposed
 from domain.app_config import ReasoningConfig
 from domain.mcp_config import McpRuntimeConfig, McpServerStatus
@@ -80,6 +81,7 @@ def _client(*, token: str | None, read_only: bool = False):
         mounted=True,
     )
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     wire_state(app, app_config_service=reasoning.service, mcp_config_service=mcp, admin_token=token)
     return TestClient(app), reasoning_repo, mcp_repo, host_probe, key_probe

@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter
 
 from api import deps  # noqa: TC001
-from api.errors import to_http_error
 from api.schemas import (
     AnalysisEditHistoryActionRequest,
     AnalysisEditHistoryEntryResponse,
@@ -19,7 +18,7 @@ from api.schemas import (
     AnalysisResponse,
     EditorTreeNodeResponse,
 )
-from domain.analysis_editing import AnalysisEditError, CommandActivation, EditCommand
+from domain.analysis_editing import CommandActivation, EditCommand
 
 if TYPE_CHECKING:
     from domain.analysis_editing import EditorTreeNode
@@ -87,10 +86,7 @@ async def load_editor(
     service: deps.AnalysisEditServiceDep,
     analysis_id: deps.AnalysisIdQuery = None,
 ) -> AnalysisEditorResponse:
-    try:
-        return await _to_editor_response(await service.load_editor(doc_id, analysis_id))
-    except AnalysisEditError as exc:
-        raise to_http_error(exc) from exc
+    return await _to_editor_response(await service.load_editor(doc_id, analysis_id))
 
 
 @router.post("/{doc_id}/analysis-edits/preview", response_model=AnalysisEditorResponse)
@@ -100,12 +96,9 @@ async def preview_edits(
     service: deps.AnalysisEditServiceDep,
     analysis_id: deps.AnalysisIdQuery = None,
 ) -> AnalysisEditorResponse:
-    try:
-        return await _to_editor_response(
-            await service.preview(doc_id, _to_edit_commands(body), analysis_id)
-        )
-    except AnalysisEditError as exc:
-        raise to_http_error(exc) from exc
+    return await _to_editor_response(
+        await service.preview(doc_id, _to_edit_commands(body), analysis_id)
+    )
 
 
 @router.get(
@@ -117,11 +110,8 @@ async def edit_history(
     service: deps.AnalysisEditServiceDep,
     analysis_id: deps.AnalysisIdQuery = None,
 ) -> list[AnalysisEditHistoryEntryResponse]:
-    try:
-        entries = await service.list_history_entries(doc_id, analysis_id)
-        return [_to_history_entry(entry) for entry in entries]
-    except AnalysisEditError as exc:
-        raise to_http_error(exc) from exc
+    entries = await service.list_history_entries(doc_id, analysis_id)
+    return [_to_history_entry(entry) for entry in entries]
 
 
 @router.patch("/{doc_id}/analysis-edits/history/{sequence}", response_model=AnalysisEditorResponse)
@@ -132,17 +122,14 @@ async def set_edit_active(
     service: deps.AnalysisEditServiceDep,
     analysis_id: deps.AnalysisIdQuery = None,
 ) -> AnalysisEditorResponse:
-    try:
-        return await _to_editor_response(
-            await service.set_command_active(
-                doc_id,
-                CommandActivation(sequence, body.active),
-                body.expected_applied_through_sequence,
-                analysis_id,
-            )
+    return await _to_editor_response(
+        await service.set_command_active(
+            doc_id,
+            CommandActivation(sequence, body.active),
+            body.expected_applied_through_sequence,
+            analysis_id,
         )
-    except AnalysisEditError as exc:
-        raise to_http_error(exc) from exc
+    )
 
 
 @router.post("/{doc_id}/analysis-edits", response_model=AnalysisEditSaveResponse)
@@ -152,18 +139,15 @@ async def save_edits(
     service: deps.AnalysisEditServiceDep,
     analysis_id: deps.AnalysisIdQuery = None,
 ) -> AnalysisEditSaveResponse:
-    try:
-        snapshot = await service.save(
-            doc_id,
-            _to_edit_commands(body),
-            body.expected_applied_through_sequence,
-            analysis_id,
-        )
-        return AnalysisEditSaveResponse(
-            result=AnalysisResponse.from_job(snapshot.job),
-            base_analysis_id=snapshot.base_analysis_id,
-            applied_through_sequence=snapshot.applied_through_sequence,
-            chunks_stale=snapshot.chunks_stale,
-        )
-    except AnalysisEditError as exc:
-        raise to_http_error(exc) from exc
+    snapshot = await service.save(
+        doc_id,
+        _to_edit_commands(body),
+        body.expected_applied_through_sequence,
+        analysis_id,
+    )
+    return AnalysisEditSaveResponse(
+        result=AnalysisResponse.from_job(snapshot.job),
+        base_analysis_id=snapshot.base_analysis_id,
+        applied_through_sequence=snapshot.applied_through_sequence,
+        chunks_stale=snapshot.chunks_stale,
+    )

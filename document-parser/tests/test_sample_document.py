@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.documents import router as documents_router
+from api.errors import install_error_handlers
 from api.sample_document import router
 from api.state import AppState, get_app_state
 from infra.docling_importer import DoclingDocumentImporter
@@ -234,6 +235,7 @@ async def test_an_upload_is_not_a_sample(wired):
 @pytest.fixture
 def client(wired):
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.include_router(documents_router)
     state = AppState(
@@ -297,6 +299,7 @@ def test_the_thumbnail_is_a_cacheable_webp(client):
 )
 def test_switched_off_the_sample_has_no_route(wired, method, path):
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     state = AppState(sample_document_service=wired["build"](), sample_document_enabled=False)
     app.dependency_overrides[get_app_state] = lambda: state

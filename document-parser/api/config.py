@@ -2,13 +2,14 @@
 
 DDD-granular routes (#269), one aggregate per path: the reasoning runtime
 config (read, replace, reset to environment, probe an Ollama host) and the MCP
-runtime config (read, replace, reset). The router only maps DTOs and
-translates the services' typed errors (`http_status` hint) into responses —
-the services own precedence, validation, persistence and the hot rebuild.
+runtime config (read, replace, reset). The router only maps DTOs — the
+services own precedence, validation, persistence and the hot rebuild.
 Zero imports from infra / persistence.
 
-Every route here calls a config service, and every refusal of one is an
-`AppConfigError`: the route class translates it, once for the router.
+Every refusal of a config service is an `AppConfigError` carrying its
+`http_status`: the app's error handlers (`api/errors.py`) answer it. The
+model pull is refused before its stream opens; a failure past that point is
+a step of the stream.
 """
 
 from __future__ import annotations
@@ -17,10 +18,8 @@ from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
-from fastapi.routing import APIRoute
 
 from api import deps
-from api.errors import to_http_error
 from api.schemas import (
     KeyProbeRequest,
     McpConfigResponse,
@@ -34,34 +33,14 @@ from api.schemas import (
 )
 from domain.app_config import HOSTED_PROVIDERS, ReasoningConfig
 from domain.mcp_config import McpRuntimeConfig
-from services.app_config_service import AppConfigError
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Coroutine
-    from typing import Any
-
-    from fastapi import Request, Response
+    from collections.abc import AsyncIterator
 
     from domain.app_config import PullProgress
 
 
-class _ConfigRoute(APIRoute):
-    """A route whose service refusals become HTTP errors: 400 for invalid
-    values, 403 on a read-only deployment, as the error's `http_status` says."""
-
-    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
-        handle = super().get_route_handler()
-
-        async def handle_config_errors(request: Request) -> Response:
-            try:
-                return await handle(request)
-            except AppConfigError as exc:
-                raise to_http_error(exc) from exc
-
-        return handle_config_errors
-
-
-router = APIRouter(prefix="/api/config", tags=["config"], route_class=_ConfigRoute)
+router = APIRouter(prefix="/api/config", tags=["config"])
 
 # Every write to the runtime settings, and the buttons that make the server
 # call out, need the admin token when the server has one (#466).

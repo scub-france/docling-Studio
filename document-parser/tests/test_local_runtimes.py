@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.config import router
+from api.errors import install_error_handlers
 from bootstrap import factories
 from domain.app_config import (
     HOSTED_PROVIDERS,
@@ -274,6 +275,7 @@ class TestOllamaPuller:
 def _client(*, read_only=False, puller=None, admin_token=None):
     service, _, _ = _service(read_only=read_only, puller=puller)
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     wire_state(app, app_config_service=service, admin_token=admin_token)
     return TestClient(app)

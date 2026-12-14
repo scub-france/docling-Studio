@@ -6,14 +6,12 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from api import deps  # noqa: TC001
-from api.errors import to_http_error
 from api.schemas import (
     AnalysisSummaryResponse,
     CurrentAnalysisResponse,
     DocumentAnalysisOverviewResponse,
     SelectCurrentAnalysisRequest,
 )
-from services.errors import ServiceError
 
 # Mounted before the documents router: `/analysis-overview` would otherwise be
 # taken for a document id.
@@ -64,8 +62,5 @@ async def select_current_analysis(
 ) -> CurrentAnalysisResponse:
     """Make a completed analysis of the document its active one: the analysis
     the document opens on, and that exports, the editor and Ask read."""
-    try:
-        analysis_id = await service.select_current(doc_id, body.analysis_id)
-    except ServiceError as exc:
-        raise to_http_error(exc) from exc
+    analysis_id = await service.select_current(doc_id, body.analysis_id)
     return CurrentAnalysisResponse(document_id=doc_id, current_analysis_id=analysis_id)

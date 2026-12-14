@@ -37,11 +37,6 @@ from api.schemas import (
     AskThreadResponse,
 )
 from domain.ask import (
-    AskError,
-    AskInvalidError,
-    AskNotFoundError,
-    AskOffError,
-    AskUnavailableError,
     CitationEvent,
     DeltaEvent,
     DoneEvent,
@@ -74,14 +69,6 @@ async def reasoning_retired(document_id: str) -> None:
     raise HTTPException(status_code=410, detail=REASONING_RETIRED)
 
 
-# Most specific first.
-_STATUS: tuple[tuple[type[AskError], int], ...] = (
-    (AskNotFoundError, 404),
-    (AskUnavailableError, 409),
-    (AskInvalidError, 422),
-    (AskOffError, 503),
-)
-
 _STREAM_HEADERS = {
     "Cache-Control": "no-cache",
     # Tells nginx not to hold the events back until its buffer fills.
@@ -101,11 +88,6 @@ def get_heartbeat_seconds() -> float:
 
 
 HeartbeatDep = Annotated[float, Depends(get_heartbeat_seconds)]
-
-
-def _to_http_error(error: AskError) -> HTTPException:
-    status = next((code for kind, code in _STATUS if isinstance(error, kind)), 400)
-    return HTTPException(status_code=status, detail=str(error))
 
 
 def _to_wire(event: AskEvent) -> tuple[str, BaseModel]:
@@ -180,12 +162,9 @@ async def ask(
     heartbeat: HeartbeatDep,
 ) -> StreamingResponse:
     """Ask a question about an analysis, read with its saved edits."""
-    try:
-        turn = await service.prepare(
-            analysis_id, body.question, scope_ref=body.scope_ref, also_read=body.also_read
-        )
-    except AskError as exc:
-        raise _to_http_error(exc) from exc
+    turn = await service.prepare(
+        analysis_id, body.question, scope_ref=body.scope_ref, also_read=body.also_read
+    )
 
     async def stream() -> AsyncGenerator[str, None]:
         async with aclosing(service.run(turn)) as events:
@@ -200,17 +179,11 @@ async def ask(
 @router.get("/{analysis_id}/ask/thread", response_model=AskThreadResponse)
 async def read_thread(analysis_id: str, service: deps.AskServiceDep) -> AskThreadResponse:
     """The questions asked of this analysis and their answers, oldest first."""
-    try:
-        return AskThreadResponse.from_thread(await service.read_thread(analysis_id))
-    except AskError as exc:
-        raise _to_http_error(exc) from exc
+    return AskThreadResponse.from_thread(await service.read_thread(analysis_id))
 
 
 @router.delete("/{analysis_id}/ask/thread", status_code=204)
 async def clear_thread(analysis_id: str, service: deps.AskServiceDep) -> Response:
     """Forget the conversation. Answers the same when there was none."""
-    try:
-        await service.clear_thread(analysis_id)
-    except AskError as exc:
-        raise _to_http_error(exc) from exc
+    await service.clear_thread(analysis_id)
     return Response(status_code=204)

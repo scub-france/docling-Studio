@@ -85,6 +85,36 @@ class TestCreate:
         assert resp.status_code == 422
 
 
+class TestConfigShape:
+    """`config` goes out typed (#audit-07): the index and the database only."""
+
+    def test_config_reads_back_typed(self, client):
+        resp = client.post(
+            "/api/stores",
+            json={
+                **VALID_OS,
+                "kind": "neo4j",
+                "config": {"indexName": "rh", "database": "rh-graph"},
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["config"] == {"indexName": "rh", "database": "rh-graph"}
+
+    def test_snake_case_index_name_reads_back_as_camel_case(self, client):
+        client.post("/api/stores", json={**VALID_OS, "config": {"index_name": "rh"}})
+        resp = client.get("/api/stores/rh")
+        assert resp.json()["config"] == {"indexName": "rh", "database": None}
+
+    def test_keys_outside_the_schema_never_go_out(self, client):
+        client.post(
+            "/api/stores",
+            json={**VALID_OS, "config": {"indexName": "rh", "password": "hunter2"}},
+        )
+        resp = client.get("/api/stores/rh")
+        assert resp.json()["config"] == {"indexName": "rh", "database": None}
+        assert "hunter2" not in resp.text
+
+
 class TestRead:
     def test_get_by_slug(self, client):
         client.post("/api/stores", json=VALID_OS)

@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.config import router
+from api.errors import install_error_handlers
 from domain.app_config import (
     HOSTED_PROVIDERS,
     LLMHostProbeResult,
@@ -53,6 +54,7 @@ def _make_client(
         ),
     )
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     wire_state(app, app_config_service=built.service)
     return TestClient(app), built.applied, built.repo

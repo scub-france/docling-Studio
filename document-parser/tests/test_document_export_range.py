@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.documents import router
+from api.errors import install_error_handlers
 from api.state import AppState, get_app_state
 from domain.models import Document
 from infra.document_file_store import LocalDocumentFileStore
@@ -73,6 +74,7 @@ def client(tmp_path, monkeypatch, pdf_bytes):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "export-range.db"))
     service = asyncio.run(_seed(str(tmp_path / "source.pdf"), str(tmp_path)))
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState(export_service=service)
     with TestClient(app) as test_client:

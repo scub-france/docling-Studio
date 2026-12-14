@@ -7,8 +7,8 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from api import deps
-from api.errors import to_http_error
 from api.schemas import (
+    StoreConfigResponse,
     StoreCreateRequest,
     StoreDocEntryResponse,
     StoreInfoResponse,
@@ -20,7 +20,6 @@ from domain.value_objects import StoreKind
 from services.store_service import (
     StoreChanges,
     StoreDraft,
-    StoreServiceError,
 )
 
 logger = logging.getLogger(__name__)
@@ -49,7 +48,7 @@ def _store_to_response(store) -> StoreResponse:
         kind=store.kind.value,
         embedder=store.embedder,
         is_default=store.is_default,
-        config=store.config,
+        config=StoreConfigResponse.from_config(store.config or {}),
         connection_uri=store.connection_uri,
         connection_username=store.connection_username,
         # #279 — never serialise the plaintext password. The boolean
@@ -95,31 +94,25 @@ async def create_store(
     service: deps.StoreServiceDep,
 ) -> StoreResponse:
     kind = _parse_kind(payload.kind)
-    try:
-        store = await service.create_store(
-            StoreDraft(
-                name=payload.name,
-                slug=payload.slug,
-                kind=kind,
-                embedder=payload.embedder,
-                config=payload.config,
-                is_default=payload.is_default,
-                connection_uri=payload.connection_uri,
-                connection_username=payload.connection_username,
-                connection_password=payload.connection_password,
-            )
+    store = await service.create_store(
+        StoreDraft(
+            name=payload.name,
+            slug=payload.slug,
+            kind=kind,
+            embedder=payload.embedder,
+            config=payload.config,
+            is_default=payload.is_default,
+            connection_uri=payload.connection_uri,
+            connection_username=payload.connection_username,
+            connection_password=payload.connection_password,
         )
-    except StoreServiceError as exc:
-        raise to_http_error(exc) from exc
+    )
     return _store_to_response(store)
 
 
 @router.get("/{slug}", response_model=StoreResponse)
 async def get_store(slug: str, service: deps.StoreServiceDep) -> StoreResponse:
-    try:
-        store = await service.get_by_slug(slug)
-    except StoreServiceError as exc:
-        raise to_http_error(exc) from exc
+    store = await service.get_by_slug(slug)
     return _store_to_response(store)
 
 
@@ -130,23 +123,20 @@ async def update_store(
     service: deps.StoreServiceDep,
 ) -> StoreResponse:
     kind = _parse_kind(payload.kind) if payload.kind is not None else None
-    try:
-        store = await service.update_store(
-            slug,
-            StoreChanges(
-                name=payload.name,
-                new_slug=payload.slug,
-                kind=kind,
-                embedder=payload.embedder,
-                config=payload.config,
-                is_default=payload.is_default,
-                connection_uri=payload.connection_uri,
-                connection_username=payload.connection_username,
-                connection_password=payload.connection_password,
-            ),
-        )
-    except StoreServiceError as exc:
-        raise to_http_error(exc) from exc
+    store = await service.update_store(
+        slug,
+        StoreChanges(
+            name=payload.name,
+            new_slug=payload.slug,
+            kind=kind,
+            embedder=payload.embedder,
+            config=payload.config,
+            is_default=payload.is_default,
+            connection_uri=payload.connection_uri,
+            connection_username=payload.connection_username,
+            connection_password=payload.connection_password,
+        ),
+    )
     return _store_to_response(store)
 
 
@@ -166,22 +156,16 @@ async def test_store_connection(
     here (that would imply a server-side error, not a connection
     failure).
     """
-    try:
-        # Surface 404 if the slug is unknown — keeps parity with the
-        # other store endpoints.
-        await service.get_by_slug(slug)
-    except StoreServiceError as exc:
-        raise to_http_error(exc) from exc
+    # Surface 404 if the slug is unknown — keeps parity with the
+    # other store endpoints.
+    await service.get_by_slug(slug)
     ok, error_message = await service.test_connection(slug)
     return StoreTestConnectionResponse(ok=ok, error_message=error_message)
 
 
 @router.delete("/{slug}", status_code=204, dependencies=_ADMIN_ONLY)
 async def delete_store(slug: str, service: deps.StoreServiceDep) -> Response:
-    try:
-        await service.delete_store(slug)
-    except StoreServiceError as exc:
-        raise to_http_error(exc) from exc
+    await service.delete_store(slug)
     return Response(status_code=204)
 
 
@@ -190,10 +174,7 @@ async def list_store_documents(
     slug: str,
     service: deps.StoreServiceDep,
 ) -> list[StoreDocEntryResponse]:
-    try:
-        entries = await service.list_documents(slug)
-    except StoreServiceError as exc:
-        raise to_http_error(exc) from exc
+    entries = await service.list_documents(slug)
     return [_doc_entry_to_response(e) for e in entries]
 
 
@@ -203,8 +184,5 @@ async def remove_store_document(
     doc_id: str,
     service: deps.StoreServiceDep,
 ) -> Response:
-    try:
-        await service.remove_document(slug, doc_id)
-    except StoreServiceError as exc:
-        raise to_http_error(exc) from exc
+    await service.remove_document(slug, doc_id)
     return Response(status_code=204)

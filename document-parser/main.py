@@ -29,6 +29,7 @@ from api.config import router as config_router
 from api.document_chunks import router as document_chunks_router
 from api.document_versions import router as document_versions_router
 from api.documents import router as documents_router
+from api.errors import install_error_handlers
 from api.graph import router as graph_router
 from api.ingestion import router as ingestion_router
 from api.library import router as library_router
@@ -96,6 +97,8 @@ app = FastAPI(
     description="Document analysis studio powered by Docling",
     lifespan=lifespan,
 )
+# Service and domain errors become HTTP answers here, for every router.
+install_error_handlers(app)
 
 # Middlewares run outermost-last-added: the Host check, then the rate limiter,
 # then CORS, then the import body limit (inside CORS, so its 413 carries the

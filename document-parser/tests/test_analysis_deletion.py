@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from api.analyses import router as analyses_router
 from api.documents import router as documents_router
+from api.errors import install_error_handlers
 from api.state import AppState, get_app_state
 from domain.models import AnalysisJob, AnalysisStatus, Document, DocumentAnalysisState
 from persistence import database
@@ -155,6 +156,7 @@ def client(tmp_path, monkeypatch):
         state_repo=SqliteDocumentAnalysisRepository(), analysis_repo=analyses
     )
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(analyses_router)
     app.include_router(documents_router)
     state = AppState(

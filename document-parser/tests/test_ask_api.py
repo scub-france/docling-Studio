@@ -19,6 +19,7 @@ from api.ask import (
     retired_router,
     router,
 )
+from api.errors import install_error_handlers
 from api.state import AppState, get_app_state
 from domain.ask import AskCitation, AskMark, ChatModelError, CitationEvent, ErrorEvent
 from domain.models import AnalysisStatus
@@ -32,6 +33,7 @@ QUESTION = "How often should the water filter be replaced?"
 
 def _client(service, *, heartbeat: float | None = None) -> TestClient:
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState(ask_service=service)
     if heartbeat is not None:
@@ -533,6 +535,7 @@ def test_the_default_silence_before_a_comment_is_fifteen_seconds():
 
 def test_the_address_of_the_reasoning_agent_says_what_replaced_it():
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(retired_router)
 
     response = TestClient(app).post("/api/documents/doc-1/reasoning", json={"query": "why?"})

@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.documents import router
+from api.errors import install_error_handlers
 from api.state import AppState, get_app_state
 from domain.models import (
     AnalysisJob,
@@ -206,6 +207,7 @@ def _document_app(repos) -> TestClient:
         file_store=MagicMock(),
     )
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState(
         document_service=service, current_analysis=repos["current"]

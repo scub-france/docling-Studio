@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.analysis_edits import router
+from api.errors import install_error_handlers
 from api.schemas import (
     MAX_ELEMENT_ID_LENGTH,
     MAX_ELEMENT_TEXT_LENGTH,
@@ -74,6 +75,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "editor-api.db"))
     service = asyncio.run(_seed_service())
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState(analysis_edit_service=service)
     with TestClient(app) as test_client:

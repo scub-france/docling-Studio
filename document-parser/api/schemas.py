@@ -761,6 +761,28 @@ class StoreInfoResponse(_CamelModel):
     error_message: str | None = None
 
 
+class StoreConfigResponse(_CamelModel):
+    """The application knobs of a store (#251): the index its chunks go to and,
+    on Neo4j, the database. Only these keys go out — the connection identity
+    has its own fields and secrets never travel here.
+
+    A store's config is written as `indexName` or `index_name`; it is read
+    back as `indexName`.
+    """
+
+    index_name: str | None = None
+    database: str | None = None
+
+    @classmethod
+    def from_config(cls, config: dict[str, object]) -> StoreConfigResponse:
+        index_name = config.get("index_name") or config.get("indexName")
+        database = config.get("database")
+        return cls(
+            index_name=index_name if isinstance(index_name, str) else None,
+            database=database if isinstance(database, str) else None,
+        )
+
+
 class StoreResponse(_CamelModel):
     """Detailed read model for `GET /api/stores/{slug}`.
 
@@ -776,7 +798,7 @@ class StoreResponse(_CamelModel):
     kind: str
     embedder: str
     is_default: bool
-    config: dict
+    config: StoreConfigResponse
     connection_uri: str | None = None
     connection_username: str | None = None
     has_connection_password: bool = False

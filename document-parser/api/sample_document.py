@@ -7,9 +7,7 @@ import asyncio
 from fastapi import APIRouter, Response
 
 from api import deps  # noqa: TC001
-from api.errors import to_http_error
 from api.schemas import OpenedSampleResponse, SampleDocumentResponse
-from services.errors import ServiceError
 
 router = APIRouter(prefix="/api/sample-document", tags=["sample-document"])
 
@@ -49,9 +47,6 @@ async def open_sample(
 ) -> OpenedSampleResponse:
     """Create the sample document and its analysis, or return the ones that
     exist. Runs no conversion. 201 when created, 200 when it was already there."""
-    try:
-        opened = await service.open()
-    except ServiceError as exc:
-        raise to_http_error(exc) from exc
+    opened = await service.open()
     response.status_code = 201 if opened.created else 200
     return OpenedSampleResponse(document_id=opened.document.id, analysis_id=opened.analysis_id)

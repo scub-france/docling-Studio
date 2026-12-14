@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.documents import router as documents_router
+from api.errors import install_error_handlers
 from api.library import router
 from api.state import AppState, get_app_state
 from domain.models import AnalysisJob, AnalysisStatus, Document
@@ -279,6 +280,7 @@ def client(tmp_path, monkeypatch):
 
     service = asyncio.run(seed())
     app = FastAPI()
+    install_error_handlers(app)
     # As in main.py: the library router first.
     app.include_router(router)
     app.include_router(documents_router)
