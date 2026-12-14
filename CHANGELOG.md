@@ -39,6 +39,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Runs page**: the **Runs** entry of the sidebar led to a "coming soon" placeholder with nothing behind it. The entry and its two pages are gone; `/runs` now leads to the library.
 - **Breadcrumb bar on a document**: it repeated what the document header already says. The header keeps the link back to the library.
 
+### Fixed
+
+- **A source of Ask without a page**: when the element quoted has no position in the document, its source reads its type alone instead of "page null", and pointing at it no longer tries to open a page that does not exist.
+
 ## [0.7.4] - 2026-12-06
 
 ### Added

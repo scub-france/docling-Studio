@@ -55,7 +55,8 @@ export interface AskCitation {
   label: string
   sectionRef: string
   sectionTitle: string
-  page: number
+  /** Null when the element quoted has no position in the document. */
+  page: number | null
   /** The element's box in page points, origin top left. */
   bbox: AskRect | null
   quote: string
@@ -131,7 +132,7 @@ export interface AskMessage {
   citations?: AskCitation[]
   sources?: AskSources | null
   modelId?: string | null
-  appliedSequence?: number
+  appliedSequence?: number | null
   /** The analysis has saved edits newer than the answer: the page may have moved. */
   stale?: boolean
 }

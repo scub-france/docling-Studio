@@ -65,8 +65,8 @@ function whereOf(citation: AskCitation): string {
   const key = `analysisEditor.type.${citation.label}`
   const named = t(key)
   const type = named === key ? citation.label : named
-  const page = t('ask.page', { n: citation.page })
-  return type ? `${type} · ${page}` : page
+  const page = citation.page === null ? '' : t('ask.page', { n: citation.page })
+  return [type, page].filter(Boolean).join(' · ')
 }
 </script>
 
