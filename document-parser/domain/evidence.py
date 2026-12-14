@@ -53,54 +53,14 @@ MAX_RUN_UNITS = 4
 # A word of a sentence, or a number with its separators ("1,200", "3.5").
 _WORD = re.compile(r"[^\W_]+(?:[.,]\d+)*")
 _MIN_WORD_CHARS = 4
-# Words of four letters and more that say nothing of what a sentence is about.
-_EMPTY_WORDS = frozenset(
-    [
-        "about",
-        "after",
-        "also",
-        "avec",
-        "been",
-        "cette",
-        "comme",
-        "dans",
-        "does",
-        "elle",
-        "each",
-        "être",
-        "from",
-        "have",
-        "into",
-        "leur",
-        "mais",
-        "more",
-        "must",
-        "nous",
-        "only",
-        "pour",
-        "sont",
-        "such",
-        "than",
-        "that",
-        "their",
-        "them",
-        "then",
-        "there",
-        "these",
-        "they",
-        "this",
-        "tout",
-        "très",
-        "vous",
-        "were",
-        "what",
-        "when",
-        "which",
-        "will",
-        "with",
-        "your",
-    ]
+# Words of four letters and more that say nothing of what a sentence is
+# about, in English and in French.
+_SAY_NOTHING = (
+    "about after also avec been cette comme dans does elle each être from have into leur "
+    "mais more must nous only pour sont such than that their them then there these they this "
+    "tout très vous were what when which will with your"
 )
+_EMPTY_WORDS = frozenset(_SAY_NOTHING.split())
 
 
 @dataclass(frozen=True)

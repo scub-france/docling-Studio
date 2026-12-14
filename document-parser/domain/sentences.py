@@ -41,35 +41,10 @@ _LAST_WORD = re.compile(r"([^\W\d_]+(?:\.[^\W\d_]+)*)\.$")
 _NUMBER_BEFORE = re.compile(r"\d\s?$")
 # Written with a full stop that ends no sentence, in English and in French;
 # and those that are abbreviations only before a number ("No. 5", "p. 12").
-_ABBREVIATIONS = frozenset(
-    [
-        "al",
-        "cf",
-        "dr",
-        "ed",
-        "eg",
-        "e.g",
-        "etc",
-        "ex",
-        "ie",
-        "i.e",
-        "inc",
-        "jr",
-        "ltd",
-        "mme",
-        "mlle",
-        "mr",
-        "mrs",
-        "ms",
-        "n.b",
-        "prof",
-        "st",
-        "vs",
-    ]
-)
-_NUMBERED = frozenset(
-    ["art", "ch", "chap", "fig", "no", "nos", "p", "pp", "par", "ref", "sec", "vol"]
-)
+_ALWAYS = "al cf dr ed eg e.g etc ex ie i.e inc jr ltd mme mlle mr mrs ms n.b prof st vs"
+_BEFORE_A_NUMBER = "art ch chap fig no nos p pp par ref sec vol"
+_ABBREVIATIONS = frozenset(_ALWAYS.split())
+_NUMBERED = frozenset(_BEFORE_A_NUMBER.split())
 
 
 @dataclass(frozen=True)
