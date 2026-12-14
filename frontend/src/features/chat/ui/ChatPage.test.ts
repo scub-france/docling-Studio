@@ -12,9 +12,11 @@ import {
   listConversations,
   openTurnEvents,
   readConversation,
+  recheckTurn,
   startTurn,
   updateConversation,
 } from '../api'
+import { staleOf } from '../fixtures/stale'
 import { STORED_TURNS, turnOf } from '../fixtures/streams'
 import { mixedTurn } from '../fixtures/variants'
 import { asWire, closedStream, conversationOf, framesOf, openStream } from '../fixtures/wire'
@@ -31,6 +33,7 @@ vi.mock('../api', async (original) => ({
   fetchPerimeters: vi.fn(),
   startTurn: vi.fn(),
   cancelTurn: vi.fn(),
+  recheckTurn: vi.fn(),
   openTurnEvents: vi.fn(),
 }))
 
@@ -593,7 +596,104 @@ describe('ChatPage, the margin of clippings', () => {
   })
 })
 
+describe('ChatPage, a citation whose document was edited since', () => {
+  const anchor = () => wrapper.get(hook('chat-anchor'))
+  const allClips = () => wrapper.get(`${hook('chat-margin-mode')}[data-mode="all"]`)
+
+  it('says so on the clipping, with nothing to check until someone looks', async () => {
+    serve(conversationOf([staleOf('changed').stale]))
+    await load(`/chat/${CONV}`)
+    // With the margin closed nothing tells it apart: it is not uncertain.
+    expect(wrapper.get(hook('chat-cite')).attributes('data-certainty')).toBe('solid')
+    expect(wrapper.get(hook('chat-summary')).attributes('data-uncertain')).toBe('0')
+    await allClips().trigger('click')
+    expect(anchor().attributes('data-state')).toBe('edited')
+    expect(wrapper.find(hook('chat-recheck')).exists()).toBe(true)
+    expect(recheckTurn).not.toHaveBeenCalled()
+  })
+
+  it('re-checks on demand: the passage changed, the citation turns hollow everywhere and keeps its sentence', async () => {
+    const { stale, recheck, rechecked } = staleOf('changed')
+    serve(conversationOf([stale]))
+    vi.mocked(recheckTurn).mockResolvedValue(recheck)
+    await load(`/chat/${CONV}`)
+    await allClips().trigger('click')
+
+    await wrapper.get(hook('chat-recheck')).trigger('click')
+    await flushPromises()
+
+    expect(recheckTurn).toHaveBeenCalledWith(TURN)
+    expect(anchor().attributes('data-status')).toBe('changed')
+    expect(wrapper.find(hook('chat-recheck')).exists()).toBe(false)
+    // Asking to look again did not unfold the page.
+    expect(wrapper.find(hook('chat-page-unfolded')).exists()).toBe(false)
+    for (const name of ['chat-cite', 'chat-staff-cite', 'chat-clip']) {
+      expect(wrapper.get(hook(name)).attributes('data-certainty')).toBe('uncertain')
+    }
+    expect(wrapper.get(hook('chat-cite')).text()).toBe('1?')
+    expect(wrapper.get(hook('chat-summary')).attributes('data-uncertain')).toBe('1')
+    expect(wrapper.get(hook('chat-summary')).attributes('data-solid')).toBe('0')
+    expect(wrapper.get(hook('chat-reason')).attributes('data-reason')).toBe('changed_since')
+    expect(wrapper.get(hook('chat-key-reason')).attributes('data-reason')).toBe('changed_since')
+    expect(wrapper.get(hook('chat-clip-quote')).text()).toBe(
+      'Replace the water filter every six months.',
+    )
+
+    // A reload shows the same, without asking again: the server kept what it found.
+    wrapper.unmount()
+    serve(conversationOf([rechecked]))
+    await load(`/chat/${CONV}`)
+    await allClips().trigger('click')
+    expect(anchor().attributes('data-status')).toBe('changed')
+    expect(wrapper.get(hook('chat-cite')).attributes('data-certainty')).toBe('uncertain')
+    expect(recheckTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('says a passage found elsewhere moved, and leads to where it is now', async () => {
+    const { stale, recheck } = staleOf('moved')
+    serve(conversationOf([stale]))
+    vi.mocked(recheckTurn).mockResolvedValue(recheck)
+    await load(`/chat/${CONV}`)
+    await allClips().trigger('click')
+    await wrapper.get(hook('chat-recheck')).trigger('click')
+    await flushPromises()
+
+    expect(anchor().attributes('data-status')).toBe('moved')
+    expect(wrapper.get(hook('chat-cite')).attributes('data-certainty')).toBe('solid')
+    await wrapper.get(hook('chat-clip')).trigger('click')
+    await flushPromises()
+    const studio = wrapper.getComponent(hook('chat-page-studio') as never)
+    expect(studio.attributes('href')).toMatch(/\/analyses\/analysis-manual\?/)
+    expect(decodeURIComponent(studio.attributes('href') ?? '')).toContain('ref=#/texts/7&page=2')
+  })
+
+  it('says a refusal of the server under the composer, and keeps the offer', async () => {
+    const { ChatApiError } = await import('../api')
+    serve(conversationOf([staleOf('changed').stale]))
+    vi.mocked(recheckTurn).mockRejectedValue(
+      new ChatApiError(404, 'turn_not_found', 'Turn not found'),
+    )
+    await load(`/chat/${CONV}`)
+    await allClips().trigger('click')
+    await wrapper.get(hook('chat-recheck')).trigger('click')
+    await flushPromises()
+    expect(wrapper.get(hook('chat-refusal')).attributes('data-code')).toBe('turn_not_found')
+    expect(wrapper.get(hook('chat-recheck')).attributes('disabled')).toBeUndefined()
+  })
+})
+
 describe('ChatPage, accessibility', () => {
+  it('has no violation on a clipping that offers to look for its passage again', async () => {
+    serve(conversationOf([staleOf('changed').stale]))
+    await load(`/chat/${CONV}`)
+    await wrapper.get(`${hook('chat-margin-mode')}[data-mode="all"]`).trigger('click')
+    expect(wrapper.find(hook('chat-recheck')).exists()).toBe(true)
+    const results = await axe.run(wrapper.element, {
+      rules: { 'color-contrast': { enabled: false } },
+    })
+    expect(results.violations).toEqual([])
+  })
+
   it('has no violation with the margin open on citations to check', async () => {
     serve(conversationOf([turnOf('mismatch_and_figures')]))
     await load(`/chat/${CONV}`)

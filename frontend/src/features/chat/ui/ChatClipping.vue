@@ -74,17 +74,30 @@
         <dt>{{ t(`chat.proof.link.${link.name}`) }}</dt>
         <dd>{{ t(link.line.key, link.line.params) }}</dd>
       </div>
-      <!-- What became of the document since: said, never acted on here. -->
+      <!-- What became of the document since, and looking for the passage again in it. -->
       <div
         v-if="anchor"
         class="clip-link"
         :class="`clip-link--${anchor.tone}`"
-        :data-state="citation.anchorState?.state"
+        :data-state="citation.anchorState.state"
         :data-status="anchor.status"
         data-e2e="chat-anchor"
       >
         <dt>{{ t('chat.proof.link.anchor') }}</dt>
-        <dd>{{ t(anchor.key, anchor.params) }}</dd>
+        <dd>
+          {{ t(anchor.key, anchor.params) }}
+          <button
+            v-if="recheckable"
+            type="button"
+            class="clip-recheck"
+            :disabled="rechecking"
+            :title="t('chat.recheck.title')"
+            data-e2e="chat-recheck"
+            @click.stop="emit('recheck')"
+          >
+            {{ t(rechecking ? 'chat.recheck.running' : 'chat.recheck.run') }}
+          </button>
+        </dd>
       </div>
     </dl>
 
@@ -108,11 +121,14 @@
  * it, where it comes from, and one line per link of its
  * proof — the passage, its relation to the sentence, the extraction under
  * it — with why it is to check when it is. A citation whose document is gone
- * keeps its sentence and its title, without an image.
+ * keeps its sentence and its title, without an image. When its document was
+ * edited or analysed again since, the clipping says so and offers to look
+ * for the passage again; what it shows stays what its turn read.
  */
 import { computed, ref } from 'vue'
 import { getPreviewUrl } from '@/features/document'
 import { useI18n } from '@/shared/i18n'
+import { canRecheck } from '../anchorModel'
 import type { ChatCitation } from '../citationTypes'
 import { documentPenStyle } from '../colours'
 import {
@@ -138,8 +154,10 @@ const props = defineProps<{
   citation: ChatCitation
   /** Pointed at, here or on its mark in the answer or on its staff. */
   lit: boolean
+  /** The passages of its turn are being looked for again. */
+  rechecking: boolean
 }>()
-const emit = defineEmits<{ open: []; point: [on: boolean] }>()
+const emit = defineEmits<{ open: []; point: [on: boolean]; recheck: [] }>()
 const { t } = useI18n()
 
 const failed = ref(false)
@@ -163,6 +181,7 @@ const links = computed(() => [
   { name: 'extraction', line: extractionLine(props.citation) },
 ])
 const anchor = computed(() => anchorLine(props.citation))
+const recheckable = computed(() => canRecheck(props.citation))
 
 const sheetStyle = computed(() => {
   const { left, centre } = placeSheet(clipRegion(props.citation, natural.value))
@@ -359,6 +378,28 @@ function onLoad(event: Event): void {
 .clip-link--good dd {
   color: var(--success);
   font-weight: 600;
+}
+.clip-recheck {
+  margin-left: 6px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.clip-recheck:hover:not(:disabled) {
+  background: var(--bg-elevated);
+}
+.clip-recheck:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.clip-recheck:disabled {
+  color: var(--text-muted);
+  cursor: progress;
 }
 .clip-reasons {
   display: flex;

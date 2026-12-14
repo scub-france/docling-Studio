@@ -123,8 +123,10 @@
       class="turn-margin"
       :citations="clipped"
       :focus="focus"
+      :rechecking="rechecking"
       @open="(n) => emit('unfold', n)"
       @point="(n) => emit('point', n)"
+      @recheck="emit('recheck')"
     />
   </article>
 </template>
@@ -163,6 +165,8 @@ const props = defineProps<{
   margin: MarginState | null
   /** A page is unfolded in the place of the margin: the clippings fold away. */
   unfolded: boolean
+  /** The passages its citations stand on are being looked for again. */
+  rechecking: boolean
 }>()
 const emit = defineEmits<{
   cite: [n: number]
@@ -175,6 +179,8 @@ const emit = defineEmits<{
   unfold: [n: number]
   retry: []
   show: []
+  /** Look for the passages of the turn again, in its documents as they are now. */
+  recheck: []
 }>()
 const { t } = useI18n()
 const { count, plural } = useChatWords()

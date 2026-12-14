@@ -53,6 +53,7 @@
               :busy="running"
               :margin="margin"
               :unfolded="unfolded !== null"
+              :rechecking="store.rechecking"
               @cite="cite"
               @point="(at) => (pointed = at)"
               @check="check"
@@ -60,6 +61,7 @@
               @unfold="unfold"
               @retry="retry"
               @show="(turnId) => (shownTurnId = turnId)"
+              @recheck="(turnId) => void store.recheck(turnId)"
             />
           </div>
         </div>

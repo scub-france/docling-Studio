@@ -29,6 +29,7 @@
         :busy="busy"
         :margin="margin?.turnId === turn.id ? margin : null"
         :unfolded="unfolded"
+        :rechecking="rechecking === turn.id"
         @cite="(n) => emit('cite', turn.id, n)"
         @point="(n) => emit('point', n === null ? null : { turnId: turn.id, n })"
         @check="emit('check', turn.id)"
@@ -36,6 +37,7 @@
         @unfold="(n) => emit('unfold', turn.id, n)"
         @retry="emit('retry', turn.id)"
         @show="emit('show', turn.id)"
+        @recheck="emit('recheck', turn.id)"
       />
     </template>
 
@@ -85,6 +87,8 @@ const props = defineProps<{
   margin: MarginState | null
   /** A page is unfolded in the place of the margin. */
   unfolded: boolean
+  /** The turn whose passages are being looked for again, if any. */
+  rechecking: string | null
 }>()
 const emit = defineEmits<{
   cite: [turnId: string, n: number]
@@ -94,6 +98,7 @@ const emit = defineEmits<{
   unfold: [turnId: string, n: number]
   retry: [turnId: string]
   show: [turnId: string]
+  recheck: [turnId: string]
 }>()
 const { t } = useI18n()
 const { say } = useChatWords()

@@ -58,8 +58,8 @@
         class="page-studio"
         :to="{
           name: ROUTES.ANALYSIS_DETAIL,
-          params: { id: citation.analysisId },
-          query: { ref: citation.ref, ...(citation.page === null ? {} : { page: citation.page }) },
+          params: { id: studio.analysisId },
+          query: { ref: studio.ref, ...(studio.page === null ? {} : { page: studio.page }) },
         }"
         data-e2e="chat-page-studio"
       >
@@ -105,6 +105,7 @@ import { AnalysisScene } from '@/features/analysis-editor'
 import { useI18n } from '@/shared/i18n'
 import { ROUTES } from '@/shared/routing/names'
 import { CloseButton } from '@/shared/ui'
+import { studioTarget } from '../anchorModel'
 import type { ChatCitation } from '../citationTypes'
 import { documentPenStyle } from '../colours'
 import { clipPage, fitZoom, quotesOf } from '../pageBinding'
@@ -127,6 +128,8 @@ const closer = ref<{ $el: HTMLElement } | null>(null)
 const tick = ref(0)
 
 const uncertain = computed(() => props.citation.certainty.level === 'uncertain')
+/** Where the passage is read in Studio: where a re-check found it, when it moved. */
+const studio = computed(() => studioTarget(props.citation))
 const at = computed(() => props.citations.findIndex((item) => item.n === props.citation.n))
 const pageSaid = computed(() => {
   const page = clipPage(props.citation)

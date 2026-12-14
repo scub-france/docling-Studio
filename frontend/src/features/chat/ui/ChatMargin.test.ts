@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import type { ChatCitation } from '../citationTypes'
+import { staleOf } from '../fixtures/stale'
 import { turnOf } from '../fixtures/streams'
 import { CLIP_DPI } from '../pageBinding'
 import ChatMargin from './ChatMargin.vue'
@@ -32,7 +33,7 @@ const GONE: ChatCitation = {
 const EDITED: ChatCitation = { ...SOLID, anchorState: { state: 'edited', recheck: null } }
 
 const mountMargin = (citations: ChatCitation[], focus: number | null = null) =>
-  mount(ChatMargin, { props: { citations, focus } })
+  mount(ChatMargin, { props: { citations, focus, rechecking: false } })
 
 describe('a clipping', () => {
   it('shows the piece of page, the sentence of the document, and where it comes from', () => {
@@ -133,12 +134,57 @@ describe('a clipping', () => {
     expect(clip.get(hook('chat-clip-quote')).text()).toBe(SOLID.quote)
   })
 
-  it('says what became of the document since, and offers nothing to do about it', () => {
-    const clip = mountMargin([EDITED]).get(hook('chat-clip'))
+  it('says what became of the document since, and offers to look for the passage again', async () => {
+    const wrapper = mountMargin([EDITED])
+    const clip = wrapper.get(hook('chat-clip'))
     expect(clip.get(hook('chat-anchor')).attributes('data-state')).toBe('edited')
-    expect(clip.find(hook('chat-recheck')).exists()).toBe(false)
-    expect(clip.findAll('button')).toHaveLength(1)
+    expect(clip.get(hook('chat-anchor')).attributes('data-status')).toBe('edited')
+    // Not re-checked: nothing says the passage changed, and it is not to check.
+    expect(clip.attributes('data-certainty')).toBe('solid')
+    await clip.get(hook('chat-recheck')).trigger('click')
+    expect(wrapper.emitted('recheck')).toHaveLength(1)
+    // Asking to look again is not unfolding the page.
+    expect(wrapper.emitted('open')).toBeUndefined()
     expect(mountMargin([SOLID]).find(hook('chat-anchor')).exists()).toBe(false)
+    expect(mountMargin([SOLID]).find(hook('chat-recheck')).exists()).toBe(false)
+  })
+
+  it('says so while the passage is looked for, and takes no second asking', () => {
+    const clip = mount(ChatMargin, {
+      props: { citations: [EDITED], focus: null, rechecking: true },
+    }).get(hook('chat-clip'))
+    expect(clip.get(hook('chat-recheck')).attributes('disabled')).toBeDefined()
+  })
+
+  it('says what a re-check found, in the place of the offer', () => {
+    const { stale, rechecked } = staleOf('changed')
+    const before = mountMargin(stale.citations).get(hook('chat-clip'))
+    expect(before.get(hook('chat-anchor')).attributes('data-state')).toBe('edited')
+    expect(before.find(hook('chat-recheck')).exists()).toBe(true)
+
+    const after = mountMargin(rechecked.citations).get(hook('chat-clip'))
+    const anchor = after.get(hook('chat-anchor'))
+    expect(anchor.attributes('data-state')).toBe('edited')
+    expect(anchor.attributes('data-status')).toBe('changed')
+    expect(after.find(hook('chat-recheck')).exists()).toBe(false)
+    // Uncertain, for that reason, and still the sentence its turn read.
+    expect(after.attributes('data-certainty')).toBe('uncertain')
+    expect(after.findAll(hook('chat-reason')).map((r) => r.attributes('data-reason'))).toEqual([
+      'changed_since',
+    ])
+    expect(after.get(hook('chat-clip-quote')).text()).toBe(
+      'Replace the water filter every six months.',
+    )
+
+    const moved = mountMargin(staleOf('moved').rechecked.citations).get(hook('chat-clip'))
+    expect(moved.get(hook('chat-anchor')).attributes('data-status')).toBe('moved')
+    expect(moved.attributes('data-certainty')).toBe('solid')
+  })
+
+  it('offers nothing to look for in a document that is gone', () => {
+    const clip = mountMargin([GONE]).get(hook('chat-clip'))
+    expect(clip.get(hook('chat-anchor')).attributes('data-state')).toBe('gone')
+    expect(clip.find(hook('chat-recheck')).exists()).toBe(false)
   })
 
   it('unfolds its page from anywhere on it, and from the keyboard by its head', async () => {

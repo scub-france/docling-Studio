@@ -20,8 +20,10 @@
       :key="citation.n"
       :citation="citation"
       :lit="citation.n === focus"
+      :rechecking="rechecking"
       @open="emit('open', citation.n)"
       @point="(on) => emit('point', on ? citation.n : null)"
+      @recheck="emit('recheck')"
     />
 
     <!-- Every reason a clipping above carries, said in full. -->
@@ -52,8 +54,10 @@ const props = defineProps<{
   citations: readonly ChatCitation[]
   /** The citation pointed at, when it is one of this turn. */
   focus: number | null
+  /** The passages of the turn are being looked for again. */
+  rechecking: boolean
 }>()
-const emit = defineEmits<{ open: [n: number]; point: [n: number | null] }>()
+const emit = defineEmits<{ open: [n: number]; point: [n: number | null]; recheck: [] }>()
 const { t } = useI18n()
 
 const labels = computed(() => [...new Set(props.citations.map((citation) => citation.label))])
