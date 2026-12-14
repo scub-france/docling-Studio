@@ -225,9 +225,9 @@ Chat is hidden by default: the server must run with `CHAT_MODE=visible` (see [Co
 2. Choose the perimeter, from the sentence under the question field or the top of the rail: **Whole library**, a tag, or one document. Type in the menu to find a tag or a document.
 3. Type your question and press Enter.
 
-The question is the server's from the moment it is sent. Leave the page, reload it, close the tab: the question goes on, and you find it running or finished when you come back. **Stop** ends it, and what was written stays on screen, marked **Stopped**. A question that was running when the server restarted reads **Interrupted**, with **Ask again**. One that failed says why (the model does not answer, the question took too long…) and offers **Retry**.
+The question is the server's from the moment it is sent. Leave the page, reload it, close the tab: the question goes on, and you find it running or finished when you come back. **Stop** ends it, and what was written stays on screen, marked **Stopped**. A question that was running when the server restarted reads **Interrupted**, with **Ask again**. One that failed says why (the model does not answer, the question took too long…) and offers **Retry**. With a hosted model, a stopped or failed question also says what it had already sent.
 
-The perimeter is the conversation's, and can change between two questions: a line, **Perimeter changed:**, then marks where. It cannot change while a question runs. Over the whole library or a tag, the ranking chooses the documents read: four by default, and up to two more the answer before cited. Over one document, only that one is read. A perimeter with nothing to read says so before anything runs: no document, none analysed, a tag no document carries any more, or documents still being prepared for Chat (the first time Chat runs on documents analysed with an earlier version).
+The perimeter is the conversation's, and can change between two questions: a line, **Perimeter changed:**, then marks where. It cannot change while a question runs. Over the whole library or a tag, the ranking chooses the documents read: four by default, and up to two more the answer before cited. Over one document, only that one is read. A perimeter with nothing to read says so before anything runs: no document, none analysed, a tag no document carries any more, or documents still being prepared for Chat (the first time Chat runs on documents analysed with an earlier version). While they are, the header of the page says **preparing 3 documents…**, and the count goes down by itself.
 
 A follow-up ("and in the other contract?") is understood with the conversation; how it was understood shows under the question, after **Understood as:**.
 
@@ -251,7 +251,7 @@ Each cited sentence is underlined in the colour of the document it rests on, and
 
 Under the answer, the summary line counts the sections read, of all the sections of the documents read, the documents, the citations and how many are solid, then the citations to check and the sentences without a source. Click **to check**: the margin shows the clippings to check, from the first. A key under the line explains each mark.
 
-When the documents read do not answer, Chat says **Not found.** and what it read of each document: so many sections of so many, and the share of the document. That is how far the "no" goes. Ask again over a tag or a document when you know where the answer is.
+When the documents read do not answer, Chat says **Not found.** and what it read of each document: so many sections of so many, and the share of the document. No sentence of the model is shown then: the outcome and what was read say it. That is how far the "no" goes. Ask again over a tag or a document when you know where the answer is.
 
 **Without a model**, Chat lists the sections it read, in the order it read them; each row opens its analysis at that section.
 
@@ -296,7 +296,7 @@ A citation is trusted as far as three questions, which fail independently. Each 
 | **not measured** | The sentence states no figure, and nothing else was measured. |
 | **not checked** | The answer did not end: a stopped or failed question is not checked. |
 
-The figures check does not read a number written in words in the sentence, nor a page or section number. It reads a count the model made itself ("the 2 documents"), a unit it converted (months for years, a fraction for a percent) or a value it computed other than a sum or a difference as **figure missing**: check those yourself. The same number used for something else (30 days for 30 %) passes. No line ever says a passage *supports* a sentence: the check only raises doubts. Whether a passage backs a sentence in meaning is not judged, unless `CHAT_PROOF_RELATES=on`, which is off by default until it is measured.
+The figures check does not read a number written in words in the sentence, nor a page or section number. In a passage, a word that is as often something else ("may", "one", "second", "un", "une", "mai", "mars"…) and a month with no day or year beside it never make a figure match: at most they leave it **not written so in this passage**. It reads a count the model made itself ("the 2 documents"), a unit it converted (months for years, a fraction for a percent) or a value it computed other than a sum or a difference as **figure missing**: check those yourself. The same number used for something else (30 days for 30 %) passes. No line ever says a passage *supports* a sentence: the check only raises doubts. Whether a passage backs a sentence in meaning is not judged, unless `CHAT_PROOF_RELATES=on`, which is off by default until it is measured.
 
 ![A clipping whose Relation line names a figure the passage does not hold](screenshots/chat-proof-relation.webp)
 
@@ -350,7 +350,7 @@ An answer keeps what it showed: the sentence quoted is the document's text as it
 - **document analysed again since**: another analysis of the document is now the active one.
 - **document deleted**: the clipping keeps its sentence and its title, without the page. The citation is to check: **document changed**.
 
-**Re-check**, beside an edited or re-analysed document, looks for the passage of every citation of that answer again, in the documents as they are now:
+**Re-check the answer**, on the clipping of an edited or re-analysed document, looks for the passage of every citation of that answer again, not only this one, in the documents as they are now:
 
 - **re-checked: passage unchanged**: the element still holds the words shown.
 - **re-checked: passage moved**: the words are elsewhere; **Open in Studio** goes there.
@@ -362,9 +362,10 @@ A citation is never pointed somewhere else without saying so. What a re-check fo
 
 ### Good to know
 
-- **It reads a few sections of a few documents, not the library.** Over the library or a tag, the documents are ranked by a card Studio builds from each analysis (its title, file name, headings and the opening of its text). Only the documents kept are opened, and within them the sections are read as Ask reads them: three a round, five at most for a question. The first round opens the best section of each of the first three documents kept; another is opened only when the model asks for more. So a document can be kept and still not be read, which its line in the rail shows. A document set aside was not read at all: if you know where the answer is, choose its tag or the document.
+- **It reads a few sections of a few documents, not the library.** Over the library or a tag, the documents are ranked by a card Studio builds from each analysis (its title, file name, headings and the opening of its text). Only the documents kept are opened, and within them the sections are read three a round, as Ask reads them, and eight at most for a question. The first round opens the best section of each document kept, whatever the size of a round; the next rounds open what the model asks for, then the best ranked. A document set aside was not read at all: if you know where the answer is, choose its tag or the document.
 - **Language.** The ranker is an English one. On documents in another language it ranks documents and sections less well. The figures check reads English and French.
-- **With a hosted model**, the sections read are sent to its provider, with the question and the last questions and answers. Chat shows no notice before you ask; under each answer, a line says what went: "Sent to Anthropic: 6 sections of 2 documents." See [What Chat sends to a hosted model](configuration.md#what-chat-sends-to-a-hosted-model).
+- **With a hosted model**, the sections read are sent to its provider, with the question, the titles of the documents kept and the last questions and answers. A notice above the question field says so before you ask; under each question, stopped and failed ones included, a line says what went: "Sent to Anthropic: 6 sections of 2 documents." See [What Chat sends to a hosted model](configuration.md#what-chat-sends-to-a-hosted-model).
+- **Everyone who reaches Studio sees every conversation.** There are no accounts: on a shared install, any visitor can read, rename, delete or stop any conversation. See [Known limits of Chat](configuration.md#known-limits-of-chat).
 - **Deleting a conversation** deletes its questions and answers. Deleting a document does not delete the answers that cited it: their citations read **document deleted**.
 
 ## Download

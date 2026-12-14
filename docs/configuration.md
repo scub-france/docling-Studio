@@ -97,7 +97,7 @@ The compose files pass the `ASK_` variables to the backend. Set the model in **S
 
 ## Chat
 
-Chat is a conversation over the analysed documents: the whole library, the documents that carry a tag, or one document (see the [user guide](user-guide.md#chat)). It has no ranker and no model of its own: it ranks with Ask's ranker (`ASK_RANKER`, `ASK_RANKER_MODEL`), and the model chosen for Ask in **Settings → Ask** writes its answers. Ask's reading budgets (`ASK_SECTIONS_PER_ROUND`, 1,200 tokens a section) apply to it too.
+Chat is a conversation over the analysed documents: the whole library, the documents that carry a tag, or one document (see the [user guide](user-guide.md#chat)). It has no ranker and no model of its own: it ranks with Ask's ranker (`ASK_RANKER`, `ASK_RANKER_MODEL`), and the model chosen for Ask in **Settings → Ask** writes its answers. It reads sections as Ask does, `ASK_SECTIONS_PER_ROUND` a round and 1,200 tokens a section, but within a budget of its own: eight sections a question at most, whatever `MCP_MAX_ROUNDS` says.
 
 Chat is hidden by default. `CHAT_MODE=visible` shows **Chat** in the sidebar and opens its API (`/api/chat/…`). Hidden, there is no door, `/chat` leads back to the library, and every route of the API answers `503` with the code `chat_off`.
 
@@ -125,7 +125,16 @@ With a local model (Ollama, Tetra) nothing Chat reads leaves the server's machin
 
 Over the whole library or a tag, the reader does not choose those documents: the ranking does. Nothing is sent before the question is asked, and the documents that were only ranked and set aside are not sent.
 
-Under each answer written by a hosted model, a line says what was sent: "Sent to Anthropic: 6 sections of 2 documents." It counts the sections read and the documents they come from; the question, the history and the headings go with them. The line is kept with the answer. Chat does not show a notice before the question is asked, as Ask's panel does: the provider is the one **Settings → Ask** names. A question that failed or was stopped shows no such line, though what it had read may already have been sent.
+Before any question, while a hosted model writes the answers, a notice above the question field names the provider and says what goes to it: "Answers are written by Anthropic: the passages read, the titles of the documents kept and the conversation are sent to it with every question."
+
+Under each question, a line then says what was sent: "Sent to Anthropic: 6 sections of 2 documents." It counts the sections opened for the model and the documents they come from; the question, the history and the headings go with them. The line is kept with the question, and shows on a question that failed or was stopped as well, since what it had read may already have gone. In the API, `turn.completed`, `turn.failed` and `turn.cancelled` carry `sent`, null on a stopped or failed turn that sent nothing.
+
+### Known limits of Chat
+
+- **No accounts.** Studio has none, so on any deployment that is not read-only, every visitor who reaches Studio can list, read, rename and delete every conversation, and stop any question that runs. Nothing caps how many conversations are created (each holds at most 100 questions). The read-only mode (`DEPLOYMENT_MODE=huggingface`) does not isolate visitors: it turns Chat off. Keep a Studio with Chat on your own machine, or behind a proxy that lets in only the people who may read every conversation (see [Opening Studio to other machines](#opening-studio-to-other-machines)).
+- **Document text reaches the model.** It goes in neutralised, inside `<document-content>`, and in Chat's prompt a passage can no longer forge a handle (`[E12] …`) or a line that reads like the heading of another excerpt. Ask's prompt does not have that second guard yet: a document can write a line that looks like a handle of its own in Ask. Either way the model can only write text: it cannot open what was not kept, and no quote it writes is shown as the document's.
+- **English ranker, figures check only.** The default ranker is trained on English. The relation between a sentence and its passage is judged by the figures alone unless `CHAT_PROOF_RELATES=on`.
+- **Unmeasured.** The bench meant to measure Chat (document selection, the citation contract, the relation signal, the figures check, latency) is written and preregistered in [`experiments/chat-bench/`](https://github.com/scub-france/Docling-Studio/tree/main/experiments/chat-bench), and has not been run. The defaults above (four documents, 100 cards, eight sections, 180 seconds, the relation signal off) are the design's estimates, not measurements.
 
 ## Feature switches
 
