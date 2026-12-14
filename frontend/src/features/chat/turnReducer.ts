@@ -146,11 +146,14 @@ function reduce(turn: ChatTurn, event: ChatEvent): ChatTurn {
         finishedAt: event.data.finishedAt,
       }
     case 'turn.failed': {
-      const { finishedAt, code, message, retryable } = event.data
-      return { ...turn, status: 'failed', failure: { code, message, retryable }, finishedAt }
+      const { finishedAt, code, message, retryable, sent } = event.data
+      const failure = { code, message, retryable }
+      return { ...turn, status: 'failed', failure, sent: sent ?? null, finishedAt }
     }
-    case 'turn.cancelled':
-      return { ...turn, status: 'cancelled', finishedAt: event.data.finishedAt }
+    case 'turn.cancelled': {
+      const { finishedAt, sent } = event.data
+      return { ...turn, status: 'cancelled', sent: sent ?? null, finishedAt }
+    }
     default: {
       // Every event of the protocol is handled above: a new one fails to compile here.
       const unhandled: never = event

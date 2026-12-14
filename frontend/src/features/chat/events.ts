@@ -74,6 +74,13 @@ export interface TurnCompletedData {
   finishedAt: string
 }
 
+/** How a turn that failed or was stopped ended, and what it had sent its model by then. */
+export interface TurnCutShortData {
+  finishedAt: string
+  /** Null when nothing was sent, and from a server that does not say. */
+  sent?: SentAway | null
+}
+
 export type ChatEvent =
   | { event: 'turn.started'; data: TurnStartedData }
   | { event: 'question.rewritten'; data: { standalone: string } }
@@ -86,8 +93,8 @@ export type ChatEvent =
   | { event: 'sources.summarised'; data: ChatSources }
   | { event: 'proof.updated'; data: ProofUpdatedData }
   | { event: 'turn.completed'; data: TurnCompletedData }
-  | { event: 'turn.failed'; data: TurnFailure & { finishedAt: string } }
-  | { event: 'turn.cancelled'; data: { finishedAt: string } }
+  | { event: 'turn.failed'; data: TurnFailure & TurnCutShortData }
+  | { event: 'turn.cancelled'; data: TurnCutShortData }
 
 export type ChatEventName = ChatEvent['event']
 

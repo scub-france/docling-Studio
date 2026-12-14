@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import axe from 'axe-core'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import { useFeatureFlagStore } from '@/features/feature-flags'
 import { ROUTES } from '@/shared/routing/names'
 import {
   cancelTurn,
@@ -73,8 +74,8 @@ let wrapper: VueWrapper
 let router: Router
 
 /** The page at an address, as a reload of that address gives it. */
-async function load(path: string): Promise<VueWrapper> {
-  setActivePinia(createPinia())
+async function load(path: string, options: { keepPinia?: boolean } = {}): Promise<VueWrapper> {
+  if (!options.keepPinia) setActivePinia(createPinia())
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -130,6 +131,28 @@ beforeEach(() => {
   vi.stubGlobal('crypto', { randomUUID: () => TURN })
 })
 afterEach(() => wrapper?.unmount())
+
+describe('ChatPage, with a model outside this machine', () => {
+  it('says before the first question that what is read is sent to it, and only then', async () => {
+    await load('/chat')
+    expect(wrapper.find(hook('chat-hosted-notice')).exists()).toBe(false)
+    wrapper.unmount()
+
+    setActivePinia(createPinia())
+    const flags = useFeatureFlagStore()
+    flags.chatLevel = 'answer'
+    flags.askRemote = 'Anthropic'
+    await load('/chat', { keepPinia: true })
+    const notice = wrapper.get(hook('chat-hosted-notice'))
+    expect(notice.text()).toContain('Anthropic')
+    expect(wrapper.findAll(hook('chat-turn'))).toHaveLength(0)
+
+    // At level "find" no model writes: nothing leaves.
+    flags.chatLevel = 'find'
+    await flushPromises()
+    expect(wrapper.find(hook('chat-hosted-notice')).exists()).toBe(false)
+  })
+})
 
 describe('ChatPage, before any question', () => {
   it('invites to ask over the whole library, and opens no conversation yet', async () => {
@@ -310,6 +333,17 @@ describe('ChatPage, a finished answer', () => {
     expect(sent).toContain('Anthropic')
     expect(sent).toMatch(/3 sections/)
     expect(sent).toMatch(/2 documents/)
+  })
+
+  it('says what a stopped or failed turn had sent outside this machine, as an answer does', async () => {
+    for (const name of ['cancelled_answer', 'failed_model'] as const) {
+      const turn = turnOf(name)
+      const sent = { provider: 'Anthropic', sections: turn.reads.length, documents: 1 }
+      serve(conversationOf([{ ...turn, sent }]))
+      await load(`/chat/${CONV}`)
+      expect(wrapper.get(hook('chat-sent')).text()).toContain('Anthropic')
+      wrapper.unmount()
+    }
   })
 
   it('points at a citation from either side: its mark in the answer, its number on the staff', async () => {

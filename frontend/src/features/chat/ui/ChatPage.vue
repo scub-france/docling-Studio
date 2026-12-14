@@ -87,6 +87,11 @@
           >
             {{ refusalText }}
           </p>
+          <!-- Said before anything is asked: with a model outside the machine,
+               what a question reads leaves it. -->
+          <p v-if="hosted" class="note-hosted" data-e2e="chat-hosted-notice">
+            {{ t('chat.hostedNotice', { company: hosted }) }}
+          </p>
           <AskComposer
             :scope="null"
             :running="running"
@@ -145,6 +150,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { AskComposer } from '@/features/ask'
+import { useFeatureFlagStore } from '@/features/feature-flags'
 import { useI18n } from '@/shared/i18n'
 import { ROUTES } from '@/shared/routing/names'
 import { LIBRARY } from '../perimeter'
@@ -165,6 +171,7 @@ const props = defineProps<{
 const COMPOSER_HOOKS = { input: 'chat-composer-input', run: 'chat-run', stop: 'chat-stop' }
 
 const store = useChatStore()
+const flags = useFeatureFlagStore()
 const router = useRouter()
 const { t } = useI18n()
 const { count } = useChatWords()
@@ -206,6 +213,8 @@ const perimeter = computed<PerimeterChoice>(() => {
 })
 const title = computed(() => store.active?.conversation.title || t('chat.conversations.new'))
 const model = computed(() => turns.value[turns.value.length - 1]?.modelId ?? null)
+/** Who the next answer would be written by, when that is outside this machine. */
+const hosted = computed(() => (flags.chatLevel === 'answer' ? flags.askRemote : null))
 
 /** A refusal in the reader's language when it has a code we know, else as the server said it. */
 const refusalText = computed(() => {
@@ -414,6 +423,13 @@ onBeforeUnmount(() => store.close())
 }
 .note-error {
   padding: 0;
+}
+.note-hosted {
+  margin: 0;
+  padding: 0 16px 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
 }
 .note-scope {
   display: flex;

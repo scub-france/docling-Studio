@@ -133,6 +133,8 @@ const messages: Messages = {
     'chat.turn.failed': 'Échec',
     'chat.turn.retry': 'Réessayer',
     'chat.turn.sent': 'Envoyé à {provider} : {sections} de {documents}.',
+    'chat.hostedNotice':
+      'Les réponses sont écrites par {company} : les passages lus, les titres des documents retenus et la conversation lui sont envoyés à chaque question.',
     'chat.failure.model_unavailable': 'Le modèle ne répond pas.',
     'chat.failure.model_empty': 'Le modèle n’a rien répondu.',
     'chat.failure.deadline_exceeded': 'La question a pris trop de temps.',
@@ -1186,6 +1188,8 @@ const messages: Messages = {
     'chat.turn.failed': 'Failed',
     'chat.turn.retry': 'Retry',
     'chat.turn.sent': 'Sent to {provider}: {sections} of {documents}.',
+    'chat.hostedNotice':
+      'Answers are written by {company}: the passages read, the titles of the documents kept and the conversation are sent to it with every question.',
     'chat.failure.model_unavailable': 'The model does not answer.',
     'chat.failure.model_empty': 'The model answered nothing.',
     'chat.failure.deadline_exceeded': 'The question took too long.',
