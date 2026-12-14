@@ -8,11 +8,16 @@ turn is the runner's (`ChatTurnRunner`): stored, run, ended.
 
 Asking twice with the same turn id is asking once: the second call gets the
 turn of the first, as it is by then.
+
+A conversation is read with its citations as they stand now (#493): each
+says whether its document was edited, analysed again or deleted since, at
+the cost of a few queries and of no document; `recheck` is where a reader
+asks for a passage to be looked for again.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from domain.chat import (
@@ -21,6 +26,8 @@ from domain.chat import (
     ChatTurn,
     Conversation,
     ConversationNotFoundError,
+    TurnNotFoundError,
+    TurnRunningError,
     check_question,
     check_title,
     check_turn_id,
@@ -30,12 +37,15 @@ from services.ask_prompt import HISTORY_TURNS
 from services.chat_documents import TurnPlan
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from datetime import datetime
 
     from domain.chat import ChatLevel, ConversationSummary
+    from domain.chat_standing import StandingTurn
     from domain.perimeter import Perimeter, PerimeterMenu, PerimeterScope
     from domain.ports import ChatTurnRepository, ConversationRepository
+    from domain.proof import AnchorCheck
+    from services.chat_anchor_service import ChatAnchorService
     from services.chat_turn_runner import ChatTurnRunner
     from services.chat_turn_service import ChatTurnService
     from services.perimeter_service import PerimeterService
@@ -71,7 +81,12 @@ class ConversationDetail:
     perimeter_label: str
     running_turn_id: str | None
     # Oldest first; the one that runs is as its events so far have made it.
+    # Each as it reads now: a citation whose passage is gone or changed is
+    # uncertain, whatever it was when its turn ended.
     turns: tuple[ChatTurn, ...]
+    # Where each citation stands against its document now: by the id of its
+    # turn, then by its number.
+    anchors: Mapping[str, Mapping[int, AnchorCheck]]
 
 
 class ChatConversationService:
@@ -83,6 +98,7 @@ class ChatConversationService:
         perimeters: PerimeterService,
         pipeline: ChatTurnService,
         runner: ChatTurnRunner,
+        anchors: ChatAnchorService,
         now: Callable[[], datetime],
         new_id: Callable[[], str],
     ) -> None:
@@ -91,6 +107,7 @@ class ChatConversationService:
         self._perimeters = perimeters
         self._pipeline = pipeline
         self._runner = runner
+        self._anchors = anchors
         self._now = now
         self._new_id = new_id
 
@@ -127,14 +144,39 @@ class ChatConversationService:
     async def read(self, conversation_id: str) -> ConversationDetail:
         conversation = await self._require(conversation_id)
         stored = await self._turns.list_for_conversation(conversation.id)
-        turns = tuple(self._runner.peek(turn.id) or turn for turn in stored)
+        turns = tuple(self._peek(turn) for turn in stored)
         described = await self._describe(conversation)
+        standing = await self._anchors.stand(turns)
         return ConversationDetail(
             conversation=conversation,
             perimeter_label=described.perimeter_label,
             running_turn_id=next((turn.id for turn in turns if not turn.is_over), None),
-            turns=turns,
+            turns=tuple(read.turn for read in standing),
+            anchors={read.turn.id: read.anchors for read in standing},
         )
+
+    def _peek(self, stored: ChatTurn) -> ChatTurn:
+        """The turn as this process holds it while it runs it, which is
+        ahead of its row; with the re-checks of the row, which are only there."""
+        live = self._runner.peek(stored.id)
+        return replace(live, rechecks=stored.rechecks) if live else stored
+
+    async def recheck(self, turn_id: str) -> StandingTurn:
+        """Look for the passages a turn cites again, in its documents as
+        they are now, and return the turn as it then reads.
+
+        Raises:
+            TurnNotFoundError: no such turn.
+            TurnRunningError: the turn runs: what it cites was read just now.
+        """
+        # The turn as stored: it is over there once it is over, and it is
+        # there that its re-checks are kept.
+        turn = await self._turns.find(turn_id)
+        if turn is None:
+            raise TurnNotFoundError(f"Turn not found: {turn_id}")
+        if not turn.is_over:
+            raise TurnRunningError(turn.id)
+        return await self._anchors.recheck(turn)
 
     async def update(
         self, conversation_id: str, *, title: str | None, perimeter: Perimeter | None

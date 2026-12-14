@@ -9,19 +9,29 @@ from typing import TYPE_CHECKING, Any
 
 from domain.chat_budget import DEFAULT_BUDGET
 from domain.perimeter import Perimeter
+from persistence.analysis_edit_repo import SqliteAnalysisEditRepository
 from persistence.chat_conversation_repo import SqliteConversationRepository
 from persistence.chat_turn_repo import SqliteChatTurnRepository
 from persistence.document_card_repo import SqliteDocumentCardRepository
 from persistence.document_repo import SqliteDocumentRepository
 from persistence.tag_repo import SqliteTagRepository
+from services.chat_anchor_service import ChatAnchorService
 from services.chat_conversation_service import ChatConversationService
 from services.chat_turn_runner import ChatTurnRunner
+from services.document_standing import DocumentStandingService
 from services.perimeter_service import PerimeterService
-from tests.chat_library import LEXICAL, MANUAL, build_current_analysis, build_pipeline
+from tests.chat_library import (
+    LEXICAL,
+    MANUAL,
+    build_current_analysis,
+    build_loader,
+    build_pipeline,
+)
 from tests.chat_samples import TickingClock
 
 if TYPE_CHECKING:
     from domain.chat_budget import ChatBudget
+    from services.ask_document import AskDocumentLoader
     from services.chat_documents import SelectionConfig
 
 TURN_1 = "00000000-0000-4000-8000-000000000001"
@@ -48,6 +58,8 @@ class ChatRig:
     turns: SqliteChatTurnRepository
     # One entry each time Chat asked for the missing cards to be built.
     card_requests: list[str]
+    # What loads a document to look for a cited passage again.
+    loader: AskDocumentLoader
 
 
 def build_chat(
@@ -65,6 +77,7 @@ def build_chat(
     to `build_pipeline`: `sections_per_round`, `page_text`, `relates`."""
     clock = clock or TickingClock()
     card_requests: list[str] = []
+    loader = build_loader()
     turns, conversations = SqliteChatTurnRepository(), SqliteConversationRepository()
     runner = ChatTurnRunner(turns=turns, now=clock, log_retention=log_retention, budget=budget)
     service = ChatConversationService(
@@ -86,10 +99,18 @@ def build_chat(
             **reading,
         ),
         runner=runner,
+        anchors=ChatAnchorService(
+            turns=turns,
+            standings=DocumentStandingService(
+                current_analysis=build_current_analysis(), edits=SqliteAnalysisEditRepository()
+            ),
+            documents=loader,
+            now=clock,
+        ),
         now=clock,
         new_id=CountedIds(),
     )
-    return ChatRig(service, runner, conversations, turns, card_requests)
+    return ChatRig(service, runner, conversations, turns, card_requests, loader)
 
 
 async def read_events(rig: ChatRig, turn_id: str, after: int = 0) -> list:

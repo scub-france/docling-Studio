@@ -23,6 +23,7 @@ from persistence.chat_turn_repo import SqliteChatTurnRepository
 from persistence.document_card_repo import SqliteDocumentCardRepository
 from persistence.page_review_repo import SqlitePageReviewRepository
 from persistence.tag_repo import SqliteTagRepository
+from services.chat_anchor_service import ChatAnchorService
 from services.chat_conversation_service import ChatConversationService
 from services.chat_documents import ChatDocumentSelector
 from services.chat_ranking import TurnRanker
@@ -30,6 +31,7 @@ from services.chat_rounds import AnsweringParts, build_answering
 from services.chat_turn_runner import ChatTurnRunner
 from services.chat_turn_service import ChatTurnService
 from services.document_card_service import DocumentCardService
+from services.document_standing import DocumentStandingService
 from services.extraction_signals import ExtractionSignalsService
 from services.perimeter_service import PerimeterService
 
@@ -154,6 +156,8 @@ class ChatBackbone:
     budget: ChatBudget
     signals: ExtractionSignalsService
     relates: RelatesCheck | None
+    # Where the citations of stored turns stand now, and their re-check (#493).
+    anchors: ChatAnchorService
 
 
 def build_chat_backbone(parts: ChatParts) -> ChatBackbone:
@@ -162,6 +166,7 @@ def build_chat_backbone(parts: ChatParts) -> ChatBackbone:
     card is not built."""
     turns = SqliteChatTurnRepository()
     readers = parts.readers
+    edits = SqliteAnalysisEditRepository()
     return ChatBackbone(
         conversations=SqliteConversationRepository(),
         turns=turns,
@@ -184,9 +189,15 @@ def build_chat_backbone(parts: ChatParts) -> ChatBackbone:
         signals=ExtractionSignalsService(
             analyses=parts.analysis_repo,
             reviews=SqlitePageReviewRepository(),
-            edits=SqliteAnalysisEditRepository(),
+            edits=edits,
         ),
         relates=parts.relates,
+        anchors=ChatAnchorService(
+            turns=turns,
+            standings=DocumentStandingService(current_analysis=parts.current_analysis, edits=edits),
+            documents=readers.documents,
+            now=read_utc_now,
+        ),
     )
 
 
@@ -228,6 +239,7 @@ def wire_chat_conversations(
             now=read_utc_now,
         ),
         runner=backbone.runner,
+        anchors=backbone.anchors,
         now=read_utc_now,
         new_id=make_id,
     )
