@@ -3,3 +3,5 @@ runs/
 *.db
 *.db-wal
 *.db-shm
+inputs/*.todo.jsonl
+inputs/figures_candidates.jsonl
