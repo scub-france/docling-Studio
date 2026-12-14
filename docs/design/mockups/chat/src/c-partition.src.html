@@ -1,0 +1,364 @@
+<!--css-->
+/* ---- C · La partition : the whole library as a score, one staff per document, one bar per section ---- */
+.c-body { display: flex; flex: 1; min-height: 0; }
+/* Left: the conversation. */
+.c-chat { display: flex; flex: none; width: clamp(326px, 31vw, 410px); flex-direction: column; border-right: 1px solid var(--border);
+  background: radial-gradient(120% 220px at 20% -60px, rgba(255, 225, 77, 0.3), rgba(255, 158, 196, 0.14) 45%, transparent 75%), var(--bg-surface); }
+.chat-body { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 14px; padding: 18px 18px 12px; overflow-y: auto; }
+.chat-body > * { flex-shrink: 0; }
+.invitation { margin: auto 0; padding: 0 6px 8px; animation: rise 420ms var(--ease-out) both; }
+.turn-q { display: flex; justify-content: flex-end; }
+/* Right: the score above, the page under it. */
+.c-right { display: flex; flex: 1; min-width: 0; flex-direction: column; }
+.c-score { position: relative; display: flex; flex: none; flex-direction: column; border-bottom: 1px solid var(--border); background: var(--bg-surface); }
+.c-right.tall .c-score { flex: 1; min-height: 0; border-bottom: 0; }
+.score-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 48px; padding: 7px 16px; border-bottom: 1px solid var(--border); }
+.score-head .key { margin-left: auto; }
+.key i.cite-key { width: 11px; height: 11px; border-radius: 50%; background: #ffe14d; }
+.key i.line-key { width: 16px; height: 3px; border-radius: 99px; background: var(--chunk-highlight); }
+.staffs { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; padding: 6px 8px; list-style: none; }
+.staff { position: relative; display: flex; height: 32px; flex: none; align-items: center; gap: 14px; padding: 0 8px; border-radius: var(--radius); cursor: pointer; transition: background-color var(--transition), opacity var(--transition); }
+.staff:hover { background: var(--bg-elevated); }
+.staff:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.c-right.tall .staff { height: auto; flex: 1; min-height: 46px; max-height: 78px; }
+.staff-label { display: flex; width: clamp(190px, 33%, 272px); flex: none; min-width: 0; align-items: center; gap: 10px; }
+.doc-mark { display: flex; width: 20px; height: 20px; flex: none; align-items: center; justify-content: center; border: 1.5px solid var(--border-light); border-radius: 6px; background: var(--bg-surface); color: transparent; font: 600 11px/1 var(--font-mono), monospace; transition: background-color var(--transition), border-color var(--transition); }
+.doc-mark svg { width: 11px; height: 11px; stroke-width: 3.2; }
+.doc-mark b { display: none; font-weight: 600; }
+.staff.on .doc-mark { border-color: var(--chunk-highlight); background: var(--chunk-highlight); color: var(--on-bright); }
+.c-score.ranked .doc-mark { border-radius: 50%; color: var(--text-muted); }
+.c-score.ranked .doc-mark svg { display: none; }
+.c-score.ranked .doc-mark b { display: inline; }
+.c-score.ranked .staff.on .doc-mark { color: var(--on-bright); }
+.c-score.auto:not(.ranked) .doc-mark { display: none; }
+.staff-text { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.staff-title { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.staff-meta, .staff-why { display: none; overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.staff-why { color: var(--text-secondary); font-size: 12px; }
+.c-right.tall .staff-meta { display: block; }
+.c-right.tall .c-score.ranked .staff-meta { display: none; }
+.c-right.tall .c-score.ranked .staff-why { display: block; }
+/* One bar per section, as tall as the section is long. Staffs are as long as their document. */
+.bars { position: relative; display: flex; height: 18px; flex: 1; min-width: 0; align-items: flex-end; gap: 2px; transition: height 320ms var(--ease-out); }
+.c-right.tall .bars { height: 36px; }
+.bar { flex: 0 1 calc((100% - 112px) / 57); min-width: 2px; border-radius: 2px; background: var(--border); transform-origin: bottom; transition: background-color 260ms ease; }
+html:not(.light) .bar { background: var(--border-light); }
+.bar.cand { background: var(--text-faint); }
+html:not(.light) .bar.cand { background: var(--text-muted); }
+.bar.read { background: var(--ask-read); animation: bar-pop 420ms var(--ease-out) backwards; }
+.c-score.ranked .staff:not(.on) .bars { opacity: 0.55; }
+.c-score.ranked .staff:not(.on) .staff-label { opacity: 0.7; }
+.staff .score { width: 82px; justify-content: flex-end; visibility: hidden; }
+.staff .score-bar { width: 38px; }
+.c-score.ranked .staff .score { visibility: visible; }
+.staff-sep { display: none; flex: none; align-items: center; gap: 10px; height: 20px; padding: 0 8px; color: var(--text-muted); font-size: 11px; white-space: nowrap; }
+.staff-sep::after { height: 1px; flex: 1; background: var(--border); content: ''; }
+.c-score.ranked .staff-sep { display: flex; }
+/* A citation, on the section it comes from. */
+.bars .cite { position: absolute; bottom: calc(100% - 7px); z-index: 2; width: 15px; height: 15px; margin: 0; box-shadow: 0 0 0 1.5px var(--bg-surface); transform: translateX(-50%); font-size: 10px; }
+.bars .cite:hover { transform: translateX(-50%) scale(1.2); }
+.bars .cite--unverified { background: var(--bg-surface); }
+/* The reading line: from section to section, across the documents, in reading order. */
+.line { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke-linecap: round; transition: opacity 160ms ease; }
+.line .halo { stroke: var(--bg-surface); stroke-width: 6; }
+.line .path { stroke: var(--chunk-highlight); stroke-width: 2.5; stroke-dasharray: 1; stroke-dashoffset: 0; }
+.line .path.draw { animation: draw 720ms cubic-bezier(0.4, 0, 0.2, 1) backwards; }
+.line circle { fill: var(--bg-surface); stroke: var(--chunk-highlight); stroke-width: 2.5; }
+/* From the cited section down to its page. */
+.line .drop { stroke: var(--pen-line, var(--text-faint)); stroke-width: 1.5; stroke-dasharray: 2 4; }
+.staffs.moving .line { opacity: 0; }
+/* The page of the section in view, and what was read and cited. */
+.c-page { display: flex; flex: 1; min-height: 0; }
+.c-right.tall .c-page { display: none; }
+.page-main { display: flex; flex: 1; min-width: 0; flex-direction: column; }
+.page-head { display: flex; height: 44px; flex: none; align-items: center; gap: 8px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--border); background: var(--bg-surface); }
+.page-title { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.page-sec { min-width: 0; flex: 1; overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.page-view { flex: 1; min-height: 0; padding: 20px 28px 24px 42px; overflow-y: auto; animation: rise 360ms var(--ease-out); }
+.page-view .sheet { max-width: 560px; margin: 0 auto; }
+.page-side { display: flex; flex: none; width: clamp(214px, 21vw, 264px); flex-direction: column; gap: 4px; padding: 12px 8px; overflow-y: auto; border-left: 1px solid var(--border); background: var(--bg-surface); }
+.page-side .ui-section-title { padding: 4px 8px 4px; }
+.page-side .ui-section-title:not(:first-child) { margin-top: 10px; }
+.side-row { display: flex; width: 100%; min-height: 32px; align-items: center; gap: 9px; padding: 5px 8px; border: 0; border-radius: var(--radius); background: transparent; cursor: pointer; text-align: left; animation: rise 300ms var(--ease-out) backwards; transition: background-color var(--transition); }
+.side-row:hover { background: var(--bg-elevated); }
+.side-row:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.side-row.focus { background: var(--highlight-muted); }
+.side-dot { display: flex; width: 18px; flex: none; justify-content: center; }
+.side-dot i { width: 10px; height: 10px; border: 2.5px solid var(--chunk-highlight); border-radius: 50%; }
+.side-body { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.side-title { overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.side-sub { overflow: hidden; color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.side-row .check { font-size: 11px; }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+@media (max-width: 1280px) {
+  .bars { gap: 1px; }
+  .bar { flex-basis: calc((100% - 56px) / 57); min-width: 1px; }
+  .page-view { padding: 16px 16px 20px 34px; }
+  .page-side { width: 204px; }
+}
+<!--/css-->
+
+<!--main-->
+<header class="ui-page-header">
+  <div class="ui-page-header__main">
+    <div class="ui-eyebrow"><span>Discuter</span><span aria-hidden="true">·</span><span>8 documents analysés</span><span aria-hidden="true">·</span><span>236 sections</span></div>
+    <h1 class="ui-title" id="title">Nouvelle conversation</h1>
+  </div>
+  <span class="model"><i></i>qwen3:4b</span>
+  <button type="button" class="ui-btn ui-btn--ghost ui-btn--icon" id="clear" aria-label="Effacer la conversation" title="Effacer la conversation">
+    <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>
+  </button>
+</header>
+<div class="c-body">
+  <aside class="c-chat" aria-label="Discuter">
+    <div class="chat-body" id="chat"></div>
+    <form class="composer" id="composer">
+      <div class="composer-pill">
+        <input class="composer-input" id="input" placeholder="Poser une question…" aria-label="Poser une question…" autocomplete="off">
+        <button type="submit" class="composer-send" id="send" aria-label="Envoyer la question" title="Envoyer la question"><svg class="ui-icon ui-icon--bold" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      </div>
+      <div class="composer-scope"><span class="scope-chip" id="scope"></span></div>
+    </form>
+  </aside>
+  <section class="c-right tall" id="right">
+    <div class="c-score auto" id="score">
+      <div class="score-head">
+        <span class="ui-section-title">Portée</span>
+        <div class="ui-segmented" id="mode">
+          <button type="button" data-mode="auto" aria-pressed="true">Automatique</button>
+          <button type="button" data-mode="manual" aria-pressed="false">À la main</button>
+        </div>
+        <div class="key"><span><i></i>section</span><span><i class="cand"></i>proposée</span><span><i class="read"></i>lue</span><span><i class="line-key"></i>ordre de lecture</span><span><i class="cite-key"></i>citation</span></div>
+      </div>
+      <ol class="staffs" id="staffs"><svg class="line" id="line" aria-hidden="true"></svg></ol>
+    </div>
+    <div class="c-page" id="page">
+      <div class="page-main">
+        <div class="page-head"><span class="source-n" id="page-n" hidden></span><span class="page-title" id="page-title"></span><span class="page-sec" id="page-sec"></span><span id="page-check"></span></div>
+        <div class="page-view ui-canvas" id="view"></div>
+      </div>
+      <div class="page-side" id="side">
+        <span class="ui-section-title">Sections lues</span><div id="side-reads"></div>
+        <span class="ui-section-title" id="side-cites-title" hidden>Citations</span><div id="side-cites"></div>
+      </div>
+    </div>
+  </section>
+</div>
+<!--/main-->
+
+<!--js-->
+const right = $('#right'), score = $('#score'), staffs = $('#staffs'), line = $('#line'), chat = $('#chat'), view = $('#view')
+const LIBRARY = ['ae', 'sla', 'ccag', 'ccap', 'cctp', 'copil', 'mt', 'rc'] // as the library lists them
+/* The sections the ranker put first in each document: the best one is what earned the score. */
+const CAND = { ccap: [16, 15, 22], mt: [27, 30], cctp: [13, 40, 12], sla: [9], ae: [2], ccag: [14, 15], rc: [11], copil: [4] }
+let mode = 'auto', picked = new Set(), asked = false, shown = [], readsShown = 0, current = 0, pageDoc = null
+const sep = h('<li class="staff-sep">Écartés par le classement · cliquez une ligne pour la faire lire aussi</li>')
+
+/* ---- the score ---- */
+LIBRARY.forEach((id) => {
+  const d = docOf(id)
+  const li = h(`<li class="staff" data-doc="${id}" role="button" tabindex="0" title="${d.title}">
+    <span class="staff-label"><span class="doc-mark"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><b>${DOCS.indexOf(d) + 1}</b></span>
+    <span class="staff-text"><span class="staff-title">${d.title}</span><span class="staff-meta ui-mono">${d.pages} p. · ${d.sections} sections</span><span class="staff-why">${d.why}</span></span></span>
+    <span class="bars">${barHeights(d).map((v) => `<span class="bar" style="height:${Math.round(v * 100)}%"></span>`).join('')}</span>
+    <span class="score"><span class="score-bar"><i></i></span>${d.score.toFixed(2).replace('.', ',')}</span></li>`)
+  li.addEventListener('click', () => toggleDoc(id))
+  li.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleDoc(id) } })
+  staffs.appendChild(li)
+})
+const staffOf = (id) => $(`.staff[data-doc="${id}"]`, staffs)
+const barOf = (id, at) => $$('.bar', staffOf(id))[at]
+$('#mode').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { mode = b.dataset.mode; if (!asked && mode === 'auto') picked = new Set(); paintScope() } })
+function paintScope() {
+  $$('#mode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)))
+  score.classList.toggle('auto', mode === 'auto')
+  $$('.staff', staffs).forEach((li) => li.classList.toggle('on', picked.has(li.dataset.doc)))
+  const n = picked.size, chip = $('#scope')
+  chip.classList.toggle('manual', mode === 'manual')
+  chip.textContent = mode === 'auto' ? 'Toute la bibliothèque · choix automatique' : n ? `${n} document${n > 1 ? 's' : ''} choisi${n > 1 ? 's' : ''} à la main` : 'Aucun document choisi'
+}
+function toggleDoc(id) { mode = 'manual'; picked.has(id) ? picked.delete(id) : picked.add(id); paintScope() }
+/* The staffs move to their rank, and each shows the sections the ranker put first. */
+function rank(animate) {
+  const rows = $$('.staff', staffs), before = new Map(rows.map((r) => [r, r.offsetTop]))
+  DOCS.forEach((d, i) => { staffs.appendChild(staffOf(d.id)); if (i === 2) staffs.appendChild(sep) })
+  score.classList.add('ranked')
+  if (animate) rows.forEach((r) => {
+    const delta = before.get(r) - r.offsetTop
+    r.style.transition = 'none'; r.style.transform = `translateY(${delta}px)`; void r.offsetWidth
+    r.style.transition = 'transform 700ms var(--ease-out), background-color var(--transition)'; r.style.transform = ''
+  })
+  DOCS.forEach((d) => {
+    $('.score-bar i', staffOf(d.id)).style.setProperty('--v', d.score)
+    CAND[d.id].forEach((at) => barOf(d.id, at).classList.add('cand'))
+  })
+}
+/* The line joins the sections read, in order; the drop ties the citation in view to its page. */
+function drawLine(animateAt = -1) {
+  line.innerHTML = ''
+  const box = staffs.getBoundingClientRect()
+  const pt = (bar, edge) => { const r = bar.getBoundingClientRect(); return [r.left + r.width / 2 - box.left, (edge === 'top' ? r.top - 4 : edge === 'bottom' ? r.bottom + 4 : r.top + r.height / 2) - box.top] }
+  const el = (name, attrs, cls) => { const e = document.createElementNS('http://www.w3.org/2000/svg', name); for (const k in attrs) e.setAttribute(k, attrs[k]); if (cls) e.setAttribute('class', cls); line.appendChild(e); return e }
+  const reads = READS.slice(0, readsShown)
+  reads.forEach((read, i) => {
+    if (!i) return
+    const [x0, y0] = pt(barOf(reads[i - 1].doc, reads[i - 1].at), 'bottom'), [x1, y1] = pt(barOf(read.doc, read.at), 'top')
+    const mid = (y0 + y1) / 2, d = `M${x0} ${y0} C${x0} ${mid + 6} ${x1} ${mid - 6} ${x1} ${y1}`
+    el('path', { d }, 'halo')
+    el('path', { d, pathLength: 1 }, i === animateAt ? 'path draw' : 'path')
+  })
+  if (current && shown.includes(current)) {
+    const c = CITES[current], read = READS.find((r) => r.sec === c.sec), [x, y] = pt(barOf(read.doc, read.at), 'bottom')
+    const drop = el('path', { d: `M${x} ${y} V${box.height + 2}` }, 'drop')
+    drop.style.setProperty('--pen-line', c.verified ? `color-mix(in srgb, ${PENS[(current - 1) % 4][0]} 50%, ${PENS[(current - 1) % 4][1]})` : 'var(--text-muted)')
+  }
+}
+let settleTimer = 0
+function settle() { staffs.classList.add('moving'); clearTimeout(settleTimer); settleTimer = setTimeout(() => { drawLine(); placeCites(); staffs.classList.remove('moving') }, FAST ? 0 : 380) }
+addEventListener('resize', () => { drawLine(); placeCites() })
+function addCiteMark(n) {
+  const c = CITES[n], read = READS.find((r) => r.sec === c.sec), bars = $('.bars', staffOf(c.doc))
+  const b = h(citeBtn(n)); b.dataset.at = read.at
+  b.addEventListener('click', (e) => { e.stopPropagation(); markState('cite'); showCite(n) })
+  bars.appendChild(b); placeCites()
+}
+/* The marks of one section sit side by side over its bar. */
+function placeCites() {
+  $$('.bars', staffs).forEach((bars) => {
+    const marks = $$('.cite', bars), seen = {}
+    marks.forEach((m) => { const bar = $$('.bar', bars)[+m.dataset.at]; const k = seen[m.dataset.at] = (seen[m.dataset.at] ?? -1) + 1; m.style.left = `${bar.offsetLeft + bar.offsetWidth / 2 + k * 17}px` })
+  })
+}
+
+/* ---- the page under the score ---- */
+function openPage(docId) {
+  if (right.classList.contains('tall')) { right.classList.remove('tall'); settle() }
+  if (pageDoc === docId) return $('.sheet', view)
+  pageDoc = docId
+  view.innerHTML = ''
+  const s = sheet(docId); view.appendChild(s)
+  for (const k of shown) if (CITES[k].doc === docId) lightQuote(s, k, false)
+  return s
+}
+function centre(target) { const r = target.getBoundingClientRect(), v = view.getBoundingClientRect(); view.scrollTo({ top: view.scrollTop + r.top - v.top - v.height / 2 + r.height / 2, behavior: FAST ? 'auto' : 'smooth' }) }
+function head(d, page, section, n) {
+  const disc = $('#page-n'); disc.hidden = !n
+  if (n) { disc.textContent = n; disc.setAttribute('style', CITES[n].verified ? penStyle(n) : 'border:1px dashed var(--text-muted);background:transparent;color:var(--text-muted)') }
+  $('#page-title').textContent = `${d.short} · page ${page} / ${d.pages}`
+  $('#page-sec').textContent = section
+  $('#page-check').innerHTML = n ? checkHtml(CITES[n]) : ''
+}
+function showRead(read, reading) {
+  current = 0
+  const s = openPage(read.doc), sec = $(`.sec[data-sec="${read.sec}"]`, s)
+  $$('.sec.reading', s).forEach((e) => e.classList.remove('reading'))
+  if (reading) sec.classList.add('reading')
+  head(docOf(read.doc), read.page, read.title, 0)
+  setTimeout(() => centre($('.pg-art', sec)), 30)
+  focusRow(`.side-row[data-sec="${read.sec}"]`); drawLine()
+}
+function showCite(n, land = true) {
+  const c = CITES[n]; current = n
+  const s = openPage(c.doc)
+  $$('.sec.reading', s).forEach((e) => e.classList.remove('reading'))
+  const target = lightQuote(s, n, land)
+  head(docOf(c.doc), c.page, c.section, n)
+  setTimeout(() => centre(target), 30)
+  focusRow(`.side-row[data-n="${n}"]`)
+  $$('.cite').forEach((b) => b.classList.toggle('cite--focus', +b.dataset.n === n))
+  right.classList.contains('tall') || staffs.classList.contains('moving') ? 0 : drawLine()
+}
+const focusRow = (sel) => $$('.side-row').forEach((r) => r.classList.toggle('focus', r.matches(sel)))
+function addReadRow(read, animate) {
+  const d = docOf(read.doc)
+  const row = h(`<button type="button" class="side-row" data-sec="${read.sec}" ${animate ? '' : 'style="animation:none"'}><span class="side-dot"><i></i></span><span class="side-body"><span class="side-title">${read.title}</span><span class="side-sub">${d.short} · page ${read.page}</span></span></button>`)
+  row.addEventListener('click', () => showRead(read, false))
+  $('#side-reads').appendChild(row)
+}
+function addCiteRow(n, animate) {
+  const c = CITES[n], d = docOf(c.doc)
+  $('#side-cites-title').hidden = false
+  const row = h(`<button type="button" class="side-row" data-n="${n}" ${animate ? '' : 'style="animation:none"'}><span class="source-n" style="${c.verified ? penStyle(n) : 'border:1px dashed var(--text-muted);background:transparent;color:var(--text-muted)'}">${n}</span>
+    <span class="side-body"><span class="side-title" title="« ${c.quote} »">${d.short} · page ${c.page}</span></span>${c.verified ? `<span class="check ok" title="Vérifiée">${CHECK}</span>` : '<span class="check ko" title="Introuvable dans le texte">Introuvable</span>'}</button>`)
+  row.addEventListener('click', () => { markState('cite'); showCite(n) })
+  $('#side-cites').appendChild(row)
+}
+
+/* ---- the conversation ---- */
+function invitation() {
+  chat.innerHTML = ''
+  const inv = h(`<div class="invitation"><span class="inv-tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.9 5.6a3 3 0 0 0 1.9 1.9l5.7 2-5.7 1.9a3 3 0 0 0-1.9 1.9L12 21.5l-1.9-5.7a3 3 0 0 0-1.9-1.9L2.5 12l5.7-2a3 3 0 0 0 1.9-1.9z"/></svg></span>
+    <h3 class="inv-title">Posez une question.<br>Suivez la <mark class="inv-pen">lecture</mark>.</h3>
+    <p class="inv-text">Toute la bibliothèque est à droite : une ligne par document, une barre par section. À chaque question, vous voyez quels documents sont retenus, quelles sections sont lues, et d’où vient chaque citation.</p>
+    <p class="inv-label">Pour commencer</p></div>`)
+  STARTERS.forEach((q) => { const b = h(`<button type="button" class="starter"><span>${q}</span><svg class="ui-icon ui-icon--14" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>`); b.addEventListener('click', () => go('run')); inv.appendChild(b) })
+  chat.appendChild(inv)
+}
+function turnShell() {
+  chat.innerHTML = ''
+  chat.appendChild(h(`<div class="turn-q"><p class="bubble">${QUESTION}</p></div>`))
+  chat.appendChild(h('<p class="status" id="status" role="status"></p>'))
+  chat.appendChild(h('<p class="answer" id="answer"></p>'))
+  $('#title').textContent = QUESTION
+}
+const status = (html, live) => { const s = $('#status'); s.innerHTML = html; s.classList.toggle('shimmer', !!live) }
+chat.addEventListener('click', (e) => { const el = e.target.closest('.cite'); if (el) { markState('cite'); showCite(+el.dataset.n) } })
+const SUMMARY = '<strong>3 sections lues</strong> sur 236 · 3 documents · 4 % de la bibliothèque'
+
+/* ---- states ---- */
+function reset() {
+  run++; asked = false; picked = new Set(); mode = 'auto'; shown = []; readsShown = 0; current = 0; pageDoc = null
+  right.classList.add('tall'); score.classList.remove('ranked'); sep.remove(); line.innerHTML = ''; view.innerHTML = ''
+  LIBRARY.forEach((id) => { const li = staffOf(id); li.style.transform = ''; staffs.appendChild(li); $('.score-bar i', li).style.removeProperty('--v') })
+  $$('.bar', staffs).forEach((b) => b.classList.remove('cand', 'read')); $$('.bars .cite', staffs).forEach((b) => b.remove())
+  $('#side-reads').innerHTML = ''; $('#side-cites').innerHTML = ''; $('#side-cites-title').hidden = true
+  $('#title').textContent = 'Nouvelle conversation'; $('#send').classList.remove('stop')
+  invitation(); paintScope()
+}
+function finished() {
+  asked = true
+  if (!picked.size) picked = new Set(DOCS.filter((d) => d.chosen).map((d) => d.id))
+  rank(false); paintScope(); turnShell(); right.classList.remove('tall')
+  READS.forEach((r) => { barOf(r.doc, r.at).classList.add('read'); addReadRow(r, false) }); readsShown = READS.length
+  status(SUMMARY); writeAnswer($('#answer'), null)
+  Object.keys(CITES).forEach((n) => { shown.push(+n); addCiteMark(+n); addCiteRow(+n, false) })
+  showRead(READS[0], false); drawLine(); placeCites()
+}
+async function play(id) {
+  const manual = mode === 'manual' && picked.size > 0
+  asked = true; turnShell(); $('#send').classList.add('stop')
+  status(manual ? 'Ouverture des documents choisis…' : 'Classement des 8 documents…', true)
+  await sleep(500, id)
+  rank(true)
+  await sleep(1100, id)
+  if (!manual) picked = new Set(DOCS.filter((d) => d.chosen).map((d) => d.id))
+  paintScope()
+  if (!manual) status('3 documents retenus sur 8…', true)
+  await sleep(1300, id)
+  for (const read of READS) {
+    if (!picked.has(read.doc)) continue
+    status(`Lecture de ${read.title}…`, true)
+    const first = right.classList.contains('tall')
+    addReadRow(read, true); showRead(read, true)
+    if (first) await sleep(460, id)
+    readsShown = READS.indexOf(read) + 1
+    barOf(read.doc, read.at).classList.add('read'); drawLine(readsShown - 1)
+    await sleep(1350, id)
+  }
+  status('Rédaction de la réponse…', true)
+  await writeAnswer($('#answer'), id, (n) => { shown.push(n); addCiteMark(n); addCiteRow(n, true); showCite(n, false); chat.scrollTo({ top: chat.scrollHeight, behavior: 'smooth' }) })
+  status(SUMMARY); $('#send').classList.remove('stop'); markState('done')
+}
+function go(state) {
+  markState(state)
+  if (state === 'empty') return reset()
+  if (state === 'manual') { reset(); mode = 'manual'; picked = new Set(['ccap', 'mt', 'cctp']); return paintScope() }
+  if (state === 'run') { const keep = !asked && mode === 'manual' ? new Set(picked) : null; reset(); if (keep) { mode = 'manual'; picked = keep; paintScope() } markState('run'); return quiet(play(run)) }
+  reset(); finished()
+  if (state === 'cite') setTimeout(() => showCite(3), 60)
+}
+$('#composer').addEventListener('submit', (e) => { e.preventDefault(); $('#input').value = ''; go($('#send').classList.contains('stop') ? 'done' : 'run') })
+$('#clear').addEventListener('click', () => go('empty'))
+initShell([['empty', 'Vide'], ['manual', 'Portée à la main'], ['run', 'Tour en cours'], ['done', 'Réponse'], ['cite', 'Citation → passage']])
+go(['manual', 'run', 'done', 'cite'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'empty')
+<!--/js-->
