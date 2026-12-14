@@ -38,7 +38,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from '@/shared/i18n'
-import { splitAnswer } from '../answerText'
+import { splitAnswer } from '@/shared/answerText'
 import { penStyle } from '../pens'
 import type { AskCitation } from '../types'
 
