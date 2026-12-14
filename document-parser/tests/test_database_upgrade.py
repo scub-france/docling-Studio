@@ -254,6 +254,10 @@ async def test_upgrade_adds_the_cards_table_empty_and_touches_no_document(db_pat
 
     await database.init_db()
 
+    assert _documents(db_path) == documents
+
+
+@pytest.mark.asyncio
 async def test_upgrade_adds_the_chat_tables_and_leaves_what_was_there(db_path):
     await database.init_db()
     documents = _documents(db_path)

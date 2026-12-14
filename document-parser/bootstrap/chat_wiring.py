@@ -1,18 +1,47 @@
-"""Wiring of the Chat tab (#483) and of what it reads in the library."""
+"""Wiring of the Chat tab (#483) and of what it reads in the library: the
+document cards, then the conversations, built from what the application
+already has.
+
+Called by `bootstrap.builder`. Chat ranks with Ask's ranker, on Ask's rank
+thread, and reads through Ask's document loader: one of each in the process.
+"""
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from infra.docling_tree import DoclingTreeReader
+from persistence.chat_conversation_repo import SqliteConversationRepository
+from persistence.chat_turn_repo import SqliteChatTurnRepository
 from persistence.document_card_repo import SqliteDocumentCardRepository
+from persistence.tag_repo import SqliteTagRepository
+from services.chat_conversation_service import ChatConversationService
+from services.chat_turn_runner import ChatTurnRunner
+from services.chat_turn_service import ChatTurnService
 from services.document_card_service import DocumentCardService
+from services.perimeter_service import PerimeterService
 
 if TYPE_CHECKING:
-    from domain.ports import AnalysisRepository, CurrentAnalysisReader, DocumentRepository
+    from concurrent.futures import Executor
+
+    from domain.ports import (
+        AnalysisRepository,
+        ChatTurnRepository,
+        ConversationRepository,
+        CurrentAnalysisReader,
+        DocumentRepository,
+        SectionRanker,
+    )
     from services.analysis_edit_service import AnalysisEditService
     from services.analysis_service import AnalysisService
+    from services.ask_document import AskDocumentLoader
+    from services.reading_rounds import ReadingConfig
+
+
+# --- Document cards (#486) -----------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -41,40 +70,6 @@ def wire_document_cards(parts: DocumentCardParts) -> DocumentCardService:
     parts.analysis_service.add_completion_listener(service)
     parts.analysis_edit_service.add_result_listener(service)
     return service
-"""Wiring of the Chat tab (#483): its adapters and its services, built from
-what the application already has.
-
-Called by `bootstrap.builder`. Chat ranks with Ask's ranker, on Ask's rank
-thread, and reads through Ask's document loader: one of each in the process.
-"""
-
-from __future__ import annotations
-
-import uuid
-from dataclasses import dataclass
-from datetime import UTC, datetime
-from typing import TYPE_CHECKING
-
-from persistence.chat_conversation_repo import SqliteConversationRepository
-from persistence.chat_turn_repo import SqliteChatTurnRepository
-from persistence.tag_repo import SqliteTagRepository
-from services.chat_conversation_service import ChatConversationService
-from services.chat_turn_runner import ChatTurnRunner
-from services.chat_turn_service import ChatTurnService
-from services.perimeter_service import PerimeterService
-
-if TYPE_CHECKING:
-    from concurrent.futures import Executor
-
-    from domain.ports import (
-        ChatTurnRepository,
-        ConversationRepository,
-        CurrentAnalysisReader,
-        DocumentRepository,
-        SectionRanker,
-    )
-    from services.ask_document import AskDocumentLoader
-    from services.reading_rounds import ReadingConfig
 
 
 # --- Conversations and their turns (#487) --------------------------------------
@@ -107,6 +102,7 @@ class ChatBackbone:
     conversations: ConversationRepository
     turns: ChatTurnRepository
     perimeters: PerimeterService
+    cards: DocumentCardService
     runner: ChatTurnRunner
     readers: ChatReaders
 
@@ -115,7 +111,11 @@ def build_chat_backbone(
     document_repo: DocumentRepository,
     current_analysis: CurrentAnalysisReader,
     readers: ChatReaders,
+    cards: DocumentCardService,
 ) -> ChatBackbone:
+    """Built once at boot. `cards` is the service `wire_document_cards`
+    returned: the one that hears of analyses and edits is the one Chat
+    chooses its documents with."""
     turns = SqliteChatTurnRepository()
     return ChatBackbone(
         conversations=SqliteConversationRepository(),
@@ -123,6 +123,7 @@ def build_chat_backbone(
         perimeters=PerimeterService(
             documents=document_repo, current_analysis=current_analysis, tags=SqliteTagRepository()
         ),
+        cards=cards,
         runner=ChatTurnRunner(turns=turns, now=read_utc_now),
         readers=readers,
     )

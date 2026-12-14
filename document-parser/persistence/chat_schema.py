@@ -6,10 +6,10 @@ to 0.7.6, so `CREATE TABLE IF NOT EXISTS` on boot is the whole upgrade.
 
 from __future__ import annotations
 
-CHAT_SCHEMA = """
--- Tags on documents (#485): one row per tag on a document, gone with the
--- document. `tag_key` is the label folded by `domain.tags.normalise_tag`;
--- every row of a key holds the label first typed for it.
+# Tags on documents (#485): one row per tag on a document, gone with the
+# document. `tag_key` is the label folded by `domain.tags.normalise_tag`;
+# every row of a key holds the label first typed for it.
+_TAGS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS document_tags (
     document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
     tag_key     TEXT NOT NULL,
@@ -23,7 +23,7 @@ CREATE INDEX IF NOT EXISTS idx_document_tags_key ON document_tags(tag_key);
 # Document cards (#486): what Chat ranks to choose which documents to read.
 # One row per analysis, gone with it; built from the parse at
 # `applied_sequence` by version `builder_version` of `domain.document_card`.
-CHAT_SCHEMA += """
+_CARDS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS document_cards (
     analysis_id         TEXT PRIMARY KEY REFERENCES analysis_jobs(id) ON DELETE CASCADE,
     document_id         TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -40,8 +40,7 @@ CREATE TABLE IF NOT EXISTS document_cards (
 CREATE INDEX IF NOT EXISTS idx_document_cards_document ON document_cards(document_id);
 """
 
-
-# Conversations and their turns (#487). Appended to `CHAT_SCHEMA` below.
+# Conversations and their turns (#487).
 #
 # A turn is one row from the instant its question is accepted: `running`,
 # then how it ended and what it showed. Its id is made by the client, which
@@ -91,4 +90,5 @@ CREATE TABLE IF NOT EXISTS chat_turns (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_turns_one_running
     ON chat_turns(conversation_id) WHERE status = 'running';
 """
-CHAT_SCHEMA += _CONVERSATIONS_SCHEMA
+
+CHAT_SCHEMA = _TAGS_SCHEMA + _CARDS_SCHEMA + _CONVERSATIONS_SCHEMA

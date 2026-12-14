@@ -23,8 +23,13 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from api.state import AppState
-from bootstrap.chat_wiring import DocumentCardParts, wire_document_cards
-from bootstrap.chat_wiring import ChatReaders, build_chat_backbone, wire_chat_conversations
+from bootstrap.chat_wiring import (
+    ChatReaders,
+    DocumentCardParts,
+    build_chat_backbone,
+    wire_chat_conversations,
+    wire_document_cards,
+)
 from bootstrap.factories import (
     Repositories,
     build_analysis_service,
@@ -104,6 +109,7 @@ if TYPE_CHECKING:
     from domain.mcp_config import McpRuntimeConfig, McpServerStatus
     from domain.ports import ChatModel, PageTextReader, SectionRanker
     from services.analysis_service import AnalysisService
+    from services.document_card_service import DocumentCardService
     from services.document_service import DocumentService
     from services.ingestion_service import IngestionService
 
@@ -164,7 +170,7 @@ class AppStateBuilder:
         current_analysis = _build_current_analysis(repos)
         core = _build_analysis_services(repos, current_analysis, graph_writer)
         # Cards (#486) follow every completed analysis and every saved edit.
-        wire_document_cards(
+        cards = wire_document_cards(
             DocumentCardParts(
                 document_repo=repos.document_repo,
                 analysis_repo=repos.analysis_repo,
@@ -203,7 +209,7 @@ class AppStateBuilder:
             ingestion_service=ingestion_service,
         )
         self._ask = _build_ask_parts(repos, core.analysis_edit_service)
-        await self._wire_chat(repos, current_analysis)
+        await self._wire_chat(repos, current_analysis, cards)
         await self._wire_ask()
         await self._wire_mcp(repos.document_repo, repos.analysis_repo, current_analysis)
         logger.info("Docling Studio backend ready (engine=%s)", settings.conversion_engine)
@@ -226,15 +232,19 @@ class AppStateBuilder:
         return Neo4jGraphWriter(driver), Neo4jGraphReader(driver)
 
     async def _wire_chat(
-        self, repos: Repositories, current_analysis: CurrentAnalysisResolver
+        self,
+        repos: Repositories,
+        current_analysis: CurrentAnalysisResolver,
+        cards: DocumentCardService,
     ) -> None:
         """Chat (#487): what its conversations are served from, built once
-        around Ask's ranker and document loader. The service itself is
-        published with Ask's, by `_publish_ask`. A turn the last process
-        left running is marked interrupted here, before any request."""
+        around Ask's ranker and document loader and the cards of the
+        library. The service itself is published with Ask's, by
+        `_publish_ask`. A turn the last process left running is marked
+        interrupted here, before any request."""
         ask = self._ask
         readers = ChatReaders(ask.documents, ask.ranker, ask.rank_executor)
-        self._chat = build_chat_backbone(repos.document_repo, current_analysis, readers)
+        self._chat = build_chat_backbone(repos.document_repo, current_analysis, readers, cards)
         await self._chat.runner.recover()
         self._update(chat_turn_runner=self._chat.runner)
 

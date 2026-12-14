@@ -10,8 +10,14 @@ from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from datetime import datetime
 
+    from domain.chat import Admission, ChatTurn, Conversation, ConversationSummary
+    from domain.document_card import DocumentCard
     from domain.tags import Tag, TagCount
+
+
+# --- Tags (#485) ---------------------------------------------------------------
 
 
 class TagRepository(Protocol):
@@ -44,10 +50,7 @@ class TagRepository(Protocol):
         ...
 
 
-# --- Document cards (#486) ---------------------------------------------------
-
-if TYPE_CHECKING:
-    from domain.document_card import DocumentCard
+# --- Document cards (#486) -----------------------------------------------------
 
 
 class DocumentCardRepository(Protocol):
@@ -78,11 +81,6 @@ class AnalysisCompletionListener(Protocol):
 
 
 # --- Conversations and their turns (#487) --------------------------------------
-
-if TYPE_CHECKING:
-    from datetime import datetime
-
-    from domain.chat import Admission, ChatTurn, Conversation, ConversationSummary
 
 
 class ConversationRepository(Protocol):
