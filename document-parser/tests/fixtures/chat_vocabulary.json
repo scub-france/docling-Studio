@@ -1,0 +1,118 @@
+{
+ "turnStatuses": [
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+  "interrupted"
+ ],
+ "turnLevels": [
+  "find",
+  "answer"
+ ],
+ "perimeterKinds": [
+  "library",
+  "tag",
+  "document"
+ ],
+ "selectionConfidences": [
+  "ok",
+  "low"
+ ],
+ "keptReasons": [
+  "ranked",
+  "previous",
+  "perimeter"
+ ],
+ "skippedReasons": [
+  "unreadable",
+  "load_failed",
+  "no_card"
+ ],
+ "failureCodes": [
+  "model_unavailable",
+  "model_empty",
+  "deadline_exceeded",
+  "ranker_failed",
+  "nothing_readable",
+  "internal"
+ ],
+ "refusalCodes": [
+  "chat_off",
+  "conversation_not_found",
+  "turn_not_found",
+  "turn_finished",
+  "turn_running",
+  "conversation_full",
+  "perimeter_empty",
+  "question_invalid",
+  "title_invalid",
+  "perimeter_invalid"
+ ],
+ "emptyReasons": [
+  "no_document",
+  "none_analysed",
+  "preparing",
+  "tag_gone",
+  "document_gone"
+ ],
+ "anchorings": [
+  "exact",
+  "relocated",
+  "selected",
+  "mismatch"
+ ],
+ "figuresChecks": [
+  "none",
+  "match",
+  "mismatch",
+  "unchecked"
+ ],
+ "relatesStatuses": [
+  "unmeasured",
+  "related",
+  "weak"
+ ],
+ "relatesMethods": [
+  "cross-encoder",
+  "off",
+  "unmeasured"
+ ],
+ "extractionStatuses": [
+  "checked",
+  "corrected",
+  "sound",
+  "fragile",
+  "unmeasured"
+ ],
+ "extractionReasons": [
+  "ocr_low",
+  "parse_low",
+  "layout_low",
+  "block_low",
+  "table_not_measured",
+  "not_in_text_layer"
+ ],
+ "certaintyLevels": [
+  "solid",
+  "uncertain"
+ ],
+ "certaintyReasons": [
+  "words_not_in_document",
+  "figure_mismatch",
+  "weak_relation",
+  "fragile_extraction",
+  "changed_since"
+ ],
+ "anchorStates": [
+  "current",
+  "edited",
+  "superseded",
+  "gone"
+ ],
+ "recheckResults": [
+  "unchanged",
+  "moved",
+  "changed"
+ ]
+}

@@ -49,6 +49,14 @@ Extraction = Literal["checked", "corrected", "sound", "fragile", "unmeasured"]
 
 # The page scores a citation is judged on; `table` is never filled by Docling.
 _PAGE_SCORES = ("ocr", "parse", "layout")
+# Everything `ExtractionProof.reasons` can hold: what was observed of the
+# reading, whatever the status it adds up to.
+EXTRACTION_REASONS: tuple[str, ...] = (
+    *(f"{name}_low" for name in _PAGE_SCORES),
+    "block_low",
+    "table_not_measured",
+    "not_in_text_layer",
+)
 # A block score belongs to an element when their boxes overlap at least this
 # much: the rule the Confidence panel draws them by.
 MATCH_IOU = 0.85
@@ -71,8 +79,7 @@ class ExtractionSignals:
 @dataclass(frozen=True)
 class ExtractionProof:
     status: Extraction
-    # "ocr_low", "parse_low", "layout_low", "block_low", "table_not_measured",
-    # "not_in_text_layer".
+    # Of `EXTRACTION_REASONS`.
     reasons: tuple[str, ...] = ()
     # OCR ran on regions of the page.
     ocr: bool = False
