@@ -254,7 +254,15 @@ export interface ConversationSummary extends Conversation {
 
 export interface ConversationPage {
   items: ConversationSummary[]
+  /** Where the next page starts: the time and the id of the last listed; null on the last page. */
   nextBefore: string | null
+  nextBeforeId?: string | null
+}
+
+/** Where a page of conversations starts: after the one changed at `before` whose id is `beforeId`. */
+export interface ConversationCursor {
+  before: string
+  beforeId: string | null
 }
 
 export interface ConversationDetail extends Conversation {

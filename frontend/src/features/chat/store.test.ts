@@ -375,15 +375,48 @@ describe('the conversations', () => {
 
   it('are listed, a page at a time', async () => {
     vi.mocked(listConversations)
-      .mockResolvedValueOnce({ items: [row('a', 'A')], nextBefore: '2026-12-01T00:00:00Z' })
+      .mockResolvedValueOnce({
+        items: [row('a', 'A')],
+        nextBefore: '2026-12-01T00:00:00Z',
+        nextBeforeId: 'a',
+      })
       .mockResolvedValueOnce({ items: [row('b', 'B')], nextBefore: null })
     const store = useChatStore()
     await store.loadConversations()
     await store.loadConversations(true)
-    expect(vi.mocked(listConversations).mock.calls).toEqual([[undefined], ['2026-12-01T00:00:00Z']])
+    expect(vi.mocked(listConversations).mock.calls).toEqual([
+      [undefined],
+      [{ before: '2026-12-01T00:00:00Z', beforeId: 'a' }],
+    ])
     expect(store.conversations.map((item) => item.id)).toEqual(['a', 'b'])
     await store.loadConversations(true)
     expect(listConversations).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the pages loaded below the first when a turn brings the list up to date', async () => {
+    const at = (id: string, title: string, updatedAt: string) => ({ ...row(id, title), updatedAt })
+    const first = [at(CONV, 'A', '2026-12-03T00:00:00Z'), at('b', 'B', '2026-12-02T00:00:00Z')]
+    const more = [at('c', 'C', '2026-12-01T00:00:00Z'), at('d', 'D', '2026-11-30T00:00:00Z')]
+    const cursor = { nextBefore: '2026-12-02T00:00:00Z', nextBeforeId: 'b' }
+    vi.mocked(listConversations)
+      .mockResolvedValueOnce({ items: first, ...cursor })
+      .mockResolvedValueOnce({ items: more, nextBefore: '2026-11-30T00:00:00Z', nextBeforeId: 'd' })
+    const store = useChatStore()
+    await store.loadConversations()
+    await store.loadConversations(true)
+
+    // A turn of the open conversation ends: the list is read again from its first page.
+    vi.mocked(readConversation).mockResolvedValue(conversationOf([turnOf('one_document', 3)]))
+    vi.mocked(openTurnEvents).mockResolvedValue(closedStream(...FRAMES.slice(3)))
+    vi.mocked(listConversations).mockResolvedValue({
+      items: [at(CONV, 'A', '2026-12-04T00:00:00Z'), first[1]],
+      ...cursor,
+    })
+    await store.open(CONV)
+    await settle()
+
+    expect(store.conversations.map((item) => item.id)).toEqual([CONV, 'b', 'c', 'd'])
+    expect(store.nextBefore).toBe('2026-11-30T00:00:00Z')
   })
 
   it('keeps the conversation on screen when the list cannot be read', async () => {

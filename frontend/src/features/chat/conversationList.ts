@@ -4,7 +4,7 @@
  * the part of Chat's state that does not depend on which conversation is on
  * screen; `store.ts` builds it into the feature's one store.
  */
-import { ref, type Ref } from 'vue'
+import { computed, ref, type Ref } from 'vue'
 import {
   deleteConversation,
   fetchPerimeters,
@@ -13,23 +13,63 @@ import {
   updateConversation,
   type ChatRefusal,
 } from './api'
-import type { Conversation, ConversationSummary } from './types'
+import type {
+  Conversation,
+  ConversationCursor,
+  ConversationPage,
+  ConversationSummary,
+} from './types'
+
+/** Whether `item` is listed after `last`: changed earlier, or at the same time with a smaller id. */
+function listedAfter(item: ConversationSummary, last: ConversationSummary): boolean {
+  const [time, lastTime] = [Date.parse(item.updatedAt), Date.parse(last.updatedAt)]
+  return time < lastTime || (time === lastTime && item.id < last.id)
+}
+
+function cursorOf(page: ConversationPage): ConversationCursor | null {
+  return page.nextBefore ? { before: page.nextBefore, beforeId: page.nextBeforeId ?? null } : null
+}
 
 export function createConversationList(refusal: Ref<ChatRefusal | null>) {
   const conversations = ref<ConversationSummary[]>([])
-  const nextBefore = ref<string | null>(null)
+  /** Where the page after those listed starts; null when they are all listed. */
+  const next = ref<ConversationCursor | null>(null)
+  const nextBefore = computed(() => next.value?.before ?? null)
   /** The readable documents of the library; null until the server said. */
   const librarySize = ref<number | null>(null)
 
   /** The conversations, last changed first; with `more`, the page after those listed. */
   async function loadConversations(more = false): Promise<void> {
-    if (more && !nextBefore.value) return
+    if (more && !next.value) return
     try {
-      const page = await listConversations(more ? (nextBefore.value ?? undefined) : undefined)
-      conversations.value = more ? [...conversations.value, ...page.items] : page.items
-      nextBefore.value = page.nextBefore
+      const page = await listConversations(more ? (next.value ?? undefined) : undefined)
+      const listed = new Set(page.items.map((item) => item.id))
+      conversations.value = more
+        ? [...conversations.value.filter((item) => !listed.has(item.id)), ...page.items]
+        : page.items
+      next.value = cursorOf(page)
     } catch (e) {
       // The list on screen stays; the conversation that is open is not hidden by it.
+      refusal.value = toRefusal(e)
+    }
+  }
+
+  /**
+   * The first page read again, the pages loaded after it kept: what changed
+   * comes first, and nothing scrolled to is taken away.
+   */
+  async function refreshConversations(): Promise<void> {
+    try {
+      const page = await listConversations()
+      const fresh = new Set(page.items.map((item) => item.id))
+      const last = page.items[page.items.length - 1]
+      const older =
+        page.nextBefore && last
+          ? conversations.value.filter((item) => !fresh.has(item.id) && listedAfter(item, last))
+          : []
+      conversations.value = [...page.items, ...older]
+      if (!older.length) next.value = cursorOf(page)
+    } catch (e) {
       refusal.value = toRefusal(e)
     }
   }
@@ -73,6 +113,7 @@ export function createConversationList(refusal: Ref<ChatRefusal | null>) {
     nextBefore,
     librarySize,
     loadConversations,
+    refreshConversations,
     loadLibrary,
     renameListed,
     forgetListed,

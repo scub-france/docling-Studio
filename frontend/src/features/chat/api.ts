@@ -1,5 +1,6 @@
 import type {
   Conversation,
+  ConversationCursor,
   ConversationDetail,
   ConversationPage,
   Perimeter,
@@ -72,10 +73,13 @@ async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
 
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) })
 
-/** A page of conversations, last changed first; `before` is the `nextBefore` of the page before. */
-export function listConversations(before?: string): Promise<ConversationPage> {
-  const query = before ? `?before=${encodeURIComponent(before)}` : ''
-  return call<ConversationPage>(`${BASE}/conversations${query}`)
+/** A page of conversations, last changed first; `after` is where the page before ended. */
+export function listConversations(after?: ConversationCursor): Promise<ConversationPage> {
+  const query = new URLSearchParams()
+  if (after) query.set('before', after.before)
+  if (after?.beforeId) query.set('beforeId', after.beforeId)
+  const search = query.size ? `?${query}` : ''
+  return call<ConversationPage>(`${BASE}/conversations${search}`)
 }
 
 export function createConversation(perimeter: Perimeter): Promise<Conversation> {

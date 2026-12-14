@@ -70,7 +70,7 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Bring the list, and the title of the conversation on screen, up to date. */
   async function syncList(): Promise<void> {
-    await loadConversations()
+    await list.refreshConversations()
     const open = active.value
     const listed = conversations.value.find((item) => item.id === open?.conversation.id)
     if (open && listed) {
