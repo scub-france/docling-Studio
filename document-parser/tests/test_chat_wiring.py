@@ -1,0 +1,155 @@
+"""Chat (#487), the wiring: what the composition root publishes, what a
+restart does to a turn left running, and what a read-only deployment gets."""
+
+from __future__ import annotations
+
+import sqlite3
+
+import httpx
+
+import main
+from api.state import get_app_state
+from domain.mcp_config import McpRuntimeConfig
+from persistence import database
+from tests.chat_helpers import IN_MANUAL, TURN_1, TURN_2
+from tests.chat_library import FILTER_QUESTION, MANUAL, MANUAL_ANALYSIS, add_document, read_manual
+from tests.test_ask_wiring import _boot
+
+
+async def _boot_with_the_manual(tmp_path, monkeypatch, **changes):
+    builder, published = await _boot(tmp_path, monkeypatch, chat_mode="visible", **changes)
+    await add_document(MANUAL, MANUAL_ANALYSIS, "manual.pdf", read_manual())
+    return builder, published
+
+
+async def _ask(state, turn_id: str = TURN_1):
+    conversation = (await state.chat_service.create(IN_MANUAL, None)).conversation
+    await state.chat_service.ask(conversation.id, turn_id, FILTER_QUESTION)
+    return conversation.id
+
+
+async def test_chat_is_wired_with_the_ranker_of_ask_and_a_question_runs_to_its_end(
+    tmp_path, monkeypatch
+):
+    builder, _ = await _boot_with_the_manual(tmp_path, monkeypatch)
+    state = builder.state
+
+    conversation_id = await _ask(state)
+    await state.chat_turn_runner.settle(TURN_1)
+
+    assert (state.chat_service.level, state.chat_visible) == ("find", True)
+    (turn,) = (await state.chat_service.read(conversation_id)).turns
+    assert (turn.status, turn.view.reads[0].title) == ("completed", "2 Maintenance")
+    await state.chat_turn_runner.shutdown()
+
+
+async def test_chat_is_hidden_unless_asked_for(tmp_path, monkeypatch):
+    builder, _ = await _boot(tmp_path, monkeypatch)
+
+    assert (builder.state.chat_visible, builder.state.chat_service.level) == (False, "find")
+
+
+async def test_chat_follows_the_reading_budgets_and_keeps_its_runner(tmp_path, monkeypatch):
+    builder, published = await _boot_with_the_manual(tmp_path, monkeypatch)
+    before = builder.state
+    first = await _ask(before)
+    await before.chat_turn_runner.settle(TURN_1)
+
+    await builder.state.mcp_config_service.update_config(
+        McpRuntimeConfig(max_rounds=1, max_read_tokens=4000, studio_base_url="", enabled=False)
+    )
+
+    after = builder.state
+    assert after.chat_service is not before.chat_service
+    assert after.chat_turn_runner is before.chat_turn_runner
+    assert published[-1].chat_service is after.chat_service
+    # The turn the first service started is still served, and the next one
+    # reads within the new bound.
+    assert (await after.chat_service.read(first)).turns[0].view.last_event_id == 8
+    second = await _ask(after, TURN_2)
+    await after.chat_turn_runner.settle(TURN_2)
+    assert len((await after.chat_service.read(second)).turns[0].view.reads) == 1
+    await after.chat_turn_runner.shutdown()
+
+
+async def test_after_a_restart_a_turn_left_running_reads_interrupted(tmp_path, monkeypatch):
+    builder, _ = await _boot_with_the_manual(tmp_path, monkeypatch)
+    conversation_id = await _ask(builder.state)
+    await builder.state.chat_turn_runner.settle(TURN_1)
+    # The process stops in the middle of a turn: its row still says running.
+    with sqlite3.connect(database.DB_PATH) as db:
+        db.execute("UPDATE chat_turns SET status = 'running', view_json = NULL, finished_at = NULL")
+    await builder.state.chat_turn_runner.shutdown()
+
+    restarted, _ = await _boot(tmp_path, monkeypatch, chat_mode="visible")
+
+    detail = await restarted.state.chat_service.read(conversation_id)
+    (turn,) = detail.turns
+    assert (turn.status, turn.question, detail.running_turn_id) == (
+        "interrupted",
+        FILTER_QUESTION,
+        None,
+    )
+    assert turn.finished_at is not None
+    # The conversation takes a new question.
+    again = await restarted.state.chat_service.ask(conversation_id, TURN_2, FILTER_QUESTION)
+    await restarted.state.chat_turn_runner.settle(TURN_2)
+    assert (again.created, again.turn.position) == (True, 2)
+    await restarted.state.chat_turn_runner.shutdown()
+
+
+async def test_on_a_read_only_deployment_chat_is_off_and_its_routes_answer_503(
+    tmp_path, monkeypatch
+):
+    builder, _ = await _boot_with_the_manual(tmp_path, monkeypatch, deployment_mode="huggingface")
+    state = builder.state
+    monkeypatch.setitem(main.app.dependency_overrides, get_app_state, lambda: state)
+    monkeypatch.setattr(main.app.state, "container", state, raising=False)
+    client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=main.app), base_url="http://testserver"
+    )
+
+    health = (await client.get("/api/health")).json()
+    refusals = [
+        await client.post("/api/chat/conversations", json={"perimeter": {"kind": "library"}}),
+        await client.get("/api/chat/conversations"),
+        await client.get("/api/chat/conversations/any"),
+        await client.post(
+            "/api/chat/conversations/any/turns", json={"turnId": TURN_1, "question": "Why?"}
+        ),
+        await client.get(f"/api/chat/turns/{TURN_1}/events"),
+        await client.post(f"/api/chat/turns/{TURN_1}/cancel"),
+    ]
+    await client.aclose()
+
+    assert (state.read_only, state.chat_visible) == (True, True)
+    assert health["chatLevel"] == "off"
+    assert [(r.status_code, r.json()["code"]) for r in refusals] == [(503, "chat_off")] * 6
+    with sqlite3.connect(database.DB_PATH) as db:
+        assert db.execute("SELECT COUNT(*) FROM chat_conversations").fetchone() == (0,)
+
+
+async def test_where_chat_runs_the_application_serves_it(tmp_path, monkeypatch):
+    builder, _ = await _boot_with_the_manual(tmp_path, monkeypatch)
+    state = builder.state
+    monkeypatch.setitem(main.app.dependency_overrides, get_app_state, lambda: state)
+    monkeypatch.setattr(main.app.state, "container", state, raising=False)
+    client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=main.app), base_url="http://testserver"
+    )
+
+    health = (await client.get("/api/health")).json()
+    created = await client.post(
+        "/api/chat/conversations", json={"perimeter": {"kind": "document", "documentId": MANUAL}}
+    )
+    asked = await client.post(
+        f"/api/chat/conversations/{created.json()['id']}/turns",
+        json={"turnId": TURN_1, "question": FILTER_QUESTION},
+    )
+    events = await client.get(f"/api/chat/turns/{TURN_1}/events")
+    await client.aclose()
+
+    assert health["chatLevel"] == "find"
+    assert (created.status_code, asked.status_code, events.status_code) == (201, 201, 200)
+    assert events.text.rstrip().split("\n\n")[-1].startswith("id: 8\nevent: turn.completed")
+    await state.chat_turn_runner.shutdown()

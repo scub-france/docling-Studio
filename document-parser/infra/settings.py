@@ -78,6 +78,9 @@ class Settings:
     # Whether the UI shows Ask: "hidden" (default) or "visible". It hides, it
     # does not turn off: the Ask routes answer either way.
     ask_mode: str = "hidden"
+    # Whether Chat runs and the UI shows it (#483): "hidden" (default) or
+    # "visible". Hidden, its routes answer 503.
+    chat_mode: str = "hidden"
     # What ranks the sections for a question (#462): "auto" (the cross-encoder
     # when torch is installed and the model loads, lexical otherwise),
     # "cross-encoder" or "lexical" (BM25, no dependency).
@@ -256,6 +259,8 @@ class Settings:
             )
         if self.ask_mode not in ("hidden", "visible"):
             errors.append(f"ask_mode must be 'hidden' or 'visible' (got '{self.ask_mode}')")
+        if self.chat_mode not in ("hidden", "visible"):
+            errors.append(f"chat_mode must be 'hidden' or 'visible' (got '{self.chat_mode}')")
         errors.extend(self._check_ask())
         return errors
 
@@ -439,6 +444,7 @@ def _read_ask_env() -> dict[str, Any]:
         "tetra_model": _text("TETRA_MODEL", "tetra_model"),
         # Empty counts as unset: compose passes `${ASK_MODE:-hidden}` through.
         "ask_mode": _word("ASK_MODE", "ask_mode"),
+        "chat_mode": _word("CHAT_MODE", "chat_mode"),
         "ask_ranker": _word("ASK_RANKER", "ask_ranker"),
         "ask_ranker_model": _text("ASK_RANKER_MODEL", "ask_ranker_model"),
         "ask_sections_per_round": int(

@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING
 
 from api.state import AppState
 from bootstrap.chat_wiring import DocumentCardParts, wire_document_cards
+from bootstrap.chat_wiring import ChatReaders, build_chat_backbone, wire_chat_conversations
 from bootstrap.factories import (
     Repositories,
     build_analysis_service,
@@ -98,6 +99,7 @@ from services.version_service import VersionService
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from bootstrap.chat_wiring import ChatBackbone
     from bootstrap.mcp_mount import MountedMcpServer
     from domain.mcp_config import McpRuntimeConfig, McpServerStatus
     from domain.ports import ChatModel, PageTextReader, SectionRanker
@@ -129,6 +131,7 @@ class AppStateBuilder:
             sample_document_enabled=settings.sample_document_enabled,
             admin_token=settings.admin_token or None,
             read_only=settings.read_only,
+            chat_visible=settings.chat_mode == "visible",
         )
         warn_if_settings_exposed(
             settings.admin_token,
@@ -137,6 +140,8 @@ class AppStateBuilder:
         )
         # What Ask is rebuilt from; set by `_wire_ask`.
         self._ask: _AskParts | None = None
+        # What Chat is served from; set by `_wire_chat`.
+        self._chat: ChatBackbone | None = None
 
     @property
     def state(self) -> AppState:
@@ -197,7 +202,9 @@ class AppStateBuilder:
             version_service=core.version_service,
             ingestion_service=ingestion_service,
         )
-        await self._wire_ask(repos, core.analysis_edit_service)
+        self._ask = _build_ask_parts(repos, core.analysis_edit_service)
+        await self._wire_chat(repos, current_analysis)
+        await self._wire_ask()
         await self._wire_mcp(repos.document_repo, repos.analysis_repo, current_analysis)
         logger.info("Docling Studio backend ready (engine=%s)", settings.conversion_engine)
         return self._state
@@ -218,7 +225,20 @@ class AppStateBuilder:
         logger.info("Neo4j ready (uri=%s)", settings.neo4j_uri)
         return Neo4jGraphWriter(driver), Neo4jGraphReader(driver)
 
-    async def _wire_ask(self, repos: Repositories, edit_service: AnalysisEditService) -> None:
+    async def _wire_chat(
+        self, repos: Repositories, current_analysis: CurrentAnalysisResolver
+    ) -> None:
+        """Chat (#487): what its conversations are served from, built once
+        around Ask's ranker and document loader. The service itself is
+        published with Ask's, by `_publish_ask`. A turn the last process
+        left running is marked interrupted here, before any request."""
+        ask = self._ask
+        readers = ChatReaders(ask.documents, ask.ranker, ask.rank_executor)
+        self._chat = build_chat_backbone(repos.document_repo, current_analysis, readers)
+        await self._chat.runner.recover()
+        self._update(chat_turn_runner=self._chat.runner)
+
+    async def _wire_ask(self) -> None:
         """Ask (#462), and the runtime config of the model that writes its
         answers (#317).
 
@@ -229,7 +249,6 @@ class AppStateBuilder:
         infra, so the infra bindings (chat model, Ollama probe, diagnostics)
         are injected from here.
         """
-        self._ask = _build_ask_parts(repos, edit_service)
         self._update(app_config_service=self._build_app_config_service())
         # Applies persisted overrides on top of the env defaults — this is what
         # actually builds the chat model and the first AskService.
@@ -260,8 +279,14 @@ class AppStateBuilder:
         )
 
     def _publish_ask(self) -> None:
-        """A new AskService from the parts as they are now: one rebind."""
+        """A new AskService from the parts as they are now, and Chat reading
+        within the same bounds: one rebind."""
         parts = self._ask
+        config = AskConfig(
+            sections_per_round=settings.ask_sections_per_round,
+            max_reads=parts.budgets.max_rounds,
+            read_tokens=min(parts.budgets.default_read_tokens, parts.budgets.max_read_tokens),
+        )
         self._update(
             ask_service=AskService(
                 documents=parts.documents,
@@ -270,14 +295,9 @@ class AppStateBuilder:
                 chat=parts.chat,
                 page_text=parts.page_text,
                 rank_executor=parts.rank_executor,
-                config=AskConfig(
-                    sections_per_round=settings.ask_sections_per_round,
-                    max_reads=parts.budgets.max_rounds,
-                    read_tokens=min(
-                        parts.budgets.default_read_tokens, parts.budgets.max_read_tokens
-                    ),
-                ),
-            )
+                config=config,
+            ),
+            chat_service=wire_chat_conversations(self._chat, config.reading),
         )
 
     def _read_ask_diagnostics(self) -> AskModelDiagnostics:

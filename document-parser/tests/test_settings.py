@@ -249,6 +249,29 @@ class TestAskMode:
             Settings(ask_mode="shown")
 
 
+class TestChatMode:
+    """CHAT_MODE — whether Chat runs and the UI shows it; hidden unless asked for."""
+
+    def test_hidden_by_default(self, monkeypatch):
+        assert Settings().chat_mode == "hidden"
+        monkeypatch.delenv("CHAT_MODE", raising=False)
+        assert Settings.from_env().chat_mode == "hidden"
+
+    def test_visible_from_env(self, monkeypatch):
+        monkeypatch.setenv("CHAT_MODE", " Visible ")
+        assert Settings.from_env().chat_mode == "visible"
+
+    def test_an_empty_value_keeps_it_hidden(self, monkeypatch):
+        monkeypatch.setenv("CHAT_MODE", "")
+        assert Settings.from_env().chat_mode == "hidden"
+
+    def test_an_unknown_value_is_rejected(self):
+        import pytest
+
+        with pytest.raises(ValueError, match="chat_mode must be 'hidden' or 'visible'"):
+            Settings(chat_mode="shown")
+
+
 class TestAsk:
     """#462 — what ranks the sections, how many are read a round, and the
     model that writes the answer."""
