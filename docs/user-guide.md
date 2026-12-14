@@ -26,6 +26,7 @@ flowchart LR
 | Item | What it is for |
 |------|----------------|
 | **Documents** | The library: your PDFs, each with its analyses. Import, open, analyze, download, delete. |
+| **Chat** | A conversation over your analysed documents, when the server shows it (`CHAT_MODE=visible`). See [Chat](#chat). |
 | **Settings** | Foldable sections: theme and language, the model **Ask** writes its answers with, when Ask is shown (`ASK_MODE=visible`), and the [MCP server](mcp-server.md#configure-from-studio). |
 
 The duck and **Docling Studio**, at the top left, lead to the [home page](#the-home-page). The app opens there.
@@ -209,6 +210,162 @@ How it behaves:
 - **Follow-up questions** work ("and for the other one?"): the earlier questions and answers go with the new one.
 - **It reads a part of the document, not all of it**: three sections at a time, five at most for one question. The line under the strip says how much.
 - **Language.** The model that ranks the sections is an English one. On a document in another language it ranks less well: use **Sections** and **Also read** when the right section was not opened.
+
+## Chat
+
+**Chat** answers a question across your analysed documents, and shows for every sentence of its answer whether it can be trusted, and why. Ask reads the one analysis on screen; Chat reads a few documents of a perimeter you choose, and keeps the conversation apart from any analysis.
+
+Chat is hidden by default: the server must run with `CHAT_MODE=visible` (see [Configuration](configuration.md#chat)). It is never offered on a read-only deployment such as the public demo. It uses the ranker and the model of Ask: without a model it still finds where the documents speak of your question, and writes nothing.
+
+![The Chat tab: on the left the documents read, one line of sections each, in the middle the answer with its citations, one of them to check, and the summary line under it](screenshots/chat-overview.webp)
+
+### Ask a question
+
+1. Click **Chat** in the sidebar.
+2. Choose the perimeter, from the sentence under the question field or the top of the rail: **Whole library**, a tag, or one document. Type in the menu to find a tag or a document.
+3. Type your question and press Enter.
+
+The question is the server's from the moment it is sent. Leave the page, reload it, close the tab: the question goes on, and you find it running or finished when you come back. **Stop** ends it, and what was written stays on screen, marked **Stopped**. A question that was running when the server restarted reads **Interrupted**, with **Ask again**. One that failed says why (the model does not answer, the question took too long…) and offers **Retry**.
+
+The perimeter is the conversation's, and can change between two questions: a line, **Perimeter changed:**, then marks where. It cannot change while a question runs. Over the whole library or a tag, the ranking chooses the documents read: four by default, and up to two more the answer before cited. Over one document, only that one is read. A perimeter with nothing to read says so before anything runs: no document, none analysed, a tag no document carries any more, or documents still being prepared for Chat (the first time Chat runs on documents analysed with an earlier version).
+
+A follow-up ("and in the other contract?") is understood with the conversation; how it was understood shows under the question, after **Understood as:**.
+
+### What was read
+
+The rail on the left shows what the question read, one line per document kept, in the order of the ranking, each with its label (**D1**, **D2**…) and its colour. The label stays the document's for the whole conversation.
+
+- **One bar per section** of the document: grey, a little darker for the sections the ranking offered, in the document's colour for those read. A numbered mark sits on the section of each citation, filled when the citation is solid, hollow when it is to check.
+- Under the bars, the sections read, in the order they were read, with their pages and how many of their citations are to check. **previous question** marks a document kept because the answer before cited it; the number beside a title is its ranking score, relative to the first document.
+- Below, the documents **set aside by the ranking**, and how many others in the perimeter were not shown at all. Neither was read.
+
+At the top of the rail, **Conversations** unfolds the list: open one, rename it, delete it, or start a **New conversation**. A conversation holds 100 questions; past that, open a new one. Nothing is ever deleted for you.
+
+### The answer
+
+Each cited sentence is underlined in the colour of the document it rests on, and ends with the number of its citation. Point at the number, or click it, and its section lights up in the rail.
+
+- **A filled number**: a solid citation.
+- **A hollow number with a question mark** (**2?**), and a wavy underline: a citation **to check**. Why is said in its clipping (below).
+- **A sentence in lighter ink, dotted underline**: a sentence without a source. Nothing backs it: they are the words of the model.
+
+Under the answer, the summary line counts the sections read, of all the sections of the documents read, the documents, the citations and how many are solid, then the citations to check and the sentences without a source. Click **to check**: the margin shows the clippings to check, from the first. A key under the line explains each mark.
+
+When the documents read do not answer, Chat says **Not found.** and what it read of each document: so many sections of so many, and the share of the document. That is how far the "no" goes. Ask again over a tag or a document when you know where the answer is.
+
+**Without a model**, Chat lists the sections it read, in the order it read them; each row opens its analysis at that section.
+
+### Clippings in the margin
+
+A clipping is one citation laid out for checking. They are hidden by default. **Clippings in the margin**, under the answer, shows **Hidden**, **To check**, or **All**. Clicking the number of a citation in the answer also opens its clipping.
+
+A clipping shows:
+
+- its number, where it comes from (document · section · page), and **Solid** or **To check**;
+- the piece of the page it was read on, the words passed over with the document's colour;
+- **the document's own sentence**, or the row of its table. It is never the model's wording. Inside it, the words the model pointed with are marked;
+- one line per link of its proof: **Passage**, **Relation**, **Extraction**, and **Since** when the document changed (below);
+- the reasons it is to check, by their short label. **Why check**, at the foot of the margin, says what each label means.
+
+Click a clipping to unfold its page in the place of the margin, with the passage marked on it, the verified pages and Docling's confidence. The arrows go to the previous and next citation; **Open in Studio** opens the analysis on that element, where you can correct it; the cross folds the page. Nothing is drawn over the answer.
+
+### The proof of a citation
+
+A citation is trusted as far as three questions, which fail independently. Each line of a clipping answers one.
+
+**1. Passage: is what you are shown really in the document, and where?** The model points at a passage, and may give a few words of it. The server finds the passage in that document and shows the document's text, so a quote is never invented. The line says how the passage was obtained:
+
+| Line | What it means |
+|------|---------------|
+| **the words quoted** | The words the model gave are in the passage it pointed at. |
+| **found in another passage than the one named** | The words are in another passage read of the same document, which is cited instead. Small models often put the right words under the wrong number. |
+| **passage chosen by Studio** | The model gave no words: Studio shows the sentence of the passage closest to the answer's sentence. |
+| **the words of the model are not in the document** | The model wrote words the document does not hold. They are never shown; the passage shown is the one it pointed at. The citation is to check: **words missing**. |
+
+![A clipping whose Passage line reads "the words of the model are not in the document"](screenshots/chat-proof-passage.webp)
+
+**2. Relation: does that passage back the sentence?** Studio checks the figures: every number of the sentence is looked for in the passage it cites, by value ("1 200,50" and "1,200.50" are one figure), in English and in French.
+
+| Line | What it means |
+|------|---------------|
+| **the figures match** | Every figure of the sentence is in the passage. |
+| **30 is not in this passage** | A figure of the sentence is in none of the passages it cites. The citation is to check: **figure missing**. |
+| **30 is not written so in this passage: rounded, a total, or cited next to it** | The figure may still be right: it rounds a figure of the passage, it is a total or a difference of two of its figures, or the sentence next to it cites it. Not a reason to check. |
+| **a closer passage was read** | Only with `CHAT_PROOF_RELATES=on`: another passage read stands closer to the sentence. The citation is to check: **distant passage**. |
+| **the passage is close to the sentence** | Only with `CHAT_PROOF_RELATES=on`: the passage cited came first, or near it. |
+| **not measured** | The sentence states no figure, and nothing else was measured. |
+| **not checked** | The answer did not end: a stopped or failed question is not checked. |
+
+The figures check does not read a number written in words in the sentence, nor a page or section number. It reads a count the model made itself ("the 2 documents"), a unit it converted (months for years, a fraction for a percent) or a value it computed other than a sum or a difference as **figure missing**: check those yourself. The same number used for something else (30 days for 30 %) passes. No line ever says a passage *supports* a sentence: the check only raises doubts. Whether a passage backs a sentence in meaning is not judged, unless `CHAT_PROOF_RELATES=on`, which is off by default until it is measured.
+
+![A clipping whose Relation line names a figure the passage does not hold](screenshots/chat-proof-relation.webp)
+
+**3. Extraction: is the text a faithful reading of the page?** Only Studio can say, because it holds Docling's confidence, the pages you verified and the elements you corrected. The first that applies:
+
+| Line | What it means |
+|------|---------------|
+| **page verified** | You marked the page **Verified**, and it was not modified since. |
+| **corrected in the editor** | A saved edit changed the text of this element. |
+| **OCR, 0.64**, **page text unsure, 0.72**, **layout unsure, 0.75**, **block unsure, 0.70** | A score Docling gave the page or the block is under 0.80, where it stops calling a page good (see [See where Docling was unsure](#see-where-docling-was-unsure)). The citation is to check: **fragile reading**. |
+| **not measured** | Docling gave the page no score: an analysis made before 0.7.5, or an engine that gives none. |
+| **reliable reading** | Otherwise. |
+
+In place of **reliable reading** or **not measured**, two lines say what else was observed, and neither is a reason to check: **table, not measured by Docling** (Docling does not score tables) and **not in the text of the PDF (scan)** (the words were not found in the text layer of the PDF, so they could not be marked on the page).
+
+OCR is known per page, not per element, and block scores exist with the local engine only.
+
+![A clipping whose Extraction line reads "OCR" with a score under 0.80](screenshots/chat-proof-extraction.webp)
+
+A citation can turn to check once the answer is whole, when its figures are looked at; it never turns back to solid.
+
+### Why a citation is to check
+
+A citation is **to check** when at least one of these holds. Each label names the link it comes from.
+
+| Label | Link | What it means |
+|-------|------|---------------|
+| **words missing** | Passage | The words the model wrote are not in the document; the passage shown is the one it pointed at. |
+| **figure missing** | Relation | A figure of the sentence is not in the passage cited. |
+| **distant passage** | Relation | Another passage read is closer to the sentence than the one cited. Only with `CHAT_PROOF_RELATES=on`. |
+| **fragile reading** | Extraction | Docling is not sure it read this page or this block well. |
+| **document changed** | Since | The document was deleted, or a re-check found it no longer holds these words. |
+
+![A clipping to check for "words missing"](screenshots/chat-reason-words-missing.webp)
+
+![A clipping to check for "figure missing"](screenshots/chat-reason-figure-missing.webp)
+
+![A clipping to check for "distant passage", with CHAT_PROOF_RELATES=on](screenshots/chat-reason-distant-passage.webp)
+
+![A clipping to check for "fragile reading"](screenshots/chat-reason-fragile-reading.webp)
+
+![A clipping to check for "document changed", its document deleted, shown without its page](screenshots/chat-reason-document-changed.webp)
+
+A citation that is solid is not proven right: it passed the checks above, and you can read its passage in one click.
+
+### When a document changed since
+
+An answer keeps what it showed: the sentence quoted is the document's text as it was read. The documents go on living, so each time a conversation opens, every citation says where its document stands, on the **Since** line of its clipping:
+
+- **document edited since**: an edit was saved on the analysis read. The passage may or may not have changed.
+- **document analysed again since**: another analysis of the document is now the active one.
+- **document deleted**: the clipping keeps its sentence and its title, without the page. The citation is to check: **document changed**.
+
+**Re-check**, beside an edited or re-analysed document, looks for the passage of every citation of that answer again, in the documents as they are now:
+
+- **re-checked: passage unchanged**: the element still holds the words shown.
+- **re-checked: passage moved**: the words are elsewhere; **Open in Studio** goes there.
+- **re-checked: the document no longer holds these words**: the citation is to check, **document changed**, and keeps the sentence it quoted.
+
+A citation is never pointed somewhere else without saying so. What a re-check found is kept with the answer until the document is edited or analysed again.
+
+![A clipping whose document was edited since, its Since line and the Re-check button, then the result of the re-check](screenshots/chat-recheck.webp)
+
+### Good to know
+
+- **It reads a few sections of a few documents, not the library.** Over the library or a tag, the documents are ranked by a card Studio builds from each analysis (its title, file name, headings and the opening of its text). Only the documents kept are opened, and within them the sections are read as Ask reads them: three a round, five at most for a question. The first round opens the best section of each of the first three documents kept; another is opened only when the model asks for more. So a document can be kept and still not be read, which its line in the rail shows. A document set aside was not read at all: if you know where the answer is, choose its tag or the document.
+- **Language.** The ranker is an English one. On documents in another language it ranks documents and sections less well. The figures check reads English and French.
+- **With a hosted model**, the sections read are sent to its provider, with the question and the last questions and answers. Chat shows no notice before you ask; under each answer, a line says what went: "Sent to Anthropic: 6 sections of 2 documents." See [What Chat sends to a hosted model](configuration.md#what-chat-sends-to-a-hosted-model).
+- **Deleting a conversation** deletes its questions and answers. Deleting a document does not delete the answers that cited it: their citations read **document deleted**.
 
 ## Download
 
