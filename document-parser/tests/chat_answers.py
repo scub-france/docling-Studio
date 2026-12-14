@@ -3,6 +3,7 @@ where the test says, and what a turn sent and stored."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from typing import TYPE_CHECKING
@@ -13,6 +14,7 @@ from domain.ask_markers import find_handle_lines
 from domain.element_reader import resolve
 from domain.parse_index import build_index
 from infra.docling_tree import DoclingTreeReader
+from infra.llm.stub_chat import StubChatModel
 from persistence.analysis_repo import SqliteAnalysisRepository
 from tests.chat_helpers import TURN_1, ChatRig, read_events
 
@@ -61,6 +63,35 @@ class PointingChat:
         text = reply(messages[-1].content) if callable(reply) else reply
         for piece in re.findall(r"\S+\s*", text):
             yield piece
+
+
+class HeldChat:
+    """The stub chat model, held once its reply holds `until`: a turn stays
+    where the test wants it, in the middle of its answer."""
+
+    def __init__(self, until: str) -> None:
+        self._model = StubChatModel()
+        self._until = until
+        self.gate = asyncio.Event()
+
+    @property
+    def model_id(self) -> str:
+        return self._model.model_id
+
+    @property
+    def remote_provider(self) -> str | None:
+        return self._model.remote_provider
+
+    async def stream(
+        self, messages: list[ChatMessage], *, context_tokens: int | None = None
+    ) -> AsyncGenerator[str, None]:
+        written = ""
+        async for piece in self._model.stream(messages, context_tokens=context_tokens):
+            yield piece
+            written += piece
+            if written.endswith(self._until):
+                # Bounded, so that a test that fails never leaves a turn waiting.
+                await asyncio.wait_for(self.gate.wait(), 30)
 
 
 def find_handle(prompt: str, words: str) -> int:

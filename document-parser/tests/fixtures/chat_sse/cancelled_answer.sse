@@ -1,0 +1,92 @@
+id: 1
+event: turn.started
+data: {"protocol":1,"turnId":"00000000-0000-4000-8000-000000000001","conversationId":"00000000-0000-0000-0000-000000000001","position":1,"question":"Is frost damage excluded, and which notice ends the contract?","level":"answer","perimeter":{"kind":"tag","label":"Contrats","size":2,"preparing":0},"modelId":"stub","remoteProvider":null,"createdAt":"2026-12-14T09:00:00.250000Z"}
+
+id: 2
+event: documents.selected
+data: {"confidence":"ok","ranked":2,"notShown":0,"documents":[{"label":"D1","documentId":"doc-contract","analysisId":"analysis-contract","appliedSequence":0,"title":"Service contract","filename":"contract.pdf","pageCount":2,"sectionCount":2,"rank":1,"score":1.0,"kept":true,"reason":"ranked"},{"label":"D2","documentId":"doc-warranty","analysisId":"analysis-warranty","appliedSequence":0,"title":"Warranty terms 2024","filename":"warranty.pdf","pageCount":2,"sectionCount":2,"rank":2,"score":0.0,"kept":true,"reason":"ranked"}],"skipped":[]}
+
+id: 3
+event: sections.ranked
+data: {"sectionCount":4,"unreadableSections":0,"candidates":[{"label":"D2","documentId":"doc-warranty","ref":"#/texts/1","title":"Exclusions","breadcrumb":"Exclusions","position":0,"pageStart":1,"pageEnd":1,"estTokens":141,"rank":1,"score":1.0,"snippet":"Frost damage is excluded from the cover. A power surge is excluded too."},{"label":"D1","documentId":"doc-contract","ref":"#/texts/3","title":"Termination","breadcrumb":"Termination","position":1,"pageStart":1,"pageEnd":1,"estTokens":138,"rank":2,"score":0.6848,"snippet":"Either party ends the contract with a notice of sixty days."},{"label":"D1","documentId":"doc-contract","ref":"#/texts/1","title":"Renewal","breadcrumb":"Renewal","position":0,"pageStart":1,"pageEnd":1,"estTokens":133,"rank":3,"score":0.2228,"snippet":"The contract is renewed every twelve months."},{"label":"D2","documentId":"doc-warranty","ref":"#/texts/3","title":"Claims","breadcrumb":"Claims","position":1,"pageStart":1,"pageEnd":1,"estTokens":136,"rank":4,"score":0.0,"snippet":"A claim is sent within thirty days, with the invoice."}]}
+
+id: 4
+event: section.read
+data: {"order":1,"round":1,"label":"D1","documentId":"doc-contract","analysisId":"analysis-contract","ref":"#/texts/3","title":"Termination","position":1,"pageStart":1,"pageEnd":1,"tokens":138,"elementRefs":["#/texts/3","#/texts/4"]}
+
+id: 5
+event: section.read
+data: {"order":2,"round":1,"label":"D2","documentId":"doc-warranty","analysisId":"analysis-warranty","ref":"#/texts/1","title":"Exclusions","position":0,"pageStart":1,"pageEnd":1,"tokens":141,"elementRefs":["#/texts/1","#/texts/2"]}
+
+id: 6
+event: section.read
+data: {"order":3,"round":1,"label":"D1","documentId":"doc-contract","analysisId":"analysis-contract","ref":"#/texts/1","title":"Renewal","position":0,"pageStart":1,"pageEnd":1,"tokens":133,"elementRefs":["#/texts/1","#/texts/2"]}
+
+id: 7
+event: answer.delta
+data: {"text":"Either "}
+
+id: 8
+event: answer.delta
+data: {"text":"party "}
+
+id: 9
+event: answer.delta
+data: {"text":"ends "}
+
+id: 10
+event: answer.delta
+data: {"text":"the "}
+
+id: 11
+event: answer.delta
+data: {"text":"contract "}
+
+id: 12
+event: answer.delta
+data: {"text":"with "}
+
+id: 13
+event: answer.delta
+data: {"text":"a "}
+
+id: 14
+event: answer.delta
+data: {"text":"notice "}
+
+id: 15
+event: answer.delta
+data: {"text":"of "}
+
+id: 16
+event: answer.delta
+data: {"text":"sixty "}
+
+id: 17
+event: answer.delta
+data: {"text":"days. "}
+
+id: 18
+event: answer.delta
+data: {"text":"⟦1⟧"}
+
+id: 19
+event: citation.added
+data: {"n":1,"label":"D1","documentId":"doc-contract","analysisId":"analysis-contract","documentTitle":"Service contract","ref":"#/texts/4","elementLabel":"text","sectionRef":"#/texts/3","sectionTitle":"Termination","sectionPosition":1,"page":1,"bbox":[50.0,240.0,550.0,270.0],"quote":"Either party ends the contract with a notice of sixty days.","marks":[],"anchor":{"appliedSequence":0,"passageHash":"sha256:02f50bfea23c0a6abce2292a1b078448b5de39c8f066f7ac17add0342e2490b9"},"proof":{"passage":{"anchoring":"exact","onPage":false},"extraction":{"status":"unmeasured","reasons":["not_in_text_layer"],"ocr":false,"scores":{},"block":null},"figures":null,"missingFigures":[],"relates":null},"certainty":{"level":"solid","reasons":[]}}
+
+id: 20
+event: answer.delta
+data: {"text":" "}
+
+id: 21
+event: answer.delta
+data: {"text":"Frost "}
+
+id: 22
+event: answer.delta
+data: {"text":"damage "}
+
+id: 23
+event: turn.cancelled
+data: {"finishedAt":"2026-12-14T09:00:06Z"}
+

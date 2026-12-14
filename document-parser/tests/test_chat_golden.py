@@ -15,6 +15,7 @@ The scenarios a model answers are written by the stub chat model
 its handle alone; `not_found_two_rounds` says twice that the excerpts do not
 answer, and asks in between for the section the second round opens first;
 `failed_model` loses its model after the first sentence;
+`cancelled_answer` is stopped two words into its second sentence;
 `mismatch_and_figures` is an answer to doubt three ways, on a page Docling
 scored low: words the passage does not hold, a figure it does not hold, a
 sentence that cites nothing.
@@ -36,12 +37,13 @@ import pytest
 from api.chat_event_schemas import encode_record
 from api.chat_schemas import TurnResponse
 from domain.chat import ChatTurn
-from domain.chat_events import TurnCancelled, TurnCompleted, TurnFailed
+from domain.chat_events import AnswerDelta, TurnCancelled, TurnCompleted, TurnFailed
 from domain.perimeter import Perimeter
 from infra.llm.stub_chat import StubChatModel
 from persistence import database
 from persistence.database import get_connection
 from services.chat_documents import SelectionConfig
+from tests.chat_answers import HeldChat
 from tests.chat_helpers import IN_MANUAL, TURN_1, ChatRig, build_chat
 from tests.chat_library import (
     BLANK,
@@ -75,6 +77,9 @@ LOW_OCR = {
         {"page_number": 1, "parse": 0.95, "layout": 0.9, "ocr": 0.62, "table": None, "blocks": []}
     ]
 }
+# Where the answer over two documents is held, then stopped: two words into
+# its second sentence.
+HELD_AT = "Frost damage "
 # The stub fails after its first sentence.
 FAILED_QUESTION = "How often should the water filter be replaced, unplugged?"
 
@@ -107,6 +112,18 @@ async def _play_cancelled(rig: ChatRig) -> str:
     stream = await rig.runner.subscribe(TURN_1)
     for _ in range(2):
         await asyncio.wait_for(anext(stream), 10)
+    await rig.runner.cancel(TURN_1)
+    return conversation_id
+
+
+async def _play_cancelled_answer(rig: ChatRig) -> str:
+    """An answer stopped while it is written: its first sentence is cited,
+    its second is two words long."""
+    conversation_id = await _play_answer_two_documents(rig)
+    stream = await rig.runner.subscribe(TURN_1)
+    async for record in stream:
+        if isinstance(record.event, AnswerDelta) and record.event.text == HELD_AT.split()[-1] + " ":
+            break
     await rig.runner.cancel(TURN_1)
     return conversation_id
 
@@ -157,6 +174,7 @@ SCENARIOS = {
     "find_library": _play_find_library,
     "find_nothing_readable": _play_nothing_readable,
     "cancelled": _play_cancelled,
+    "cancelled_answer": _play_cancelled_answer,
     "answer_two_documents": _play_answer_two_documents,
     "not_found_two_rounds": _play_not_found_two_rounds,
     "failed_model": _play_failed_model,
@@ -165,10 +183,19 @@ SCENARIOS = {
 # Those a model answers; the others stop at the sections read.
 ANSWERED = {
     "answer_two_documents",
+    "cancelled_answer",
     "not_found_two_rounds",
     "failed_model",
     "mismatch_and_figures",
 }
+
+
+def _write_with(scenario: str) -> StubChatModel | HeldChat | None:
+    """The model that writes the answers of a scenario; none: it stops at
+    the sections read."""
+    if scenario == "cancelled_answer":
+        return HeldChat(until=HELD_AT)
+    return StubChatModel() if scenario in ANSWERED else None
 
 
 def _view_json(turn: ChatTurn) -> str:
@@ -214,7 +241,7 @@ async def test_a_turn_sends_and_stores_what_its_golden_files_say(library, scenar
     rig = build_chat(
         ranker=ranker,
         selection=SelectionConfig(documents_per_turn=3),
-        chat=StubChatModel() if scenario in ANSWERED else None,
+        chat=_write_with(scenario),
     )
     try:
         conversation_id = await SCENARIOS[scenario](rig)
@@ -266,6 +293,7 @@ def test_the_golden_files_cover_the_three_ways_a_turn_ends():
     assert last_events == {
         "answer_two_documents": "event: turn.completed",
         "cancelled": "event: turn.cancelled",
+        "cancelled_answer": "event: turn.cancelled",
         "failed_model": "event: turn.failed",
         "find_library": "event: turn.completed",
         "find_nothing_readable": "event: turn.failed",
