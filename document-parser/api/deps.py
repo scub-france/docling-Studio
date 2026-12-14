@@ -31,6 +31,7 @@ from services.page_review_service import PageReviewService
 from services.preview_service import PreviewService
 from services.sample_document_service import SampleDocumentService
 from services.store_service import StoreService
+from services.tag_service import TagService
 from services.version_service import VersionService
 
 # `?analysisId=` on a document route: the analysis to read, or None for the
@@ -126,6 +127,13 @@ def get_library_service(state: AppStateDep) -> LibraryService:
 
 
 LibraryServiceDep = Annotated[LibraryService, Depends(get_library_service)]
+
+
+def get_tag_service(state: AppStateDep) -> TagService:
+    return require(state.tag_service, detail="Tag service not available")
+
+
+TagServiceDep = Annotated[TagService, Depends(get_tag_service)]
 
 
 def get_page_review_service(state: AppStateDep) -> PageReviewService:

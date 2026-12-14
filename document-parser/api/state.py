@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from services.preview_service import PreviewService
     from services.sample_document_service import SampleDocumentService
     from services.store_service import StoreService
+    from services.tag_service import TagService
     from services.version_service import VersionService
 
 
@@ -74,6 +75,8 @@ class AppState:
     export_service: ExportService | None = None
     # The documents list's view of each document's analyses (#460).
     library_service: LibraryService | None = None
+    # The tags documents carry (#485).
+    tag_service: TagService | None = None
     # Verified pages of an analysis (#459).
     page_review_service: PageReviewService | None = None
     # The sample document (#458): its service, and the flag that offers it.

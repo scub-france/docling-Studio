@@ -59,6 +59,7 @@ def mock_document_service(client, tmp_path):
         document_service=mock_svc,
         preview_service=_preview_service(mock_svc, tmp_path),
         current_analysis=MagicMock(find_current_analysis_id=AsyncMock(return_value=None)),
+        tag_service=MagicMock(list_labels=AsyncMock(return_value={"d1": ("Contrats",)})),
     ):
         yield mock_svc
 
@@ -187,6 +188,8 @@ class TestDocumentEndpoints:
         assert data[0]["filename"] == "a.pdf"
         # Verify camelCase
         assert "createdAt" in data[0]
+        # Each document comes with the tags it carries (#485).
+        assert [d["tags"] for d in data] == [["Contrats"], []]
 
     def test_get_document(self, client, mock_document_service):
         mock_document_service.find_with_store_links = AsyncMock(

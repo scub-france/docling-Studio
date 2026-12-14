@@ -39,6 +39,7 @@ from api.sample_document import router as sample_document_router
 from api.schemas import HealthResponse
 from api.state import AppState
 from api.stores import router as stores_router
+from api.tags import router as tags_router
 from bootstrap import AppStateBuilder
 from bootstrap.mcp_mount import mount_mcp_server
 from infra.body_limit import BodySizeLimitMiddleware
@@ -130,6 +131,8 @@ log_host_check(settings.api_allowed_hosts)
 
 # Before the documents router: its `/{doc_id}` would take `/analysis-overview`.
 app.include_router(library_router)
+# Tags (#485): `/api/tags`, and fixed paths under `/api/documents`.
+app.include_router(tags_router)
 app.include_router(documents_router)
 app.include_router(sample_document_router)
 app.include_router(document_chunks_router)

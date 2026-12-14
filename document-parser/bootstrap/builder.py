@@ -72,6 +72,7 @@ from persistence.document_store_link_repo import SqliteDocumentStoreLinkReposito
 from persistence.document_version_repo import SqliteDocumentVersionRepository
 from persistence.page_review_repo import SqlitePageReviewRepository
 from persistence.store_repo import SqliteStoreRepository
+from persistence.tag_repo import SqliteTagRepository
 from services.analysis_edit_service import AnalysisEditService
 from services.app_config_service import AppConfigService
 from services.ask_document import AskDocumentLoader
@@ -90,6 +91,7 @@ from services.page_review_service import PageReviewService
 from services.preview_service import PreviewService
 from services.sample_document_service import SampleDocumentService
 from services.store_service import StoreService
+from services.tag_service import TagService
 from services.version_service import VersionService
 
 if TYPE_CHECKING:
@@ -166,6 +168,9 @@ class AppStateBuilder:
             analysis_edit_service=core.analysis_edit_service,
             page_review_service=core.page_review_service,
             library_service=core.library_service,
+            tag_service=TagService(
+                tag_repo=SqliteTagRepository(), document_repo=repos.document_repo
+            ),
             export_service=files.export_service,
             sample_document_service=SampleDocumentService(
                 source=BundledSampleDocument(),

@@ -138,6 +138,9 @@ class DocumentResponse(_CamelModel):
     current_analysis_id: str | None = None
     # The sample document shipped with the application (#458).
     is_sample: bool = False
+    # The labels of the tags the document carries (#485). Only on
+    # `GET /api/documents`: the list is where tags are shown and searched.
+    tags: list[str] | None = None
 
 
 class SampleDocumentResponse(_CamelModel):

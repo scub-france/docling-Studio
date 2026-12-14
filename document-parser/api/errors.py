@@ -32,6 +32,7 @@ from domain.page_review import (
     PageReviewNotFoundError,
     PageReviewUnavailableError,
 )
+from domain.tags import TagError
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
@@ -52,9 +53,10 @@ _DOMAIN_ERROR_STATUS: tuple[tuple[type[Exception], int], ...] = (
     (PageReviewNotFoundError, 404),
     (PageReviewUnavailableError, 409),
     (PageReviewError, 400),
+    (TagError, 422),
 )
 
-TranslatedError = ServiceError | AnalysisEditError | AskError | PageReviewError
+TranslatedError = ServiceError | AnalysisEditError | AskError | PageReviewError | TagError
 
 # The bases the app translates: a service error carries its own status, a
 # domain error gets the one above.
@@ -63,6 +65,7 @@ TRANSLATED_ERRORS: tuple[type[Exception], ...] = (
     AnalysisEditError,
     AskError,
     PageReviewError,
+    TagError,
 )
 
 
