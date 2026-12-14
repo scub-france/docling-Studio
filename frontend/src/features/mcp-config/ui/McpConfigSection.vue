@@ -50,7 +50,11 @@
         <AccordionRow :label="t('settings.mcp.address')">
           <template #hint>
             <span class="with-icon" :class="{ warn: !localOnly }">
-              <svg v-bind="buildIconAttrs(13)">
+              <svg
+                class="ui-icon ui-icon--13 ui-icon--regular"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               </svg>
               {{ localOnly ? t('settings.mcp.localOnly') : t('settings.mcp.unauthenticated') }}
@@ -67,7 +71,11 @@
               data-e2e="mcp-config-copy-url"
               @click="copy('url', clientUrl)"
             >
-              <svg v-bind="buildIconAttrs(14)">
+              <svg
+                class="ui-icon ui-icon--14 ui-icon--regular"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
                 <rect x="9" y="9" width="13" height="13" rx="2" />
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
               </svg>
@@ -76,11 +84,7 @@
           </div>
         </AccordionRow>
 
-        <details class="sub">
-          <summary class="sub-summary">
-            <span class="sub-label">{{ t('settings.mcp.connectDesktop') }}</span>
-            <svg class="sub-chevron" v-bind="buildIconAttrs(16)"><path d="m9 18 6-6-6-6" /></svg>
-          </summary>
+        <McpSubSection :label="t('settings.mcp.connectDesktop')">
           <div class="sub-body">
             <p class="step">1. {{ t('settings.mcp.desktopStep') }}</p>
             <div class="code-box">
@@ -99,13 +103,9 @@
             </div>
             <p class="step">2. {{ t('settings.mcp.desktopHint') }}</p>
           </div>
-        </details>
+        </McpSubSection>
 
-        <details class="sub">
-          <summary class="sub-summary">
-            <span class="sub-label">{{ t('settings.mcp.connectCode') }}</span>
-            <svg class="sub-chevron" v-bind="buildIconAttrs(16)"><path d="m9 18 6-6-6-6" /></svg>
-          </summary>
+        <McpSubSection :label="t('settings.mcp.connectCode')">
           <div class="sub-body">
             <p class="step">{{ t('settings.mcp.codeStep') }}</p>
             <div class="code-box">
@@ -123,14 +123,9 @@
               <pre class="code-block" data-e2e="mcp-config-code-cmd">{{ codeCmd }}</pre>
             </div>
           </div>
-        </details>
+        </McpSubSection>
 
-        <details class="sub">
-          <summary class="sub-summary">
-            <span class="sub-label">{{ t('settings.mcp.published') }}</span>
-            <span class="sub-meta">{{ publishedSummary }}</span>
-            <svg class="sub-chevron" v-bind="buildIconAttrs(16)"><path d="m9 18 6-6-6-6" /></svg>
-          </summary>
+        <McpSubSection :label="t('settings.mcp.published')" :meta="publishedSummary">
           <div class="sub-body tool-grid" data-e2e="mcp-config-tools">
             <template v-for="group in toolGroups" :key="group.key">
               <span class="tool-kind">{{ t(group.label) }}</span>
@@ -141,7 +136,7 @@
               </span>
             </template>
           </div>
-        </details>
+        </McpSubSection>
       </template>
     </template>
   </AccordionSection>
@@ -373,6 +368,7 @@ import {
   type McpBudgetField,
 } from '../types'
 import { AccordionRow, AccordionSection } from '@/shared/ui'
+import McpSubSection from './McpSubSection.vue'
 import { useI18n } from '../../../shared/i18n'
 
 /**
@@ -382,21 +378,6 @@ import { useI18n } from '../../../shared/i18n'
  */
 const store = useMcpConfigStore()
 const { t } = useI18n()
-
-/** Attributes of a decorative stroke icon of `size` px. */
-function buildIconAttrs(size: number) {
-  return {
-    'aria-hidden': true,
-    width: size,
-    height: size,
-    viewBox: '0 0 24 24',
-    fill: 'none',
-    stroke: 'currentColor',
-    'stroke-width': 2,
-    'stroke-linecap': 'round' as const,
-    'stroke-linejoin': 'round' as const,
-  }
-}
 
 const host = window.location.host
 const clientUrl = computed(() =>
@@ -595,8 +576,7 @@ onMounted(() => {
 
 .group-btn:focus-visible,
 .link-btn:focus-visible,
-.stepper button:focus-visible,
-.sub-summary:focus-visible {
+.stepper button:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
@@ -658,53 +638,6 @@ onMounted(() => {
 
 .group-btn:hover {
   background: var(--bg-elevated);
-}
-
-.sub {
-  border-top: 1px solid var(--border);
-}
-
-.sub-summary {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  box-sizing: border-box;
-  padding: 0 16px 0 20px;
-  list-style: none;
-  cursor: pointer;
-  transition: background-color var(--transition);
-}
-
-.sub-summary::-webkit-details-marker {
-  display: none;
-}
-
-.sub-summary:hover {
-  background: var(--bg-elevated);
-}
-
-.sub-label {
-  flex: 1;
-  min-width: 0;
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.sub-meta {
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.sub-chevron {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  transition: transform 180ms var(--ease-out);
-}
-
-.sub[open] .sub-chevron {
-  transform: rotate(90deg);
 }
 
 .sub-body {
@@ -973,8 +906,6 @@ input[type='number'] {
 
 @media (prefers-reduced-motion: reduce) {
   .group-btn,
-  .sub-summary,
-  .sub-chevron,
   .stepper,
   .stepper button {
     transition: none;

@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 import httpx
 
 from domain.app_config import LLMHostProbeResult
+from infra.llm.provider_errors import describe_transport_error
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +89,7 @@ class OllamaProbe:
                 resp = await client.get(url)
         except httpx.HTTPError as e:
             logger.debug("Ollama probe failed for %s: %s", host, e)
-            return LLMHostProbeResult(reachable=False, error=str(e) or type(e).__name__)
+            return LLMHostProbeResult(reachable=False, error=describe_transport_error(e))
         if resp.status_code != 200:
             return LLMHostProbeResult(
                 reachable=False,

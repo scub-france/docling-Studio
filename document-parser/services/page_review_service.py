@@ -19,8 +19,8 @@ from domain.page_review import (
 if TYPE_CHECKING:
     from domain.models import AnalysisJob
     from domain.ports import (
-        ActiveAnalysisResultReader,
         AnalysisRepository,
+        CurrentAnalysisResultReader,
         PageReviewRepository,
     )
 
@@ -42,7 +42,7 @@ class PageReviewService:
         *,
         analysis_repo: AnalysisRepository,
         review_repo: PageReviewRepository,
-        results: ActiveAnalysisResultReader,
+        results: CurrentAnalysisResultReader,
     ) -> None:
         self._analyses = analysis_repo
         self._reviews = review_repo

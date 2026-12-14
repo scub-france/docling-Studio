@@ -12,10 +12,10 @@ import json
 import logging
 import math
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from domain.chunk_serialization import dump_chunk_results
-from domain.confidence import confidence_payload
+from domain.confidence import serialize_confidence
 from domain.exceptions import InvalidLifecycleTransitionError
 from domain.models import AnalysisJob, AnalysisOutput, AnalysisStatus
 from domain.ports import PageBatchMerger
@@ -47,14 +47,22 @@ logger = logging.getLogger(__name__)
 _DEFAULT_MAX_CONCURRENT = 3
 
 
-class ImportDocumentNotFoundError(ServiceError):
-    """The document an analysis is imported into does not exist."""
+class AnalysisDocumentNotFoundError(ServiceError):
+    """The document an analysis is created for, or imported into, does not exist."""
 
     http_status = 404
 
 
 class InvalidDoclingDocumentError(ServiceError):
     """The imported payload is not a valid Docling document."""
+
+    http_status = 400
+
+
+class AnalysisRefusedError(ServiceError):
+    """An analysis cannot take what is asked of it: it is missing or not
+    completed, its chunks or document data are absent or unreadable, or the
+    chunk index is out of range."""
 
     http_status = 400
 
@@ -145,7 +153,7 @@ class AnalysisService:
         """Create a new analysis job and launch background processing."""
         doc = await self._document_repo.find_by_id(document_id)
         if not doc:
-            raise ValueError(f"Document not found: {document_id}")
+            raise AnalysisDocumentNotFoundError(f"Document not found: {document_id}")
 
         job = AnalysisJob(document_id=document_id)
         job.document_filename = doc.filename
@@ -175,7 +183,7 @@ class AnalysisService:
         """
         doc = await self._document_repo.find_by_id(document_id)
         if not doc:
-            raise ImportDocumentNotFoundError(f"Document not found: {document_id}")
+            raise AnalysisDocumentNotFoundError(f"Document not found: {document_id}")
 
         if not self._docling_importer:
             raise RuntimeError("Docling document importer is not configured")
@@ -196,7 +204,7 @@ class AnalysisService:
 
         completed_job = await self._analysis_repo.find_by_id(job.id)
         if not completed_job:
-            raise ValueError(f"Analysis not found: {job.id}")
+            raise AnalysisRefusedError(f"Analysis not found: {job.id}")
         return completed_job
 
     async def find_all(self) -> list[AnalysisJob]:
@@ -231,31 +239,38 @@ class AnalysisService:
         """The analysis, refused unless it exists and has completed."""
         job = await self._analysis_repo.find_by_id(analysis_id)
         if not job:
-            raise ValueError(f"Analysis not found: {analysis_id}")
+            raise AnalysisRefusedError(f"Analysis not found: {analysis_id}")
         if job.status != AnalysisStatus.COMPLETED:
-            raise ValueError(f"Analysis is not completed: {analysis_id}")
+            raise AnalysisRefusedError(f"Analysis is not completed: {analysis_id}")
         return job
 
     async def _load_chunks(self, analysis_id: str, chunk_index: int) -> list[dict]:
         """A completed analysis's chunks, refused unless `chunk_index` is one."""
         job = await self._load_completed_job(analysis_id)
         if not job.chunks_json:
-            raise ValueError(f"No chunks available: {analysis_id}")
-        chunks = json.loads(job.chunks_json)
+            raise AnalysisRefusedError(f"No chunks available: {analysis_id}")
+        try:
+            chunks = json.loads(job.chunks_json)
+        except ValueError as exc:
+            raise AnalysisRefusedError(str(exc)) from exc
         if chunk_index < 0 or chunk_index >= len(chunks):
-            raise ValueError(f"Chunk index out of range: {chunk_index}")
+            raise AnalysisRefusedError(f"Chunk index out of range: {chunk_index}")
         return chunks
 
     async def rechunk(self, analysis_id: str, chunking_options: dict) -> list[ChunkResult]:
         """Re-chunk an existing completed analysis with new options."""
         job = await self._load_completed_job(analysis_id)
         if not job.document_json:
-            raise ValueError(f"No document data available for re-chunking: {analysis_id}")
+            raise AnalysisRefusedError(f"No document data available for re-chunking: {analysis_id}")
         if not self._chunker:
-            raise ValueError("Chunking is not available")
+            raise AnalysisRefusedError("Chunking is not available")
 
         options = ChunkingOptions(**chunking_options)
-        chunks = await self._chunker.chunk(job.document_json, options)
+        try:
+            chunks = await self._chunker.chunk(job.document_json, options)
+        except ValueError as exc:
+            # A stored document the chunker cannot read (empty, malformed).
+            raise AnalysisRefusedError(str(exc)) from exc
 
         chunks_json = dump_chunk_results(chunks)
         await self._analysis_repo.update_chunks(analysis_id, chunks_json)
@@ -291,17 +306,18 @@ class AnalysisService:
 
     async def _run_batched_conversion(
         self,
-        merger: PageBatchMerger,
         analysis_id: str,
         file_path: str,
         options: ConversionOptions,
         batching: PageBatching,
     ) -> ConversionResult | None:
-        """Convert a document in batches using page_range.
+        """Convert a document in batches using page_range, with a converter
+        that merges them back (`_run_conversion` checks it is one).
 
         Returns None if the job was deleted mid-batch (caller should abort).
         Raises on batch failure (fail-fast: entire job fails).
         """
+        merger = cast("PageBatchMerger", self._converter)
         page_ranges = _plan_batches(batching)
         num_batches = len(page_ranges)
         await self._analysis_repo.update_progress(analysis_id, 0, batching.total_pages)
@@ -463,7 +479,7 @@ class AnalysisService:
         merger = self._converter
         if batch_size > 0 and total_pages > batch_size and isinstance(merger, PageBatchMerger):
             return await self._run_batched_conversion(
-                merger, analysis_id, file_path, options, PageBatching(total_pages, batch_size)
+                analysis_id, file_path, options, PageBatching(total_pages, batch_size)
             )
         return await asyncio.wait_for(
             self._converter.convert(file_path, options),
@@ -479,7 +495,7 @@ class AnalysisService:
         """Serialize results, optionally chunk, mark job completed, update page count."""
         pages_json = json.dumps([asdict(p) for p in result.pages])
         confidence_json = (
-            json.dumps(confidence_payload(result.confidence)) if result.confidence else None
+            json.dumps(serialize_confidence(result.confidence)) if result.confidence else None
         )
         chunks_json = await self._chunk_result(analysis_id, result, chunking_options)
 

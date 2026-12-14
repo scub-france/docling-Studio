@@ -84,19 +84,21 @@ export function findPagesBetween(
   return first < 0 ? null : { first, last }
 }
 
+/** Room kept clear when a block is revealed: off the top edge, and clear of the dock and the bar above it. */
+export const REVEAL_CLEAR = { top: 24, bottom: 150 }
+
 /**
- * Scroll offset that brings `[top, bottom]` into a view of `viewHeight` at
- * `scrollTop`, or null when it already shows. `clearTop` and `clearBottom`
- * keep it off the top edge and clear of the dock and the bar above it. A block is centred; one
- * taller than the view is aligned on its top.
+ * Scroll offset that brings `[top, bottom]` into a view (its `scrollTop` and
+ * `height`), or null when it already shows, `clear` kept free above and
+ * below. A block is centred; one taller than the view is aligned on its top.
  */
 export function computeRevealScroll(
   span: { top: number; bottom: number },
-  scrollTop: number,
-  viewHeight: number,
-  clearTop = 24,
-  clearBottom = 150,
+  view: { scrollTop: number; height: number },
+  clear = REVEAL_CLEAR,
 ): number | null {
+  const { scrollTop, height: viewHeight } = view
+  const { top: clearTop, bottom: clearBottom } = clear
   const visible =
     span.top >= scrollTop + clearTop && span.bottom <= scrollTop + viewHeight - clearBottom
   if (visible) return null

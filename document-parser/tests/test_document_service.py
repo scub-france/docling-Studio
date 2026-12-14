@@ -15,7 +15,12 @@ from domain.models import Document, DocumentStoreLink, Store
 from domain.value_objects import DocumentStoreLinkState
 from infra.document_file_store import LocalDocumentFileStore
 from infra.pdf_inspector import PdfiumInspector
-from services.document_service import DocumentConfig, DocumentService, DocumentStoreLinkView
+from services.document_service import (
+    DocumentConfig,
+    DocumentService,
+    DocumentStoreLinkView,
+    UploadRefusedError,
+)
 
 
 def _counting(pages: int | None) -> MagicMock:
@@ -53,14 +58,14 @@ class TestUploadValidation:
     async def test_rejects_oversized_file(self):
         service = _make_service(max_file_size_mb=1)
         content = b"x" * (1 * 1024 * 1024 + 1)
-        with pytest.raises(ValueError, match="File too large"):
+        with pytest.raises(UploadRefusedError, match="File too large"):
             await service.upload("big.pdf", "application/pdf", io.BytesIO(content))
 
     @pytest.mark.asyncio
     async def test_rejects_non_pdf(self):
         service = _make_service()
         content = b"NOT-A-PDF-FILE"
-        with pytest.raises(ValueError, match="not a PDF"):
+        with pytest.raises(UploadRefusedError, match="not a PDF"):
             await service.upload("fake.pdf", "application/pdf", io.BytesIO(content))
 
     @pytest.mark.asyncio
@@ -70,7 +75,7 @@ class TestUploadValidation:
         )
 
         content = b"%PDF-1.4 fake pdf content"
-        with pytest.raises(ValueError, match="Too many pages"):
+        with pytest.raises(UploadRefusedError, match="Too many pages"):
             await service.upload("big.pdf", "application/pdf", io.BytesIO(content))
 
         # Verify temp file was cleaned up
@@ -191,7 +196,9 @@ class TestUploadThroughTheRealInspector:
             upload_dir=str(tmp_path), max_page_count=2, pdf_inspector=PdfiumInspector()
         )
 
-        with pytest.raises(ValueError, match=r"^Too many pages \(3\)\. Maximum allowed: 2$"):
+        with pytest.raises(
+            UploadRefusedError, match=r"^Too many pages \(3\)\. Maximum allowed: 2$"
+        ):
             await service.upload(
                 "three.pdf", "application/pdf", io.BytesIO(pdf_with_pages(*[(612, 792)] * 3))
             )
@@ -364,7 +371,7 @@ class TestFilesGoThroughTheStore:
     async def test_page_limit_discards_the_saved_file_before_the_insert(self):
         service, store = self._service(pages=5, max_page_count=2)
 
-        with pytest.raises(ValueError, match="Too many pages"):
+        with pytest.raises(UploadRefusedError, match="Too many pages"):
             await service.upload(
                 "big.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4 fake pdf content")
             )
@@ -375,7 +382,7 @@ class TestFilesGoThroughTheStore:
     async def test_rejected_content_never_reaches_the_store(self):
         service, store = self._service(pages=1)
 
-        with pytest.raises(ValueError, match="not a PDF"):
+        with pytest.raises(UploadRefusedError, match="not a PDF"):
             await service.upload("fake.pdf", "application/pdf", io.BytesIO(b"NOT-A-PDF-FILE"))
 
         store.save.assert_not_called()

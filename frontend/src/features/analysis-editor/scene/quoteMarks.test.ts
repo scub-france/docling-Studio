@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FLAG_HEIGHT, citedElements, flagsOnPage, strokesOnPage } from './quoteMarks'
+import { FLAG_HEIGHT, citedElements, placeFlagsOnPage, strokesOnPage } from './quoteMarks'
 import type { SceneQuote } from './types'
 
 const BOX = { width: 600, height: 800 }
@@ -60,7 +60,7 @@ describe('strokesOnPage', () => {
   })
 })
 
-describe('flagsOnPage', () => {
+describe('placeFlagsOnPage', () => {
   const nowhere = () => null
 
   it('puts the tab of a quote level with its first line', () => {
@@ -72,7 +72,7 @@ describe('flagsOnPage', () => {
         ],
       }),
     ]
-    const [flag] = flagsOnPage(quotes, 3, BOX, nowhere)
+    const [flag] = placeFlagsOnPage(quotes, 3, BOX, nowhere)
     expect(flag).toMatchObject({ n: 1, color: '#000001', ink: '#111111' })
     // The middle of the line (410px) is the middle of the tab.
     expect(flag.top + FLAG_HEIGHT / 2).toBeCloseTo(410)
@@ -87,18 +87,18 @@ describe('flagsOnPage', () => {
         ],
       }),
     ]
-    expect(flagsOnPage(quotes, 2, BOX, nowhere)).toHaveLength(1)
-    expect(flagsOnPage(quotes, 3, BOX, nowhere)).toEqual([])
+    expect(placeFlagsOnPage(quotes, 2, BOX, nowhere)).toHaveLength(1)
+    expect(placeFlagsOnPage(quotes, 3, BOX, nowhere)).toEqual([])
   })
 
   it('falls back on the block of the element when the quote has no stroke', () => {
     const quotes = [quote(2, { elementIds: ['missing', 'table-4'] })]
     const blockTop = (id: string) => (id === 'table-4' ? 320 : null)
-    expect(flagsOnPage(quotes, 5, BOX, blockTop)).toEqual([
+    expect(placeFlagsOnPage(quotes, 5, BOX, blockTop)).toEqual([
       { n: 2, color: '#000002', ink: '#111111', top: 320 },
     ])
     // Its block is not on this page: no tab here.
-    expect(flagsOnPage(quotes, 5, BOX, nowhere)).toEqual([])
+    expect(placeFlagsOnPage(quotes, 5, BOX, nowhere)).toEqual([])
   })
 
   it('pushes down the tabs that would overlap, in the order of the page', () => {
@@ -111,7 +111,7 @@ describe('flagsOnPage', () => {
       quote(2, { strokes: line(0.5) }),
       quote(4, { strokes: line(0.9) }),
     ]
-    const flags = flagsOnPage(quotes, 1, BOX, nowhere)
+    const flags = placeFlagsOnPage(quotes, 1, BOX, nowhere)
     expect(flags.map((flag) => flag.n)).toEqual([1, 2, 3, 4])
     expect(flags[0].top).toBeCloseTo(400)
     expect(flags[1].top - flags[0].top).toBeGreaterThanOrEqual(FLAG_HEIGHT)

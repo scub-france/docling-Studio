@@ -4,13 +4,13 @@ Feature: UI - The documents library: each document with its analyses (#460)
   # /docs lists the documents (doc-row, with data-doc-id). A row says where
   # the analysis of its document stands (doc-analysis-status, data-status =
   # NONE | PENDING | RUNNING | COMPLETED | FAILED), how many analyses it has
-  # once there are several (doc-analysis-count) and how far the active one is
+  # once there are several (doc-analysis-count) and how far the current one is
   # verified (doc-verified, data-verified and data-total). A click on the row
-  # opens the active analysis, or the PDF of a document never analysed. The
+  # opens the current analysis, or the PDF of a document never analysed. The
   # chevron (doc-versions-toggle, aria-expanded) unfolds the analyses of the
   # document, its versions (doc-version, with data-analysis-id and
-  # data-active): each opens on a click, a completed one can be made active
-  # (doc-version-make-active), any can be deleted (doc-version-delete).
+  # data-current): each opens on a click, a completed one can be made current
+  # (doc-version-make-current), any can be deleted (doc-version-delete).
   # Assertions avoid translated labels: the UI may be in French or English.
 
   Background:
@@ -39,7 +39,7 @@ Feature: UI - The documents library: each document with its analyses (#460)
     * waitFor('[data-e2e=document-viewer]')
 
   @critical
-  Scenario: A document opens on its active analysis, and shows how far it is verified
+  Scenario: A document opens on its current analysis, and shows how far it is verified
     * def analysis = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
     * match analysis.response.status == 'COMPLETED'
     Given path '/api/analyses', analysis.jobId, 'page-reviews', 1
@@ -66,7 +66,7 @@ Feature: UI - The documents library: each document with its analyses (#460)
     * waitFor(rowOf(docId) + " [data-e2e=doc-verified][data-verified='2'][data-total='2']")
     * match attribute(rowOf(docId) + ' [data-e2e=doc-verified]', 'class') contains 'verified--complete'
 
-  Scenario: Unfold the versions, make an older one active, and open on it
+  Scenario: Unfold the versions, make an older one current, and open on it
     * def first = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
     * def second = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
     * match second.response.status == 'COMPLETED'
@@ -78,18 +78,18 @@ Feature: UI - The documents library: each document with its analyses (#460)
 
     * click(rowOf(docId) + ' [data-e2e=doc-versions-toggle]')
     * waitFor(versionOf(first.jobId))
-    * waitFor(versionOf(second.jobId) + '[data-active=true]')
+    * waitFor(versionOf(second.jobId) + '[data-current=true]')
     * match karate.sizeOf(locateAll('[data-e2e=doc-version]')) == 2
     # Newest first.
     * match script("document.querySelector('[data-e2e=doc-version]').dataset.analysisId") == second.jobId
-    # Only the one that is not active offers to become it.
-    * match karate.sizeOf(locateAll('[data-e2e=doc-version-make-active]')) == 1
-    * match karate.sizeOf(locateAll(versionOf(second.jobId) + ' [data-e2e=doc-version-make-active]')) == 0
+    # Only the one that is not current offers to become it.
+    * match karate.sizeOf(locateAll('[data-e2e=doc-version-make-current]')) == 1
+    * match karate.sizeOf(locateAll(versionOf(second.jobId) + ' [data-e2e=doc-version-make-current]')) == 0
 
-    * click(versionOf(first.jobId) + ' [data-e2e=doc-version-make-active]')
-    * waitFor(versionOf(first.jobId) + '[data-active=true]')
-    * waitFor(versionOf(second.jobId) + '[data-active=false]')
-    * waitFor(versionOf(second.jobId) + ' [data-e2e=doc-version-make-active]')
+    * click(versionOf(first.jobId) + ' [data-e2e=doc-version-make-current]')
+    * waitFor(versionOf(first.jobId) + '[data-current=true]')
+    * waitFor(versionOf(second.jobId) + '[data-current=false]')
+    * waitFor(versionOf(second.jobId) + ' [data-e2e=doc-version-make-current]')
 
     Given path '/api/documents', docId
     When method GET
@@ -115,7 +115,7 @@ Feature: UI - The documents library: each document with its analyses (#460)
     * driver uiBaseUrl + '/docs'
     * waitFor(rowOf(docId) + ' [data-e2e=doc-analysis-count]')
     * click(rowOf(docId) + ' [data-e2e=doc-versions-toggle]')
-    * waitFor(versionOf(second.jobId) + '[data-active=true]')
+    * waitFor(versionOf(second.jobId) + '[data-current=true]')
 
     # Refuse the confirmation: nothing goes.
     * script("window.confirm = function(){ return false }")
@@ -125,7 +125,7 @@ Feature: UI - The documents library: each document with its analyses (#460)
     * script("window.confirm = function(){ return true }")
     * click(versionOf(second.jobId) + ' [data-e2e=doc-version-delete]')
     * waitUntil("document.querySelectorAll('[data-e2e=doc-version]').length == 1")
-    * waitFor(versionOf(first.jobId) + '[data-active=true]')
+    * waitFor(versionOf(first.jobId) + '[data-current=true]')
     # One analysis left: the count goes.
     * waitUntil("!document.querySelector(\"[data-doc-id='" + docId + "'] [data-e2e=doc-analysis-count]\")")
 

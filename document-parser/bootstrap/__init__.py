@@ -10,7 +10,7 @@ from bootstrap.factories import (
     build_chat_model,
     build_chunker,
     build_converter,
-    build_env_reasoning_config,
+    build_env_ask_model_config,
     build_section_ranker,
 )
 
@@ -19,6 +19,6 @@ __all__ = [
     "build_chat_model",
     "build_chunker",
     "build_converter",
-    "build_env_reasoning_config",
+    "build_env_ask_model_config",
     "build_section_ranker",
 ]

@@ -32,8 +32,8 @@ if TYPE_CHECKING:
     from domain.models import AnalysisJob
     from domain.parse_index import DocumentIndex
     from domain.ports import (
-        ActiveAnalysisResultReader,
         AnalysisRepository,
+        CurrentAnalysisResultReader,
         DocumentRepository,
         DocumentTreeReader,
     )
@@ -67,7 +67,7 @@ class AskDocumentLoader:
         *,
         analysis_repo: AnalysisRepository,
         document_repo: DocumentRepository,
-        results: ActiveAnalysisResultReader,
+        results: CurrentAnalysisResultReader,
         tree_reader: DocumentTreeReader,
     ) -> None:
         self._analyses = analysis_repo
@@ -113,7 +113,7 @@ class AskDocumentLoader:
                 raise AskUnavailableError(str(exc)) from exc
             # An edit saved since the sequence was read: the snapshot's own.
             sequence = snapshot.applied_through_sequence
-            cached = await self._index(job.id, sequence, snapshot.projection.document_json)
+            cached = await self._build_index(job.id, sequence, snapshot.projection.document_json)
         index, outline = cached
         if not outline.sections:
             if outline.unreadable_sections:
@@ -132,7 +132,7 @@ class AskDocumentLoader:
             outline=outline,
         )
 
-    async def _index(
+    async def _build_index(
         self, analysis_id: str, sequence: int, document_json: str
     ) -> tuple[DocumentIndex, AskOutline]:
         key = (analysis_id, sequence)

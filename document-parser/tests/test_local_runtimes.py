@@ -12,51 +12,30 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.config import router
+from api.errors import install_error_handlers
 from bootstrap import factories
 from domain.app_config import (
     HOSTED_PROVIDERS,
     LOCAL_PROVIDERS,
-    LLMHostProbeResult,
+    AskModelConfig,
     PullProgress,
-    ReasoningConfig,
-    ReasoningDiagnostics,
-    validate_reasoning_config,
+    validate_ask_model_config,
 )
 from infra.llm.ollama_chat import OllamaChatModel
 from infra.llm.ollama_pull import OllamaPuller
 from services.app_config_service import (
     AppConfigReadOnlyError,
-    AppConfigService,
     AppConfigValidationError,
 )
-from tests.app_config_fakes import FakeKeyProbe, FakeSecretBox
+from tests.app_config_fakes import (
+    TEST_ADMIN_TOKEN,
+    FakeKeyProbe,
+    build_app_config_service,
+)
 from tests.app_state import wire_state
 
-ENV = ReasoningConfig(
-    enabled=True, ollama_host="http://env-host:11434", model_id="env-model:7b", max_iterations=5
-)
+ENV = AskModelConfig(enabled=True, ollama_host="http://env-host:11434", ollama_model="env-model:7b")
 TETRA = replace(ENV, provider="tetra", tetra_host="http://gpu-box:11435", tetra_model="qwen3:8b")
-
-
-class _Repo:
-    def __init__(self, rows: dict[str, str] | None = None) -> None:
-        self.rows = dict(rows or {})
-
-    async def get_namespace(self, namespace: str) -> dict[str, str]:
-        return dict(self.rows)
-
-    async def delete_namespace(self, namespace: str) -> int:
-        removed = len(self.rows)
-        self.rows.clear()
-        return removed
-
-    async def replace_namespace(self, namespace: str, values: dict[str, str]) -> None:
-        self.rows = dict(values)
-
-
-class _HostProbe:
-    async def probe(self, host: str) -> LLMHostProbeResult:
-        return LLMHostProbeResult(reachable=True)
 
 
 class _Puller:
@@ -73,23 +52,14 @@ class _Puller:
 
 
 def _service(*, rows=None, read_only=False, puller=None, with_puller=True):
-    repo = _Repo(rows)
-    applied: list[ReasoningConfig] = []
-    service = AppConfigService(
-        repo=repo,
+    built = build_app_config_service(
+        rows=rows,
         env_defaults=ENV,
-        provider_type="ollama",
         read_only=read_only,
-        probe=_HostProbe(),
         key_probes={"anthropic": FakeKeyProbe()},
-        secret_box=FakeSecretBox(),
-        apply_config=applied.append,
-        diagnostics_provider=lambda: ReasoningDiagnostics(
-            deps_present=True, provenance="test", available=True
-        ),
         puller=(puller or _Puller()) if with_puller else None,
     )
-    return service, repo, applied
+    return built.service, built.repo, built.applied
 
 
 async def _drain(steps) -> list[PullProgress]:
@@ -103,21 +73,21 @@ class TestTetraIsALocalRuntime:
         assert "ollama" not in HOSTED_PROVIDERS
 
     def test_its_address_is_checked_and_its_model_needed_when_in_use(self):
-        assert validate_reasoning_config(TETRA) == []
+        assert validate_ask_model_config(TETRA) == []
         bad = replace(TETRA, tetra_host="gpu-box", tetra_model=" ")
-        errors = validate_reasoning_config(bad)
+        errors = validate_ask_model_config(bad)
         assert any("tetra_host" in error for error in errors)
         assert "tetra_model must not be empty" in errors
         # Not in use, an empty model is no error.
         assert (
-            validate_reasoning_config(replace(bad, provider="ollama", tetra_host=ENV.tetra_host))
+            validate_ask_model_config(replace(bad, provider="ollama", tetra_host=ENV.tetra_host))
             == []
         )
 
     async def test_its_address_and_model_are_saved_and_read_back(self):
         service, repo, applied = _service()
 
-        view = await service.update_reasoning(TETRA)
+        view = await service.update_ask_model(TETRA)
 
         assert repo.rows["tetra_host"] == "http://gpu-box:11435"
         assert repo.rows["tetra_model"] == "qwen3:8b"
@@ -127,7 +97,7 @@ class TestTetraIsALocalRuntime:
     async def test_without_rows_the_defaults_hold(self):
         service, _, _ = _service()
 
-        config = (await service.get_reasoning()).config
+        config = (await service.get_ask_model()).config
 
         assert (config.tetra_host, config.tetra_model) == ("http://localhost:11435", "qwen3:4b")
 
@@ -135,7 +105,7 @@ class TestTetraIsALocalRuntime:
         monkeypatch.setattr(
             factories,
             "settings",
-            replace(factories.settings, ask_chat_model="ollama", llm_provider_type="ollama"),
+            replace(factories.settings, ask_provider="ollama"),
         )
 
         chat = factories.build_chat_model(TETRA)
@@ -143,6 +113,20 @@ class TestTetraIsALocalRuntime:
         assert isinstance(chat, OllamaChatModel)
         assert chat.model_id == "qwen3:8b"
         assert chat._host == "http://gpu-box:11435"
+
+    def test_the_local_model_samples_at_the_temperature_of_the_settings(self, monkeypatch):
+        monkeypatch.setattr(
+            factories,
+            "settings",
+            replace(
+                factories.settings,
+                ask_provider="ollama",
+                ask_temperature=0.0,
+            ),
+        )
+
+        for config in (TETRA, replace(TETRA, provider="ollama")):
+            assert factories.build_chat_model(config)._temperature == 0.0
 
 
 class TestPullModelIsChecked:
@@ -288,6 +272,7 @@ class TestOllamaPuller:
 def _client(*, read_only=False, puller=None, admin_token=None):
     service, _, _ = _service(read_only=read_only, puller=puller)
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     wire_state(app, app_config_service=service, admin_token=admin_token)
     return TestClient(app)
@@ -304,7 +289,7 @@ class TestPullRoute:
         client = _client(puller=puller)
 
         resp = client.post(
-            "/api/config/reasoning/pull",
+            "/api/config/ask/pull",
             json={"provider": "tetra", "host": "http://localhost:11435", "model": "qwen3:4b"},
         )
 
@@ -320,7 +305,7 @@ class TestPullRoute:
 
     def test_a_hosted_provider_is_a_400(self):
         resp = _client().post(
-            "/api/config/reasoning/pull",
+            "/api/config/ask/pull",
             json={"provider": "openai", "host": "http://localhost:11434", "model": "m"},
         )
 
@@ -328,7 +313,7 @@ class TestPullRoute:
 
     def test_a_read_only_deployment_is_a_403(self):
         resp = _client(read_only=True).post(
-            "/api/config/reasoning/pull",
+            "/api/config/ask/pull",
             json={"provider": "ollama", "host": "http://localhost:11434", "model": "m"},
         )
 
@@ -336,14 +321,14 @@ class TestPullRoute:
 
     def test_it_needs_the_admin_token_when_the_server_has_one(self):
         puller = _Puller()
-        client = _client(puller=puller, admin_token="test-admin-token-0123456789")
+        client = _client(puller=puller, admin_token=TEST_ADMIN_TOKEN)
         body = {"provider": "ollama", "host": "http://localhost:11434", "model": "m"}
 
-        refused = client.post("/api/config/reasoning/pull", json=body)
+        refused = client.post("/api/config/ask/pull", json=body)
         allowed = client.post(
-            "/api/config/reasoning/pull",
+            "/api/config/ask/pull",
             json=body,
-            headers={"X-Admin-Token": "test-admin-token-0123456789"},
+            headers={"X-Admin-Token": TEST_ADMIN_TOKEN},
         )
 
         assert refused.status_code == 401
@@ -351,7 +336,7 @@ class TestPullRoute:
         assert len(puller.calls) == 1
 
     def test_the_config_carries_tetra(self):
-        body = _client().get("/api/config/reasoning").json()
+        body = _client().get("/api/config/ask").json()
 
         assert body["tetraHost"] == "http://localhost:11435"
         assert body["tetraModel"] == "qwen3:4b"

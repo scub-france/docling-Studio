@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from bootstrap import factories
-from domain.app_config import ReasoningConfig
+from domain.app_config import AskModelConfig
 from domain.ask import ANSWER_MAX_TOKENS, ChatMessage, ChatModelError, RankerLoadError, Ranking
 from domain.ask_ranking import judge_confidence, order_by_score
 from domain.ports import ChatModel, SectionRanker
@@ -370,6 +370,23 @@ async def test_the_reply_is_read_piece_by_piece_from_the_recorded_stream():
     }
 
 
+async def test_the_temperature_handed_in_is_the_one_sent():
+    seen: list[dict] = []
+
+    def host(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": ["completion"]})
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, content=_RECORDED)
+
+    model = OllamaChatModel(
+        "http://ollama:11434", "qwen3:4b", temperature=0.0, transport=httpx.MockTransport(host)
+    )
+    await _say(model, *_MESSAGES)
+
+    assert seen[0]["options"]["temperature"] == 0.0
+
+
 async def test_the_window_asked_for_is_the_caller_s_and_the_reply_is_bounded():
     seen: list[dict] = []
 
@@ -649,9 +666,7 @@ async def test_pieces_already_read_are_kept_when_the_stream_breaks():
 
 # --- The factories --------------------------------------------------------------
 
-_CONFIG = ReasoningConfig(
-    enabled=True, ollama_host="http://ollama:11434", model_id="qwen3:4b", max_iterations=3
-)
+_CONFIG = AskModelConfig(enabled=True, ollama_host="http://ollama:11434", ollama_model="qwen3:4b")
 
 
 def _with(monkeypatch, **changes) -> None:
@@ -724,13 +739,13 @@ def test_the_cross_encoder_asked_for_without_torch_leaves_ask_off(monkeypatch, c
 
 
 def test_no_model_is_built_while_answers_are_off(monkeypatch):
-    _with(monkeypatch, ask_chat_model="ollama", llm_provider_type="ollama")
+    _with(monkeypatch, ask_provider="ollama")
 
     assert factories.build_chat_model(replace(_CONFIG, enabled=False)) is None
 
 
 def test_the_model_is_built_on_the_configured_host(monkeypatch):
-    _with(monkeypatch, ask_chat_model="ollama", llm_provider_type="ollama")
+    _with(monkeypatch, ask_provider="ollama")
 
     model = factories.build_chat_model(_CONFIG)
 
@@ -739,20 +754,10 @@ def test_the_model_is_built_on_the_configured_host(monkeypatch):
 
 
 def test_the_stub_is_built_whatever_the_model_settings_say(monkeypatch, caplog):
-    _with(monkeypatch, ask_chat_model="stub", llm_provider_type="openai")
+    _with(monkeypatch, ask_provider="stub")
 
     with caplog.at_level(logging.WARNING, logger=factories.__name__):
         model = factories.build_chat_model(replace(_CONFIG, enabled=False))
 
     assert isinstance(model, StubChatModel)
     assert "ASK_CHAT_MODEL=stub" in caplog.text
-
-
-def test_a_provider_other_than_ollama_leaves_ask_without_a_model(monkeypatch, caplog):
-    _with(monkeypatch, ask_chat_model="ollama", llm_provider_type="openai")
-
-    with caplog.at_level(logging.WARNING, logger=factories.__name__):
-        model = factories.build_chat_model(_CONFIG)
-
-    assert model is None
-    assert "Unsupported LLM_PROVIDER_TYPE=openai" in caplog.text

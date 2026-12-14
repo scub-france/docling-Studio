@@ -41,7 +41,7 @@ Features are in `src/test/resources/`, one folder per area:
 
 - `documents/`: upload, delete, upload errors, and the document workspace.
 - `analyses/`: running an analysis, batch progress, rechunking, pipeline options, the saved analysis page.
-- `navigation/`: sidebar, language switch, reasoning flag.
+- `navigation/`: sidebar, language switch, Ask flags.
 - `workflows/`: one full journey in the browser.
 - `common/helpers/`: API helpers (upload, analyze, cleanup) and browser helpers (prefix `ui-`).
 - `common/data/generated/`: the test PDFs (not in git).
@@ -101,7 +101,7 @@ run `npm --prefix frontend run e2e:analysis-editor:clips`. This creates
 
 `ci.yml` runs `@critical` on every push to `main` or to a `release/*` branch: `mvn test -Dtest='UIRunner#testCritical'` with `-Dkarate.options="--tags @critical"`. `release-gate.yml` runs `@critical` and `@regression` on every pull request to `main` (#382): `mvn test -Dtest='UIRunner#testAll'` with `-Dkarate.options="--tags @critical,@regression"`. Choosing the runner method means each scenario runs once, and `DemoRunner` and `AnalysisEditorRunner` stay out of the run. The first scenario of `analyses/analysis-editor.feature` (open, save, reload) is `@critical`; the others are `@ui` only.
 
-Every feature also has `@ui`. Some have `@reasoning-off` on scenarios that expect Ask to be off (the default). No CI job selects the features that are only `@ui`, so they may be out of date.
+Every feature also has `@ui`. Some have `@ask-off` on scenarios that expect Ask to be off (the default). No CI job selects the features that are only `@ui`, so they may be out of date.
 
 To run the Release Gate scope on your machine:
 

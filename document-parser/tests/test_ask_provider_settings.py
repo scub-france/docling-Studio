@@ -15,13 +15,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.config import router
+from api.errors import install_error_handlers
 from domain.app_config import (
     DEFAULT_HOSTED_MODELS,
+    AskModelConfig,
     LLMHostProbeResult,
-    ReasoningConfig,
-    ReasoningDiagnostics,
     validate_api_key,
-    validate_reasoning_config,
+    validate_ask_model_config,
 )
 from infra.llm import anthropic_probe
 from infra.llm.anthropic_probe import AnthropicProbe
@@ -29,22 +29,19 @@ from infra.secrets import SealedValueTamperedError, generate_key
 from infra.secrets import app_secret_box as box_mod
 from services.app_config_service import (
     AppConfigReadOnlyError,
-    AppConfigService,
     AppConfigValidationError,
 )
-from tests.app_config_fakes import FakeKeyProbe, FakeSecretBox
+from tests.app_config_fakes import FakeKeyProbe, FakeSecretBox, build_app_config_service
 from tests.app_state import wire_state
 
 _KEY = "sk-ant-test-not-a-real-key"
 _ENV_KEY = "sk-ant-test-from-the-environment"
 _OPENAI_KEY = "sk-test-openai-not-a-real-key"
 _SEALED = "anthropic_api_key_sealed"
-ENV = ReasoningConfig(
-    enabled=True, ollama_host="http://env-host:11434", model_id="env-model:7b", max_iterations=5
-)
+ENV = AskModelConfig(enabled=True, ollama_host="http://env-host:11434", ollama_model="env-model:7b")
 
 
-def _model(config: ReasoningConfig, provider: str, model: str) -> ReasoningConfig:
+def _model(config: AskModelConfig, provider: str, model: str) -> AskModelConfig:
     """`config` with another model for a hosted provider."""
     return replace(config, hosted_models={**config.hosted_models, provider: model})
 
@@ -53,54 +50,20 @@ CLAUDE = _model(replace(ENV, provider="anthropic"), "anthropic", "claude-x")
 ENV_WITH_KEY = replace(ENV, hosted_keys={"anthropic": _ENV_KEY})
 
 
-class _Repo:
-    def __init__(self, rows: dict[str, str] | None = None) -> None:
-        self.rows = dict(rows or {})
-
-    async def get_namespace(self, namespace: str) -> dict[str, str]:
-        return dict(self.rows)
-
-    async def set_many(self, namespace: str, values: dict[str, str]) -> None:
-        self.rows.update(values)
-
-    async def delete_namespace(self, namespace: str) -> int:
-        removed = len(self.rows)
-        self.rows.clear()
-        return removed
-
-    async def replace_namespace(self, namespace: str, values: dict[str, str]) -> None:
-        self.rows = dict(values)
-
-
-class _HostProbe:
-    async def probe(self, host: str) -> LLMHostProbeResult:
-        return LLMHostProbeResult(reachable=True)
-
-
 def _service(
     *, rows=None, env=ENV, read_only=False, key_probe=None, openai_probe=None, custom_probe=None
 ):
-    openai_probe = openai_probe or FakeKeyProbe()
-    repo = _Repo(rows)
-    applied: list[ReasoningConfig] = []
-    service = AppConfigService(
-        repo=repo,
+    built = build_app_config_service(
+        rows=rows,
         env_defaults=env,
-        provider_type="ollama",
         read_only=read_only,
-        probe=_HostProbe(),
         key_probes={
             "anthropic": key_probe or FakeKeyProbe(),
-            "openai": openai_probe,
+            "openai": openai_probe or FakeKeyProbe(),
             "custom": custom_probe or FakeKeyProbe(),
         },
-        secret_box=FakeSecretBox(),
-        apply_config=applied.append,
-        diagnostics_provider=lambda: ReasoningDiagnostics(
-            deps_present=True, provenance="test", available=True
-        ),
     )
-    return service, repo, applied
+    return built.service, built.repo, built.applied
 
 
 class TestTheKey:
@@ -108,7 +71,7 @@ class TestTheKey:
         service, repo, applied = _service()
 
         with caplog.at_level(logging.INFO):
-            view = await service.update_reasoning(CLAUDE, {"anthropic": _KEY})
+            view = await service.update_ask_model(CLAUDE, {"anthropic": _KEY})
 
         assert _KEY not in repo.rows.values()
         assert FakeSecretBox().open(repo.rows[_SEALED]) == _KEY
@@ -123,10 +86,10 @@ class TestTheKey:
 
     async def test_saving_without_a_key_keeps_the_saved_one(self):
         service, repo, applied = _service()
-        await service.update_reasoning(CLAUDE, {"anthropic": _KEY})
+        await service.update_ask_model(CLAUDE, {"anthropic": _KEY})
         sealed = repo.rows[_SEALED]
 
-        view = await service.update_reasoning(_model(CLAUDE, "anthropic", "claude-y"))
+        view = await service.update_ask_model(_model(CLAUDE, "anthropic", "claude-y"))
 
         assert repo.rows[_SEALED] == sealed
         assert applied[-1].hosted_key("anthropic") == _KEY
@@ -134,9 +97,9 @@ class TestTheKey:
 
     async def test_an_empty_key_forgets_the_saved_one(self):
         service, repo, applied = _service(env=ENV_WITH_KEY)
-        await service.update_reasoning(CLAUDE, {"anthropic": _KEY})
+        await service.update_ask_model(CLAUDE, {"anthropic": _KEY})
 
-        view = await service.update_reasoning(CLAUDE, {"anthropic": ""})
+        view = await service.update_ask_model(CLAUDE, {"anthropic": ""})
 
         assert _SEALED not in repo.rows
         # The environment's key is in effect again.
@@ -146,7 +109,7 @@ class TestTheKey:
     async def test_no_key_anywhere_is_said(self):
         service, _, applied = _service()
 
-        view = await service.update_reasoning(CLAUDE)
+        view = await service.update_ask_model(CLAUDE)
 
         assert view.key_sources["anthropic"] is None
         assert applied[-1].hosted_key("anthropic") is None
@@ -154,7 +117,7 @@ class TestTheKey:
     async def test_the_saved_key_wins_over_the_environment(self):
         service, _, applied = _service(env=ENV_WITH_KEY)
 
-        await service.update_reasoning(CLAUDE, {"anthropic": _KEY})
+        await service.update_ask_model(CLAUDE, {"anthropic": _KEY})
 
         assert applied[-1].hosted_key("anthropic") == _KEY
 
@@ -170,9 +133,9 @@ class TestTheKey:
 
     async def test_reset_forgets_the_key_with_the_rest(self):
         service, repo, applied = _service()
-        await service.update_reasoning(CLAUDE, {"anthropic": _KEY})
+        await service.update_ask_model(CLAUDE, {"anthropic": _KEY})
 
-        view = await service.reset_reasoning()
+        view = await service.reset_ask_model()
 
         assert repo.rows == {}
         assert (applied[-1].provider, applied[-1].hosted_key("anthropic")) == ("ollama", None)
@@ -180,9 +143,9 @@ class TestTheKey:
 
     async def test_each_hosted_provider_keeps_its_own_key(self):
         service, repo, applied = _service()
-        await service.update_reasoning(CLAUDE, {"anthropic": _KEY})
+        await service.update_ask_model(CLAUDE, {"anthropic": _KEY})
 
-        view = await service.update_reasoning(
+        view = await service.update_ask_model(
             _model(replace(CLAUDE, provider="openai"), "openai", "gpt-x"), {"openai": _OPENAI_KEY}
         )
 
@@ -211,7 +174,7 @@ class TestTheKey:
         service, repo, _ = _service()
 
         with pytest.raises(AppConfigValidationError) as raised:
-            await service.update_reasoning(CLAUDE, {"anthropic": bad})
+            await service.update_ask_model(CLAUDE, {"anthropic": bad})
 
         assert repo.rows == {}
         assert bad not in str(raised.value)
@@ -220,16 +183,16 @@ class TestTheKey:
         service, repo, _ = _service(read_only=True)
 
         with pytest.raises(AppConfigReadOnlyError):
-            await service.update_reasoning(CLAUDE, {"anthropic": _KEY})
+            await service.update_ask_model(CLAUDE, {"anthropic": _KEY})
 
         assert repo.rows == {}
 
     def test_validation_names_what_is_wrong(self):
         assert validate_api_key(_KEY) is None
         assert validate_api_key("") is not None
-        errors = validate_reasoning_config(replace(ENV, provider="cohere"))
+        errors = validate_ask_model_config(replace(ENV, provider="cohere"))
         assert any("provider" in error for error in errors)
-        errors = validate_reasoning_config(
+        errors = validate_ask_model_config(
             _model(_model(CLAUDE, "anthropic", " "), "openai", "x" * 201)
         )
         assert any("anthropic_model" in error for error in errors)
@@ -249,7 +212,7 @@ class TestTheKeyTest:
     async def test_without_a_typed_key_the_one_in_effect_is_checked(self):
         probe = FakeKeyProbe()
         service, _, _ = _service(key_probe=probe)
-        await service.update_reasoning(CLAUDE, {"anthropic": _KEY})
+        await service.update_ask_model(CLAUDE, {"anthropic": _KEY})
 
         await service.test_key("anthropic", "claude-x")
 
@@ -282,7 +245,7 @@ class TestAServerOfOnesOwn:
     async def test_its_address_is_saved_and_applied(self):
         service, repo, applied = _service()
 
-        view = await service.update_reasoning(
+        view = await service.update_ask_model(
             replace(self.CUSTOM, custom_base_url=" http://llm:8000/v1 ")
         )
 
@@ -296,7 +259,7 @@ class TestAServerOfOnesOwn:
         service, repo, _ = _service()
 
         with pytest.raises(AppConfigValidationError, match="custom_base_url"):
-            await service.update_reasoning(replace(self.CUSTOM, custom_base_url=url))
+            await service.update_ask_model(replace(self.CUSTOM, custom_base_url=url))
 
         assert repo.rows == {}
 
@@ -305,7 +268,7 @@ class TestAServerOfOnesOwn:
         no_model = _model(self.CUSTOM, "custom", " ")
 
         with pytest.raises(AppConfigValidationError, match="custom_model"):
-            await service.update_reasoning(replace(no_model, custom_base_url="http://llm:8000"))
+            await service.update_ask_model(replace(no_model, custom_base_url="http://llm:8000"))
 
     async def test_it_is_checked_at_the_address_typed_without_a_key(self):
         probe = FakeKeyProbe()
@@ -320,7 +283,7 @@ class TestAServerOfOnesOwn:
     async def test_without_an_address_typed_the_saved_one_is_checked(self):
         probe = FakeKeyProbe()
         service, _, _ = _service(custom_probe=probe)
-        await service.update_reasoning(replace(self.CUSTOM, custom_base_url="http://llm:8000"))
+        await service.update_ask_model(replace(self.CUSTOM, custom_base_url="http://llm:8000"))
 
         await service.test_key("custom", "local-model")
 
@@ -336,6 +299,7 @@ class TestTheApi:
     def _client(**kwargs):
         service, repo, applied = _service(**kwargs)
         app = FastAPI()
+        install_error_handlers(app)
         app.include_router(router)
         wire_state(app, app_config_service=service)
         return TestClient(app), repo, applied
@@ -343,8 +307,10 @@ class TestTheApi:
     _BODY: ClassVar[dict[str, object]] = {
         "enabled": True,
         "ollamaHost": "http://env-host:11434",
-        "modelId": "env-model:7b",
-        "maxIterations": 5,
+        "ollamaModel": "env-model:7b",
+        "tetraHost": "http://localhost:11435",
+        "tetraModel": "qwen3:4b",
+        "customBaseUrl": "",
         "provider": "anthropic",
         "models": {"anthropic": "claude-x"},
     }
@@ -352,10 +318,8 @@ class TestTheApi:
     def test_the_key_goes_in_and_never_comes_back(self):
         client, repo, _ = self._client()
 
-        saved = client.put(
-            "/api/config/reasoning", json={**self._BODY, "apiKeys": {"anthropic": _KEY}}
-        )
-        read = client.get("/api/config/reasoning")
+        saved = client.put("/api/config/ask", json={**self._BODY, "apiKeys": {"anthropic": _KEY}})
+        read = client.get("/api/config/ask")
 
         assert saved.status_code == 200
         for response in (saved, read):
@@ -373,7 +337,7 @@ class TestTheApi:
         client, _, applied = self._client()
 
         response = client.put(
-            "/api/config/reasoning",
+            "/api/config/ask",
             json={
                 **self._BODY,
                 "provider": "custom",
@@ -397,24 +361,26 @@ class TestTheApi:
         client, _, _ = self._client(custom_probe=probe)
 
         response = client.post(
-            "/api/config/reasoning/test-key",
+            "/api/config/ask/test-key",
             json={"provider": "custom", "model": "m", "baseUrl": "http://llm:8000/v1"},
         )
 
         assert response.status_code == 200
         assert probe.base_urls == ["http://llm:8000/v1"]
 
-    def test_an_older_client_keeps_a_local_model(self):
+    def test_a_body_without_the_provider_is_refused(self):
+        """Front and back ship in one image: no default stands in for a
+        field an older client would leave out."""
         client, _, applied = self._client()
-        body = {k: v for k, v in self._BODY.items() if k not in ("provider", "models")}
+        body = {k: v for k, v in self._BODY.items() if k != "provider"}
 
-        assert client.put("/api/config/reasoning", json=body).status_code == 200
-        assert applied[-1].provider == "ollama"
+        assert client.put("/api/config/ask", json=body).status_code == 422
+        assert applied == []
 
     def test_an_unknown_provider_is_a_400(self):
         client, _, _ = self._client()
 
-        response = client.put("/api/config/reasoning", json={**self._BODY, "provider": "cohere"})
+        response = client.put("/api/config/ask", json={**self._BODY, "provider": "cohere"})
 
         assert response.status_code == 400
 
@@ -423,7 +389,7 @@ class TestTheApi:
         client, _, _ = self._client(key_probe=probe)
 
         response = client.post(
-            "/api/config/reasoning/test-key",
+            "/api/config/ask/test-key",
             json={"provider": "anthropic", "model": "claude-x", "apiKey": _KEY},
         )
 
@@ -436,7 +402,7 @@ class TestTheApi:
         client, _, _ = self._client(read_only=True)
 
         response = client.post(
-            "/api/config/reasoning/test-key",
+            "/api/config/ask/test-key",
             json={"provider": "anthropic", "model": "claude-x", "apiKey": _KEY},
         )
 
@@ -590,12 +556,12 @@ class TestReviewOf469:
         service, _, _ = _service()
 
         with pytest.raises(AppConfigValidationError, match="invalid port"):
-            await service.update_reasoning(replace(self.CUSTOM, custom_base_url=url))
+            await service.update_ask_model(replace(self.CUSTOM, custom_base_url=url))
 
     async def test_a_model_left_out_of_the_request_is_kept(self):
         service, repo, _ = _service(rows={"anthropic_model": "claude-sonnet-5-5"})
 
-        await service.update_reasoning(replace(ENV, hosted_models={"openai": "gpt-5"}))
+        await service.update_ask_model(replace(ENV, hosted_models={"openai": "gpt-5"}))
 
         assert repo.rows["anthropic_model"] == "claude-sonnet-5-5"
         assert repo.rows["openai_model"] == "gpt-5"

@@ -90,7 +90,7 @@ in that test until they are migrated:
 | `/api/sample-document` | The sample document shipped with the app: what it is, its thumbnail, and `POST` to open it. Answers `404` when `SAMPLE_DOCUMENT_ENABLED=false` |
 | `/api/stores` | Ingestion targets (OpenSearch, Neo4j). Deprecated, removed in 0.8.0 |
 | `/api/ingestion` | Sending chunks to stores, when ingestion is on. Deprecated, removed in 0.8.0 |
-| `/api/config` | The settings edited in **Settings**: the model Ask writes with (`/reasoning`) and the MCP server (`/mcp`) |
+| `/api/config` | The settings edited in **Settings**: the model Ask writes with (`/ask`) and the MCP server (`/mcp`) |
 | `/api/mcp` | Read only: what the MCP server published at start (`GET /api/mcp/server`) |
 | `/api/health` | Status, engine, version, and the flags the frontend reads |
 | `/mcp` | The MCP server itself (streamable HTTP), outside `/api`. See [MCP server](mcp-server.md) |
@@ -143,7 +143,7 @@ Without a `ChatModel` the turn stops after step 3. Text from a document goes to 
 
 A feature uses another feature only through its `index.ts`. ESLint enforces it (`no-restricted-imports`).
 
-On start, the app reads `/api/health`. The answer decides which pages exist (`STUDIO_MODE_ENABLED`, `RAG_PIPELINE_ENABLED`), whether the Ask button shows up (`ASK_MODE`, and a wired reasoning runner), and whether **Edit analysis** does (`ANALYSIS_EDITOR_ENABLED`).
+On start, the app reads `/api/health`. The answer decides which pages exist (`STUDIO_MODE_ENABLED`, `RAG_PIPELINE_ENABLED`), whether the Ask button shows up (`ASK_MODE`, and how far Ask goes: `askLevel`), and whether **Edit analysis** does (`ANALYSIS_EDITOR_ENABLED`).
 
 ## Going further
 

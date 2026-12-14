@@ -47,7 +47,7 @@ def _make_service(
     return ExportService(
         document_repo=document_repo,
         analysis_repo=analysis_repo,
-        active_result_service=UneditedResultReader(current_analysis, analysis_repo),
+        current_result_service=UneditedResultReader(current_analysis, analysis_repo),
         # The real store: `has_file` checks the path it is given, whatever its
         # upload directory.
         file_store=file_store or LocalDocumentFileStore("uploads"),
@@ -57,7 +57,7 @@ def _make_service(
 
 def _current(service: ExportService) -> AsyncMock:
     """The current-analysis mock behind the service's result reader."""
-    return service._active_result_service._current
+    return service._current_result_service._current
 
 
 class _FakeFileStore:
@@ -76,13 +76,13 @@ class _FakeFileStore:
 
 class TestExportAnalysisSelection:
     @pytest.mark.asyncio
-    async def test_missing_active_selection_is_not_found(self):
+    async def test_missing_current_analysis_is_not_found(self):
         service = _make_service()
         active = AsyncMock()
         active.load_current_edited.side_effect = AnalysisEditUnavailableError(
             "This document has no active analysis"
         )
-        service._active_result_service = active
+        service._current_result_service = active
 
         with pytest.raises(ExportNotFoundError, match="no active analysis"):
             await service.export("d1", ExportFormat.MD)
@@ -216,7 +216,7 @@ class TestDocLangExport:
         service = _make_service(requested=stored, doclang_serializer=serializer)
         active = AsyncMock()
         active.load_editor.return_value.job = edited
-        service._active_result_service = active
+        service._current_result_service = active
 
         result = await service.export_edited("d1", ExportFormat.DOCLANG, "older")
 

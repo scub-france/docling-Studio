@@ -12,6 +12,7 @@ from docling_core.types.doc import BoundingBox, DocItemLabel, DoclingDocument, P
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from api.errors import install_error_handlers
 from api.page_reviews import router
 from api.state import AppState, get_app_state
 from domain.analysis_editing import CommandActivation, EditCommand
@@ -356,6 +357,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "reviews-api.db"))
     _, reviews, _ = asyncio.run(_seed())
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState(page_review_service=reviews)
     with TestClient(app) as test_client:
@@ -407,6 +409,7 @@ def test_an_analysis_still_running_answers_409(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "running-api.db"))
     _, reviews, _ = asyncio.run(_seed(status=AnalysisStatus.RUNNING))
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState(page_review_service=reviews)
     with TestClient(app) as test_client:

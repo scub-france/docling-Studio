@@ -10,15 +10,10 @@
         @click="configOpen = !configOpen"
       >
         <svg
-          class="config-chevron"
+          class="ui-icon ui-icon--regular config-chevron"
           data-e2e="config-chevron"
           :class="{ open: configOpen }"
           viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
           aria-hidden="true"
         >
           <path d="m9 6 6 6-6 6" />
@@ -56,16 +51,16 @@
 
         <div class="config-toggle-row" v-if="options.chunker_type === 'hybrid'">
           <label class="toggle-label">
-            <input type="checkbox" v-model="options.merge_peers" class="toggle-input" />
-            <span class="toggle-switch" />
+            <input type="checkbox" v-model="options.merge_peers" class="ui-switch-input" />
+            <span class="ui-switch ui-switch--compact" />
             <span class="toggle-text">{{ t('chunking.mergePeers') }}</span>
           </label>
         </div>
 
         <div class="config-toggle-row" v-if="options.chunker_type === 'hybrid'">
           <label class="toggle-label">
-            <input type="checkbox" v-model="options.repeat_table_header" class="toggle-input" />
-            <span class="toggle-switch" />
+            <input type="checkbox" v-model="options.repeat_table_header" class="ui-switch-input" />
+            <span class="ui-switch ui-switch--compact" />
             <span class="toggle-text">{{ t('chunking.repeatTableHeader') }}</span>
           </label>
         </div>
@@ -78,20 +73,19 @@
           :disabled="!canRechunk || chunkingStore.rechunking"
           @click="doRechunk"
         >
-          <span v-if="chunkingStore.rechunking" class="spinner-inline" aria-hidden="true" />
+          <span
+            v-if="chunkingStore.rechunking"
+            class="ui-spinner ui-spinner--ink"
+            aria-hidden="true"
+          />
           {{ chunkingStore.rechunking ? t('chunking.chunking') : t('chunking.run') }}
         </button>
 
         <!-- Batch mode notice -->
         <div v-if="isBatchedAnalysis" class="batch-notice" data-e2e="batch-notice">
           <svg
-            class="batch-notice-icon"
+            class="ui-icon ui-icon--thin batch-notice-icon"
             viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
             aria-hidden="true"
           >
             <circle cx="12" cy="12" r="9" />
@@ -149,13 +143,8 @@
                 @click.stop="startEdit(toGlobalIndex(localIdx), chunk.text)"
               >
                 <svg
-                  class="chunk-action-icon"
+                  class="ui-icon ui-icon--thin chunk-action-icon"
                   viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
                   aria-hidden="true"
                 >
                   <path d="M4 20h4L19 9l-4-4L4 16v4Z" />
@@ -171,13 +160,8 @@
                 @click.stop="confirmDelete(toGlobalIndex(localIdx))"
               >
                 <svg
-                  class="chunk-action-icon"
+                  class="ui-icon ui-icon--thin chunk-action-icon"
                   viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
                   aria-hidden="true"
                 >
                   <path
@@ -480,65 +464,9 @@ async function doRechunk() {
   user-select: none;
 }
 
-/* Visually hidden but still focusable: the switch below draws its state. */
-.toggle-input {
-  position: absolute;
-  width: 0;
-  height: 0;
-  opacity: 0;
-}
-
-/* Same switch as the pipeline options: neutral off, accent on, white knob. */
-.toggle-switch {
-  position: relative;
-  flex-shrink: 0;
-  width: 30px;
-  height: 18px;
-  border-radius: var(--radius-pill);
-  background: var(--text-faint);
-  transition:
-    background-color 160ms var(--ease-out),
-    box-shadow var(--transition);
-}
-
-.toggle-switch::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--on-accent);
-  box-shadow: var(--shadow-sm);
-  transition: transform 160ms var(--ease-out);
-}
-
-.toggle-input:checked + .toggle-switch {
-  background: var(--accent);
-}
-
-.toggle-input:checked + .toggle-switch::after {
-  transform: translateX(12px);
-}
-
-.toggle-input:focus-visible + .toggle-switch {
-  box-shadow: var(--focus-ring);
-}
-
 .chunk-btn {
   width: 100%;
   margin-top: 4px;
-}
-
-/* Spinner in the button's own ink. */
-.spinner-inline {
-  width: 13px;
-  height: 13px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
 }
 
 .batch-notice {
@@ -722,8 +650,6 @@ async function doRechunk() {
 @media (prefers-reduced-motion: reduce) {
   .config-toggle,
   .config-chevron,
-  .toggle-switch,
-  .toggle-switch::after,
   .chunk-card,
   .chunk-action {
     transition: none;

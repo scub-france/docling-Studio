@@ -8,9 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from api import deps
-from api.errors import to_http_error
 from api.schemas import DocStoreLinkResponse, DocumentResponse, PageSizeResponse
-from services.errors import ServiceError
 from services.export_service import ExportFormat, build_content_disposition
 
 if TYPE_CHECKING:
@@ -62,15 +60,11 @@ async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> Document
             status_code=413, detail=f"File too large (max {service.max_file_size_mb} MB)"
         )
 
-    try:
-        doc = await service.upload(
-            filename=file.filename,
-            content_type=file.content_type or "application/pdf",
-            content=file.file,
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-
+    doc = await service.upload(
+        filename=file.filename,
+        content_type=file.content_type or "application/pdf",
+        content=file.file,
+    )
     return _to_response(doc)
 
 
@@ -115,7 +109,7 @@ async def export_document(
     analysis_id: str | None = Query(
         default=None,
         alias="analysisId",
-        description="Analysis to export for md/json/doclang (defaults to the active selection)",
+        description="Analysis to export for md/json/doclang (defaults to the current analysis)",
     ),
     edited: bool = Query(False, description="Export the saved analysis editor result"),
 ) -> Response:
@@ -127,14 +121,11 @@ async def export_document(
     # FastAPI rejects an invalid `format` with its 422.
     if edited:
         deps.ensure_analysis_editor_enabled(state)
-    try:
-        export = (
-            await service.export_edited(doc_id, format, analysis_id)
-            if edited
-            else await service.export(doc_id, format, analysis_id)
-        )
-    except ServiceError as exc:
-        raise to_http_error(exc) from exc
+    export = (
+        await service.export_edited(doc_id, format, analysis_id)
+        if edited
+        else await service.export(doc_id, format, analysis_id)
+    )
 
     if export.file_path is not None:
         return FileResponse(
@@ -159,10 +150,7 @@ async def preview(
     format: Literal["png", "webp"] = Query("png"),
 ) -> Response:
     """Generate a PNG or WebP preview of a specific PDF page."""
-    try:
-        image_bytes = await service.get_preview(doc_id, page=page, dpi=dpi, image_format=format)
-    except ServiceError as exc:
-        raise to_http_error(exc) from exc
+    image_bytes = await service.get_preview(doc_id, page=page, dpi=dpi, image_format=format)
     return Response(
         content=image_bytes,
         media_type=f"image/{format}",
@@ -174,10 +162,7 @@ async def preview(
 async def page_sizes(doc_id: str, service: deps.PreviewServiceDep) -> list[PageSizeResponse]:
     """Size of each page of the PDF, so the preview can lay out its pages
     before any analysis (#352)."""
-    try:
-        pages = await service.read_page_sizes(doc_id)
-    except ServiceError as exc:
-        raise to_http_error(exc) from exc
+    pages = await service.read_page_sizes(doc_id)
     return [
         PageSizeResponse(page_number=p.page_number, width=p.width, height=p.height) for p in pages
     ]

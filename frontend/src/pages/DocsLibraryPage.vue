@@ -14,7 +14,7 @@
       <!-- Filter bar (#212) -->
       <label v-if="docStore.documents.length" class="ui-search filter-field">
         <span class="ui-sr-only">{{ t('docs.filterSearch') }}</span>
-        <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="6" />
           <path d="m16 16 4 4" />
         </svg>
@@ -111,12 +111,22 @@
                       data-e2e="doc-versions-toggle"
                       @click="toggleVersions(doc.id)"
                     >
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                      <svg
+                        class="ui-icon ui-icon--15 ui-icon--regular"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <path d="m9 6 6 6-6 6" />
+                      </svg>
                     </button>
                   </td>
                   <td class="col-name">
                     <div class="name-cell">
-                      <svg class="doc-icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <svg
+                        class="ui-icon ui-icon--thin doc-icon"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
                         <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
                         <path d="M14 3v5h5" />
                       </svg>
@@ -202,7 +212,7 @@
                         data-e2e="doc-analyze"
                         @click="startAnalysis(doc.id)"
                       >
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
                           <circle cx="11" cy="11" r="6" />
                           <path d="m16 16 5 5" />
                         </svg>
@@ -221,7 +231,7 @@
                         data-e2e="doc-delete-row"
                         @click="deleteDoc(doc.id, doc.filename)"
                       >
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
                           <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
                         </svg>
                       </button>
@@ -237,7 +247,7 @@
                       :current-analysis-id="library.overview.get(doc.id)?.currentAnalysisId ?? null"
                       :failed="library.versionsFailed.has(doc.id)"
                       :busy="changing"
-                      @make-active="(analysisId) => makeActive(doc.id, analysisId)"
+                      @make-current="(analysisId) => makeCurrent(doc.id, analysisId)"
                       @delete="(analysisId) => deleteVersion(doc.id, analysisId)"
                     />
                   </td>
@@ -271,7 +281,7 @@
         />
         <div class="ui-empty empty-import" :class="{ 'ui-well': sampleOffer.offered.value }">
           <span class="ui-empty__icon empty-badge" aria-hidden="true">
-            <svg viewBox="0 0 24 24">
+            <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24">
               <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
               <path d="M14 3v5h5" />
             </svg>
@@ -330,11 +340,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
-import { useDocumentStore } from '../features/document/store'
+import {
+  ImportButton,
+  matchesFilename,
+  SampleDocumentCard,
+  useDocumentStore,
+  useSampleOffer,
+} from '../features/document'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
-import ImportButton from '../features/document/ui/ImportButton.vue'
-import SampleDocumentCard from '../features/document/ui/SampleDocumentCard.vue'
-import { useSampleOffer } from '../features/document/sampleOffer'
 import { AnalysisImportButton } from '../features/analysis'
 import { fetchDocumentAnalysisSummaries } from '../features/analysis/api'
 import {
@@ -397,13 +410,9 @@ function clearFilters(): void {
 // ---------------------------------------------------------------------------
 // Filtered documents
 // ---------------------------------------------------------------------------
-const filteredDocs = computed(() => {
-  const q = debouncedSearch.value.toLowerCase()
-  return docStore.documents.filter((doc) => {
-    if (q && !doc.filename.toLowerCase().includes(q)) return false
-    return true
-  })
-})
+const filteredDocs = computed(() =>
+  docStore.documents.filter((doc) => matchesFilename(doc, debouncedSearch.value)),
+)
 
 // ---------------------------------------------------------------------------
 // Selection and batch analysis (#354)
@@ -485,7 +494,7 @@ function openDoc(doc: Document): void {
 }
 
 const expanded = ref<Set<string>>(new Set())
-/** A version is being made active or deleted. */
+/** A version is being made current or deleted. */
 const changing = ref(false)
 
 function toggleVersions(documentId: string): void {
@@ -500,12 +509,12 @@ function toggleVersions(documentId: string): void {
   expanded.value = next
 }
 
-async function makeActive(documentId: string, analysisId: string): Promise<void> {
+async function makeCurrent(documentId: string, analysisId: string): Promise<void> {
   changing.value = true
   try {
-    await library.makeActive(documentId, analysisId)
+    await library.makeCurrent(documentId, analysisId)
   } catch (error) {
-    console.error('Failed to make the analysis active', error)
+    console.error('Failed to make the analysis current', error)
     window.alert(t('library.makeActiveFailed'))
   } finally {
     changing.value = false
@@ -619,25 +628,6 @@ onBeforeUnmount(() => library.stopFollowing())
 /* Filter bar (#212): a search field beside the call to action. */
 .filter-field {
   width: min(260px, 100%);
-}
-
-.filter-icon {
-  width: 15px;
-  height: 15px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-}
-
-.btn-icon {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
 }
 
 /* Banners */
@@ -767,14 +757,7 @@ onBeforeUnmount(() => library.stopFollowing())
 }
 
 .doc-icon {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  fill: none;
   stroke: var(--text-muted);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .doc-filename {
@@ -810,13 +793,6 @@ onBeforeUnmount(() => library.stopFollowing())
 }
 
 .versions-toggle svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
   transition: transform 180ms var(--ease-out);
 }
 
@@ -860,7 +836,7 @@ onBeforeUnmount(() => library.stopFollowing())
   text-overflow: ellipsis;
 }
 
-/* How far the active analysis is verified (#459): a thin bar and the count. */
+/* How far the current analysis is verified (#459): a thin bar and the count. */
 .col-verified {
   width: 120px;
   white-space: nowrap;
@@ -929,15 +905,9 @@ onBeforeUnmount(() => library.stopFollowing())
   color: var(--text);
 }
 
-.icon-button svg,
 .row-actions :deep(.analysis-import-button svg) {
   width: 16px;
   height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 /* Empty corpus: alone, the way in sits in the middle of the page; with the
@@ -964,11 +934,6 @@ onBeforeUnmount(() => library.stopFollowing())
 .empty-badge svg {
   width: 19px;
   height: 19px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 /* Batch analysis (#354): the floating bar and its one bright action. */
@@ -1006,7 +971,7 @@ onBeforeUnmount(() => library.stopFollowing())
 .bulk-delete:hover:not(:disabled),
 .bulk-delete:focus-visible {
   background: var(--error);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .bulk-go:disabled {

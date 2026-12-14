@@ -21,7 +21,7 @@
       <template v-else>
         <label class="ui-search search-field">
           <span class="ui-sr-only">{{ t('ingestion.searchChunks') }}</span>
-          <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <svg class="ui-icon ui-icon--thin search-icon" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="6.5" />
             <path d="m20 20-4.2-4.2" />
           </svg>
@@ -130,11 +130,6 @@ onMounted(() => {
 .search-icon {
   width: 17px;
   height: 17px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
 }
 .spinner {
   font-size: 15px;

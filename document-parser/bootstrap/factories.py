@@ -9,22 +9,19 @@ conditionals. Split out of a single `bootstrap.py` to hold the project's
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from domain.app_config import (
-    API_KEY_VARIABLES,
     ASK_PROVIDERS,
     DEFAULT_HOSTED_MODELS,
-    HOSTED_PROVIDERS,
     KEY_OPTIONAL_PROVIDERS,
-    ReasoningConfig,
+    AskModelConfig,
 )
 from domain.mcp_config import McpRuntimeConfig
 from infra.llm.ollama_chat import OllamaChatModel
 from infra.llm.ollama_probe import is_resolved_target_blocked
-from infra.llm.openai_chat import OPENAI_ENDPOINTS, OpenAIChatModel, custom_endpoint
+from infra.llm.openai_chat import OPENAI_ENDPOINTS, OpenAIChatModel, build_custom_endpoint
 from infra.llm.stub_chat import StubChatModel
 from infra.rankers.cross_encoder import CrossEncoderRanker, has_cross_encoder_deps
 from infra.rankers.fallback import FallbackRanker
@@ -89,22 +86,21 @@ def build_chunker():
     return LocalChunker()
 
 
-def build_env_reasoning_config() -> ReasoningConfig:
+def build_env_ask_model_config() -> AskModelConfig:
     """Bootstrap defaults for the runtime-configurable knobs of the model that
     writes Ask's answers (#317).
 
     Env vars seed the config; `app_settings` rows override them at runtime via
     `AppConfigService`.
     """
-    return ReasoningConfig(
-        enabled=settings.reasoning_enabled,
+    return AskModelConfig(
+        enabled=settings.ask_model_enabled,
         ollama_host=settings.ollama_host,
-        model_id=settings.reasoning_model_id,
-        max_iterations=settings.reasoning_max_iterations,
-        # ASK_CHAT_MODEL names the provider to start on; Settings can change it.
+        ollama_model=settings.ollama_model,
+        # The provider to start on; Settings can change it. "stub" is not one.
         provider=(
-            settings.ask_chat_model  # type: ignore[arg-type]
-            if settings.ask_chat_model in ASK_PROVIDERS
+            settings.ask_provider  # type: ignore[arg-type]
+            if settings.ask_provider in ASK_PROVIDERS
             else "ollama"
         ),
         tetra_host=settings.tetra_host,
@@ -116,10 +112,7 @@ def build_env_reasoning_config() -> ReasoningConfig:
         },
         # Only handed on: a key in effect is this one unless Settings saved
         # another. `<PROVIDER>_API_KEY`, as each provider names it (#468).
-        hosted_keys={
-            provider: os.environ.get(variable, "").strip() or None
-            for provider, variable in API_KEY_VARIABLES.items()
-        },
+        hosted_keys=dict(settings.hosted_api_keys),
     )
 
 
@@ -162,60 +155,35 @@ def describe_section_ranker(ranker: SectionRanker | None) -> str:
     return f"sections ranked by {settings.ask_ranker_model}"
 
 
-def build_chat_model(config: ReasoningConfig) -> ChatModel | None:
+def build_chat_model(config: AskModelConfig) -> ChatModel | None:
     """The model that words Ask's answers, or None: Ask then stops at the
     sections it found (level "find").
 
     `ASK_CHAT_MODEL=stub` is the deterministic model of the test suites.
     Otherwise the provider is the one of the config: a hosted one (#464,
-    #468), a local model through Tetra (#470), or one through Ollama; there the deprecated
-    `LLM_PROVIDER_TYPE` set to anything else leaves Ask without a model, as
-    it left it off before, with a logged warning.
+    #468), or a local runtime, Ollama or Tetra (#470).
     """
-    if settings.ask_chat_model == "stub":
+    if settings.ask_provider == "stub":
         logger.warning("ASK_CHAT_MODEL=stub: Ask answers with the test model, not a real one")
         return StubChatModel()
     if not config.enabled:
         return None
-    if config.provider in HOSTED_PROVIDERS:
+    runtime = config.local_runtime(config.provider)
+    if runtime is None:
         return _build_hosted_chat_model(config)
-    if config.provider == "tetra":
-        # Tetra speaks Ollama's API (#470): the same adapter, at its address.
-        return OllamaChatModel(config.tetra_host, config.tetra_model)
-    if settings.llm_provider_type != "ollama":
-        logger.warning(
-            "Unsupported LLM_PROVIDER_TYPE=%s: Ask has no model to write answers. The "
-            "variable is deprecated: answers are written through Ollama only; unset it.",
-            settings.llm_provider_type,
-        )
-        return None
-    return OllamaChatModel(config.ollama_host, config.model_id)
+    # Tetra speaks Ollama's API (#470): the same adapter, at its address.
+    return OllamaChatModel(runtime.host, runtime.model, temperature=settings.ask_temperature)
 
 
-def _build_hosted_chat_model(config: ReasoningConfig) -> ChatModel | None:
+def _build_hosted_chat_model(config: AskModelConfig) -> ChatModel | None:
     """The model of a hosted provider, when it has what it needs: a key
     (saved in Settings, or the server's), and for "custom" an address and a
     model, its key being optional. Without them Ask finds and does not answer."""
     provider = config.provider
     model_id, api_key = config.hosted_model(provider), config.hosted_key(provider)
-    if not api_key and provider not in KEY_OPTIONAL_PROVIDERS:
-        logger.warning(
-            "Ask is set to answer through %s but has no API key: enter one in "
-            "Settings. Ask has no model to write answers.",
-            provider,
-        )
-        return None
-    if provider == "custom" and is_resolved_target_blocked(config.custom_base_url.strip()):
-        logger.warning(
-            "Ask is set to answer through an OpenAI-compatible API at a link-local, "
-            "metadata or reserved address: refused. Ask has no model to write answers."
-        )
-        return None
-    if provider == "custom" and not (config.custom_base_url.strip() and model_id.strip()):
-        logger.warning(
-            "Ask is set to answer through an OpenAI-compatible API but has no address "
-            "or no model: set them in Settings. Ask has no model to write answers."
-        )
+    missing = _find_missing_hosted_setting(config)
+    if missing is not None:
+        logger.warning("%s Ask has no model to write answers.", missing)
         return None
     logger.warning(
         "Ask answers with %s through %s: the passages it reads leave this machine",
@@ -227,11 +195,33 @@ def _build_hosted_chat_model(config: ReasoningConfig) -> ChatModel | None:
 
         return AnthropicChatModel(model_id, api_key=api_key or "")
     endpoint = (
-        custom_endpoint(config.custom_base_url.strip())
+        build_custom_endpoint(config.custom_base_url.strip())
         if provider == "custom"
         else OPENAI_ENDPOINTS[provider]
     )
     return OpenAIChatModel(model_id, api_key, endpoint=endpoint)
+
+
+def _find_missing_hosted_setting(config: AskModelConfig) -> str | None:
+    """What keeps the hosted provider of `config` from answering, said for
+    the log, or None when it has all it needs."""
+    provider = config.provider
+    if not config.hosted_key(provider) and provider not in KEY_OPTIONAL_PROVIDERS:
+        return f"Ask is set to answer through {provider} but has no API key: enter one in Settings."
+    if provider != "custom":
+        return None
+    base_url = config.custom_base_url.strip()
+    if is_resolved_target_blocked(base_url):
+        return (
+            "Ask is set to answer through an OpenAI-compatible API at a link-local, "
+            "metadata or reserved address: refused."
+        )
+    if not (base_url and config.hosted_model(provider).strip()):
+        return (
+            "Ask is set to answer through an OpenAI-compatible API but has no address "
+            "or no model: set them in Settings."
+        )
+    return None
 
 
 _LOOPBACK_NAMES = frozenset({"localhost", "127.0.0.1", "[::1]", "::1"})

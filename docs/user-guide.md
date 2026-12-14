@@ -25,12 +25,30 @@ flowchart LR
 
 | Item | What it is for |
 |------|----------------|
-| **Documents** | Your PDFs, each with its analyses: import, open, analyze, download, delete. The app opens here. |
+| **Documents** | The library: your PDFs, each with its analyses. Import, open, analyze, download, delete. |
 | **Settings** | Foldable sections: theme and language, the model **Ask** writes its answers with, when Ask is shown (`ASK_MODE=visible`), and the [MCP server](mcp-server.md#configure-from-studio). |
+
+The duck and **Docling Studio**, at the top left, lead to the [home page](#the-home-page). The app opens there.
+
+## The home page
+
+The home page shows your library as stacks of pages on a table, in 3D.
+
+- **Stacks.** Each document is a stack of its pages, its first page on top. It stands on the plate of the month you imported it in, newest month first. A stack is as tall as the document has pages, up to 60. A green band on top shows the pages verified in its active analysis.
+- **Select a stack** by clicking it. It splits into its sheets, with one footprint on the table per analysis, the active one in orange. The label above it carries **View**, which opens the document.
+- **The dock** at the bottom names the selected document, with its import month and page count, where its analysis stands, how many analyses it has and how many pages are verified. **Open** opens it where the library would: on its active analysis, or on its PDF when it was never analysed. **All documents** goes to the library.
+- **Zoom.** **Library**, **Month** and **Document**, at the bottom right, point the camera at the whole table, at the month of the selection, or at the selection. The wheel, a pinch on a trackpad, or **+** and **−** zoom freely. Drag to move the table.
+- **Search.** **Search a document…** lights up the stacks whose name matches, fades the others, and says how many match.
+- **First pages.** While the library holds 40 documents or fewer, every stack shows its first page. Beyond that, it shows on the selected stack and, at **Month** and **Document** zoom, on the 40 stacks of its month nearest to it; once shown, it stays. This keeps a large library from flooding the server with previews.
+- **Narrow screens.** Below 720 px wide, the page shows a plain list of the documents instead. Click one to open it.
+
+While the library is empty, the home page shows a page scanned in 3D, **Import a document** and **Open the sample**.
+
+The address of the MCP server is in **Settings**.
 
 ## Try the sample document
 
-While you have no document, **Documents** offers a sample: a 23-page research paper with headings, figures, formulas and tables, shipped with its analysis.
+While you have no document, the home page and **Documents** offer a sample: a 23-page research paper with headings, figures, formulas and tables, shipped with its analysis.
 
 Click **Open the sample**. The analysis opens at once, since nothing has to be converted. Use it to try the reading line, Side by side and the editor.
 
@@ -38,11 +56,12 @@ The sample is then a document like any other, marked **Sample** in **Documents**
 
 ## Import a PDF
 
-1. Go to **Documents** and click **Import**.
-2. Drop one or more PDFs, or click to choose them.
-3. Wait until each file shows **Imported**.
+1. Click **Import a document** on the home page, or **Import** in **Documents**. The file picker opens at once.
+2. Choose one or more PDFs.
 
-Only PDFs are accepted; other files are skipped. Files over the size limit (50 MB unless your admin changed it) show **File too large**.
+The PDFs are imported where you are, one after the other, and the button counts them. Only PDFs are imported; other files are skipped, and the button says so. A file that fails, for example one over the size limit (50 MB unless your admin changed it), is named under the button with the reason. The others still go through.
+
+There is no import page any more: `/docs/new` leads to **Documents**.
 
 Importing does not analyze the PDF. That is the next step.
 
@@ -184,8 +203,8 @@ How it behaves:
 
 | From | Formats |
 |------|---------|
-| A result page (**Analyses**, then a row) | **Download**: PDF Document, Markdown, Docling JSON, DocLang (XML) |
-| The **Docs** list | PDF only |
+| A result page | **Download**: PDF Document, Markdown, Docling JSON, DocLang (XML) |
+| The **Documents** list | PDF only |
 
 On a result page, the Markdown, JSON and DocLang download is the result with its saved edits.
 
@@ -193,8 +212,8 @@ On a result page, the Markdown, JSON and DocLang download is the result with its
 
 ## Delete
 
-- A document: in **Docs**, click **Delete** on its row. Its analyses are deleted with it.
-- An analysis: in **Analyses**, click **Delete analysis** on its row. If it was the document's active analysis, the last remaining completed analysis that has a Docling document becomes the active one. If none remains, the document has no active analysis: Ask and the MCP tools have nothing to read until a new analysis completes.
+- A document: in **Documents**, click the bin on its row. To delete several, tick them and click **Delete** in the bar that appears. Their analyses are deleted with them.
+- An analysis: in **Documents**, unfold the row of its document and click the bin on the analysis. If it was the document's active analysis, the last remaining completed analysis that has a Docling document becomes the active one. If none remains, the document has no active analysis: Ask and the MCP tools have nothing to read until a new analysis completes.
 
 There is no undo.
 

@@ -10,7 +10,7 @@
       <div class="ui-empty">
         <p class="workspace-error" role="alert">{{ docError }}</p>
         <RouterLink :to="{ name: ROUTES.DOCS_LIBRARY }" class="ui-btn">
-          <svg class="back-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M19 12H5m0 0 6-6m-6 6 6 6" />
           </svg>
           {{ t('workspace.backToLibrary') }}
@@ -202,16 +202,6 @@ watch(
 .workspace-error {
   color: var(--error);
   font-size: 13px;
-}
-
-.back-icon {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .viewer-content {

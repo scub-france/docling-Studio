@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ADMIN_TOKEN_HEADER,
-  adminHeaders,
+  buildAdminHeaders,
   forgetAdminToken,
   readAdminToken,
   rememberAdminToken,
@@ -14,12 +14,12 @@ describe('the admin token of the session (#466)', () => {
   })
 
   it('is kept for the session only, and sent as a header', () => {
-    expect(adminHeaders()).toEqual({})
+    expect(buildAdminHeaders()).toEqual({})
 
     rememberAdminToken('test-admin-token')
 
     expect(readAdminToken()).toBe('test-admin-token')
-    expect(adminHeaders()).toEqual({ [ADMIN_TOKEN_HEADER]: 'test-admin-token' })
+    expect(buildAdminHeaders()).toEqual({ [ADMIN_TOKEN_HEADER]: 'test-admin-token' })
     // In the storage that ends with the tab.
     expect(sessionStorage.getItem('docling-admin-token')).toBe('test-admin-token')
   })
@@ -30,7 +30,7 @@ describe('the admin token of the session (#466)', () => {
     forgetAdminToken()
 
     expect(readAdminToken()).toBeNull()
-    expect(adminHeaders()).toEqual({})
+    expect(buildAdminHeaders()).toEqual({})
   })
 
   it('does without sessionStorage', () => {
@@ -38,7 +38,7 @@ describe('the admin token of the session (#466)', () => {
       throw new Error('blocked')
     })
 
-    expect(adminHeaders()).toEqual({})
+    expect(buildAdminHeaders()).toEqual({})
     blocked.mockRestore()
   })
 })

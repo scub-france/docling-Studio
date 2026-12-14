@@ -159,7 +159,7 @@ describe('useLibraryStore', () => {
     expect(store.versionsFailed.has('d1')).toBe(false)
   })
 
-  it('makes an analysis active, then reads the overview again', async () => {
+  it('makes an analysis current, then reads the overview again', async () => {
     vi.mocked(api.selectCurrentAnalysis).mockResolvedValue({
       documentId: 'd1',
       currentAnalysisId: 'a1',
@@ -167,7 +167,7 @@ describe('useLibraryStore', () => {
     vi.mocked(api.fetchAnalysisOverview).mockResolvedValue([entry('d1', summary('a2'), 'a1')])
     const store = useLibraryStore()
 
-    await store.makeActive('d1', 'a1')
+    await store.makeCurrent('d1', 'a1')
 
     expect(api.selectCurrentAnalysis).toHaveBeenCalledWith('d1', 'a1')
     expect(store.overview.get('d1')?.currentAnalysisId).toBe('a1')
@@ -177,7 +177,7 @@ describe('useLibraryStore', () => {
     vi.mocked(api.selectCurrentAnalysis).mockRejectedValue(new Error('409'))
     const store = useLibraryStore()
 
-    await expect(store.makeActive('d1', 'a1')).rejects.toThrow('409')
+    await expect(store.makeCurrent('d1', 'a1')).rejects.toThrow('409')
     expect(api.fetchAnalysisOverview).not.toHaveBeenCalled()
   })
 

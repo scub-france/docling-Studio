@@ -5,7 +5,7 @@ import {
   HOSTED_PROVIDERS,
   type HostedProvider,
   type HostedProviderView,
-  type ReasoningConfigView,
+  type AskModelConfigView,
 } from './types'
 import type { ConfigSource } from '@/shared/types'
 
@@ -16,10 +16,10 @@ const mockTest = vi.fn()
 const mockTestKey = vi.fn()
 vi.mock('./api', () => ({
   testProviderKey: (...args: unknown[]) => mockTestKey(...args),
-  getReasoningConfig: (...args: unknown[]) => mockGet(...args),
-  putReasoningConfig: (...args: unknown[]) => mockPut(...args),
-  resetReasoningConfig: (...args: unknown[]) => mockReset(...args),
-  testReasoningConnection: (...args: unknown[]) => mockTest(...args),
+  getAskModelConfig: (...args: unknown[]) => mockGet(...args),
+  putAskModelConfig: (...args: unknown[]) => mockPut(...args),
+  resetAskModelConfig: (...args: unknown[]) => mockReset(...args),
+  testLocalRuntime: (...args: unknown[]) => mockTest(...args),
 }))
 
 const mockReload = vi.fn()
@@ -27,12 +27,13 @@ vi.mock('../feature-flags/store', () => ({
   useFeatureFlagStore: () => ({ reload: mockReload }),
 }))
 
-const ENV_SOURCES: ReasoningConfigView['sources'] = {
+const ENV_SOURCES: AskModelConfigView['sources'] = {
   enabled: 'env',
-  ollamaHost: 'env',
-  modelId: 'env',
-  maxIterations: 'env',
   provider: 'env',
+  ollamaHost: 'env',
+  ollamaModel: 'env',
+  tetraHost: 'env',
+  tetraModel: 'env',
   customBaseUrl: 'env',
 }
 
@@ -59,19 +60,19 @@ function hosted(
   ) as Record<HostedProvider, HostedProviderView>
 }
 
-function makeView(overrides: Partial<ReasoningConfigView> = {}): ReasoningConfigView {
+function makeView(overrides: Partial<AskModelConfigView> = {}): AskModelConfigView {
   return {
     enabled: false,
     provider: 'ollama',
     hosted: hosted(),
     customBaseUrl: '',
     ollamaHost: 'http://env-host:11434',
-    modelId: 'env-model:7b',
-    maxIterations: 5,
+    ollamaModel: 'env-model:7b',
+    tetraHost: 'http://localhost:11435',
+    tetraModel: 'qwen3:4b',
     sources: ENV_SOURCES,
-    providerType: 'ollama',
     readOnly: false,
-    diagnostics: { depsPresent: true, provenance: 'docling-agent 0.6.0 from /x', available: false },
+    diagnostics: { provenance: 'sections ranked lexically (BM25)', available: false },
     ...overrides,
   }
 }
@@ -90,14 +91,14 @@ describe('useAdminConfigStore', () => {
 
   describe('load', () => {
     it('populates the view and mirrors it into the form', async () => {
-      mockGet.mockResolvedValue(makeView({ enabled: true, modelId: 'granite3.3:8b' }))
+      mockGet.mockResolvedValue(makeView({ enabled: true, ollamaModel: 'granite3.3:8b' }))
       const store = useAdminConfigStore()
 
       await store.load()
 
-      expect(store.view?.modelId).toBe('granite3.3:8b')
+      expect(store.view?.ollamaModel).toBe('granite3.3:8b')
       expect(store.form.enabled).toBe(true)
-      expect(store.form.modelId).toBe('granite3.3:8b')
+      expect(store.form.local.ollama.model).toBe('granite3.3:8b')
       expect(store.loadError).toBeNull()
       expect(store.dirty).toBe(false)
     })
@@ -122,7 +123,7 @@ describe('useAdminConfigStore', () => {
       await store.load()
       expect(store.dirty).toBe(false)
 
-      store.form.maxIterations = 9
+      store.form.local.ollama.model = 'qwen3:8b'
       expect(store.dirty).toBe(true)
     })
   })
@@ -140,22 +141,21 @@ describe('useAdminConfigStore', () => {
       await store.load()
 
       store.form.enabled = true
-      store.form.ollamaHost = '  http://new:11434  '
+      store.form.local.ollama.host = '  http://new:11434  '
       const ok = await store.save()
 
       expect(ok).toBe(true)
       expect(mockPut).toHaveBeenCalledWith({
         enabled: true,
-        ollamaHost: 'http://new:11434',
-        modelId: 'env-model:7b',
-        maxIterations: 5,
         provider: 'ollama',
-        models: DEFAULT_MODELS,
-        customBaseUrl: '',
-        // A server older than Tetra (#470) sends no address: the defaults go back.
+        ollamaHost: 'http://new:11434',
+        ollamaModel: 'env-model:7b',
         tetraHost: 'http://localhost:11435',
         tetraModel: 'qwen3:4b',
+        models: DEFAULT_MODELS,
+        customBaseUrl: '',
       })
+      expect(mockPut.mock.calls[0][0]).not.toHaveProperty('maxIterations')
       expect(store.view?.sources.enabled).toBe('db')
       expect(mockReload).toHaveBeenCalledTimes(1)
       expect(store.saveError).toBeNull()
@@ -163,14 +163,14 @@ describe('useAdminConfigStore', () => {
 
     it('surfaces the save error and does not reload feature flags', async () => {
       mockGet.mockResolvedValue(makeView())
-      mockPut.mockRejectedValue(new Error('400: max_iterations must be between 1 and 20'))
+      mockPut.mockRejectedValue(new Error('400: ollama_model must not be empty'))
       const store = useAdminConfigStore()
       await store.load()
 
       const ok = await store.save()
 
       expect(ok).toBe(false)
-      expect(store.saveError).toContain('max_iterations')
+      expect(store.saveError).toContain('ollama_model')
       expect(mockReload).not.toHaveBeenCalled()
     })
   })
@@ -180,7 +180,7 @@ describe('useAdminConfigStore', () => {
       mockGet.mockResolvedValue(
         makeView({
           enabled: true,
-          sources: { enabled: 'db', ollamaHost: 'db', modelId: 'db', maxIterations: 'db' },
+          sources: { ...ENV_SOURCES, enabled: 'db', ollamaHost: 'db', ollamaModel: 'db' },
         }),
       )
       mockReset.mockResolvedValue(makeView())
@@ -216,7 +216,7 @@ describe('useAdminConfigStore', () => {
       const store = useAdminConfigStore()
       await store.load()
 
-      store.form.ollamaHost = ' http://probe:11434 '
+      store.form.local.ollama.host = ' http://probe:11434 '
       await store.testConnection()
 
       expect(mockTest).toHaveBeenCalledWith('http://probe:11434')
@@ -351,6 +351,51 @@ describe('useAdminConfigStore', () => {
       // Claude's saved key is left as it is.
       expect(body.apiKeys).not.toHaveProperty('anthropic')
       expect(store.form.apiKeys.openai).toBe('')
+    })
+  })
+
+  describe('canUse', () => {
+    it('needs a model for a local runtime, a key for a hosted one, an address for custom', async () => {
+      mockGet.mockResolvedValue(makeView({ hosted: hosted({ openai: 'env' }) }))
+      const store = useAdminConfigStore()
+      await store.load()
+
+      expect(store.canUse('ollama')).toBe(true)
+      store.form.local.tetra.model = ' '
+      expect(store.canUse('tetra')).toBe(false)
+
+      // A key in effect counts, until it is being forgotten; a typed key always does.
+      expect(store.canUse('openai')).toBe(true)
+      store.form.forgetKeys.openai = true
+      expect(store.canUse('openai')).toBe(false)
+      expect(store.canUse('mistral')).toBe(false)
+      store.form.apiKeys.mistral = 'sk-test-not-a-real-key'
+      expect(store.canUse('mistral')).toBe(true)
+
+      expect(store.canUse('custom')).toBe(false)
+      store.form.customBaseUrl = 'http://llm:8000/v1'
+      store.form.models.custom = 'm'
+      expect(store.canUse('custom')).toBe(true)
+    })
+  })
+
+  describe('a local runtime (#470)', () => {
+    it("tracks Tetra's address and model apart from Ollama's, and saves them under their wire names", async () => {
+      mockGet.mockResolvedValue(makeView())
+      mockPut.mockResolvedValue(makeView())
+      const store = useAdminConfigStore()
+      await store.load()
+
+      store.form.local.tetra.host = ' http://tetra:11435 '
+      expect(store.dirty).toBe(true)
+      await store.save()
+
+      expect(mockPut.mock.calls[0][0]).toMatchObject({
+        ollamaHost: 'http://env-host:11434',
+        ollamaModel: 'env-model:7b',
+        tetraHost: 'http://tetra:11435',
+        tetraModel: 'qwen3:4b',
+      })
     })
   })
 

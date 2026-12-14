@@ -43,7 +43,11 @@
                 class="recent-item ui-row ui-row--link"
                 @click="openInStudio(doc)"
               >
-                <svg class="recent-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <svg
+                  class="ui-icon ui-icon--thin recent-icon"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
                   <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
                   <path d="M14 3v5h5" />
                 </svg>
@@ -52,7 +56,11 @@
                   doc.pageCount ? doc.pageCount + ' pages' : ''
                 }}</span>
                 <span class="ui-mono recent-detail recent-date">{{ formatAdded(doc) }}</span>
-                <svg class="recent-arrow" viewBox="0 0 24 24" aria-hidden="true">
+                <svg
+                  class="ui-icon ui-icon--14 ui-icon--regular recent-arrow"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
                   <path d="m9 6 6 6-6 6" />
                 </svg>
               </button>
@@ -215,14 +223,7 @@ onMounted(() => {
 }
 
 .recent-icon {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  fill: none;
   stroke: var(--text-muted);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .recent-name {
@@ -247,14 +248,7 @@ onMounted(() => {
 }
 
 .recent-arrow {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  fill: none;
   stroke: var(--text-muted);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
   opacity: 0;
   transform: translateX(-3px);
   transition:

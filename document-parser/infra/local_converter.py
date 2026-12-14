@@ -28,9 +28,9 @@ from domain.confidence import (
     CRITERIA,
     BlockConfidence,
     build_confidence,
+    build_page_confidence,
     clean_score,
     merge_confidence,
-    page_from_docling_scores,
     report_page_offset,
     shift_pages,
 )
@@ -160,7 +160,7 @@ def _read_confidence(result: DoclingConversionResult) -> DocumentConfidence | No
         blocks = shift_pages(_read_blocks(result), offset)
         return build_confidence(
             [
-                page_from_docling_scores(
+                build_page_confidence(
                     page_no,
                     {f"{name}_score": getattr(scores, f"{name}_score", None) for name in CRITERIA},
                     blocks.get(page_no),

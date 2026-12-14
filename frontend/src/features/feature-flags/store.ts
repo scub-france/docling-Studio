@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import {
   fetchHealth,
-  type AskLevel,
+  type AskAvailability,
   type ConversionEngine,
   type DeploymentMode,
   type HealthResponse,
@@ -32,7 +32,7 @@ interface FeatureFlagContext {
   deploymentMode: DeploymentMode | null
   ingestionAvailable: boolean
   askVisible: boolean
-  askLevel: AskLevel
+  askLevel: AskAvailability
   studioModeEnabled: boolean
   ragPipelineEnabled: boolean
   inspectModeEnabled: boolean
@@ -105,10 +105,9 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   const maxPageCount = ref<number>(0)
   const maxFileSizeMb = ref<number>(0)
   const ingestionAvailable = ref(false)
-  const reasoningAvailable = ref(false)
   const askVisible = ref(false)
   // What Ask can do (#462). Off until health says otherwise.
-  const askLevel = ref<AskLevel>('off')
+  const askLevel = ref<AskAvailability>('off')
   // Who the answers are written by, when it is outside the machine (#464).
   const askRemote = ref<string | null>(null)
   // Settings need the admin token to change (#466).
@@ -162,11 +161,8 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     maxPageCount.value = data.maxPageCount ?? 0
     maxFileSizeMb.value = data.maxFileSizeMb ?? 0
     ingestionAvailable.value = data.ingestionAvailable ?? false
-    reasoningAvailable.value = data.reasoningAvailable ?? false
     askVisible.value = (data.askMode ?? 'visible') === 'visible'
-    // A backend older than #462 has no level: it answered when its model was
-    // wired, and did nothing otherwise.
-    askLevel.value = data.askLevel ?? (reasoningAvailable.value ? 'answer' : 'off')
+    askLevel.value = data.askLevel ?? 'off'
     askRemote.value = data.askRemote ?? null
     settingsProtected.value = data.settingsProtected ?? false
     // 0.6.1 — surface flags. Backward compat: missing studio → false
@@ -241,7 +237,6 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     maxPageCount,
     maxFileSizeMb,
     ingestionAvailable,
-    reasoningAvailable,
     askVisible,
     askLevel,
     askRemote,

@@ -15,41 +15,16 @@
         data-e2e="ask-clear"
         @click="store.clear()"
       >
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
+        <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
         </svg>
       </button>
-      <button
-        type="button"
-        class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
-        :aria-label="t('ask.close')"
+      <CloseButton
+        :label="t('ask.close')"
         :title="t('ask.close')"
         data-e2e="ask-close"
         @click="emit('close')"
-      >
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          aria-hidden="true"
-        >
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
-      </button>
+      />
     </header>
 
     <div ref="body" class="ask-body" @scroll.passive="onScroll">
@@ -80,17 +55,7 @@
     <!-- Said where the question is typed: with a model outside the machine,
          what Ask reads to answer leaves it. -->
     <p v-if="remote" class="ask-remote" data-e2e="ask-remote-notice">
-      <svg
-        width="13"
-        height="13"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
+      <svg class="ui-icon ui-icon--13 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 19V5M5 12l7-7 7 7" />
       </svg>
       {{ t('ask.remoteNotice', { company: remote }) }}
@@ -118,6 +83,7 @@
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from '@/shared/i18n'
+import { CloseButton } from '@/shared/ui'
 import { starterQuestions, type AskOutline } from '../starters'
 import { useAskStore } from '../store'
 import type { AskCitation, AskLevel, AskRead, AskScope, AskTurn } from '../types'

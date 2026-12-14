@@ -1,4 +1,4 @@
-"""A stand-in for the editor's `ActiveAnalysisResultReader`, shared by tests.
+"""A stand-in for the editor's `CurrentAnalysisResultReader`, shared by tests.
 
 Services that read the current analysis with its saved edits take this port.
 Tests that do not exercise the editor give them this reader: the current

@@ -63,7 +63,7 @@ const ELEMENTS = [
   width: 300px;
   height: 400px;
   border-radius: 3px;
-  background: #fffdf8;
+  background: var(--paper);
   box-shadow: var(--shadow-page);
   transform: rotateX(56deg) rotateZ(-34deg);
   transform-style: preserve-3d;
@@ -76,13 +76,13 @@ const ELEMENTS = [
 }
 .print-title {
   top: 30px;
-  color: #18181b;
+  color: var(--on-bright);
   font-size: 30px;
   font-weight: 800;
   letter-spacing: -0.03em;
 }
 .print-lines {
-  background: repeating-linear-gradient(#8a8a92 0 4px, transparent 4px 11px);
+  background: repeating-linear-gradient(var(--print-text) 0 4px, transparent 4px 11px);
 }
 .print-text {
   top: 88px;
@@ -93,7 +93,12 @@ const ELEMENTS = [
   width: 114px;
   height: 86px;
   border-radius: 3px;
-  background: linear-gradient(160deg, #cbd5e1 0 46%, #94a3b8 46% 70%, #64748b 70%);
+  background: linear-gradient(
+    160deg,
+    var(--print-figure-light) 0 46%,
+    var(--print-figure-mid) 46% 70%,
+    var(--print-figure-dark) 70%
+  );
 }
 .print-list {
   top: 166px;
@@ -103,7 +108,7 @@ const ELEMENTS = [
 }
 .print-formula {
   top: 271px;
-  color: #3f3f46;
+  color: var(--print-formula);
   font:
     italic 500 17px Georgia,
     serif;
@@ -112,10 +117,10 @@ const ELEMENTS = [
 .print-table {
   top: 316px;
   height: 60px;
-  border: 1px solid #a1a1aa;
+  border: 1px solid var(--print-rule);
   background:
-    repeating-linear-gradient(transparent 0 14px, #a1a1aa 14px 15px),
-    repeating-linear-gradient(90deg, transparent 0 61px, #a1a1aa 61px 62px);
+    repeating-linear-gradient(transparent 0 14px, var(--print-rule) 14px 15px),
+    repeating-linear-gradient(90deg, transparent 0 61px, var(--print-rule) 61px 62px);
 }
 
 .element {
@@ -133,7 +138,7 @@ const ELEMENTS = [
   padding: 1px 6px;
   border-radius: 3px 3px 0 0;
   background: var(--color);
-  color: #18181b;
+  color: var(--on-bright);
   font: 600 11px/14px var(--font-mono);
 }
 

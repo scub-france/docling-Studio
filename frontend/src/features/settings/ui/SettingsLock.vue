@@ -6,7 +6,7 @@
     data-e2e="settings-lock"
     :data-unlocked="unlocked"
   >
-    <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <svg class="ui-icon ui-icon--thin lock-icon" viewBox="0 0 24 24" aria-hidden="true">
       <rect x="5" y="11" width="14" height="9" rx="2" />
       <path v-if="unlocked" d="M8 11V8a4 4 0 0 1 7.5-2" />
       <path v-else d="M8 11V8a4 4 0 0 1 8 0v3" />
@@ -76,9 +76,9 @@ const refused = ref(false)
 
 /** The sections read their values again, now with or without the token. */
 function reloadSections(): void {
-  const reasoning = useAdminConfigStore()
+  const askModel = useAdminConfigStore()
   const mcp = useMcpConfigStore()
-  if (reasoning.view) void reasoning.load()
+  if (askModel.view) void askModel.load()
   if (mcp.view) void mcp.load()
 }
 
@@ -143,11 +143,7 @@ onMounted(async () => {
 .lock-icon {
   width: 18px;
   height: 18px;
-  fill: none;
   stroke: var(--text-secondary);
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .lock-text {

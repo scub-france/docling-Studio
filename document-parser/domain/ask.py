@@ -30,6 +30,15 @@ QUESTION_MAX_CHARS = 2000
 # What a model may write in one reply, in tokens: an answer is a few
 # sentences, and a model that never stops must not hold a turn.
 ANSWER_MAX_TOKENS = 1024
+# Room for a reasoning model's thinking, which counts against the same limit
+# as its answer and must not use it up. A local host is given less: the room
+# is also added to the window it allocates on this machine.
+THINKING_TOKENS = 3072
+LOCAL_THINKING_TOKENS = 2048
+# Sampling temperature of a local model's answers. Not 0: at temperature 0 a
+# reasoning model can loop for good on an odd passage. ASK_TEMPERATURE
+# overrides it.
+ANSWER_TEMPERATURE = 0.6
 # The same bound on the reader's side, in characters: past it the reply is
 # no longer read.
 ANSWER_MAX_CHARS = 6000

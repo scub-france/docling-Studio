@@ -78,7 +78,7 @@ export function strokesOnPage(
  * when it is not on it. Tabs that would overlap are pushed down, in the
  * order of the page.
  */
-export function flagsOnPage(
+export function placeFlagsOnPage(
   quotes: readonly SceneQuote[],
   pageNumber: number,
   box: PageBox,

@@ -46,14 +46,15 @@ Ask is hidden by default. `ASK_MODE=visible` shows it: the **Ask** button on an 
 | `ASK_RANKER` | `auto` | What ranks the sections. `cross-encoder`: the model named by `ASK_RANKER_MODEL`; it needs `torch`, which only the `local` image has. `lexical`: BM25 over the words of the question, no model. `auto`: the cross-encoder when `torch` is installed and the model loads, lexical otherwise, with a warning in the log. |
 | `ASK_RANKER_MODEL` | `ibm-granite/granite-embedding-reranker-english-r2` | The cross-encoder: a Hugging Face model id, or a folder holding the model. An id is downloaded from Hugging Face on the first question (about 600 MB), then kept in the Hugging Face cache of the container. Without network access, give a folder, or use `ASK_RANKER=lexical`. The default model is trained on English. |
 | `ASK_SECTIONS_PER_ROUND` | `3` | Sections read per round, from 1 to 10. When the model says they do not answer, the next ones are read, until `MCP_MAX_ROUNDS` sections were read in all (5 by default). |
-| `ASK_CHAT_MODEL` | `ollama` | What writes the answers when Settings has not chosen: `ollama` (a local model), or a hosted provider: `anthropic` (Claude), `openai`, `mistral`, `gemini`, `openrouter`, `groq`, `deepseek` or `custom` (an OpenAI-compatible API at an address set in Settings), see below. `stub` replaces the model with a fixed one that quotes the first sentence it is given, for the test suites only. |
+| `ASK_CHAT_MODEL` | `ollama` | What writes the answers when Settings has not chosen: `ollama` or `tetra` (a local model, see [Answering with a local model](#answering-with-a-local-model)), or a hosted provider: `anthropic` (Claude), `openai`, `mistral`, `gemini`, `openrouter`, `groq`, `deepseek` or `custom` (an OpenAI-compatible API at an address set in Settings), see below. `stub` replaces the model with a fixed one that quotes the first sentence it is given, for the test suites only. |
 | `ASK_ANTHROPIC_MODEL` | `claude-opus-5-5` | The Claude model when Settings has not chosen one. A smaller one (`claude-haiku-5-5`) costs less per question. |
 | `ASK_OPENAI_MODEL` | `gpt-5-mini` | The OpenAI model when Settings has not chosen one. Any chat model the key can use. |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `MISTRAL_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `DEEPSEEK_API_KEY` | none | The key of each provider when none is saved in Settings. The models of the providers other than Claude and OpenAI, and the address of `custom`, are set in Settings. |
+| `ASK_TEMPERATURE` | `0.6` | Sampling temperature of the answers of a local model (Ollama or Tetra). Lower is steadier, `0` always picks the likeliest word: use `0` for a host that only decodes greedily. A value that is not a number gives the default, with a warning in the log. Hosted providers do not read it. |
 
 ### Answering with a hosted model
 
-By default Ask stays on your machine. In **Settings → Ask**, **Answers written by** shows the providers as a grid of logos: **Ollama** (a local model), **Claude**, **OpenAI**, **Mistral**, **Gemini**, **OpenRouter**, **Groq**, **DeepSeek**, and **OpenAI-compatible** for any other API that speaks OpenAI's protocol (LM Studio, vLLM, a company proxy). A line above the grid says which one Ask answers with, and its tile wears an **Active** badge. Clicking a logo shows that provider's settings under the grid without changing what Ask uses: paste an API key (**Get a key** links to the provider's page), **Test the key**, set the model, then **Use for Ask**, which makes it the one in use and saves. No restart. A grey dot marks a provider whose key is ready. **Save** keeps changes to the provider in use, such as its model. The variables above are the starting values for an install that sets them instead; what is saved in Settings wins. Each provider keeps its own key and model, so switching back does not ask for them again.
+By default Ask stays on your machine. In **Settings → Ask**, **Providers** shows them as a grid of logos: **Ollama** (a local model), **Claude**, **OpenAI**, **Mistral**, **Gemini**, **OpenRouter**, **Groq**, **DeepSeek**, and **OpenAI-compatible** for any other API that speaks OpenAI's protocol (LM Studio, vLLM, a company proxy). A line above the grid says which one Ask answers with, and its tile wears an **Active** badge. Clicking a logo shows that provider's settings under the grid without changing what Ask uses: paste an API key (**Get a key** links to the provider's page), **Test the key**, set the model, then **Use for Ask**, which makes it the one in use and saves. No restart. A grey dot marks a provider whose key is ready. **Save** keeps changes to the provider in use, such as its model. The variables above are the starting values for an install that sets them instead; what is saved in Settings wins. Each provider keeps its own key and model, so switching back does not ask for them again.
 
 - **What leaves the machine.** For each question: the sections Ask read (three at a time, five at most), the outline of the document, the question and the earlier turns of the conversation. They are sent to the provider's API. The document itself, its pages and the rest of its text are not. The connector says so before the key is typed, and the Ask panel under the question field, naming the provider.
 - **What stays the same.** The sections are still ranked on your machine, and the server still looks every quoted word up in the document before a source says **Verified**.
@@ -87,8 +88,8 @@ The model that writes the answers runs in [Ollama](https://ollama.com) or Tetra.
 | `REASONING_MODEL_ID` | `gpt-oss:20b` | The model. It must be pulled in Ollama. A model of 4 to 8 billion parameters is enough: it words an answer from three sections, it does not search. |
 | `TETRA_HOST` | `http://localhost:11435` | Tetra's address, as seen from the backend. |
 | `TETRA_MODEL` | `qwen3:4b` | Tetra's model. `ASK_CHAT_MODEL=tetra` starts on it. |
-| `REASONING_MAX_ITERATIONS` | `5` | No longer used: the rounds of Ask follow `MCP_MAX_ROUNDS`. Still accepted, from 1 to 20, and still shown in **Settings**. |
-| `LLM_PROVIDER_TYPE` | `ollama` | **Deprecated**, to be removed: answers are written through Ollama only. Leave it unset. Any other value leaves Ask without a model and logs a warning at start-up. **Settings** shows it read-only. |
+
+`REASONING_MAX_ITERATIONS` and `LLM_PROVIDER_TYPE` are no longer read since 0.7.5: remove them from your environment. The `REASONING_` names of the variables above date from the agent Ask replaced; they are kept so that existing deployments keep working.
 
 A section is read up to 1,200 tokens, and never more than `MCP_MAX_READ_TOKENS`. Ask and the [MCP server](mcp-server.md) share these two reading budgets on purpose.
 
@@ -102,7 +103,7 @@ The compose files pass the `ASK_` variables to the backend. Set the model in **S
 | `STUDIO_MODE_ENABLED` | `false` | The older Studio pages (`/studio`, `/history`, `/documents`, `/search`), which still hold chunking and ingestion (both deprecated, removed in 0.8.0). |
 | `ANALYSIS_EDITOR_ENABLED` | `true` | The [analysis editor](analysis-editor.md): its screens, its API and the `edited=true` exports. `false` hides editing; the editor routes and `edited=true` exports answer `404`, and you can still inspect analyses. Edits saved before keep applying to the active result: default exports, document tree and rechunking still include them. |
 | `SAMPLE_DOCUMENT_ENABLED` | `true` | The sample document: a paper shipped with its analysis, offered while the library is empty. Opening it runs no conversion. `false` hides the offer and the `/api/sample-document` routes answer `404`; a sample opened before stays in the library. |
-| `INSPECT_MODE_ENABLED` | `true` | The document page opened from **Docs** (`/docs/{id}`). `false` sends that page back to the Docs list. Only with `RAG_PIPELINE_ENABLED=true`. |
+| `INSPECT_MODE_ENABLED` | `true` | The document page opened from **Documents** (`/docs/{id}`). `false` sends that page back to the **Documents** list. Only with `RAG_PIPELINE_ENABLED=true`. |
 | `LINKED_MODE_ENABLED` | `true` | `/api/health` reports it, but no screen reads it. |
 
 At least one of `RAG_PIPELINE_ENABLED` and `STUDIO_MODE_ENABLED` must be `true`.
@@ -144,7 +145,7 @@ Ingestion sends chunks to OpenSearch or Neo4j. It turns on when `EMBEDDING_URL` 
 | `OPENSEARCH_URL` | empty | OpenSearch address. Empty means OpenSearch is not used. |
 | `EMBEDDING_DIMENSION` | `384` | Vector size. It must match the embedding model. |
 | `NEO4J_URI` | empty | Neo4j address, for example `bolt://neo4j:7687`. Empty means Neo4j is not used. |
-| `NEO4J_USER`, `NEO4J_PASSWORD` | `neo4j`, `changeme` | Neo4j login. Change the password. |
+| `NEO4J_USER`, `NEO4J_PASSWORD` | `neo4j`, `changeme` | Neo4j login. Change the password. A store without a password of its own gets `NEO4J_PASSWORD` only when it points at `NEO4J_URI`, never for another address. |
 | `STORE_SECRET_KEY` | empty | Encrypts store passwords in the database. Required as soon as a store has a password, and it must never change. |
 | `DEFAULT_EMBEDDER` | `bge-m3` | Embedder name given to the `default` store when the backend creates it, at first start. Ignored once that store exists. |
 
@@ -168,9 +169,9 @@ These compose settings are for a laptop: OpenSearch runs without security and Ne
 
 | Variable | Default | What it does |
 |----------|---------|--------------|
-| `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes the settings of Ask's model read-only in **Settings**. |
+| `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes **Settings** and the stores read-only: changing them answers `403`. |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Browser origins allowed to call the API, comma-separated. Only needed when the UI is served from another address. |
-| `ADMIN_TOKEN` | none | The token Settings needs to change: Ask's model, the API keys saved there, the MCP server. Without it, whoever reaches Studio can change them. See [Opening Studio to other machines](#opening-studio-to-other-machines). |
+| `ADMIN_TOKEN` | none | The token Settings and the stores need to change: Ask's model, the API keys saved there, the MCP server; creating, changing and deleting a store, removing a document from it, and its **Test connection**. Without it, whoever reaches Studio can change them. See [Opening Studio to other machines](#opening-studio-to-other-machines). |
 | `STUDIO_BIND_ADDRESS` | `127.0.0.1` | Compose files only: the address the port is published on. `0.0.0.0` opens Studio to the network. |
 | `API_ALLOWED_HOSTS` | loopback only (`*` when `DEPLOYMENT_MODE=huggingface`) | `Host` names `/api` answers, comma-separated. `*`: no check. See [Host check on the API](#host-check-on-the-api). |
 | `UPLOAD_DIR` | `/app/uploads` in the images, `./uploads` from source | Folder for uploaded PDFs. |
@@ -194,13 +195,13 @@ By default only the loopback names are accepted: `localhost`, `127.0.0.1` and `[
 
 By default Studio is reached from the machine it runs on only: the compose files publish the port on `127.0.0.1`, the `docker run` commands of these docs do the same (`-p 127.0.0.1:3000:3000`), and `/api` answers the loopback names only.
 
-Studio has no login. Anyone who reaches it can read, change and delete documents and analyses, and use Ask, which spends the API key of a hosted model. **Settings** is the one part with a lock: it holds the API keys and decides where Ask sends what it reads. To open Studio to others:
+Studio has no login. Anyone who reaches it can read, change and delete documents and analyses, and use Ask, which spends the API key of a hosted model. **Settings** and the stores are the parts with a lock: Settings holds the API keys and decides where Ask sends what it reads, and a store holds the credentials of a database the server connects to. To open Studio to others:
 
 1. **Publish the port**: `STUDIO_BIND_ADDRESS=0.0.0.0` with compose, or `-p 3000:3000` with `docker run`.
 2. **Name the addresses people use**: `API_ALLOWED_HOSTS=studio.lan,192.168.1.20` (see [Host check on the API](#host-check-on-the-api)).
-3. **Lock Settings**: `ADMIN_TOKEN=<a long random string>`, for example from `openssl rand -hex 24`. Settings then opens read-only, with a field to unlock it; the token is kept by the browser tab until it is closed. Every change to Settings, and its **Test** buttons, need it: Ask's model and provider, the API keys, the Ollama host, the MCP server and its budgets. Without the token the API answers `401`.
+3. **Lock Settings and the stores**: `ADMIN_TOKEN=<a long random string>`, for example from `openssl rand -hex 24`. Settings then opens read-only, with a field to unlock it; the token is kept by the browser tab until it is closed. Every change to Settings, and its **Test** buttons, need it: Ask's model and provider, the API keys, the Ollama host, the MCP server and its budgets. So do the stores (`/api/stores`): creating, changing and deleting a store, removing a document from it, and **Test connection**. Reading them stays open. Without the token the API answers `401`. Scripts send it in the `X-Admin-Token` header.
 
-The token is compared in constant time, never logged and never sent back. When `API_ALLOWED_HOSTS` lets other names in and `ADMIN_TOKEN` is not set, the backend says so at start-up. A read-only deployment (`DEPLOYMENT_MODE=huggingface`) stays read-only, token or not.
+The token is compared in constant time, never logged and never sent back. When `API_ALLOWED_HOSTS` lets other names in and `ADMIN_TOKEN` is not set, the backend says so at start-up. A read-only deployment (`DEPLOYMENT_MODE=huggingface`) stays read-only, token or not: Settings and the stores answer `403` to a change.
 
 For anything beyond that, such as who may read which document, put Studio behind a proxy that authenticates its users.
 

@@ -67,13 +67,8 @@
             >
               <svg
                 v-if="!copiedElements[idx]"
-                class="copy-icon"
+                class="ui-icon ui-icon--thin copy-icon"
                 viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
                 aria-hidden="true"
               >
                 <rect x="8" y="8" width="12" height="12" rx="2" />
@@ -81,13 +76,8 @@
               </svg>
               <svg
                 v-else
-                class="copy-icon copied"
+                class="ui-icon ui-icon--regular copy-icon copied"
                 viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
                 aria-hidden="true"
               >
                 <path d="m5 12.5 4.5 4.5L19 7.5" />
@@ -116,13 +106,8 @@
         >
           <svg
             v-if="!copiedMarkdown"
-            class="copy-icon"
+            class="ui-icon ui-icon--thin copy-icon"
             viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
             aria-hidden="true"
           >
             <rect x="8" y="8" width="12" height="12" rx="2" />
@@ -130,13 +115,8 @@
           </svg>
           <svg
             v-else
-            class="copy-icon copied"
+            class="ui-icon ui-icon--regular copy-icon copied"
             viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
             aria-hidden="true"
           >
             <path d="m5 12.5 4.5 4.5L19 7.5" />
@@ -185,32 +165,14 @@
     data-e2e="result-error"
     role="alert"
   >
-    <svg
-      class="placeholder-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.8"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
+    <svg class="ui-icon ui-icon--thin placeholder-icon" viewBox="0 0 24 24" aria-hidden="true">
       <circle cx="12" cy="12" r="9" />
       <path d="M12 7.5v5M12 16h.01" />
     </svg>
     <span>{{ store.currentAnalysis.errorMessage || t('results.analysisFailed') }}</span>
   </div>
   <div v-else class="result-placeholder">
-    <svg
-      class="placeholder-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.8"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
+    <svg class="ui-icon ui-icon--thin placeholder-icon" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
       <path d="M14 3v5h5" />
       <circle cx="11.5" cy="14" r="2.5" />

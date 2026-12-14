@@ -1,6 +1,6 @@
 """MCP runtime config service (#364) — env bootstrap, SQLite override, hot apply.
 
-Same precedence as the reasoning config (#317): `app_settings` rows in
+Same precedence as the Ask model config (#317): `app_settings` rows in
 namespace `mcp` override the env defaults, field by field, and each value
 reports its source. A write rebuilds the document-agent services, so the next
 tool call runs on the new budgets with no restart.

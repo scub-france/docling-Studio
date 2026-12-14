@@ -1,32 +1,17 @@
 <template>
   <section
     ref="root"
-    class="structure-drawer"
+    class="ui-drawer ui-drawer--left structure-drawer"
     :aria-label="t('analysisEditor.structure')"
     data-e2e="analysis-structure"
   >
-    <header class="drawer-head">
+    <header class="ui-drawer__head">
       <h2 class="ui-section-title">{{ t('analysisEditor.structure') }}</h2>
-      <button
-        type="button"
-        class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+      <CloseButton
         data-e2e="analysis-structure-close"
-        :aria-label="t('analysisEditor.structure.close')"
+        :label="t('analysisEditor.structure.close')"
         @click="emit('close')"
-      >
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          aria-hidden="true"
-        >
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
-      </button>
+      />
     </header>
     <div class="drawer-filter">
       <div class="ui-segmented filter" role="group" :aria-label="t('analysisEditor.structure')">
@@ -48,7 +33,7 @@
         </button>
       </div>
     </div>
-    <div class="drawer-body">
+    <div class="ui-drawer__body">
       <p v-if="stateMessage" class="structure-state">{{ stateMessage }}</p>
       <div v-else class="structure-tree">
         <StructureTree />
@@ -74,6 +59,7 @@ export interface StructureNode {
  */
 import { computed, h, nextTick, ref, watch, type VNode } from 'vue'
 import { useI18n } from '../../../shared/i18n'
+import { CloseButton } from '../../../shared/ui'
 import { useElementLabels } from '../scene/elementLabels'
 
 const props = withDefaults(
@@ -179,17 +165,7 @@ function toggle(id: string): void {
 const chevron = () =>
   h(
     'svg',
-    {
-      width: 12,
-      height: 12,
-      viewBox: '0 0 24 24',
-      fill: 'none',
-      stroke: 'currentColor',
-      'stroke-width': 2,
-      'stroke-linecap': 'round',
-      'stroke-linejoin': 'round',
-      'aria-hidden': 'true',
-    },
+    { class: 'ui-icon ui-icon--12 ui-icon--regular', viewBox: '0 0 24 24', 'aria-hidden': 'true' },
     [h('path', { d: 'M9 6l6 6-6 6' })],
   )
 
@@ -280,36 +256,7 @@ watch(
 
 <style scoped>
 .structure-drawer {
-  position: relative;
-  z-index: 8;
-  display: flex;
-  flex: none;
   width: 300px;
-  max-width: 100%;
-  box-sizing: border-box;
-  flex-direction: column;
-  border-right: 1px solid var(--border);
-  background: var(--bg-surface);
-}
-/* Narrow screens: the drawer covers the page instead of squeezing it. */
-@media (max-width: 960px) {
-  .structure-drawer {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    box-shadow: var(--shadow-lg);
-  }
-}
-.drawer-head {
-  display: flex;
-  height: 48px;
-  flex: none;
-  box-sizing: border-box;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 10px 0 18px;
-  border-bottom: 1px solid var(--border);
 }
 .drawer-filter {
   flex: none;
@@ -321,11 +268,9 @@ watch(
 .filter > button {
   flex: 1;
 }
-.drawer-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 6px 10px 18px;
+.ui-drawer__body {
+  padding-right: 10px;
+  padding-left: 10px;
 }
 .structure-state {
   margin: 12px 8px 0;

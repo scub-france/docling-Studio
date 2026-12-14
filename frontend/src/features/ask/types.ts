@@ -4,8 +4,9 @@
  * Ask read, a span `a..b`, or a page ref `#/pages/N`.
  */
 
-/** What Ask can do here: point at the sections (`find`), or also write an answer. */
-export type AskLevel = 'find' | 'answer'
+import type { AskLevel } from '../../shared/types'
+
+export type { AskLevel }
 export type AskConfidence = 'ok' | 'low'
 
 /** `[left, top, right, bottom]`. */
@@ -55,7 +56,8 @@ export interface AskCitation {
   label: string
   sectionRef: string
   sectionTitle: string
-  page: number
+  /** Null when the element quoted has no position in the document. */
+  page: number | null
   /** The element's box in page points, origin top left. */
   bbox: AskRect | null
   quote: string
@@ -131,7 +133,7 @@ export interface AskMessage {
   citations?: AskCitation[]
   sources?: AskSources | null
   modelId?: string | null
-  appliedSequence?: number
+  appliedSequence?: number | null
   /** The analysis has saved edits newer than the answer: the page may have moved. */
   stale?: boolean
 }

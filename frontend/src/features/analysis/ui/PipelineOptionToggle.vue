@@ -1,8 +1,8 @@
 <template>
   <div class="config-toggle-row">
     <label class="toggle-label" data-e2e="toggle-label">
-      <input type="checkbox" v-model="checked" class="toggle-input" />
-      <span class="toggle-switch" data-e2e="toggle-switch" />
+      <input type="checkbox" v-model="checked" class="ui-switch-input" />
+      <span class="ui-switch ui-switch--compact" data-e2e="toggle-switch" />
       <span class="toggle-text">{{ label }}</span>
     </label>
     <!-- Focusable so the help also opens from the keyboard. -->
@@ -43,53 +43,6 @@ defineProps<{
   gap: 12px;
   cursor: pointer;
   user-select: none;
-}
-
-/* Visually hidden but still focusable: the switch below draws its state. */
-.toggle-input {
-  position: absolute;
-  width: 0;
-  height: 0;
-  opacity: 0;
-}
-
-/* Off: a neutral track. On: the accent, the knob slides right. The knob is
-   white in both themes, like the ink of the status fills. */
-.toggle-switch {
-  position: relative;
-  flex-shrink: 0;
-  width: 30px;
-  height: 18px;
-  border-radius: var(--radius-pill);
-  background: var(--text-faint);
-  transition:
-    background-color 160ms var(--ease-out),
-    box-shadow var(--transition);
-}
-
-.toggle-switch::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--on-accent);
-  box-shadow: var(--shadow-sm);
-  transition: transform 160ms var(--ease-out);
-}
-
-.toggle-input:checked + .toggle-switch {
-  background: var(--accent);
-}
-
-.toggle-input:checked + .toggle-switch::after {
-  transform: translateX(12px);
-}
-
-.toggle-input:focus-visible + .toggle-switch {
-  box-shadow: var(--focus-ring);
 }
 
 .toggle-text {
@@ -162,8 +115,6 @@ defineProps<{
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .toggle-switch,
-  .toggle-switch::after,
   .config-hint,
   .config-tooltip {
     transition: none;

@@ -1,7 +1,7 @@
 """Which analysis is a document's current one: decided here, once (02-2.3.1).
 
-The rule itself is `domain.models.resolve_current_analysis_id`: the active
-selection, or for a document with no state row the latest completed analysis
+The rule itself is `domain.models.resolve_current_analysis_id`: the analysis
+the state selects, or for a document with no state row the latest completed analysis
 with a Docling document. This module only feeds it. Every reader that picks
 an analysis without being told which one asks here: the editor and its
 edited result, chunk generation, the tree, exports, Ask and the MCP tools.

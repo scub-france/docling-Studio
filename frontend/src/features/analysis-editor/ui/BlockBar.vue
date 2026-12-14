@@ -18,7 +18,7 @@
           data-e2e="analysis-editor-merge"
           @click="store.mergeSelected()"
         >
-          <svg v-bind="icon" aria-hidden="true">
+          <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M6 4v5a6 6 0 0 0 6 6" />
             <path d="M18 4v5a6 6 0 0 1-6 6v5" />
           </svg>
@@ -36,7 +36,9 @@
           data-e2e="analysis-editor-delete-range"
           @click="store.queueDeleteElements([...multiIds])"
         >
-          <svg v-bind="icon" aria-hidden="true"><path :d="trashPath" /></svg>
+          <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+            <path :d="trashPath" />
+          </svg>
           <span>{{ t('analysisEditor.deleteSelected', { n: multiIds.length }) }}</span>
         </button>
         <span class="ui-glass__sep" aria-hidden="true" />
@@ -76,7 +78,11 @@
             data-e2e="analysis-editor-view-table"
             @click="emit('view-table')"
           >
-            <svg v-bind="icon" aria-hidden="true">
+            <svg
+              class="ui-icon ui-icon--15 ui-icon--regular"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
               <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
             </svg>
             <span>{{ t('analysisEditor.viewTable') }}</span>
@@ -91,7 +97,11 @@
             data-e2e="analysis-editor-edit-table"
             @click="emit('edit-table')"
           >
-            <svg v-bind="icon" aria-hidden="true">
+            <svg
+              class="ui-icon ui-icon--15 ui-icon--regular"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
               <path d="M4 5h16v14H4zM4 10h16M4 15h16M10 5v14" />
             </svg>
             <span>{{ t('tableEditor.open') }}</span>
@@ -106,7 +116,13 @@
             :aria-expanded="panelOpen"
             @click="emit('edit-text')"
           >
-            <svg v-bind="icon" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" /></svg>
+            <svg
+              class="ui-icon ui-icon--15 ui-icon--regular"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="M4 20h4L19 9l-4-4L4 16v4z" />
+            </svg>
             <span>{{ t('analysisEditor.editText') }}</span>
           </button>
         </template>
@@ -121,7 +137,11 @@
             :title="t('analysisEditor.readEarlier')"
             @click="move(moves.earlier)"
           >
-            <svg v-bind="icon" aria-hidden="true">
+            <svg
+              class="ui-icon ui-icon--15 ui-icon--regular"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
               <path d="M12 19V5" />
               <path d="M6 11l6-6 6 6" />
             </svg>
@@ -135,7 +155,11 @@
             :title="t('analysisEditor.readLater')"
             @click="move(moves.later)"
           >
-            <svg v-bind="icon" aria-hidden="true">
+            <svg
+              class="ui-icon ui-icon--15 ui-icon--regular"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
               <path d="M12 5v14" />
               <path d="M6 13l6 6 6-6" />
             </svg>
@@ -151,7 +175,9 @@
           :title="deleteLabel"
           @click="deleteElement"
         >
-          <svg v-bind="icon" aria-hidden="true"><path :d="trashPath" /></svg>
+          <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+            <path :d="trashPath" />
+          </svg>
         </button>
         <button
           type="button"
@@ -163,26 +189,21 @@
           :aria-expanded="panelOpen"
           @click="emit('details')"
         >
-          <svg v-bind="icon" aria-hidden="true">
+          <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="9" />
             <path d="M12 11v5" />
             <path d="M12 8h.01" />
           </svg>
         </button>
       </template>
-      <button
-        type="button"
-        class="ui-glass__btn ui-glass__btn--icon"
+      <CloseButton
+        variant="glass"
+        :size="15"
         data-e2e="analysis-editor-clear-selection"
-        :aria-label="t('analysisEditor.clearSelection')"
+        :label="t('analysisEditor.clearSelection')"
         :title="t('analysisEditor.clearSelection')"
         @click="emit('clear')"
-      >
-        <svg v-bind="icon" aria-hidden="true">
-          <path d="M6 6l12 12" />
-          <path d="M18 6L6 18" />
-        </svg>
-      </button>
+      />
     </div>
   </div>
 </template>
@@ -199,6 +220,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from '../../../shared/i18n'
+import { CloseButton } from '../../../shared/ui'
 import type { MoveTarget } from '../readingMoves'
 import { collectDescendants } from '../readingMoves'
 import { useElementLabels } from '../scene/elementLabels'
@@ -234,16 +256,6 @@ const store = useAnalysisEditorStore()
 const { t } = useI18n()
 const { typeLabel } = useElementLabels()
 
-const icon = {
-  width: 15,
-  height: 15,
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
-  'stroke-width': 2,
-  'stroke-linecap': 'round',
-  'stroke-linejoin': 'round',
-} as const
 const trashPath = 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'
 
 const multiIds = computed(() => (store.mergeSelection.length >= 2 ? store.mergeSelection : []))

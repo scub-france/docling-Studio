@@ -173,7 +173,7 @@ class SqliteAnalysisRepository:
             return {row["document_id"]: row["analyses"] for row in await cursor.fetchall()}
 
     async def select_as_current(self, document_id: str, analysis_id: str) -> None:
-        """Make `analysis_id` the active analysis of `document_id` (#460).
+        """Make `analysis_id` the current analysis of `document_id` (#460).
 
         Raises:
             AnalysisNotSelectableError: the analysis is gone or belongs to
@@ -227,13 +227,13 @@ class SqliteAnalysisRepository:
             await db.commit()
 
     async def complete_and_select(self, job: AnalysisJob) -> None:
-        """Persist a completed analysis and make it the document's active one.
+        """Persist a completed analysis and make it the document's current one.
 
         Both writes share one transaction: a completed job never exists
         without its selection, and a failed selection rolls the job back.
         """
         if not job.can_be_current():
-            raise ValueError("Only a completed analysis can become active")
+            raise ValueError("Only a completed analysis can become current")
         async with get_connection() as db:
             await _write_job_state(db, job)
             # Only the selection: the chunk source stays as the last rechunk
@@ -264,7 +264,7 @@ class SqliteAnalysisRepository:
     async def delete(self, analysis_id: str) -> bool:
         """Delete an analysis job by ID. Returns True if a row was removed.
 
-        Deleting the document's active analysis hands the selection to the
+        Deleting the document's current analysis hands the selection to the
         latest remaining completed analysis with a Docling document
         (`DocumentAnalysisState.resolve_selection_after_deleting`), in the same
         transaction: the foreign key alone would leave the document without
@@ -284,7 +284,7 @@ class SqliteAnalysisRepository:
             document_id = row["document_id"]
             state = await read_document_analysis_state(db, document_id)
             await db.execute("DELETE FROM analysis_jobs WHERE id = ?", (analysis_id,))
-            if state is not None and state.active_analysis_id == analysis_id:
+            if state is not None and state.current_analysis_id == analysis_id:
                 latest = await _find_latest_parsed_ids(db, [document_id])
                 await write_selection(
                     db,

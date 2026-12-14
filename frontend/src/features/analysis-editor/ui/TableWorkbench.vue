@@ -16,7 +16,11 @@
               data-e2e="analysis-table-close"
               @click="close"
             >
-              <svg class="bench-back" viewBox="0 0 24 24" aria-hidden="true">
+              <svg
+                class="ui-icon ui-icon--14 ui-icon--regular"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
                 <path d="M15 6l-6 6 6 6" />
               </svg>
               {{ t('analysisEditor.pageN', { n: crop.pageNumber }) }}
@@ -54,7 +58,11 @@
               data-e2e="analysis-table-close"
               @click="close"
             >
-              <svg class="bench-back" viewBox="0 0 24 24" aria-hidden="true">
+              <svg
+                class="ui-icon ui-icon--14 ui-icon--regular"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
                 <path d="M15 6l-6 6 6 6" />
               </svg>
               {{ t('tableEditor.back') }}
@@ -161,7 +169,7 @@
       @mousedown.prevent
     >
       <span class="bar-selection" data-e2e="analysis-table-selection">
-        <span class="bar-dot" aria-hidden="true" />
+        <span class="bar-dot" :style="{ background: TABLE_COLOR }" aria-hidden="true" />
         {{ selectionLabel }}
       </span>
       <span class="ui-glass__sep" aria-hidden="true" />
@@ -172,7 +180,9 @@
         :disabled="busy || !canMerge"
         @click="merge"
       >
-        <svg v-bind="icon" aria-hidden="true"><path d="M8 7l-4 5 4 5M16 7l4 5-4 5M4 12h16" /></svg>
+        <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 7l-4 5 4 5M16 7l4 5-4 5M4 12h16" />
+        </svg>
         <span>{{ t('tableEditor.merge') }}</span>
       </button>
       <button
@@ -182,7 +192,9 @@
         :disabled="busy || !canSplit"
         @click="split"
       >
-        <svg v-bind="icon" aria-hidden="true"><path d="M12 4v16M5 8l-3 4 3 4M19 8l3 4-3 4" /></svg>
+        <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 4v16M5 8l-3 4 3 4M19 8l3 4-3 4" />
+        </svg>
         <span>{{ t('tableEditor.split') }}</span>
       </button>
       <span class="ui-glass__sep" aria-hidden="true" />
@@ -194,7 +206,9 @@
         :title="t('tableEditor.insertRowHint')"
         @click="insertRow"
       >
-        <svg v-bind="icon" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
         <span>{{ t('tableEditor.row') }}</span>
       </button>
       <button
@@ -205,7 +219,9 @@
         :title="t('tableEditor.insertColumnHint')"
         @click="insertColumn"
       >
-        <svg v-bind="icon" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
         <span>{{ t('tableEditor.column') }}</span>
       </button>
       <button
@@ -227,7 +243,9 @@
         :disabled="busy || empty || table.rowCount <= 1"
         @click="deleteRow"
       >
-        <svg v-bind="icon" aria-hidden="true"><path :d="trash" /></svg>
+        <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+          <path :d="trash" />
+        </svg>
         <span>{{ t('tableEditor.row') }}</span>
       </button>
       <button
@@ -237,7 +255,9 @@
         :disabled="busy || empty || table.colCount <= 1"
         @click="deleteColumn"
       >
-        <svg v-bind="icon" aria-hidden="true"><path :d="trash" /></svg>
+        <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+          <path :d="trash" />
+        </svg>
         <span>{{ t('tableEditor.column') }}</span>
       </button>
     </div>
@@ -258,6 +278,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 
 import { getPreviewUrl } from '../../document'
+import { getElementColor } from '../../../shared/elementColors'
 import { useI18n } from '../../../shared/i18n'
 import type { Page } from '../../../shared/types'
 import {
@@ -276,6 +297,9 @@ import {
   type Slot,
 } from '../tableGrid'
 import type { EditorElement, EditorTable, TableOperation } from '../types'
+
+/** The dot of the selection wears the colour of tables on the page. */
+const TABLE_COLOR = getElementColor('table')
 
 const props = defineProps<{
   documentId: string
@@ -536,16 +560,6 @@ const cropMark = computed(() => {
   }
 })
 
-const icon = {
-  width: 15,
-  height: 15,
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
-  'stroke-width': 2,
-  'stroke-linecap': 'round',
-  'stroke-linejoin': 'round',
-} as const
 const trash = 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'
 
 defineExpose({ commit })
@@ -595,16 +609,6 @@ defineExpose({ commit })
   margin-bottom: 10px;
 }
 
-.bench-back {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 .bench-label {
   color: var(--text-muted);
   font-family: var(--font-mono);
@@ -620,7 +624,7 @@ defineExpose({ commit })
   position: relative;
   overflow: hidden;
   border-radius: 3px;
-  background: #fff;
+  background: var(--page-bg);
   box-shadow: var(--shadow-page);
 }
 
@@ -830,7 +834,6 @@ defineExpose({ commit })
   width: 8px;
   height: 8px;
   border-radius: 2px;
-  background: #8b5cf6;
 }
 
 .bench-bar [aria-pressed='true'] {

@@ -19,7 +19,7 @@
     <span
       v-for="station in thread.stations"
       :key="station.id"
-      class="station station--dot"
+      class="station paper-chip station--dot"
       :class="stationClasses(station)"
       :style="stationStyle(station)"
       aria-hidden="true"
@@ -30,7 +30,7 @@
       v-for="station in thread.stations"
       :key="station.id"
       type="button"
-      class="station"
+      class="station paper-chip"
       :class="stationClasses(station)"
       :style="stationStyle(station)"
       :aria-label="label(station)"
@@ -163,7 +163,7 @@ function slug(station: Station): string {
   animation: line-in 180ms var(--ease-out);
 }
 .thread-halo {
-  stroke: #ffffff;
+  stroke: var(--page-bg);
   stroke-width: 7;
 }
 .thread-stub {
@@ -195,7 +195,7 @@ function slug(station: Station): string {
   opacity: 0.22;
 }
 .thread-focus-halo {
-  stroke: #ffffff;
+  stroke: var(--page-bg);
   stroke-width: 9;
   opacity: 0.95;
 }
@@ -208,17 +208,17 @@ function slug(station: Station): string {
   stroke-width: 2;
 }
 .thread-back {
-  stroke: #ef4444;
+  stroke: var(--page-back);
   stroke-width: 2.5;
   stroke-dasharray: 0.1 7;
 }
 .thread-arrow {
-  fill: #ef4444;
+  fill: var(--page-back);
   stroke: none;
 }
 /* A thin white spark that runs once along the line, in reading order. */
 .thread-glint {
-  stroke: #ffffff;
+  stroke: var(--page-bg);
   stroke-width: 1.5;
   stroke-dasharray: 5 200;
   opacity: 0;
@@ -248,20 +248,13 @@ function slug(station: Station): string {
   position: absolute;
   z-index: 2;
   display: flex;
-  box-sizing: border-box;
   align-items: center;
   justify-content: center;
   margin: 0;
   padding: 0 4px;
-  border: 1.5px solid var(--chunk-highlight);
   border-radius: 999px;
-  background: #ffffff;
   box-shadow: 0 1px 2px rgba(24, 24, 27, 0.18);
-  color: #92400e;
   cursor: pointer;
-  font:
-    600 11px/1 var(--font-mono),
-    monospace;
   transform: translate(-50%, -50%);
   transition:
     transform 160ms var(--ease-out),
@@ -278,18 +271,18 @@ function slug(station: Station): string {
 /* The white ring is lost on the page and shows on a dark canvas, where the
  * spine of a page with a thin margin runs: the dark disc would vanish there. */
 .station--head {
-  border-color: #18181b;
-  background: #18181b;
+  border-color: var(--on-bright);
+  background: var(--on-bright);
   box-shadow:
-    0 0 0 1.5px #ffffff,
+    0 0 0 1.5px var(--page-bg),
     0 1px 2px rgba(24, 24, 27, 0.18);
-  color: #ffffff;
+  color: var(--page-bg);
 }
 .station--table {
   border-radius: 7px;
 }
 .station--back {
-  border-color: #ef4444;
+  border-color: var(--page-back);
 }
 .station--hot {
   box-shadow:
@@ -312,7 +305,7 @@ function slug(station: Station): string {
   font-size: 0;
 }
 .station--compact.station--head {
-  box-shadow: 0 0 0 1.5px #ffffff;
+  box-shadow: 0 0 0 1.5px var(--page-bg);
 }
 .station--hot,
 .station--on {

@@ -128,7 +128,7 @@
         <span v-if="block.first && changed.has(block.id)" class="edit-dot" aria-hidden="true" />
         <span
           v-if="block.first && rankShown(block.id)"
-          class="block-rank"
+          class="block-rank paper-chip"
           :class="{ 'block-rank--focus': readingFocus?.id === block.id }"
           aria-hidden="true"
           >{{ ranks.get(block.id) }}</span
@@ -160,7 +160,7 @@ import type { Page, Rect } from '../../../shared/types'
 import { useI18n } from '../../../shared/i18n'
 import { PageRaster } from '../../document'
 import { BLOCK_PAD, inflateRect, toPixelRect } from '../editorView'
-import { citedElements, flagsOnPage, strokesOnPage } from './quoteMarks'
+import { citedElements, placeFlagsOnPage, strokesOnPage } from './quoteMarks'
 import ReadingLine from './ReadingLine.vue'
 import { useSceneContext } from './sceneContext'
 import { boxRef, overviewTint, refSlug, stationKind } from './sceneModel'
@@ -322,7 +322,7 @@ const cited = computed(() => citedElements(quotes.value))
 /** A thumbnail has no margin to speak of: the tabs are for the full-size page. */
 const flags = computed(() => {
   if (props.mode === 'map' || !quotes.value.length) return []
-  return flagsOnPage(quotes.value, props.page.page_number, props.box, (id) => {
+  return placeFlagsOnPage(quotes.value, props.page.page_number, props.box, (id) => {
     const block = blocks.value.find((candidate) => candidate.id === id && candidate.first)
     return block ? block.rect.y : null
   })
@@ -359,7 +359,7 @@ watch(
 .scene-page {
   position: relative;
   flex: none;
-  background: #ffffff;
+  background: var(--page-bg);
   box-shadow: var(--shadow-page);
 }
 .scene-raster {
@@ -391,8 +391,8 @@ watch(
   left: 6px;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
-  background: #18181b;
-  color: #fafafa;
+  background: var(--on-bright);
+  color: var(--glass-text);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
@@ -441,16 +441,10 @@ watch(
   left: 8px;
   z-index: 1;
   min-width: 18px;
-  box-sizing: border-box;
   padding: 0 5px;
-  border: 1.5px solid var(--chunk-highlight);
   border-radius: 999px;
-  background: #ffffff;
   box-shadow: 0 1px 2px rgba(24, 24, 27, 0.18);
-  color: #92400e;
-  font:
-    600 11px/15px var(--font-mono),
-    monospace;
+  line-height: 15px;
   text-align: center;
   pointer-events: none;
   animation: dot-in 140ms var(--ease-out);
@@ -567,12 +561,12 @@ watch(
 }
 .conf-mark--unsure,
 .conf-mark--low {
-  --conf-tone: #b45309;
+  --conf-tone: var(--page-unsure);
   color: var(--conf-tone);
   font-weight: 600;
 }
 .conf-mark--low {
-  --conf-tone: #dc2626;
+  --conf-tone: var(--page-low);
 }
 .conf-mark--unsure i,
 .conf-mark--low i {
@@ -584,11 +578,11 @@ watch(
 }
 .block--unsure,
 .block--low {
-  outline: 1.5px dashed #b45309;
+  outline: 1.5px dashed var(--page-unsure);
   outline-offset: 3px;
 }
 .block--low {
-  outline: 2px dashed #dc2626;
+  outline: 2px dashed var(--page-low);
 }
 /* On a thumbnail, a page that reads less well wears a band along its foot. */
 .conf-band {
@@ -600,7 +594,11 @@ watch(
   pointer-events: none;
 }
 .conf-band--fair {
-  background: repeating-linear-gradient(135deg, #52525b 0 1.5px, #e4e4e7 1.5px 4px);
+  background: repeating-linear-gradient(
+    135deg,
+    var(--page-fair-ink) 0 1.5px,
+    var(--page-fair-paper) 1.5px 4px
+  );
 }
 .conf-band--poor {
   background: var(--error);
@@ -648,7 +646,7 @@ watch(
   width: 10px;
   height: 10px;
   box-sizing: border-box;
-  border: 2px solid #ffffff;
+  border: 2px solid var(--page-bg);
   border-radius: 50%;
   background: var(--chunk-highlight);
   animation: dot-in 200ms var(--ease-out);

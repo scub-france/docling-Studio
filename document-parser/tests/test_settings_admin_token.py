@@ -15,46 +15,46 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.config import router
+from api.errors import install_error_handlers
 from bootstrap.factories import warn_if_settings_exposed
-from domain.app_config import LLMHostProbeResult, ReasoningConfig, ReasoningDiagnostics
+from domain.app_config import AskModelConfig
 from domain.mcp_config import McpRuntimeConfig, McpServerStatus
 from infra.settings import Settings
 from main import app as main_app
-from services.app_config_service import AppConfigService
 from services.mcp_config_service import McpConfigService
-from tests.app_config_fakes import FakeAppSettingsRepo, FakeKeyProbe, FakeSecretBox
+from tests.app_config_fakes import (
+    ADMIN_HEADER,
+    TEST_ADMIN_TOKEN,
+    FakeAppSettingsRepo,
+    FakeHostProbe,
+    FakeKeyProbe,
+    build_app_config_service,
+)
 from tests.app_state import state_override, wire_state
 
-TOKEN = "test-admin-token-0123456789"
-HEADER = {"X-Admin-Token": TOKEN}
+TOKEN = TEST_ADMIN_TOKEN
+HEADER = ADMIN_HEADER
 KEY = "sk-test-openai-not-a-real-key"
 
-REASONING_ENV = ReasoningConfig(
-    enabled=True, ollama_host="http://env-host:11434", model_id="env-model:7b", max_iterations=5
+ASK_MODEL_ENV = AskModelConfig(
+    enabled=True, ollama_host="http://env-host:11434", ollama_model="env-model:7b"
 )
-REASONING_BODY = {
+ASK_MODEL_BODY = {
     "enabled": True,
     "ollamaHost": "http://env-host:11434",
-    "modelId": "env-model:7b",
-    "maxIterations": 5,
+    "ollamaModel": "env-model:7b",
+    "tetraHost": "http://localhost:11435",
+    "tetraModel": "qwen3:4b",
+    "customBaseUrl": "",
     "provider": "openai",
     "apiKeys": {"openai": KEY},
 }
 MCP_BODY = {"maxRounds": 3, "maxReadTokens": 1500, "studioBaseUrl": "", "enabled": False}
 
 
-class _HostProbe:
-    def __init__(self) -> None:
-        self.calls: list[str] = []
-
-    async def probe(self, host: str) -> LLMHostProbeResult:
-        self.calls.append(host)
-        return LLMHostProbeResult(reachable=True)
-
-
 def _client(*, token: str | None, read_only: bool = False):
-    reasoning_repo, mcp_repo = FakeAppSettingsRepo(), FakeAppSettingsRepo()
-    host_probe, key_probe = _HostProbe(), FakeKeyProbe()
+    mcp_repo = FakeAppSettingsRepo()
+    host_probe, key_probe = FakeHostProbe(), FakeKeyProbe()
 
     async def status() -> McpServerStatus:
         return McpServerStatus(
@@ -67,19 +67,13 @@ def _client(*, token: str | None, read_only: bool = False):
             prompts=(),
         )
 
-    reasoning = AppConfigService(
-        repo=reasoning_repo,
-        env_defaults=REASONING_ENV,
-        provider_type="ollama",
+    ask_model = build_app_config_service(
+        env_defaults=ASK_MODEL_ENV,
         read_only=read_only,
         probe=host_probe,
         key_probes={"anthropic": key_probe, "openai": key_probe},
-        secret_box=FakeSecretBox(),
-        apply_config=lambda config: None,
-        diagnostics_provider=lambda: ReasoningDiagnostics(
-            deps_present=True, provenance="test", available=True
-        ),
     )
+    ask_repo = ask_model.repo
     mcp = McpConfigService(
         repo=mcp_repo,
         env_defaults=McpRuntimeConfig(max_rounds=5, max_read_tokens=4000, studio_base_url=""),
@@ -89,17 +83,18 @@ def _client(*, token: str | None, read_only: bool = False):
         mounted=True,
     )
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
-    wire_state(app, app_config_service=reasoning, mcp_config_service=mcp, admin_token=token)
-    return TestClient(app), reasoning_repo, mcp_repo, host_probe, key_probe
+    wire_state(app, app_config_service=ask_model.service, mcp_config_service=mcp, admin_token=token)
+    return TestClient(app), ask_repo, mcp_repo, host_probe, key_probe
 
 
 # Every route that changes Settings or makes the server call out.
 WRITES = [
-    ("put", "/api/config/reasoning", REASONING_BODY),
-    ("delete", "/api/config/reasoning", None),
-    ("post", "/api/config/reasoning/test", {"host": "http://attacker.example:11434"}),
-    ("post", "/api/config/reasoning/test-key", {"provider": "openai", "model": "m", "apiKey": KEY}),
+    ("put", "/api/config/ask", ASK_MODEL_BODY),
+    ("delete", "/api/config/ask", None),
+    ("post", "/api/config/ask/test", {"host": "http://attacker.example:11434"}),
+    ("post", "/api/config/ask/test-key", {"provider": "openai", "model": "m", "apiKey": KEY}),
     ("put", "/api/config/mcp", MCP_BODY),
     ("delete", "/api/config/mcp", None),
 ]
@@ -118,14 +113,14 @@ class TestWithAToken:
     def test_a_write_without_the_token_is_refused_and_changes_nothing(
         self, method, url, body, headers
     ):
-        client, reasoning_repo, mcp_repo, host_probe, key_probe = _client(token=TOKEN)
+        client, ask_repo, mcp_repo, host_probe, key_probe = _client(token=TOKEN)
 
         response = _send(client, method, url, body, headers)
 
         assert response.status_code == 401
         assert "locked" in response.json()["detail"]
         assert TOKEN not in response.text
-        assert (reasoning_repo.rows, mcp_repo.rows) == ({}, {})
+        assert (ask_repo.rows, mcp_repo.rows) == ({}, {})
         # Nothing was called out either.
         assert (host_probe.calls, key_probe.calls) == ([], [])
 
@@ -136,14 +131,14 @@ class TestWithAToken:
         assert _send(client, method, url, body, HEADER).status_code == 200
 
     def test_the_key_is_saved_with_the_token(self):
-        client, reasoning_repo, *_ = _client(token=TOKEN)
+        client, ask_repo, *_ = _client(token=TOKEN)
 
-        client.put("/api/config/reasoning", json=REASONING_BODY, headers=HEADER)
+        client.put("/api/config/ask", json=ASK_MODEL_BODY, headers=HEADER)
 
-        assert reasoning_repo.rows["provider"] == "openai"
-        assert "openai_api_key_sealed" in reasoning_repo.rows
+        assert ask_repo.rows["provider"] == "openai"
+        assert "openai_api_key_sealed" in ask_repo.rows
 
-    @pytest.mark.parametrize("url", ["/api/config/reasoning", "/api/config/mcp"])
+    @pytest.mark.parametrize("url", ["/api/config/ask", "/api/config/mcp"])
     def test_reads_answer_locked_and_read_only_without_the_token(self, url):
         client, *_ = _client(token=TOKEN)
 
@@ -162,13 +157,13 @@ class TestWithAToken:
         assert client.post("/api/config/unlock", headers={"X-Admin-Token": "x"}).status_code == 401
 
     def test_a_read_only_deployment_stays_read_only_with_the_token(self):
-        client, reasoning_repo, *_ = _client(token=TOKEN, read_only=True)
+        client, ask_repo, *_ = _client(token=TOKEN, read_only=True)
 
-        response = client.put("/api/config/reasoning", json=REASONING_BODY, headers=HEADER)
-        view = client.get("/api/config/reasoning", headers=HEADER).json()
+        response = client.put("/api/config/ask", json=ASK_MODEL_BODY, headers=HEADER)
+        view = client.get("/api/config/ask", headers=HEADER).json()
 
         assert response.status_code == 403
-        assert reasoning_repo.rows == {}
+        assert ask_repo.rows == {}
         assert (view["readOnly"], view["locked"]) == (True, False)
 
 
@@ -182,7 +177,7 @@ class TestWithoutAToken:
     def test_nothing_is_locked_and_unlock_always_succeeds(self):
         client, *_ = _client(token=None)
 
-        assert client.get("/api/config/reasoning").json()["locked"] is False
+        assert client.get("/api/config/ask").json()["locked"] is False
         assert client.get("/api/config/mcp").json()["locked"] is False
         assert client.post("/api/config/unlock").status_code == 204
 

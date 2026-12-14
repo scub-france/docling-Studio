@@ -151,8 +151,6 @@ describe('useFeatureFlagStore', () => {
       engine: 'local',
       askMode: 'visible',
       askLevel: 'off',
-      // An older field cannot bring Ask back.
-      reasoningAvailable: true,
     })
     const store = useFeatureFlagStore()
     await store.load()
@@ -162,13 +160,12 @@ describe('useFeatureFlagStore', () => {
     expect(store.isEnabled('ask')).toBe(true)
   })
 
-  it('finds sections without a model: the level does not wait for reasoningAvailable', async () => {
+  it('finds sections without a model', async () => {
     mockApiFetch.mockResolvedValue({
       status: 'ok',
       engine: 'local',
       askMode: 'visible',
       askLevel: 'find',
-      reasoningAvailable: false,
     })
     const store = useFeatureFlagStore()
     await store.load()
@@ -176,27 +173,13 @@ describe('useFeatureFlagStore', () => {
     expect(store.isEnabled('askPanel')).toBe(true)
   })
 
-  it('reads the level of an older backend from reasoningAvailable', async () => {
-    mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local', reasoningAvailable: true })
-    const wired = useFeatureFlagStore()
-    await wired.load()
-    expect(wired.reasoningAvailable).toBe(true)
-    expect(wired.askLevel).toBe('answer')
-    expect(wired.isEnabled('askPanel')).toBe(true)
-
-    setActivePinia(createPinia())
-    mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local', reasoningAvailable: false })
-    const bare = useFeatureFlagStore()
-    await bare.load()
-    expect(bare.askLevel).toBe('off')
-    expect(bare.isEnabled('askPanel')).toBe(false)
-
-    setActivePinia(createPinia())
+  it('decides from askLevel alone: off when health says nothing', async () => {
     mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local' })
     const silent = useFeatureFlagStore()
     await silent.load()
-    expect(silent.reasoningAvailable).toBe(false)
     expect(silent.askLevel).toBe('off')
+    expect(silent.isEnabled('askPanel')).toBe(false)
+    expect('reasoningAvailable' in silent).toBe(false)
   })
 
   it('hides Ask when askMode is hidden, whatever the level', async () => {
@@ -214,7 +197,7 @@ describe('useFeatureFlagStore', () => {
   })
 
   it('reads a missing askMode as visible, as an older backend behaved', async () => {
-    mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local', reasoningAvailable: true })
+    mockApiFetch.mockResolvedValue({ status: 'ok', engine: 'local', askLevel: 'answer' })
     const store = useFeatureFlagStore()
     await store.load()
     expect(store.askVisible).toBe(true)
@@ -244,12 +227,10 @@ describe('useFeatureFlagStore', () => {
       status: 'ok',
       engine: 'local',
       askLevel: 'answer',
-      reasoningAvailable: true,
     })
     await store.reload()
 
     expect(mockApiFetch).toHaveBeenCalledTimes(2)
-    expect(store.reasoningAvailable).toBe(true)
     expect(store.askLevel).toBe('answer')
   })
 

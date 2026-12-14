@@ -11,9 +11,9 @@ vi.mock('../api', () => ({ unlockSettings: (token: string) => mockUnlock(token) 
 const flags = { settingsProtected: true }
 vi.mock('@/features/feature-flags', () => ({ useFeatureFlagStore: () => flags }))
 
-const reasoning = { view: { locked: true } as object | null, load: vi.fn() }
+const askModel = { view: { locked: true } as object | null, load: vi.fn() }
 const mcp = { view: { locked: true } as object | null, load: vi.fn() }
-vi.mock('@/features/admin-config', () => ({ useAdminConfigStore: () => reasoning }))
+vi.mock('@/features/admin-config', () => ({ useAdminConfigStore: () => askModel }))
 vi.mock('@/features/mcp-config', () => ({ useMcpConfigStore: () => mcp }))
 
 const TOKEN = 'test-admin-token-0123456789'
@@ -37,7 +37,7 @@ describe('SettingsLock (#466)', () => {
     sessionStorage.clear()
     flags.settingsProtected = true
     mockUnlock.mockReset()
-    reasoning.load.mockReset()
+    askModel.load.mockReset()
     mcp.load.mockReset()
   })
 
@@ -59,7 +59,7 @@ describe('SettingsLock (#466)', () => {
     expect(mockUnlock).toHaveBeenCalledWith(TOKEN)
     expect(readAdminToken()).toBe(TOKEN)
     expect(wrapper.get(hook('settings-lock')).attributes('data-unlocked')).toBe('true')
-    expect(reasoning.load).toHaveBeenCalledTimes(1)
+    expect(askModel.load).toHaveBeenCalledTimes(1)
     expect(mcp.load).toHaveBeenCalledTimes(1)
     // The field is gone, and the token with it.
     expect(wrapper.find(hook('settings-lock-token')).exists()).toBe(false)
@@ -73,7 +73,7 @@ describe('SettingsLock (#466)', () => {
 
     expect(wrapper.find(hook('settings-lock-refused')).exists()).toBe(true)
     expect(readAdminToken()).toBeNull()
-    expect(reasoning.load).not.toHaveBeenCalled()
+    expect(askModel.load).not.toHaveBeenCalled()
     expect((wrapper.get(hook('settings-lock-token')).element as HTMLInputElement).value).toBe('')
   })
 
@@ -86,7 +86,7 @@ describe('SettingsLock (#466)', () => {
 
     expect(readAdminToken()).toBeNull()
     expect(wrapper.get(hook('settings-lock')).attributes('data-unlocked')).toBe('false')
-    expect(reasoning.load).toHaveBeenCalledTimes(2)
+    expect(askModel.load).toHaveBeenCalledTimes(2)
   })
 
   it('checks a token kept from earlier in the session, and drops it when it no longer works', async () => {

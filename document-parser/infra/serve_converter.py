@@ -24,7 +24,7 @@ from docling_core.types.doc.base import BoundingBox, CoordOrigin
 from domain.confidence import (
     DocumentConfidence,
     build_confidence,
-    page_from_docling_scores,
+    build_page_confidence,
     shift_to_document_pages,
 )
 from domain.value_objects import (
@@ -271,7 +271,7 @@ def _parse_confidence(report: object, pages: list[PageDetail]) -> DocumentConfid
             page_scores[page_no] = scores
     page_scores = shift_to_document_pages(page_scores, [p.page_number for p in pages])
     return build_confidence(
-        [page_from_docling_scores(page_no, scores) for page_no, scores in page_scores.items()]
+        [build_page_confidence(page_no, scores) for page_no, scores in page_scores.items()]
     )
 
 

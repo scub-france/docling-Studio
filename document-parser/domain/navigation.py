@@ -314,9 +314,10 @@ class Excerpt:
 # document title contains the chapters that follow it.
 HEADING_LABELS = frozenset({"title", "section_header"})
 
-# Labels carrying no readable text of their own — skipped by the reader so an
-# excerpt is not padded with empty lines.
-_EMPTY_LABELS = frozenset({"page_header", "page_footer"})
+# Running headers and footers: in reading order on many pages, read by
+# nobody. They carry no text of the document's own: the reader skips them so
+# an excerpt is not padded, and a section's blocks on the page leave them out.
+FURNITURE_LABELS = frozenset({"page_header", "page_footer"})
 
 # Characters per token. A rough, tokenizer-free estimate: the numbers are a
 # budgeting aid shown to the agent, not an accounting figure, and pulling a
@@ -382,4 +383,4 @@ def is_heading(label: str) -> bool:
 
 
 def is_readable(label: str) -> bool:
-    return (label or "").lower() not in _EMPTY_LABELS
+    return (label or "").lower() not in FURNITURE_LABELS

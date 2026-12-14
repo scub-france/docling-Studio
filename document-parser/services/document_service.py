@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from domain.models import Document
+from services.errors import ServiceError
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -27,6 +28,12 @@ if TYPE_CHECKING:
 
 # PDF magic bytes: %PDF
 _PDF_MAGIC = b"%PDF"
+
+
+class UploadRefusedError(ServiceError):
+    """An upload over the size or page limit, or one that is not a PDF."""
+
+    http_status = 400
 
 
 @dataclass
@@ -145,11 +152,11 @@ class DocumentService:
         file_size = content.tell()
         max_bytes = self._config.max_file_size_bytes
         if max_bytes > 0 and file_size > max_bytes:
-            raise ValueError(f"File too large (max {self._config.max_file_size_mb} MB)")
+            raise UploadRefusedError(f"File too large (max {self._config.max_file_size_mb} MB)")
 
         content.seek(0)
         if content.read(len(_PDF_MAGIC)) != _PDF_MAGIC:
-            raise ValueError("Invalid file: not a PDF document")
+            raise UploadRefusedError("Invalid file: not a PDF document")
         content.seek(0)
         return file_size
 
@@ -161,7 +168,7 @@ class DocumentService:
             and page_count > self._config.max_page_count
         ):
             await asyncio.to_thread(self._file_store.discard, storage_path)
-            raise ValueError(
+            raise UploadRefusedError(
                 f"Too many pages ({page_count}). Maximum allowed: {self._config.max_page_count}"
             )
 

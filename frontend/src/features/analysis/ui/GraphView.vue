@@ -71,7 +71,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue'
 import { useI18n } from '../../../shared/i18n'
 import { fetchDocumentGraph, type GraphNode, type GraphPayload } from '../graphApi'
 import { LEGEND_CHIPS, findChip } from '../legendFilters'
-import { GRAPH_NODE_COLORS, graphNodeColor } from '../graphColors'
+import { GRAPH_INK, GRAPH_NODE_COLORS, graphNodeColor } from '../graphColors'
 import { computeSectionParents, buildExplicitParentMap, mergeParentMaps } from '../sectionParenting'
 import NodeDetailsPanel from './NodeDetailsPanel.vue'
 
@@ -125,9 +125,9 @@ const selectedNodeContents = computed<GraphNode[]>(() => {
 })
 
 // Only surface chips that actually have matching nodes in the current
-// payload. Keeps the legend in sync with the source (e.g. Reasoning view
-// never emits Chunk nodes, so the Chunk chip would dangle) without
-// hardcoding per-view chip lists.
+// payload. Keeps the legend in sync with the source (e.g. a document that
+// was never chunked has no Chunk nodes, so the Chunk chip would dangle)
+// without hardcoding a chip list per payload.
 const visibleChips = computed(() => {
   const nodes = payload.value?.nodes ?? []
   if (nodes.length === 0) return []
@@ -224,15 +224,14 @@ function buildGraphElements(graph: GraphPayload, computedParentMap: Map<string, 
 }
 
 // Drawn by Cytoscape on its own canvas, which cannot read CSS variables: the
-// node palette comes from graphColors.ts, and the ink and edge greys below are
-// literal on purpose (labels sit on the coloured nodes, not on the theme).
+// node palette and the inks come from graphColors.ts.
 const GRAPH_STYLE: StylesheetJson = [
   {
     selector: 'node',
     style: {
       'background-color': 'data(bg)',
       label: 'data(label)',
-      color: '#0F172A',
+      color: GRAPH_INK.label,
       'font-size': 10,
       'text-wrap': 'ellipsis',
       'text-max-width': '140px',
@@ -241,12 +240,12 @@ const GRAPH_STYLE: StylesheetJson = [
       width: 28,
       height: 28,
       'border-width': 1,
-      'border-color': '#0F172A',
+      'border-color': GRAPH_INK.label,
     },
   },
   {
     selector: 'node[group = "document"]',
-    style: { shape: 'round-rectangle', width: 60, height: 36, color: '#F8FAFC' },
+    style: { shape: 'round-rectangle', width: 60, height: 36, color: GRAPH_INK.labelOnDark },
   },
   {
     selector: 'node[group = "page"]',
@@ -254,18 +253,18 @@ const GRAPH_STYLE: StylesheetJson = [
   },
   {
     selector: 'node[group = "chunk"]',
-    style: { shape: 'diamond', color: '#F8FAFC' },
+    style: { shape: 'diamond', color: GRAPH_INK.labelOnDark },
   },
   {
     selector: 'edge',
     style: {
       width: 1,
-      'line-color': '#94A3B8',
-      'target-arrow-color': '#94A3B8',
+      'line-color': GRAPH_INK.edge,
+      'target-arrow-color': GRAPH_INK.edge,
       'target-arrow-shape': 'triangle',
       'curve-style': 'bezier',
       'font-size': 8,
-      color: '#64748B',
+      color: GRAPH_INK.edgeLabel,
     },
   },
   {
@@ -278,11 +277,11 @@ const GRAPH_STYLE: StylesheetJson = [
   },
   {
     selector: 'edge[type = "NEXT"]',
-    style: { 'line-style': 'dashed', 'line-color': '#64748B' },
+    style: { 'line-style': 'dashed', 'line-color': GRAPH_INK.edgeNext },
   },
   {
     selector: 'edge[type = "ON_PAGE"]',
-    style: { 'line-color': '#CBD5E1', width: 1 },
+    style: { 'line-color': GRAPH_INK.edgeOnPage, width: 1 },
   },
   {
     selector: 'edge[type = "DERIVED_FROM"]',
@@ -299,8 +298,8 @@ const GRAPH_STYLE: StylesheetJson = [
     selector: ':parent',
     style: {
       'background-opacity': 0.08,
-      'background-color': '#F97316',
-      'border-color': '#FDBA74',
+      'background-color': GRAPH_INK.groupFill,
+      'border-color': GRAPH_INK.groupBorder,
       'border-width': 1,
       'padding-top': '12px',
       'padding-bottom': '12px',
@@ -318,8 +317,8 @@ const GRAPH_STYLE: StylesheetJson = [
     selector: 'node.nd-selected',
     style: {
       'border-width': 4,
-      'border-color': '#0EA5E9',
-      'overlay-color': '#0EA5E9',
+      'border-color': GRAPH_INK.selected,
+      'overlay-color': GRAPH_INK.selected,
       'overlay-opacity': 0.12,
       'overlay-padding': 4,
       'z-index': 60,

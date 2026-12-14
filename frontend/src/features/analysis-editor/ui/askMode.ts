@@ -207,7 +207,7 @@ function useAskReveal(bindings: AskBindings, idByRef: ComputedRef<ReadonlyMap<st
       const [mark] = citation.marks
       if (mark) await scene.revealSpot(mark.page, mark.rect, id)
       else if (id) await scene.reveal(id)
-      else scene.showPage(citation.page)
+      else if (citation.page !== null) scene.showPage(citation.page)
     },
     /** A section was pointed at: its heading, else the first of its elements, else its page. */
     async revealSection(read: AskRead): Promise<void> {

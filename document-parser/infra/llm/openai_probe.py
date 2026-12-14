@@ -19,7 +19,16 @@ import httpx
 
 from domain.app_config import LLMHostProbeResult
 from infra.llm.ollama_probe import BLOCKED_TARGET_ERROR, is_resolved_target_blocked
-from infra.llm.openai_chat import OpenAIEndpoint, auth_headers, custom_endpoint, read_error
+from infra.llm.openai_chat import OpenAIEndpoint, build_auth_headers, build_custom_endpoint
+from infra.llm.provider_errors import (
+    OPENAI_CHECK_WORDING,
+    TRANSPORT_ERRORS,
+    Failure,
+    classify_status,
+    classify_transport_error,
+    describe_failure,
+    read_error_body,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -45,14 +54,14 @@ class OpenAIProbe:
     async def probe(
         self, api_key: str | None, model_id: str, *, base_url: str | None = None
     ) -> LLMHostProbeResult:
-        endpoint = self._endpoint or custom_endpoint(base_url or "")
+        endpoint = self._endpoint or build_custom_endpoint(base_url or "")
         # An address the admin typed is screened before any request, as the
         # Ollama probe screens its host (SSRF, MAJ-08a).
         if self._endpoint is None and is_resolved_target_blocked(endpoint.base_url):
             return LLMHostProbeResult(reachable=False, error=BLOCKED_TARGET_ERROR)
         name = endpoint.name
         root = endpoint.base_url.rstrip("/")
-        headers = auth_headers(api_key)
+        headers = build_auth_headers(api_key)
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
                 if endpoint.key_path:
@@ -60,22 +69,28 @@ class OpenAIProbe:
                     if checked.status_code != 200:
                         return self._refused(name, model_id, checked)
                 response = await client.get(f"{root}/models", headers=headers)
-        except httpx.TimeoutException:
-            return LLMHostProbeResult(reachable=False, error=f"{name} took too long to answer.")
-        except (httpx.HTTPError, httpx.InvalidURL) as exc:
-            logger.warning("%s probe for %s failed: %s", name, model_id, type(exc).__name__)
-            return LLMHostProbeResult(
-                reachable=False, error=f"{name} could not be reached from the server."
-            )
+        except TRANSPORT_ERRORS as exc:
+            failure = classify_transport_error(exc)
+            if failure is not Failure.TIMEOUT:
+                logger.warning("%s probe for %s failed: %s", name, model_id, type(exc).__name__)
+            return _fail(failure, name, model_id)
+        return self._read_models(endpoint, model_id, response)
+
+    def _read_models(
+        self, endpoint: OpenAIEndpoint, model_id: str, response: httpx.Response
+    ) -> LLMHostProbeResult:
+        """What the `/models` answer says of the key and the model."""
+        name = endpoint.name
         if response.status_code == 404:
             # No model list there: the address is not an OpenAI-style API.
+            root = endpoint.base_url.rstrip("/")
             return LLMHostProbeResult(
                 reachable=False,
                 error=f"No OpenAI-compatible API answers at {root}: check the address.",
             )
         if response.status_code != 200:
             return self._refused(name, model_id, response)
-        offered = _model_ids(response)
+        offered = _list_model_ids(response)
         # An empty or unreadable list says nothing against the model.
         if offered and model_id not in offered:
             return LLMHostProbeResult(
@@ -91,14 +106,17 @@ class OpenAIProbe:
             name,
             model_id,
             response.status_code,
-            read_error(response.content),
+            read_error_body(response.content) or "no detail",
         )
-        return LLMHostProbeResult(
-            reachable=False, error=_explain(name, response.status_code, model_id)
-        )
+        return _fail(classify_status(response.status_code), name, model_id)
 
 
-def _model_ids(response: httpx.Response) -> set[str]:
+def _fail(failure: Failure, name: str, model_id: str) -> LLMHostProbeResult:
+    error = describe_failure(failure, OPENAI_CHECK_WORDING, name=name, model=model_id)
+    return LLMHostProbeResult(reachable=False, error=error)
+
+
+def _list_model_ids(response: httpx.Response) -> set[str]:
     """The ids of the models a `/models` answer lists; empty when it lists
     none or cannot be read."""
     try:
@@ -109,13 +127,3 @@ def _model_ids(response: httpx.Response) -> set[str]:
         return set()
     ids = (item.get("id") for item in data if isinstance(item, dict))
     return {i.removeprefix(_ID_PREFIX) for i in ids if isinstance(i, str)}
-
-
-def _explain(name: str, status: int, model_id: str) -> str:
-    if status in (401, 403):
-        return f"{name} refused this API key."
-    if status == 404:
-        return f"{name} does not know the model {model_id}, or this key cannot use it."
-    if status == 429:
-        return "This key is rate limited or out of quota. Try again in a moment."
-    return f"{name} could not check this key. See the server log."

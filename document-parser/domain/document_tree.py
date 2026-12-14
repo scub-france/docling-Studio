@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from domain.heading_tree import nest_by_heading
 from domain.navigation import is_heading
-from domain.parse_index import index_items_by_ref
+from domain.parse_index import get_label, index_items_by_ref
 
 if TYPE_CHECKING:
     from domain.ports import DocumentTreeReader
@@ -63,7 +63,7 @@ def build_tree_nodes(doc_data: dict, tree_reader: DocumentTreeReader) -> list[di
     for step in nesting.steps:
         ref, item = entries[step.position]
         if step.level is not None:
-            node = _make_node(ref, _get_label_type(item), item, context)
+            node = _make_node(ref, get_label(item), item, context)
         else:
             node = _build_item_subtree(ref, item, context)
         siblings = root if step.parent is None else nodes[step.parent]["children"]
@@ -87,17 +87,13 @@ def _list_body_entries(doc_data: dict, context: _TreeContext) -> list[tuple[str,
     return entries
 
 
-def _get_label_type(item: dict) -> str:
-    return (item.get("label") or "").lower() or "text"
-
-
 def _read_tree_heading_level(item: dict) -> int | None:
     """`title` is level 0, a `section_header` its declared level (at least 1).
 
     Unlike the parse index, a level that is not a number raises here: the
     tree has always failed on such a document rather than guess.
     """
-    label_type = _get_label_type(item)
+    label_type = get_label(item)
     if not is_heading(label_type):
         return None
     return 0 if label_type == "title" else max(int(item.get("level") or 1), 1)
@@ -111,7 +107,7 @@ def _build_item_subtree(ref: str, item: dict, context: _TreeContext) -> dict:
     Other items are emitted as leaves — pictures and inline groups had their
     descendants pruned upstream by `build_collapse_index`.
     """
-    label_type = _get_label_type(item)
+    label_type = get_label(item)
     node = _make_node(ref, label_type, item, context)
     if label_type in _CONTAINER_TYPES:
         for ch in item.get("children") or []:

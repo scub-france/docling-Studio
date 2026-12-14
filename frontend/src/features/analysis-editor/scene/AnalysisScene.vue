@@ -101,6 +101,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue'
 import type { Page } from '../../../shared/types'
 import { useI18n } from '../../../shared/i18n'
+import { useStoredSwitch } from '../../../shared/composables/useStoredSwitch'
 import { STORAGE_KEYS } from '../../../shared/storage/keys'
 import { usePdfDocument } from '../../document'
 import {
@@ -232,8 +233,8 @@ const currentReview = computed(() => {
 })
 const showMarkdown = ref(false)
 const hoveredId = ref<string | null>(null)
-const readingLine = ref(readSwitch(STORAGE_KEYS.readingLine, true))
-const showBlocks = ref(readSwitch(STORAGE_KEYS.showBlocks, false))
+const readingLine = useStoredSwitch(STORAGE_KEYS.readingLine, true)
+const showBlocks = useStoredSwitch(STORAGE_KEYS.showBlocks, false)
 /** The key to the reading line, opened from the dock. */
 const legendOpen = ref(false)
 /** Bumped to run the glint along the reading line once more. */
@@ -348,27 +349,9 @@ provideSceneContext({
 
 // ------------------------------------------------------------ reading line
 
-/** A switch of the dock, as it was left: 'on' or 'off' in the storage, else its default. */
-function readSwitch(key: string, fallback: boolean): boolean {
-  try {
-    const stored = localStorage.getItem(key)
-    return stored === null ? fallback : stored === 'on'
-  } catch {
-    return fallback
-  }
-}
-function keepSwitch(key: string, on: boolean): void {
-  try {
-    localStorage.setItem(key, on ? 'on' : 'off')
-  } catch {
-    // Storage can be unavailable (private mode): the switch still works for this visit.
-  }
-}
 watch(readingLine, (on) => {
-  keepSwitch(STORAGE_KEYS.readingLine, on)
   if (on) glintKey.value += 1
 })
-watch(showBlocks, (on) => keepSwitch(STORAGE_KEYS.showBlocks, on))
 // The glint runs again when the view, the page of Side by side or the order
 // changes; not when a text changes, which rebuilds the elements but keeps the order.
 watch(
@@ -455,7 +438,10 @@ function revealInColumn(id: string, smooth: boolean): void {
   const rect = box && slot ? toPixelRect(box.bbox, slot.scale) : null
   if (!el || !slot || !rect) return
   const top = slot.top + rect.y
-  const target = computeRevealScroll({ top, bottom: top + rect.h }, el.scrollTop, el.clientHeight)
+  const target = computeRevealScroll(
+    { top, bottom: top + rect.h },
+    { scrollTop: el.scrollTop, height: el.clientHeight },
+  )
   if (target !== null) scrollColumnTo(target, smooth)
 }
 
@@ -673,7 +659,10 @@ defineExpose({
     const slot = slots.value[index]
     if (!el || !slot) return
     const span = { top: slot.top + rect[1] * slot.height, bottom: slot.top + rect[3] * slot.height }
-    const target = computeRevealScroll(span, el.scrollTop, el.clientHeight)
+    const target = computeRevealScroll(span, {
+      scrollTop: el.scrollTop,
+      height: el.clientHeight,
+    })
     if (target !== null) scrollColumnTo(target, smooth)
   },
   /** Bring a page into view, by its number: the top of it in Page, the page itself in Side by side. */

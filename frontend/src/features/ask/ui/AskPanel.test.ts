@@ -378,6 +378,15 @@ describe('AskPanel, an answer and its sources', () => {
     wrapper.unmount()
   })
 
+  it('names a source without a page when the server gives none', () => {
+    const placeless = { ...CITATION, page: null, marks: [] }
+    const wrapper = mountPanel([turn({ citations: [placeless] })])
+    const where = wrapper.get(hook('ask-source')).text()
+    expect(where).toContain('Tableau')
+    expect(where).not.toContain('page')
+    wrapper.unmount()
+  })
+
   it('points at a citation from its mark or from its source', async () => {
     const wrapper = mountPanel([turn()])
     const store = useAskStore(pinia)

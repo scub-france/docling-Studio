@@ -1,12 +1,13 @@
 import { apiFetch } from '@/shared/api/http'
+import type { AskLevel } from '@/shared/types'
 
 export type ConversionEngine = 'local' | 'remote'
 export type DeploymentMode = 'self-hosted' | 'huggingface'
 /**
- * What Ask can do on this backend (#462): nothing, point at the sections
- * that speak of a question (`find`), or also write an answer (`answer`).
+ * What Ask can do on this backend (#462): nothing, or the level of its panel
+ * (point at the sections that speak of a question, or also write an answer).
  */
-export type AskLevel = 'off' | 'find' | 'answer'
+export type AskAvailability = AskLevel | 'off'
 
 export interface HealthResponse {
   status: string
@@ -16,13 +17,11 @@ export interface HealthResponse {
   maxPageCount?: number
   maxFileSizeMb?: number
   ingestionAvailable?: boolean
-  reasoningAvailable?: boolean
   // ASK_MODE. Missing on an older backend, which always showed Ask: read as
   // 'visible'.
   askMode?: 'hidden' | 'visible'
-  // Missing on a backend older than #462, which answered only when
-  // `reasoningAvailable`: read from it.
-  askLevel?: AskLevel
+  // How far Ask goes (#462); the frontend decides from it alone.
+  askLevel?: AskAvailability
   // Who writes the answers when it is a model outside the machine (#464):
   // "Anthropic" or "OpenAI". What Ask reads is sent to them. Null for a local
   // model; missing on an older backend, which had only those.

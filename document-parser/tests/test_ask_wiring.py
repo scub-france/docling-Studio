@@ -12,15 +12,13 @@ import pytest
 from bootstrap import builder as builder_module
 from bootstrap import factories
 from bootstrap.builder import AppStateBuilder
-from domain.app_config import ReasoningConfig
+from domain.app_config import AskModelConfig
 from domain.mcp_config import McpRuntimeConfig
 from infra.settings import settings
 from persistence import database
 from services.ask_prompt import size_context
 
-_MODEL = ReasoningConfig(
-    enabled=True, ollama_host="http://ollama:11434", model_id="qwen3:4b", max_iterations=5
-)
+_MODEL = AskModelConfig(enabled=True, ollama_host="http://ollama:11434", ollama_model="qwen3:4b")
 
 
 async def _boot(tmp_path, monkeypatch, **changes) -> tuple[AppStateBuilder, list]:
@@ -35,10 +33,9 @@ async def _boot(tmp_path, monkeypatch, **changes) -> tuple[AppStateBuilder, list
         "opensearch_url": "",
         "embedding_url": "",
         "mcp_enabled": False,
-        "llm_provider_type": "ollama",
-        "reasoning_enabled": False,
+        "ask_model_enabled": False,
         "ask_ranker": "lexical",
-        "ask_chat_model": "ollama",
+        "ask_provider": "ollama",
     }
     booted = replace(settings, **{**defaults, **changes})
     # `build()` points the persistence module at the database: restored after.
@@ -57,14 +54,14 @@ async def test_without_a_model_ask_is_wired_at_level_find(tmp_path, monkeypatch)
 
     service = builder.state.ask_service
     assert (service.level, service.model_id) == ("find", None)
-    diagnostics = (await builder.state.app_config_service.get_reasoning()).diagnostics
-    assert (diagnostics.deps_present, diagnostics.available) == (True, False)
+    diagnostics = (await builder.state.app_config_service.get_ask_model()).diagnostics
+    assert diagnostics.available is False
     assert diagnostics.provenance == "sections ranked lexically (BM25)"
 
 
 async def test_the_environment_can_turn_the_model_on(tmp_path, monkeypatch):
     builder, _ = await _boot(
-        tmp_path, monkeypatch, reasoning_enabled=True, reasoning_model_id="granite4.1:3b"
+        tmp_path, monkeypatch, ask_model_enabled=True, ollama_model="granite4.1:3b"
     )
 
     service = builder.state.ask_service
@@ -72,7 +69,7 @@ async def test_the_environment_can_turn_the_model_on(tmp_path, monkeypatch):
 
 
 async def test_the_stub_model_answers_whatever_the_model_settings_say(tmp_path, monkeypatch):
-    builder, _ = await _boot(tmp_path, monkeypatch, ask_chat_model="stub")
+    builder, _ = await _boot(tmp_path, monkeypatch, ask_provider="stub")
 
     assert (builder.state.ask_service.level, builder.state.ask_service.model_id) == (
         "answer",
@@ -84,7 +81,7 @@ async def test_a_model_saved_in_settings_takes_effect_without_a_restart(tmp_path
     builder, published = await _boot(tmp_path, monkeypatch)
     before = builder.state.ask_service
 
-    view = await builder.state.app_config_service.update_reasoning(_MODEL)
+    view = await builder.state.app_config_service.update_ask_model(_MODEL)
 
     after = builder.state.ask_service
     assert after is not before
@@ -93,16 +90,18 @@ async def test_a_model_saved_in_settings_takes_effect_without_a_restart(tmp_path
     # One rebind: what the routes resolve next is the new container.
     assert published[-1].ask_service is after
 
-    await builder.state.app_config_service.update_reasoning(replace(_MODEL, model_id="qwen3:8b"))
+    await builder.state.app_config_service.update_ask_model(
+        replace(_MODEL, ollama_model="qwen3:8b")
+    )
     assert builder.state.ask_service.model_id == "qwen3:8b"
 
-    await builder.state.app_config_service.reset_reasoning()
+    await builder.state.app_config_service.reset_ask_model()
     assert (builder.state.ask_service.level, builder.state.ask_service.model_id) == ("find", None)
 
 
 async def test_a_saved_model_is_applied_again_at_the_next_start(tmp_path, monkeypatch):
     builder, _ = await _boot(tmp_path, monkeypatch)
-    await builder.state.app_config_service.update_reasoning(_MODEL)
+    await builder.state.app_config_service.update_ask_model(_MODEL)
 
     restarted, _ = await _boot(tmp_path, monkeypatch)
 
@@ -134,13 +133,15 @@ async def test_changing_the_budgets_keeps_the_model_and_changing_the_model_keeps
 ):
     builder, _ = await _boot(tmp_path, monkeypatch)
 
-    await builder.state.app_config_service.update_reasoning(_MODEL)
+    await builder.state.app_config_service.update_ask_model(_MODEL)
     await builder.state.mcp_config_service.update_config(
         McpRuntimeConfig(max_rounds=9, max_read_tokens=4000, studio_base_url="", enabled=False)
     )
     assert builder.state.ask_service.model_id == "qwen3:4b"
 
-    await builder.state.app_config_service.update_reasoning(replace(_MODEL, model_id="qwen3:8b"))
+    await builder.state.app_config_service.update_ask_model(
+        replace(_MODEL, ollama_model="qwen3:8b")
+    )
     assert builder.state.ask_service.config.max_reads == 9
 
 
@@ -156,11 +157,11 @@ async def test_ask_is_off_when_the_ranker_asked_for_cannot_be_built(tmp_path, mo
     monkeypatch.setattr(factories, "has_cross_encoder_deps", lambda: False)
 
     builder, _ = await _boot(
-        tmp_path, monkeypatch, ask_ranker="cross-encoder", reasoning_enabled=True
+        tmp_path, monkeypatch, ask_ranker="cross-encoder", ask_model_enabled=True
     )
 
     assert builder.state.ask_service.level == "off"
-    diagnostics = (await builder.state.app_config_service.get_reasoning()).diagnostics
+    diagnostics = (await builder.state.app_config_service.get_ask_model()).diagnostics
     assert (diagnostics.provenance, diagnostics.available) == ("no section ranker", False)
 
 
@@ -175,7 +176,7 @@ async def test_the_ranker_keeps_its_own_thread_through_every_rebuild(tmp_path, m
     builder, _ = await _boot(tmp_path, monkeypatch)
     before = builder.state.ask_service
 
-    await builder.state.app_config_service.update_reasoning(_MODEL)
+    await builder.state.app_config_service.update_ask_model(_MODEL)
 
     after = builder.state.ask_service
     assert after is not before

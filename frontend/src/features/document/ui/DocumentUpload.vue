@@ -6,9 +6,9 @@
     @dragover.prevent="dragging = true"
     @dragleave.prevent="dragging = false"
     @drop.prevent="onDrop"
-    @click="openFilePicker"
+    @click="openPdfPicker"
   >
-    <input ref="fileInput" type="file" accept=".pdf" hidden @change="onFileSelect" />
+    <input ref="pdfInput" type="file" accept=".pdf" hidden @change="onFileSelect" />
     <input
       ref="combinedInput"
       type="file"
@@ -23,7 +23,7 @@
     </div>
     <div v-else class="upload-state">
       <span class="upload-badge" aria-hidden="true">
-        <svg viewBox="0 0 24 24" class="upload-icon">
+        <svg viewBox="0 0 24 24" class="ui-icon ui-icon--thin upload-icon">
           <path d="M12 15V4m0 0L8 8m4-4 4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
         </svg>
       </span>
@@ -36,7 +36,7 @@
     <button
       class="combined-upload ui-btn ui-btn--ghost ui-btn--sm"
       type="button"
-      @click.stop="combinedInput?.click()"
+      @click.stop="openCombinedPicker"
     >
       {{ t('analysisImport.uploadTogether') }}
     </button>
@@ -45,17 +45,19 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { isPdf } from '../files'
 import { useDocumentStore } from '../store'
 import { useI18n } from '../../../shared/i18n'
 import { appMaxFileSizeMb, appMaxPageCount } from '../../../shared/appConfig'
-import { importAnalysis } from '@/features/analysis'
+import { useFilePicker } from '../../../shared/composables/useFilePicker'
+import { importAnalysis, readDoclingFile } from '@/features/analysis'
 
 const emit = defineEmits<{ uploaded: [docId: string] }>()
 
 const store = useDocumentStore()
 const { t } = useI18n()
-const fileInput = ref<HTMLInputElement | null>(null)
-const combinedInput = ref<HTMLInputElement | null>(null)
+const { input: pdfInput, open: openPdfPicker, takeFiles } = useFilePicker()
+const { input: combinedInput, open: openCombinedPicker } = useFilePicker()
 const dragging = ref(false)
 
 const uploadHint = computed(() => {
@@ -68,14 +70,6 @@ const uploadHint = computed(() => {
   }
   return parts.join(' · ')
 })
-
-function openFilePicker() {
-  fileInput.value?.click()
-}
-
-function isPdf(file: File): boolean {
-  return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
-}
 
 async function handleFile(file: File) {
   store.clearError()
@@ -92,10 +86,8 @@ async function handleFile(file: File) {
 }
 
 async function onFileSelect(e: Event) {
-  const target = e.target as HTMLInputElement
-  const file = target.files?.[0]
+  const [file] = takeFiles(e)
   if (file) await handleFile(file)
-  target.value = ''
 }
 
 async function onDrop(e: DragEvent) {
@@ -105,9 +97,7 @@ async function onDrop(e: DragEvent) {
 }
 
 async function onCombinedSelect(event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement
-  const files = Array.from(input.files ?? [])
-  input.value = ''
+  const files = takeFiles(event)
   const pdf = files.find(isPdf)
   const analysis = files.find((file) => file !== pdf && file.name.toLowerCase().endsWith('.json'))
   if (!pdf || !analysis) {
@@ -116,7 +106,7 @@ async function onCombinedSelect(event: Event): Promise<void> {
   }
 
   try {
-    const document = JSON.parse(await analysis.text()) as Record<string, unknown>
+    const document = await readDoclingFile(analysis)
     const doc = await store.upload(pdf)
     await importAnalysis(doc.id, document)
     emit('uploaded', doc.id)
@@ -180,11 +170,6 @@ async function onCombinedSelect(event: Event): Promise<void> {
 .upload-icon {
   width: 18px;
   height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .upload-text {

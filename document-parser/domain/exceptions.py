@@ -19,7 +19,7 @@ class DomainError(Exception):
 
 
 class AnalysisNotSelectableError(DomainError):
-    """The analysis to make active is gone or belongs to another document.
+    """The analysis to make current is gone or belongs to another document.
 
     Raised by a repository write that selects an analysis the database
     refuses, typically one deleted after the caller checked it.

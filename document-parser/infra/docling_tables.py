@@ -16,7 +16,7 @@ from docling_core.types.doc import BoundingBox, TableCell, TableItem
 from domain.table_grid import GridCell, TableGrid
 
 
-def _box_of(cell: Any) -> tuple[float, float, float, float] | None:
+def _read_box(cell: Any) -> tuple[float, float, float, float] | None:
     """The box of a cell as `(left, low, right, high)`, whatever its origin:
     the union of two such boxes is then the same arithmetic either way."""
     bbox = getattr(cell, "bbox", None)
@@ -43,7 +43,7 @@ def read_grid(table: TableItem) -> TableGrid:
                 column_header=cell.column_header,
                 row_header=cell.row_header,
                 row_section=cell.row_section,
-                bbox=_box_of(cell),
+                bbox=_read_box(cell),
                 source=cell,
             )
         )
@@ -57,7 +57,7 @@ def _write_box(cell: GridCell, origin: Any) -> BoundingBox | None:
     if cell.bbox is None:
         return None
     source_box = getattr(cell.source, "bbox", None)
-    if source_box is not None and _box_of(cell.source) == cell.bbox:
+    if source_box is not None and _read_box(cell.source) == cell.bbox:
         return source_box
     left, low, right, high = cell.bbox
     top_down = getattr(origin, "value", origin) == "TOPLEFT"

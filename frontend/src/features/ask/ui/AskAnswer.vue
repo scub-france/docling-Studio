@@ -101,7 +101,7 @@ function wordsOf(text: string): string[] {
   background-size: 100% 100%;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
-  color: #18181b;
+  color: var(--on-bright);
   animation: pen-sweep 620ms var(--ease-out) both;
 }
 /* The numbered mark of a citation: a small disc in the colour of its pen. */

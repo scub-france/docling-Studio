@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import PurePath
@@ -14,12 +15,12 @@ from domain.analysis_editing import AnalysisEditUnavailableError
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Iterator
 
     from domain.models import AnalysisJob, Document
     from domain.ports import (
-        ActiveAnalysisResultReader,
         AnalysisRepository,
+        CurrentAnalysisResultReader,
         DocLangSerializer,
         DocumentFileStore,
         DocumentRepository,
@@ -55,7 +56,7 @@ class ExportService:
         self,
         document_repo: DocumentRepository,
         analysis_repo: AnalysisRepository,
-        active_result_service: ActiveAnalysisResultReader,
+        current_result_service: CurrentAnalysisResultReader,
         *,
         file_store: DocumentFileStore,
         doclang_serializer: DocLangSerializer | None = None,
@@ -64,7 +65,7 @@ class ExportService:
         self._doclang_serializer = doclang_serializer
         self._analysis_repo = analysis_repo
         self._file_store = file_store
-        self._active_result_service = active_result_service
+        self._current_result_service = current_result_service
 
     async def export(
         self,
@@ -172,19 +173,15 @@ class ExportService:
         return analysis
 
     async def _load_current_edited(self, doc_id: str) -> AnalysisJob:
-        try:
-            return (await self._active_result_service.load_current_edited(doc_id)).job
-        except AnalysisEditUnavailableError as exc:
-            raise ExportNotFoundError(str(exc)) from exc
+        with _unavailable_as_not_found():
+            return (await self._current_result_service.load_current_edited(doc_id)).job
 
     async def _load_edited_analysis(self, doc_id: str, analysis_id: str | None) -> AnalysisJob:
         if not analysis_id:
             raise ExportNotFoundError("Edited analysis export is unavailable")
         await self._load_requested_analysis(doc_id, analysis_id)
-        try:
-            return (await self._active_result_service.load_editor(doc_id, analysis_id)).job
-        except AnalysisEditUnavailableError as exc:
-            raise ExportNotFoundError(str(exc)) from exc
+        with _unavailable_as_not_found():
+            return (await self._current_result_service.load_editor(doc_id, analysis_id)).job
 
 
 class ExportNotFoundError(ServiceError):
@@ -210,3 +207,12 @@ def build_content_disposition(filename: str) -> str:
 def _build_export_filename(source_filename: str, doc_id: str, format: ExportFormat) -> str:
     stem = PurePath(source_filename).stem if source_filename else doc_id
     return f"{stem}.{_EXTENSIONS.get(format, format.value)}"
+
+
+@contextmanager
+def _unavailable_as_not_found() -> Iterator[None]:
+    """An edited result the editor cannot give is one this export cannot find."""
+    try:
+        yield
+    except AnalysisEditUnavailableError as exc:
+        raise ExportNotFoundError(str(exc)) from exc

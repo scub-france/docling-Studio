@@ -112,6 +112,50 @@
   width: 28px;
 }
 
+/* A line icon in the ink of its button or field, drawn on a 24-unit grid
+ * (the viewBox stays on the <svg>: CSS cannot set it). 16 px, stroke 2.2 by
+ * default; a size and a stroke modifier change either. A screen whose own
+ * class sizes the icon wins over these (a scoped class is more specific). */
+.ui-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.2;
+}
+.ui-icon--15 {
+  width: 15px;
+  height: 15px;
+}
+.ui-icon--14 {
+  width: 14px;
+  height: 14px;
+}
+.ui-icon--13 {
+  width: 13px;
+  height: 13px;
+}
+.ui-icon--12 {
+  width: 12px;
+  height: 12px;
+}
+.ui-icon--11 {
+  width: 11px;
+  height: 11px;
+}
+.ui-icon--thin {
+  stroke-width: 1.8;
+}
+.ui-icon--regular {
+  stroke-width: 2;
+}
+.ui-icon--bold {
+  stroke-width: 2.4;
+}
+
 /* ------------------------------------------------------------------ chips */
 
 .ui-chip {
@@ -356,6 +400,29 @@
   color: var(--text-muted);
 }
 
+/* A field for what a machine reads: a host, a model id, a key, a count.
+   Add it to a `.ui-input`; it comes after it, so its font wins. */
+.ui-mono-field {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.ui-mono-field:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* The answer of a Test button, under its field: `--ok` green, `--fail` red. */
+.ui-test-result {
+  margin-top: 6px;
+  font-size: 13px;
+}
+.ui-test-result--ok {
+  color: var(--success);
+}
+.ui-test-result--fail {
+  color: var(--error);
+}
+
 /* A slim progress bar: set `--value` (0 to 100) on the element. */
 .ui-progress {
   height: 4px;
@@ -428,7 +495,8 @@
   box-shadow: var(--focus-ring);
 }
 
-/* An on/off switch: a button with role="switch" and aria-checked. */
+/* An on/off switch: a button with role="switch" and aria-checked, or a span
+   right after a visually hidden checkbox (.ui-switch-input), in its label. */
 .ui-switch {
   position: relative;
   width: 32px;
@@ -448,24 +516,48 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--on-accent);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
   content: '';
   transition: transform 160ms var(--ease-out);
 }
-.ui-switch[aria-checked='true'] {
+.ui-switch[aria-checked='true'],
+.ui-switch-input:checked + .ui-switch {
   background: var(--accent);
 }
-.ui-switch[aria-checked='true']::after {
+.ui-switch[aria-checked='true']::after,
+.ui-switch-input:checked + .ui-switch::after {
   transform: translateX(14px);
 }
-.ui-switch:focus-visible {
+.ui-switch:focus-visible,
+.ui-switch-input:focus-visible + .ui-switch {
   outline: none;
   box-shadow: var(--focus-ring);
 }
 .ui-switch:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+/* Still focusable: the switch after it draws its state. */
+.ui-switch-input {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+}
+/* Narrower, on a darker off track: the option switches of the Studio panels. */
+.ui-switch--compact {
+  width: 30px;
+  background: var(--text-faint);
+  transition:
+    background-color 160ms var(--ease-out),
+    box-shadow var(--transition);
+}
+.ui-switch--compact::after {
+  box-shadow: var(--shadow-sm);
+}
+.ui-switch-input:checked + .ui-switch--compact::after {
+  transform: translateX(12px);
 }
 
 /* ------------------------------------------------------------ page chrome */
@@ -535,11 +627,79 @@
   font-size: 12px;
 }
 
+/* A number pinned on a PDF page: a reading rank, a station of the reading
+ * line, a mark of its legend. Amber ring on the white of the page, the same
+ * in both themes. Each user sets its own shape and size. */
+.paper-chip {
+  box-sizing: border-box;
+  border: 1.5px solid var(--chunk-highlight);
+  background: var(--page-bg);
+  color: var(--page-chip-ink);
+  font:
+    600 11px/1 var(--font-mono),
+    monospace;
+}
+
 /* The stage behind a document page. */
 .ui-canvas {
   background-color: var(--bg-canvas);
   background-image: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1.5px);
   background-size: 20px 20px;
+}
+
+/* ---------------------------------------------------------------- drawers */
+
+/* A panel beside the page: a header with its close button, a body that
+ * scrolls. 340 px wide by default; a screen's own class may change that and
+ * the body padding. */
+.ui-drawer {
+  position: relative;
+  z-index: 8;
+  display: flex;
+  flex: none;
+  width: 340px;
+  max-width: 100%;
+  box-sizing: border-box;
+  flex-direction: column;
+  background: var(--bg-surface);
+}
+.ui-drawer--right {
+  border-left: 1px solid var(--border);
+}
+.ui-drawer--left {
+  border-right: 1px solid var(--border);
+}
+/* Narrow screens: the drawer covers the page instead of squeezing it. */
+@media (max-width: 960px) {
+  .ui-drawer--right,
+  .ui-drawer--left {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    box-shadow: var(--shadow-lg);
+  }
+  .ui-drawer--right {
+    right: 0;
+  }
+  .ui-drawer--left {
+    left: 0;
+  }
+}
+.ui-drawer__head {
+  display: flex;
+  height: 48px;
+  flex: none;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 0 18px;
+  border-bottom: 1px solid var(--border);
+}
+.ui-drawer__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 18px 18px;
 }
 
 /* ------------------------------------------------------------------ glass */
@@ -644,6 +804,15 @@
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
+}
+/* On a button: drawn in the button's own ink, so it reads on the orange
+ * primary as well as on a default button. */
+.ui-spinner--ink {
+  width: 13px;
+  height: 13px;
+  border-color: currentColor;
+  border-right-color: transparent;
+  animation-duration: 0.6s;
 }
 
 /* A dot that breathes while something is pending. */

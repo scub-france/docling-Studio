@@ -10,7 +10,7 @@
         :title="sidebarOpen ? t('nav.collapse') : t('nav.expand')"
         @click="sidebarOpen = !sidebarOpen"
       >
-        <svg class="topbar-icon" v-bind="STROKE_ICON">
+        <svg class="ui-icon ui-icon--thin topbar-icon" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 6h16M4 12h16M4 18h16" />
         </svg>
       </button>
@@ -32,10 +32,20 @@
         @click="toggleTheme"
       >
         <!-- The icon shows where the click leads: a moon in the light theme. -->
-        <svg v-if="settings.theme === 'light'" class="topbar-icon" v-bind="STROKE_ICON">
+        <svg
+          v-if="settings.theme === 'light'"
+          class="ui-icon ui-icon--thin topbar-icon"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
           <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
         </svg>
-        <svg v-else class="topbar-icon" v-bind="STROKE_ICON">
+        <svg
+          v-else
+          class="ui-icon ui-icon--thin topbar-icon"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
           <circle cx="12" cy="12" r="4" />
           <path
             d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
@@ -53,9 +63,7 @@
         :title="t('disclaimer.close')"
         @click="dismissDisclaimer"
       >
-        <svg width="14" height="14" v-bind="STROKE_ICON">
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
+        <CloseIcon class="ui-icon--14 ui-icon--thin" />
       </button>
     </div>
 
@@ -79,23 +87,13 @@
 import { ref, computed } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { AppSidebar } from '@/shared/ui'
+import { CloseIcon } from '@/shared/ui/icons'
 import { useSettingsStore } from '../features/settings/store'
 import { useFeatureFlag } from '../features/feature-flags'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import { getRouteLabel } from '../shared/routing/routeLabel'
-
-/** Attributes of the decorative stroke icons of the shell. */
-const STROKE_ICON = {
-  'aria-hidden': true,
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
-  'stroke-width': 1.8,
-  'stroke-linecap': 'round',
-  'stroke-linejoin': 'round',
-} as const
 
 const settings = useSettingsStore()
 const flagStore = useFeatureFlagStore()
@@ -184,10 +182,64 @@ function dismissDisclaimer() {
   --glass-on: #ffffff;
   --glass-on-text: #18181b;
   --glass-danger: #fca5a5;
+  /* Review states on the glass: light tints that read on the dark bar. */
+  --glass-success: #bbf7d0;
+  --glass-warning: #fde68a;
   --glass-blur: blur(14px) saturate(1.6);
   --glass-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 18px 44px -10px rgba(0, 0, 0, 0.75),
     0 3px 8px rgba(0, 0, 0, 0.4);
+
+  /* Fixed palettes. Each one stands for a real object (a PDF page, a sheet
+     of paper, a highlighter, a vendor logo) and keeps its colours in both
+     themes on purpose: they are named here, never themed. */
+
+  /* A PDF page and what is drawn on it. */
+  --page-bg: #ffffff;
+  /* A number pinned on the page: amber ring, brown digit. */
+  --page-chip-ink: #92400e;
+  /* A step of the reading line that goes back up the page. */
+  --page-back: #ef4444;
+  /* Confidence marks on the page: unsure, low, and the stripes of a fair band. */
+  --page-unsure: #b45309;
+  --page-low: #dc2626;
+  --page-fair-ink: #52525b;
+  --page-fair-paper: #e4e4e7;
+
+  /* Paper: the sheets of the home page, warm white with grey edges. */
+  --paper: #fffdf8;
+  /* The border of a sheet and the lines between sheets on a stack's front. */
+  --paper-edge: #d6cec0;
+  --paper-front-line: #dcd4c6;
+  /* The side of a stack, a shade darker than its front. */
+  --paper-side: #efe9df;
+  --paper-side-line: #cfc6b6;
+  /* The ruled lines printed on a sheet. */
+  --paper-rule: #e6dfd2;
+  /* The printed sample page of the home page: text, figure, formula, table. */
+  --print-text: #8a8a92;
+  --print-figure-light: #cbd5e1;
+  --print-figure-mid: #94a3b8;
+  --print-figure-dark: #64748b;
+  --print-formula: #3f3f46;
+  --print-rule: #a1a1aa;
+
+  /* Verified pages: a green that reads on paper and on the dark glass. */
+  --verified: #4ade80;
+  --verified-side: #22c55e;
+  --verified-edge: #16a34a;
+  --verified-sheet: #dcfce7;
+
+  /* A highlighter on ink: the Ask marks. */
+  --highlighter: #ffe14d;
+  --highlighter-ink: #3d2c00;
+  /* Ask, amber: a section read, and the rank of a candidate. */
+  --ask-read: #f5a524;
+  --ask-rank: #b97a0a;
+
+  /* A vendor logo sits on a white tile in both themes, as its brand asks. */
+  --logo-tile: #ffffff;
+  --logo-tile-ink: #3f3f46;
 
   /* Behind a dialog. */
   --veil: rgba(0, 0, 0, 0.6);

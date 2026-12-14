@@ -5,29 +5,29 @@
     class="tile"
     :class="{ 'tile--shown': shown, 'tile--in-use': inUse }"
     :aria-selected="shown"
-    aria-controls="reasoning-provider-panel"
+    aria-controls="ask-model-provider-panel"
     :tabindex="shown ? 0 : -1"
-    :data-e2e="`reasoning-config-provider-${id}`"
+    :data-e2e="`ask-model-config-provider-${id}`"
     :data-in-use="inUse"
     @click="emit('show')"
   >
     <span class="tile-logo" aria-hidden="true">
       <img v-if="logo" :src="logo" alt="" />
       <!-- A server of one's own has no logo: a plug. -->
-      <svg v-else viewBox="0 0 24 24" class="tile-plug">
+      <svg v-else viewBox="0 0 24 24" class="ui-icon ui-icon--thin tile-plug">
         <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />
       </svg>
     </span>
     <span class="tile-name">{{ name }}</span>
     <!-- The one Ask uses, said in words; a grey dot for one whose key is ready. -->
-    <span v-if="inUse" class="tile-badge" :data-e2e="`reasoning-connector-status-${id}`">
+    <span v-if="inUse" class="tile-badge" :data-e2e="`ask-model-connector-status-${id}`">
       {{ inUseLabel }}
     </span>
     <span
       v-else-if="readyLabel"
       class="tile-dot"
       :title="readyLabel"
-      :data-e2e="`reasoning-connector-status-${id}`"
+      :data-e2e="`ask-model-connector-status-${id}`"
     >
       <span class="sr-only">{{ readyLabel }}</span>
     </span>
@@ -110,7 +110,7 @@ const emit = defineEmits<{ show: [] }>()
   align-items: center;
   justify-content: center;
   border-radius: 10px;
-  background: #fff;
+  background: var(--logo-tile);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
 }
 
@@ -122,11 +122,7 @@ const emit = defineEmits<{ show: [] }>()
 .tile-plug {
   width: 20px;
   height: 20px;
-  fill: none;
-  stroke: #3f3f46;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  stroke: var(--logo-tile-ink);
 }
 
 .tile-name {
@@ -145,7 +141,7 @@ const emit = defineEmits<{ show: [] }>()
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--success);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 11px;
   font-weight: 600;
   line-height: 16px;

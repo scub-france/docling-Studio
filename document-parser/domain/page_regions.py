@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from domain.navigation import FURNITURE_LABELS
 from domain.parse_index import get_label
 
 if TYPE_CHECKING:
@@ -37,9 +38,6 @@ _SAME_COLUMN = 0.5
 # Plenty for a section over a few pages; a guard against a read that covered
 # a hundred-page appendix filling the card's payload with rectangles.
 MAX_REGIONS = 24
-# Running headers and footers sit inside a section's range in reading order,
-# but nobody reads them: boxed, they would stretch a block to the page edge.
-_FURNITURE = frozenset({"page_header", "page_footer"})
 
 
 @dataclass(frozen=True)
@@ -85,7 +83,7 @@ def collect_regions(
     """
     by_page: dict[int, list[PageRegion]] = {}
     for ref in refs:
-        if get_label(index.by_ref.get(ref) or {}) in _FURNITURE:
+        if get_label(index.by_ref.get(ref) or {}) in FURNITURE_LABELS:
             continue
         for box in index.boxes_of.get(ref, ()):
             share = box.to_page_fraction()

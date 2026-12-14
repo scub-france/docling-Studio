@@ -5,11 +5,12 @@
  * Pure geometry, unit-tested without a DOM. Coordinates are CSS pixels on the
  * flat table, before the tilt the page gives it.
  */
+import { getVerifiedProgress } from '../features/library'
 import type { Document, DocumentAnalysisOverview } from '../shared/types'
 
 /** Stacks per row on a plate. */
 export const COLS = 8
-/** The footprint of a stack: an A4-ish sheet, seen from above. */
+/** The footprint of a stack: an A4-ish sheet, seen from above. Also set on the page as CSS variables. */
 export const FOOT_W = 44
 export const FOOT_H = 57
 /** A cell: the footprint and the street around it. */
@@ -22,6 +23,17 @@ export const PX_PER_PAGE = 1.6
 export const MAX_LIFT = PAGE_CAP * PX_PER_PAGE
 /** Sheets drawn when a stack is exploded, at most. */
 export const SHEET_CAP = 60
+/** An exploded stack stays under this height, and its sheets this far apart at most. */
+const EXPLODED_MAX_HEIGHT = 200
+const SHEET_GAP_MAX = 8
+/** A single verified page of a long document must still show. */
+const VERIFIED_MIN_HEIGHT = 2
+
+/** Footprints drawn under a selected stack, one per analysis, at most. */
+export const FOOTPRINT_CAP = 4
+/** The first footprint's margin around the stack, and the step to the next one. */
+const FOOTPRINT_INSET = 7
+const FOOTPRINT_STEP = 8
 
 const PLATE_PAD = 28
 /** Room for the month printed on the plate, and for the footprints of a selected stack under it. */
@@ -35,13 +47,20 @@ const ROW_W = 1240
 export const TILT_X = 56
 export const TURN_Z = -42
 
+/**
+ * Thumbnails requested for one view, at most. Each one is a request to an
+ * API that rate-limits every user from one bucket: a library of a few
+ * hundred documents would empty it for everyone.
+ */
+export const THUMB_CAP = 40
+
 export interface Stack {
   doc: Document
   x: number
   y: number
   /** Height of the stack, in px. */
   height: number
-  /** Height of the green band on top: the verified pages of the active analysis. */
+  /** Height of the green band on top: the verified pages of the current analysis. */
   verifiedHeight: number
 }
 
@@ -65,26 +84,27 @@ export interface Table {
   stacks: Stack[]
 }
 
-export function monthKey(iso: string): string {
+export function toMonthKey(iso: string): string {
   const date = new Date(iso)
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 }
 
-export function stackHeight(pageCount: number | null | undefined): number {
+export function computeStackHeight(pageCount: number | null | undefined): number {
   return Math.min(Math.max(pageCount ?? 1, 1), PAGE_CAP) * PX_PER_PAGE
 }
 
-/** The share of the stack that is verified, from the top; 0 without an active analysis. */
-export function verifiedHeight(
+/** The share of the stack that is verified, from the top; 0 without a current analysis. */
+export function computeVerifiedHeight(
   pageCount: number | null | undefined,
   entry: DocumentAnalysisOverview | undefined,
 ): number {
-  if (!entry?.currentAnalysisId || !pageCount || entry.verifiedPageCount <= 0) return 0
-  const share = Math.min(entry.verifiedPageCount, pageCount) / pageCount
-  return Math.max(2, Math.round(stackHeight(pageCount) * share))
+  const progress = getVerifiedProgress(pageCount, entry)
+  if (!progress?.verified) return 0
+  const share = progress.verified / progress.total
+  return Math.max(VERIFIED_MIN_HEIGHT, Math.round(computeStackHeight(pageCount) * share))
 }
 
-function plateSize(count: number): { w: number; h: number } {
+function measurePlate(count: number): { w: number; h: number } {
   const cols = Math.min(COLS, Math.max(count, 1))
   const rows = Math.ceil(count / COLS)
   return {
@@ -93,66 +113,89 @@ function plateSize(count: number): { w: number; h: number } {
   }
 }
 
-/**
- * Group the documents by import month, newest month first and newest
- * document first, then pack the plates in rows.
- */
+/** The documents by import month, newest month first and newest document first. */
+export function groupByMonth(documents: readonly Document[]): Map<string, Document[]> {
+  const sorted = [...documents].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const groups = new Map<string, Document[]>()
+  for (const doc of sorted) {
+    const key = toMonthKey(doc.createdAt)
+    const group = groups.get(key)
+    if (group) group.push(doc)
+    else groups.set(key, [doc])
+  }
+  return groups
+}
+
+/** A plate at (x, y), its documents placed in rows of `COLS`. */
+function buildPlate(
+  key: string,
+  docs: Document[],
+  at: { x: number; y: number },
+  overview: ReadonlyMap<string, DocumentAnalysisOverview>,
+): Plate {
+  const { w, h } = measurePlate(docs.length)
+  const [year, month] = key.split('-').map(Number)
+  const stacks = docs.map((doc, i) => ({
+    doc,
+    x: at.x + PLATE_PAD + (i % COLS) * CELL_W,
+    y: at.y + PLATE_HEAD + Math.floor(i / COLS) * CELL_H,
+    height: computeStackHeight(doc.pageCount),
+    verifiedHeight: computeVerifiedHeight(doc.pageCount, overview.get(doc.id)),
+  }))
+  return { key, month: new Date(year, month - 1, 1), x: at.x, y: at.y, w, h, stacks }
+}
+
+/** A plate `w` wide that would pass the end of the row starts the next one. */
+function wrapRow(row: { x: number; y: number; height: number }, w: number): void {
+  if (row.x === GAP || row.x + w <= ROW_W + GAP) return
+  row.x = GAP
+  row.y += row.height + GAP
+  row.height = 0
+}
+
+/** Group the documents by import month, then pack the plates in rows. */
 export function layoutTable(
   documents: readonly Document[],
   overview: ReadonlyMap<string, DocumentAnalysisOverview>,
 ): Table {
-  const sorted = [...documents].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  const groups = new Map<string, Document[]>()
-  for (const doc of sorted) {
-    const key = monthKey(doc.createdAt)
-    groups.set(key, [...(groups.get(key) ?? []), doc])
-  }
-
   const plates: Plate[] = []
-  let x = GAP
-  let y = GAP
-  let rowH = 0
+  const row = { x: GAP, y: GAP, height: 0 }
   let width = 0
-  for (const [key, docs] of groups) {
-    const { w, h } = plateSize(docs.length)
-    if (x > GAP && x + w > ROW_W + GAP) {
-      x = GAP
-      y += rowH + GAP
-      rowH = 0
-    }
-    const [year, month] = key.split('-').map(Number)
-    const stacks = docs.map((doc, i) => ({
-      doc,
-      x: x + PLATE_PAD + (i % COLS) * CELL_W,
-      y: y + PLATE_HEAD + Math.floor(i / COLS) * CELL_H,
-      height: stackHeight(doc.pageCount),
-      verifiedHeight: verifiedHeight(doc.pageCount, overview.get(doc.id)),
-    }))
-    plates.push({ key, month: new Date(year, month - 1, 1), x, y, w, h, stacks })
-    x += w + GAP
-    rowH = Math.max(rowH, h)
-    width = Math.max(width, x)
+  for (const [key, docs] of groupByMonth(documents)) {
+    wrapRow(row, measurePlate(docs.length).w)
+    const plate = buildPlate(key, docs, row, overview)
+    plates.push(plate)
+    row.x += plate.w + GAP
+    row.height = Math.max(row.height, plate.h)
+    width = Math.max(width, row.x)
   }
-
   return {
     width: Math.max(width, GAP * 2),
-    height: plates.length ? y + rowH + GAP : GAP * 2,
+    height: plates.length ? row.y + row.height + GAP : GAP * 2,
     plates,
     stacks: plates.flatMap((plate) => plate.stacks),
   }
 }
 
-const rad = (deg: number) => (deg * Math.PI) / 180
+const toRadians = (deg: number) => (deg * Math.PI) / 180
 
 /** The size on screen of a w x h area of the table once tilted, stacks included. */
-export function projectedSize(w: number, h: number): { width: number; height: number } {
-  const cos = Math.cos(rad(-TURN_Z))
-  const sin = Math.sin(rad(-TURN_Z))
+export function projectSize(w: number, h: number): { width: number; height: number } {
+  const cos = Math.cos(toRadians(-TURN_Z))
+  const sin = Math.sin(toRadians(-TURN_Z))
   return {
     width: w * cos + h * sin,
-    height: (w * sin + h * cos) * Math.cos(rad(TILT_X)) + MAX_LIFT * Math.sin(rad(TILT_X)),
+    height:
+      (w * sin + h * cos) * Math.cos(toRadians(TILT_X)) + MAX_LIFT * Math.sin(toRadians(TILT_X)),
   }
 }
+
+/** The camera never goes further than this, nor closer than that, even zoomed by hand. */
+export const MIN_SCALE = 0.2
+export const MAX_SCALE = 5
+/** Share of the stage a fitted area may fill: room for the overlays around it. */
+const FIT_SHARE_W = 0.92
+const FIT_SHARE_H = 0.84
 
 /** The scale that fits a w x h area of the table in the stage, at most `max`. */
 export function fitScale(
@@ -161,68 +204,139 @@ export function fitScale(
   stage: { width: number; height: number },
   max: number,
 ): number {
-  const size = projectedSize(w, h)
-  const scale = Math.min((stage.width * 0.92) / size.width, (stage.height * 0.84) / size.height)
-  return Math.max(0.2, Math.min(max, scale))
+  const size = projectSize(w, h)
+  const scale = Math.min(
+    (stage.width * FIT_SHARE_W) / size.width,
+    (stage.height * FIT_SHARE_H) / size.height,
+  )
+  return Math.max(MIN_SCALE, Math.min(max, scale))
 }
 
 export type ZoomLevel = 'library' | 'month' | 'document'
 
+/** The closest the camera comes when it fits the whole table, then a month. */
+const LIBRARY_MAX_SCALE = 1.2
+const MONTH_MAX_SCALE = 1.8
 export const DOCUMENT_SCALE = 2.2
+/**
+ * The table sits a little low on the stage, under the title. Close in, the
+ * exploded stack rises: the table moves down further to make room, by a
+ * length of the table, so it grows with the scale.
+ */
+const TABLE_LIFT = 16
+const DOCUMENT_LIFT = 80
 
 export interface Camera {
   /** The point of the table brought to the centre of the stage. */
   cx: number
   cy: number
   scale: number
+  /** How far down the table is moved on the stage, in screen px. */
+  lift: number
 }
 
 /** Where the camera looks at each zoom level: the whole table, the month of the selection, the selection. */
-export function cameraFor(
+export function placeCamera(
   table: Table,
   level: ZoomLevel,
   selectedId: string | null,
   stage: { width: number; height: number },
 ): Camera {
-  const whole = {
-    cx: table.width / 2,
-    cy: table.height / 2,
-    scale: fitScale(table.width, table.height, stage, 1.2),
-  }
-  const plate = table.plates.find((p) => p.stacks.some((s) => s.doc.id === selectedId))
+  const plate = findPlate(table, selectedId)
   const stack = plate?.stacks.find((s) => s.doc.id === selectedId)
+  if (level === 'document' && stack) return focusStack(stack)
   if (level === 'month' && plate) {
-    return {
-      cx: plate.x + plate.w / 2,
-      cy: plate.y + plate.h / 2,
-      scale: fitScale(plate.w, plate.h, stage, 1.8),
-    }
+    const scale = fitScale(plate.w, plate.h, stage, MONTH_MAX_SCALE)
+    return { cx: plate.x + plate.w / 2, cy: plate.y + plate.h / 2, scale, lift: TABLE_LIFT }
   }
-  if (level === 'document' && stack) {
-    return { cx: stack.x + FOOT_W / 2, cy: stack.y + FOOT_H / 2, scale: DOCUMENT_SCALE }
+  const scale = fitScale(table.width, table.height, stage, LIBRARY_MAX_SCALE)
+  return { cx: table.width / 2, cy: table.height / 2, scale, lift: TABLE_LIFT }
+}
+
+/** Close in on one stack, its centre in the middle of the stage. */
+function focusStack(stack: Stack): Camera {
+  return {
+    cx: stack.x + FOOT_W / 2,
+    cy: stack.y + FOOT_H / 2,
+    scale: DOCUMENT_SCALE,
+    lift: DOCUMENT_LIFT * DOCUMENT_SCALE,
   }
-  return whole
+}
+
+function findPlate(table: Table, docId: string | null): Plate | undefined {
+  return table.plates.find((p) => p.stacks.some((s) => s.doc.id === docId))
+}
+
+export interface FreeView {
+  /** The scale on screen: the camera's, times the zoom by hand. */
+  scale: number
+  /** The move by hand, in screen px, on top of the camera's lift. */
+  pan: { x: number; y: number }
+}
+
+/**
+ * Zoom by `factor` keeping the point `at` (screen px from the centre of the
+ * stage) where it is, within the scale limits. The same view when the limit
+ * is already reached.
+ */
+export function zoomAround(
+  view: FreeView,
+  factor: number,
+  at: { x: number; y: number },
+  lift: number,
+): FreeView {
+  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, view.scale * factor))
+  const k = scale / view.scale
+  if (k === 1) return view
+  const x = view.pan.x
+  const y = lift + view.pan.y
+  return { scale, pan: { x: at.x - k * (at.x - x), y: at.y - k * (at.y - y) - lift } }
 }
 
 /** The sheets of an exploded stack: how many, how far apart, how many green on top. */
-export function explodedSheets(
+export function explodeStack(
   pageCount: number | null | undefined,
   entry: DocumentAnalysisOverview | undefined,
 ): { count: number; gap: number; verified: number } {
   const pages = Math.max(pageCount ?? 1, 1)
   const count = Math.min(pages, SHEET_CAP)
-  const verifiedPages =
-    entry?.currentAnalysisId && entry.verifiedPageCount > 0
-      ? Math.min(entry.verifiedPageCount, pages)
-      : 0
+  const verifiedPages = getVerifiedProgress(pageCount, entry)?.verified ?? 0
   return {
     count,
-    gap: Math.min(8, 200 / count),
+    gap: Math.min(SHEET_GAP_MAX, EXPLODED_MAX_HEIGHT / count),
     verified: verifiedPages ? Math.max(1, Math.round((verifiedPages / pages) * count)) : 0,
   }
 }
 
-export function matchesQuery(doc: Pick<Document, 'filename'>, query: string): boolean {
-  const q = query.trim().toLowerCase()
-  return !q || doc.filename.toLowerCase().includes(q)
+/** How far each footprint under a selected stack stands out of it, in px: one per analysis. */
+export function spaceFootprints(analysisCount: number): number[] {
+  return Array.from(
+    { length: Math.min(analysisCount, FOOTPRINT_CAP) },
+    (_, k) => FOOTPRINT_INSET + k * FOOTPRINT_STEP,
+  )
+}
+
+/**
+ * The documents whose thumbnail a view asks for, `THUMB_CAP` at most. The
+ * whole library only when it is small: a stack there is a few px wide and
+ * its page could not be read anyway. Closer in, the stacks of the month of
+ * the selection, nearest first. The selected document is always in.
+ */
+export function pickThumbnails(
+  table: Table,
+  level: ZoomLevel,
+  selectedId: string | null,
+): string[] {
+  if (level === 'library') {
+    if (table.stacks.length <= THUMB_CAP) return table.stacks.map((stack) => stack.doc.id)
+    return selectedId ? [selectedId] : []
+  }
+  const plate = findPlate(table, selectedId)
+  const selected = plate?.stacks.find((s) => s.doc.id === selectedId)
+  if (!plate || !selected) return []
+  const distance = (stack: Stack) => Math.hypot(stack.x - selected.x, stack.y - selected.y)
+  return [...plate.stacks]
+    .sort((a, b) => distance(a) - distance(b))
+    .slice(0, THUMB_CAP)
+    .map((stack) => stack.doc.id)
 }

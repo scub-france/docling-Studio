@@ -1,6 +1,6 @@
 <template>
   <section
-    class="conf-drawer conf-vars"
+    class="ui-drawer ui-drawer--right conf-drawer conf-vars"
     :aria-label="t('confidence.title')"
     data-e2e="confidence-panel"
     :data-level="level"
@@ -11,26 +11,11 @@
         <h2 class="conf-title" data-e2e="confidence-panel-title">{{ title }}</h2>
         <span class="conf-sub">{{ subtitle }}</span>
       </div>
-      <button
-        type="button"
-        class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
-        :aria-label="t('confidence.close')"
+      <CloseButton
+        :label="t('confidence.close')"
         data-e2e="confidence-panel-close"
         @click="emit('close')"
-      >
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          aria-hidden="true"
-        >
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
-      </button>
+      />
     </header>
 
     <div class="conf-body">
@@ -86,7 +71,11 @@
                 <small>{{ reason(entry) }}</small>
               </span>
               <span class="conf-row-score">{{ format(entry.mean) }}</span>
-              <svg class="conf-chevron" viewBox="0 0 24 24" aria-hidden="true">
+              <svg
+                class="ui-icon ui-icon--14 ui-icon--regular conf-chevron"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
                 <path d="M9 6l6 6-6 6" />
               </svg>
             </button>
@@ -182,6 +171,7 @@
 import { computed } from 'vue'
 import { appLocale } from '@/shared/appConfig'
 import { useI18n } from '@/shared/i18n'
+import { CloseButton } from '@/shared/ui'
 import {
   LOW_BELOW,
   UNCERTAIN_BELOW,
@@ -274,27 +264,7 @@ function reason(candidate: PageConfidence): string {
 
 <style scoped>
 .conf-drawer {
-  position: relative;
-  z-index: 8;
-  display: flex;
-  width: 340px;
-  max-width: 100%;
-  flex: none;
-  box-sizing: border-box;
-  flex-direction: column;
-  border-left: 1px solid var(--border);
-  background: var(--bg-surface);
   font-size: 13px;
-}
-/* Narrow screens: the drawer covers the page instead of squeezing it. */
-@media (max-width: 960px) {
-  .conf-drawer {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    box-shadow: var(--shadow-lg);
-  }
 }
 .conf-head {
   display: flex;
@@ -485,14 +455,7 @@ function reason(candidate: PageConfidence): string {
   color: var(--error);
 }
 .conf-chevron {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  fill: none;
   stroke: var(--text-muted);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 .conf-note {
   margin: 8px 0 0;

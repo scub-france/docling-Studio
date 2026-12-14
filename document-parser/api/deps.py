@@ -60,11 +60,23 @@ def is_settings_admin(
 
 SettingsAdminDep = Annotated[bool, Depends(is_settings_admin)]
 
+# Said when a store is changed on a deployment that allows no configuration.
+STORES_READ_ONLY = "Stores are read-only on this deployment."
+
 
 def require_settings_admin(admin: SettingsAdminDep) -> None:
     """Refuse a write to the runtime settings without the admin token (401)."""
     if not admin:
         raise HTTPException(status_code=401, detail=SETTINGS_LOCKED)
+
+
+def require_store_admin(state: AppStateDep, admin: SettingsAdminDep) -> None:
+    """Guard what changes a store or connects to its backend: refused on a
+    read-only deployment (403), and without the admin token when the server
+    has one (401), as the runtime settings are."""
+    if state.read_only:
+        raise HTTPException(status_code=403, detail=STORES_READ_ONLY)
+    require_settings_admin(admin)
 
 
 def get_document_service(state: AppStateDep) -> DocumentService:

@@ -25,7 +25,7 @@
         data-e2e="analysis-info-view-table"
         @click="emit('view-table')"
       >
-        <svg v-bind="icon" aria-hidden="true">
+        <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
         </svg>
         <span>{{ t('analysisEditor.viewTable') }}</span>
@@ -41,25 +41,20 @@
       :aria-expanded="panelOpen"
       @click="emit('details')"
     >
-      <svg v-bind="icon" aria-hidden="true">
+      <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="9" />
         <path d="M12 11v5" />
         <path d="M12 8h.01" />
       </svg>
     </button>
-    <button
-      type="button"
-      class="ui-glass__btn ui-glass__btn--icon"
+    <CloseButton
+      variant="glass"
+      :size="15"
       data-e2e="analysis-info-close"
-      :aria-label="t('analysisViewer.close')"
+      :label="t('analysisViewer.close')"
       :title="t('analysisViewer.close')"
       @click="emit('clear')"
-    >
-      <svg v-bind="icon" aria-hidden="true">
-        <path d="M6 6l12 12" />
-        <path d="M18 6L6 18" />
-      </svg>
-    </button>
+    />
   </div>
 </template>
 
@@ -73,6 +68,7 @@
  */
 import { computed } from 'vue'
 import { useI18n } from '../../../shared/i18n'
+import { CloseButton } from '../../../shared/ui'
 import { useElementLabels } from '../scene/elementLabels'
 import { overviewTint } from '../scene/sceneModel'
 import type { SceneBarProps, SceneElement } from '../scene/types'
@@ -92,17 +88,6 @@ const emit = defineEmits<{ 'view-table': []; details: []; clear: [] }>()
 
 const { t } = useI18n()
 const { typeLabel } = useElementLabels()
-
-const icon = {
-  width: 15,
-  height: 15,
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
-  'stroke-width': 2,
-  'stroke-linecap': 'round',
-  'stroke-linejoin': 'round',
-} as const
 
 /** "n° 4 · p. 2 · 312 × 48 pt": only the facts the block has (no box, no rank). */
 const facts = computed(() =>

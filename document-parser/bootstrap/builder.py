@@ -32,8 +32,8 @@ from bootstrap.factories import (
     build_document_file_store,
     build_document_service,
     build_document_tools,
+    build_env_ask_model_config,
     build_env_mcp_config,
-    build_env_reasoning_config,
     build_ingestion_service,
     build_parse_loader,
     build_section_ranker,
@@ -43,7 +43,7 @@ from bootstrap.factories import (
     warn_if_settings_exposed,
 )
 from bootstrap.mcp_mount import describe_mcp_server
-from domain.app_config import ReasoningConfig, ReasoningDiagnostics
+from domain.app_config import AskModelConfig, AskModelDiagnostics
 from infra.docling_analysis_engine import DoclingAnalysisEngine
 from infra.docling_doclang import DoclingDocLangSerializer
 from infra.docling_tree import DoclingTreeReader
@@ -124,11 +124,12 @@ class AppStateBuilder:
             analysis_editor_enabled=settings.analysis_editor_enabled,
             sample_document_enabled=settings.sample_document_enabled,
             admin_token=settings.admin_token or None,
+            read_only=settings.read_only,
         )
         warn_if_settings_exposed(
             settings.admin_token,
             settings.api_allowed_hosts,
-            read_only=settings.deployment_mode == "huggingface",
+            read_only=settings.read_only,
         )
         # What Ask is rebuilt from; set by `_wire_ask`.
         self._ask: _AskParts | None = None
@@ -211,47 +212,35 @@ class AppStateBuilder:
         infra, so the infra bindings (chat model, Ollama probe, diagnostics)
         are injected from here.
         """
-        self._ask = _AskParts(
-            ranker=build_section_ranker(),
-            # One ranking at a time, on a thread of its own: a cross-encoder
-            # over a long outline must not hold the threads everything else
-            # (the database, the page reads) is run on.
-            rank_executor=ThreadPoolExecutor(max_workers=1, thread_name_prefix="ask-ranker"),
-            documents=AskDocumentLoader(
-                analysis_repo=repos.analysis_repo,
-                document_repo=repos.document_repo,
-                results=edit_service,
-                tree_reader=DoclingTreeReader(),
-            ),
-            threads=SqliteAskThreadRepository(),
-            page_text=PdfPageTextReader(),
-        )
-
-        def apply_config(config: ReasoningConfig) -> None:
-            self._ask = replace(self._ask, chat=build_chat_model(config))
-            self._publish_ask()
-
-        self._update(
-            app_config_service=AppConfigService(
-                repo=SqliteAppSettingsRepository(),
-                env_defaults=build_env_reasoning_config(),
-                provider_type=settings.llm_provider_type,
-                read_only=settings.deployment_mode == "huggingface",
-                probe=OllamaProbe(),
-                key_probes={
-                    "anthropic": AnthropicProbe(),
-                    **{name: OpenAIProbe(end) for name, end in OPENAI_ENDPOINTS.items()},
-                    "custom": OpenAIProbe(None),
-                },
-                secret_box=build_app_secret_box(settings.db_path),
-                apply_config=apply_config,
-                diagnostics_provider=self._read_ask_diagnostics,
-                puller=OllamaPuller(),
-            )
-        )
+        self._ask = _build_ask_parts(repos, edit_service)
+        self._update(app_config_service=self._build_app_config_service())
         # Applies persisted overrides on top of the env defaults — this is what
         # actually builds the chat model and the first AskService.
         await self._state.app_config_service.apply_effective()
+
+    def _build_app_config_service(self) -> AppConfigService:
+        """The runtime config of Ask's model: a write rebuilds the chat model,
+        then Ask around it."""
+
+        def apply_config(config: AskModelConfig) -> None:
+            self._ask = replace(self._ask, chat=build_chat_model(config))
+            self._publish_ask()
+
+        return AppConfigService(
+            repo=SqliteAppSettingsRepository(),
+            env_defaults=build_env_ask_model_config(),
+            read_only=settings.read_only,
+            probe=OllamaProbe(),
+            key_probes={
+                "anthropic": AnthropicProbe(),
+                **{name: OpenAIProbe(end) for name, end in OPENAI_ENDPOINTS.items()},
+                "custom": OpenAIProbe(None),
+            },
+            secret_box=build_app_secret_box(settings.db_path),
+            apply_config=apply_config,
+            diagnostics_provider=self._read_ask_diagnostics,
+            puller=OllamaPuller(),
+        )
 
     def _publish_ask(self) -> None:
         """A new AskService from the parts as they are now: one rebind."""
@@ -274,13 +263,11 @@ class AppStateBuilder:
             )
         )
 
-    def _read_ask_diagnostics(self) -> ReasoningDiagnostics:
+    def _read_ask_diagnostics(self) -> AskModelDiagnostics:
         """What the admin panel shows about Ask as it is wired now."""
         service = self._state.ask_service
         ranker = self._ask.ranker if self._ask else None
-        return ReasoningDiagnostics(
-            # Nothing optional is left to install: the answers go through httpx.
-            deps_present=True,
+        return AskModelDiagnostics(
             provenance=describe_section_ranker(ranker),
             available=service is not None and service.level == "answer",
         )
@@ -315,7 +302,7 @@ class AppStateBuilder:
             mcp_config_service=McpConfigService(
                 repo=SqliteAppSettingsRepository(),
                 env_defaults=build_env_mcp_config(),
-                read_only=settings.deployment_mode == "huggingface",
+                read_only=settings.read_only,
                 apply_config=apply_config,
                 status_provider=get_server_status,
                 mounted=mounted is not None,
@@ -342,6 +329,25 @@ class _AskParts:
     page_text: PageTextReader
     chat: ChatModel | None = None
     budgets: NavigationConfig = field(default_factory=NavigationConfig)
+
+
+def _build_ask_parts(repos: Repositories, edit_service: AnalysisEditService) -> _AskParts:
+    """The parts of Ask built once, which every rebuild keeps."""
+    return _AskParts(
+        ranker=build_section_ranker(),
+        # One ranking at a time, on a thread of its own: a cross-encoder
+        # over a long outline must not hold the threads everything else
+        # (the database, the page reads) is run on.
+        rank_executor=ThreadPoolExecutor(max_workers=1, thread_name_prefix="ask-ranker"),
+        documents=AskDocumentLoader(
+            analysis_repo=repos.analysis_repo,
+            document_repo=repos.document_repo,
+            results=edit_service,
+            tree_reader=DoclingTreeReader(),
+        ),
+        threads=SqliteAskThreadRepository(),
+        page_text=PdfPageTextReader(),
+    )
 
 
 def _build_repositories() -> Repositories:
@@ -405,7 +411,7 @@ def _build_analysis_services(
     chunk_service = ChunkService(
         chunk_repo=repos.chunk_repo,
         document_repo=repos.document_repo,
-        active_result_service=analysis_edit_service,
+        current_result_service=analysis_edit_service,
         chunker=build_chunker(),
     )
     version_service = _build_version_service(repos, current_analysis)
@@ -462,7 +468,7 @@ class _FileServices:
 
 
 def _build_file_services(
-    repos: Repositories, active_result_service: AnalysisEditService
+    repos: Repositories, current_result_service: AnalysisEditService
 ) -> _FileServices:
     # One file store for every service that touches an uploaded file.
     file_store = build_document_file_store()
@@ -478,7 +484,7 @@ def _build_file_services(
         export_service=ExportService(
             document_repo=repos.document_repo,
             analysis_repo=repos.analysis_repo,
-            active_result_service=active_result_service,
+            current_result_service=current_result_service,
             file_store=file_store,
             doclang_serializer=DoclingDocLangSerializer(),
         ),
@@ -524,14 +530,14 @@ class _StructureServices:
 
 
 def _build_structure_services(
-    repos: Repositories, active_result_service: AnalysisEditService, graph_reader
+    repos: Repositories, current_result_service: AnalysisEditService, graph_reader
 ) -> _StructureServices:
     return _StructureServices(
         document_tree_service=DocumentTreeService(
             document_repo=repos.document_repo,
             analysis_repo=repos.analysis_repo,
             tree_reader=DoclingTreeReader(),
-            active_result_service=active_result_service,
+            current_result_service=current_result_service,
         ),
         # 0.6.1 (#audit-01) — GraphService serves /graph so api/graph.py
         # stops reaching into infra. Reader is None without Neo4j (503).

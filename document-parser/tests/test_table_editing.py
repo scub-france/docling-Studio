@@ -22,6 +22,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.analysis_edits import router
+from api.errors import install_error_handlers
 from api.state import AppState, get_app_state
 from domain.analysis_editing import AnalysisEditError, CommandActivation, EditCommand
 from domain.models import AnalysisJob, AnalysisStatus, Document
@@ -107,7 +108,7 @@ def _document() -> DoclingDocument:
 
 def _texts(grid) -> list[list[str | None]]:
     return [
-        [(cell.text if (cell := grid.cell_at(r, c)) else None) for c in range(grid.col_count)]
+        [(cell.text if (cell := grid.find_cell(r, c)) else None) for c in range(grid.col_count)]
         for r in range(grid.row_count)
     ]
 
@@ -125,9 +126,9 @@ def test_reading_a_docling_table_gives_its_grid_with_spans_and_headers():
         ["4B", "6.77", "4.76"],
         ["8B", "5.48", "4.21"],
     ]
-    group = grid.cell_at(0, 2)
+    group = grid.find_cell(0, 2)
     assert (group.col, group.col_span, group.column_header) == (1, 2, True)
-    assert grid.cell_at(2, 1).column_header is False
+    assert grid.find_cell(2, 1).column_header is False
 
 
 def test_writing_a_grid_back_unchanged_keeps_every_docling_cell():
@@ -503,6 +504,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "tables-api.db"))
     edit_service = asyncio.run(_seed_service())
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState(analysis_edit_service=edit_service)
     with TestClient(app) as test_client:

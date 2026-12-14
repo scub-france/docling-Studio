@@ -77,15 +77,7 @@ function strokeIcon(...paths: string[]): Component {
   return () =>
     h(
       'svg',
-      {
-        viewBox: '0 0 24 24',
-        fill: 'none',
-        stroke: 'currentColor',
-        'stroke-width': 1.8,
-        'stroke-linecap': 'round',
-        'stroke-linejoin': 'round',
-        'aria-hidden': 'true',
-      },
+      { class: 'ui-icon ui-icon--thin', viewBox: '0 0 24 24', 'aria-hidden': 'true' },
       paths.map((d) => h('path', { d })),
     )
 }
@@ -217,12 +209,6 @@ onBeforeUnmount(() => {
 
 .nav-item.active .nav-icon {
   color: var(--accent);
-}
-
-.nav-icon {
-  flex: none;
-  width: 16px;
-  height: 16px;
 }
 
 /* Labels fade rather than vanish, so they stay in the accessible name. */

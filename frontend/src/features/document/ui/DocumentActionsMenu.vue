@@ -38,7 +38,7 @@
         role="menuitem"
         class="ui-menu__item"
         :disabled="importing"
-        @click="fileInput?.click()"
+        @click="openPicker"
       >
         {{ importing ? t('analysisImport.importing') : t('analysisImport.button') }}
       </button>
@@ -57,7 +57,8 @@
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { importAnalysis } from '@/features/analysis'
+import { useAnalysisImport } from '@/features/analysis'
+import { useFilePicker } from '@/shared/composables/useFilePicker'
 import { useI18n } from '@/shared/i18n'
 
 const props = defineProps<{ documentId: string; startDisabled?: boolean }>()
@@ -68,10 +69,9 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const open = ref(false)
-const importing = ref(false)
-const error = ref<string | null>(null)
 const menuRef = ref<HTMLElement | null>(null)
-const fileInput = ref<HTMLInputElement | null>(null)
+const { input: fileInput, open: openPicker, takeFiles } = useFilePicker()
+const { importing, error, importFile } = useAnalysisImport()
 
 function start(): void {
   open.value = false
@@ -84,23 +84,12 @@ function remove(): void {
 }
 
 async function onImport(event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
+  const [file] = takeFiles(event)
   if (!file) return
-
-  importing.value = true
-  error.value = null
-  try {
-    const document = JSON.parse(await file.text()) as Record<string, unknown>
-    const analysis = await importAnalysis(props.documentId, document)
-    open.value = false
-    emit('imported', analysis.id)
-  } catch (e) {
-    error.value = (e as Error).message || t('analysisImport.failed')
-  } finally {
-    importing.value = false
-  }
+  const analysis = await importFile(props.documentId, file)
+  if (!analysis) return
+  open.value = false
+  emit('imported', analysis.id)
 }
 
 function onClickOutside(event: MouseEvent): void {

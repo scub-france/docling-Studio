@@ -106,7 +106,7 @@ def build_confidence(pages: list[PageConfidence]) -> DocumentConfidence | None:
     return DocumentConfidence(pages=sorted(kept, key=lambda page: page.page_number))
 
 
-def page_from_docling_scores(
+def build_page_confidence(
     page_number: int,
     scores: Mapping[str, object],
     blocks: list[BlockConfidence] | None = None,
@@ -149,7 +149,7 @@ def shift_pages[T](scores: dict[int, T], offset: int) -> dict[int, T]:
     return {page_no + offset: value for page_no, value in scores.items()}
 
 
-def confidence_payload(confidence: DocumentConfidence) -> dict:
+def serialize_confidence(confidence: DocumentConfidence) -> dict:
     """What is stored and sent to the client: the scores with their means and
     grades already worked out."""
     document_mean = confidence.mean()

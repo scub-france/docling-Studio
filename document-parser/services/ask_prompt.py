@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 from domain.ask import ANSWER_MAX_TOKENS, QUESTION_MAX_CHARS, ChatMessage
@@ -79,8 +80,23 @@ three of them on the next line, by their number: {READ_WORD} S4, S12. They will 
 """
 
 
-def write_rules(*, more_to_read: bool) -> str:
-    return ANSWER_RULES.replace("{more}", READ_NEXT_RULE if more_to_read else "")
+class RoundKind(Enum):
+    """Whether sections are left to open after a round. While some are, the
+    model may name where it would look next, and its "not found" waits for
+    them; after the last round, "not found" is the answer of the turn."""
+
+    MORE_TO_READ = auto()
+    LAST = auto()
+
+
+_RULES: dict[RoundKind, str] = {
+    RoundKind.MORE_TO_READ: ANSWER_RULES.replace("{more}", READ_NEXT_RULE),
+    RoundKind.LAST: ANSWER_RULES.replace("{more}", ""),
+}
+
+
+def write_rules(kind: RoundKind) -> str:
+    return _RULES[kind]
 
 
 REWRITE_RULES = f"""You rewrite the last question of a conversation about one document so that it \
@@ -161,21 +177,27 @@ def _format_pages(section: AskSection) -> str:
     return f"page {section.page_start}"
 
 
+@dataclass(frozen=True)
+class AnswerPrompt:
+    """What one round asks the model: the question, over the outline of the
+    document and the excerpts just read."""
+
+    question: str
+    outline: str
+    excerpts: str
+    kind: RoundKind = RoundKind.LAST
+
+
 def build_answer_messages(
-    question: str,
-    outline: str,
-    excerpts: str,
-    history: list[AskHistoryEntry],
-    *,
-    more_to_read: bool = False,
+    prompt: AnswerPrompt, history: list[AskHistoryEntry]
 ) -> list[ChatMessage]:
     return [
-        ChatMessage("system", write_rules(more_to_read=more_to_read)),
+        ChatMessage("system", write_rules(prompt.kind)),
         *_replay(history),
         ChatMessage(
             "user",
-            f"{OUTLINE_LABEL}\n{outline}\n\n{EXCERPTS_LABEL}\n{excerpts}\n\n"
-            f"{QUESTION_LABEL} {question}",
+            f"{OUTLINE_LABEL}\n{prompt.outline}\n\n{EXCERPTS_LABEL}\n{prompt.excerpts}\n\n"
+            f"{QUESTION_LABEL} {prompt.question}",
         ),
     ]
 

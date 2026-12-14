@@ -4,6 +4,9 @@
  */
 export type ConfigSource = 'env' | 'db'
 
+/** What Ask can do in a panel: point at the sections (`find`), or also write an answer. */
+export type AskLevel = 'find' | 'answer'
+
 /**
  * Canonical document lifecycle state — mirrors the backend enum
  * `DocumentLifecycleState` (see `domain/value_objects.py`).
@@ -46,7 +49,7 @@ export interface Document {
   /** Per-store state detail (#224). Present when backend returns storeLinks. */
   storeLinks?: DocStoreLink[]
   chunksStale?: boolean
-  /** The analysis every document feature reads by default: its active selection.
+  /** The analysis every document feature reads by default: the current one.
    * Only on `GET /api/documents/{id}`; null when the document has none. */
   currentAnalysisId?: string | null
   /** The sample document shipped with the application (#458). */

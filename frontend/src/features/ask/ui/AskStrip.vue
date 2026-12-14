@@ -36,16 +36,9 @@
       >
         {{ t('ask.sections') }}
         <svg
-          class="strip-chevron"
+          class="ui-icon ui-icon--12 ui-icon--bold strip-chevron"
           :class="{ 'strip-chevron--open': open }"
-          width="12"
-          height="12"
           viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.4"
-          stroke-linecap="round"
-          stroke-linejoin="round"
           aria-hidden="true"
         >
           <path d="M6 9l6 6 6-6" />
@@ -147,7 +140,7 @@ const summary = computed(() => {
 }
 /* Read: amber, with a small pop as it lights. */
 .bar--read {
-  background: #f5a524;
+  background: var(--ask-read);
   animation: bar-pop 420ms calc(var(--i) * 70ms) var(--ease-out) backwards;
 }
 .strip-line {

@@ -16,8 +16,8 @@ from services.chunk_errors import ChunkNotFoundError, require_document
 
 if TYPE_CHECKING:
     from domain.ports import (
-        ActiveAnalysisResultReader,
         AnalysisRepository,
+        CurrentAnalysisResultReader,
         DocumentRepository,
         DocumentTreeReader,
     )
@@ -34,7 +34,7 @@ class DocumentTreeService:
         document_repo: DocumentRepository,
         analysis_repo: AnalysisRepository,
         tree_reader: DocumentTreeReader,
-        active_result_service: ActiveAnalysisResultReader,
+        current_result_service: CurrentAnalysisResultReader,
     ) -> None:
         self._documents = document_repo
         self._analyses = analysis_repo
@@ -42,7 +42,7 @@ class DocumentTreeService:
         # `from infra.docling_tree import ...` smell hiding inside two
         # tree-walking helpers. Required so the tree views stay rendable.
         self._tree = tree_reader
-        self._active_result_service = active_result_service
+        self._current_result_service = current_result_service
 
     async def get_tree(self, document_id: str, analysis_id: str | None = None) -> list[dict]:
         """Build a doc tree from the requested analysis, or the current one with its edits.
@@ -58,7 +58,7 @@ class DocumentTreeService:
                 raise ChunkNotFoundError(f"Analysis not found: {analysis_id}")
         else:
             try:
-                job = (await self._active_result_service.load_current_edited(document_id)).job
+                job = (await self._current_result_service.load_current_edited(document_id)).job
             except AnalysisEditUnavailableError:
                 return []
         if not job or not job.document_json:

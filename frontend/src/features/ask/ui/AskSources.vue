@@ -18,14 +18,8 @@
           <span class="source-where">{{ whereOf(citation) }}</span>
           <span v-if="citation.verified" class="source-check source-check--ok">
             <svg
-              width="11"
-              height="11"
+              class="ui-icon ui-icon--11 source-check-icon"
               viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="3"
-              stroke-linecap="round"
-              stroke-linejoin="round"
               aria-hidden="true"
             >
               <path d="M5 12.5l4.5 4.5L19 7.5" />
@@ -65,8 +59,8 @@ function whereOf(citation: AskCitation): string {
   const key = `analysisEditor.type.${citation.label}`
   const named = t(key)
   const type = named === key ? citation.label : named
-  const page = t('ask.page', { n: citation.page })
-  return type ? `${type} · ${page}` : page
+  const page = citation.page === null ? '' : t('ask.page', { n: citation.page })
+  return [type, page].filter(Boolean).join(' · ')
 }
 </script>
 
@@ -159,6 +153,9 @@ function whereOf(citation: AskCitation): string {
   gap: 4px;
   font-size: 12px;
   font-weight: 600;
+}
+.source-check-icon {
+  stroke-width: 3;
 }
 .source-check--ok {
   color: var(--success);

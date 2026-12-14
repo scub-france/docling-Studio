@@ -13,18 +13,16 @@ import httpx
 import pytest
 
 from bootstrap import factories
-from domain.app_config import ReasoningConfig
+from domain.app_config import AskModelConfig
 from domain.ask import ANSWER_MAX_TOKENS, ChatMessage, ChatModelError
 from domain.ports import ChatModel
-from infra.llm.openai_chat import OPENAI_ENDPOINTS, OpenAIChatModel, custom_endpoint
+from infra.llm.openai_chat import OPENAI_ENDPOINTS, OpenAIChatModel, build_custom_endpoint
 from infra.llm.openai_probe import OpenAIProbe
 from infra.settings import Settings, settings
 
 _KEY = "sk-test-openai-not-a-real-key"
 _MODEL = "gpt-test"
-_CONFIG = ReasoningConfig(
-    enabled=True, ollama_host="http://ollama:11434", model_id="qwen3:4b", max_iterations=5
-)
+_CONFIG = AskModelConfig(enabled=True, ollama_host="http://ollama:11434", ollama_model="qwen3:4b")
 
 
 def _sse(*pieces: str, finish: str = "stop") -> bytes:
@@ -59,7 +57,7 @@ def _model(handler, **kwargs) -> tuple[OpenAIChatModel, list[httpx.Request]]:
     return model, seen
 
 
-def _hosted(config: ReasoningConfig, provider: str, model: str, key: str | None = None):
+def _hosted(config: AskModelConfig, provider: str, model: str, key: str | None = None):
     """`config` set to answer through a hosted provider."""
     return replace(
         config,
@@ -238,7 +236,7 @@ class TestOtherProviders:
     async def test_a_server_of_ones_own_is_named_by_its_host_and_may_need_no_key(self):
         model, seen = _model(
             lambda request: httpx.Response(200, content=_sse("ok")),
-            endpoint=custom_endpoint("http://llm.internal:8000/v1/"),
+            endpoint=build_custom_endpoint("http://llm.internal:8000/v1/"),
             api_key=None,
         )
 
@@ -254,7 +252,7 @@ class TestWiring:
         monkeypatch.setattr(factories, "settings", replace(settings, **changes))
 
     def test_openai_is_built_from_the_config_and_its_key(self, monkeypatch, caplog):
-        self._with(monkeypatch, ask_chat_model="ollama")
+        self._with(monkeypatch, ask_provider="ollama")
         config = _hosted(_CONFIG, "openai", "gpt-x", _KEY)
 
         with caplog.at_level(logging.WARNING, logger=factories.__name__):
@@ -268,7 +266,7 @@ class TestWiring:
 
     @pytest.mark.parametrize("provider", ["mistral", "gemini", "openrouter", "groq", "deepseek"])
     def test_each_compatible_provider_is_built(self, monkeypatch, provider):
-        self._with(monkeypatch, ask_chat_model="ollama")
+        self._with(monkeypatch, ask_provider="ollama")
 
         model = factories.build_chat_model(_hosted(_CONFIG, provider, "some/model", _KEY))
 
@@ -276,7 +274,7 @@ class TestWiring:
         assert model.remote_provider == OPENAI_ENDPOINTS[provider].name
 
     def test_without_a_key_ask_has_no_model(self, monkeypatch, caplog):
-        self._with(monkeypatch, ask_chat_model="ollama")
+        self._with(monkeypatch, ask_provider="ollama")
 
         with caplog.at_level(logging.WARNING, logger=factories.__name__):
             assert factories.build_chat_model(replace(_CONFIG, provider="mistral")) is None
@@ -284,7 +282,7 @@ class TestWiring:
         assert "has no API key" in caplog.text
 
     def test_a_server_of_ones_own_needs_an_address_and_a_model_not_a_key(self, monkeypatch, caplog):
-        self._with(monkeypatch, ask_chat_model="ollama")
+        self._with(monkeypatch, ask_provider="ollama")
         custom = _hosted(_CONFIG, "custom", "local-model")
 
         with caplog.at_level(logging.WARNING, logger=factories.__name__):
@@ -296,12 +294,16 @@ class TestWiring:
         assert model.remote_provider == "llm"
 
     def test_the_environment_seeds_every_provider_key(self, monkeypatch):
-        self._with(monkeypatch, ask_chat_model="openai", ask_openai_model="gpt-x")
         monkeypatch.setenv("OPENAI_API_KEY", f" {_KEY} ")
         monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
         monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+        # The keys are read with the other settings, then handed to the wiring.
+        keys = Settings.from_env().hosted_api_keys
+        self._with(
+            monkeypatch, ask_provider="openai", ask_openai_model="gpt-x", hosted_api_keys=keys
+        )
 
-        seeded = factories.build_env_reasoning_config()
+        seeded = factories.build_env_ask_model_config()
 
         assert (seeded.provider, seeded.hosted_model("openai")) == ("openai", "gpt-x")
         assert seeded.hosted_key("openai") == _KEY
@@ -315,12 +317,12 @@ class TestWiring:
 
         loaded = Settings.from_env()
 
-        assert (loaded.ask_chat_model, loaded.ask_openai_model) == ("openai", "gpt-y")
+        assert (loaded.ask_provider, loaded.ask_openai_model) == ("openai", "gpt-y")
 
     def test_any_hosted_provider_can_be_named_from_the_environment(self, monkeypatch):
         monkeypatch.setenv("ASK_CHAT_MODEL", "openrouter")
 
-        assert Settings.from_env().ask_chat_model == "openrouter"
+        assert Settings.from_env().ask_provider == "openrouter"
 
 
 def _models(*ids: str) -> dict:

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, reactive, ref } from 'vue'
+import { toErrorMessage } from '@/shared/api/errorMessage'
 import { getMcpConfig, getMcpServer, putMcpConfig, resetMcpConfig } from './api'
 import { MAX_ROUNDS_MAX, MAX_ROUNDS_MIN } from './types'
 import type { McpBudgetField, McpConfigView, McpServerView } from './types'
@@ -38,10 +39,6 @@ export const useMcpConfigStore = defineStore('mcp-config', () => {
     form.maxRounds = next.maxRounds
     form.maxReadTokens = next.maxReadTokens
     form.studioBaseUrl = next.studioBaseUrl
-  }
-
-  function toErrorMessage(e: unknown, fallback: string): string {
-    return e instanceof Error ? e.message : fallback
   }
 
   async function load(): Promise<void> {

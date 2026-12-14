@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.documents import router as documents_router
+from api.errors import install_error_handlers
 from api.sample_document import router
 from api.state import AppState, get_app_state
 from infra.docling_importer import DoclingDocumentImporter
@@ -26,7 +27,7 @@ from persistence.document_store_link_repo import SqliteDocumentStoreLinkReposito
 from persistence.store_repo import SqliteStoreRepository
 from services.analysis_service import AnalysisService
 from services.current_analysis import CurrentAnalysisResolver
-from services.document_service import DocumentConfig, DocumentService
+from services.document_service import DocumentConfig, DocumentService, UploadRefusedError
 from services.sample_document_service import SampleDocumentService, SampleUnavailableError
 
 
@@ -164,7 +165,7 @@ async def test_two_visitors_opening_at_once_create_one_document(wired):
 async def test_the_limits_on_uploads_do_not_apply_to_the_sample(wired):
     """The fixture allows 5 pages and 1 MB; the same PDF sent as an upload is
     refused, the sample is not."""
-    with BundledSampleDocument().open_pdf() as pdf, pytest.raises(ValueError):
+    with BundledSampleDocument().open_pdf() as pdf, pytest.raises(UploadRefusedError):
         await wired["documents"].upload("mine.pdf", "application/pdf", io.BytesIO(pdf.read()))
 
     opened = await wired["build"]().open()
@@ -234,6 +235,7 @@ async def test_an_upload_is_not_a_sample(wired):
 @pytest.fixture
 def client(wired):
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.include_router(documents_router)
     state = AppState(
@@ -297,6 +299,7 @@ def test_the_thumbnail_is_a_cacheable_webp(client):
 )
 def test_switched_off_the_sample_has_no_route(wired, method, path):
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     state = AppState(sample_document_service=wired["build"](), sample_document_enabled=False)
     app.dependency_overrides[get_app_state] = lambda: state

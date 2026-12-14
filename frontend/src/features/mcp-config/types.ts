@@ -27,7 +27,7 @@ export interface McpConfigDefaults {
 /** The budget fields the form edits. */
 export type McpBudgetField = 'maxRounds' | 'maxReadTokens' | 'studioBaseUrl'
 
-/** Body of PUT `/api/config/mcp` — full-state replace, like reasoning. */
+/** Body of PUT `/api/config/mcp` — full-state replace, like the Ask model config. */
 export interface McpConfigUpdate {
   maxRounds: number
   maxReadTokens: number

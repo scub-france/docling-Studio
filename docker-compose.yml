@@ -200,6 +200,8 @@ services:
       ASK_RANKER_MODEL: ${ASK_RANKER_MODEL:-}
       ASK_SECTIONS_PER_ROUND: ${ASK_SECTIONS_PER_ROUND:-3}
       ASK_CHAT_MODEL: ${ASK_CHAT_MODEL:-ollama}
+      # Sampling temperature of a local model's answers (0 for greedy-only hosts).
+      ASK_TEMPERATURE: ${ASK_TEMPERATURE:-0.6}
       # A hosted model instead of a local one (ASK_CHAT_MODEL=anthropic,
       # openai, mistral, gemini, openrouter, groq, deepseek): what Ask reads
       # is then sent to that provider. Settings can choose it too, and set

@@ -167,6 +167,32 @@ describe('HomePage', () => {
     expect(scale()).toBeCloseTo(start)
   })
 
+  it('asks for no more than 40 thumbnails at once, however large the library', async () => {
+    const many = Array.from({ length: 120 }, (_, i) =>
+      doc(`d${i}`, `2026-${String((i % 3) + 10).padStart(2, '0')}-05T10:00:00Z`),
+    )
+    const wrapper = await mountHome(many)
+    const thumbs = () => wrapper.findAll('img.face-thumb').length
+
+    expect(wrapper.findAll(hook('home-stack'))).toHaveLength(120)
+    expect(wrapper.findAll('img').length).toBeLessThanOrEqual(40)
+    expect(thumbs()).toBe(1)
+
+    await wrapper.get(hook('home-zoom-month')).trigger('click')
+    expect(thumbs()).toBeGreaterThan(1)
+    expect(thumbs()).toBeLessThanOrEqual(40)
+
+    // Back to the whole library: the thumbnails shown stay, none is asked again.
+    const shown = thumbs()
+    await wrapper.get(hook('home-zoom-library')).trigger('click')
+    expect(thumbs()).toBe(shown)
+  })
+
+  it('shows every thumbnail of a small library', async () => {
+    const wrapper = await mountHome([doc('d1'), doc('d2'), doc('d3')])
+    expect(wrapper.findAll('img.face-thumb')).toHaveLength(3)
+  })
+
   it('zooms from the library to the month and the document', async () => {
     const wrapper = await mountHome([doc('d1')])
 

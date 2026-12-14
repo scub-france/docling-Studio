@@ -115,11 +115,11 @@ ASK_MODE=visible docker compose up --build
 
 The compose files do not pass the model variables to the backend, so set the model in the app:
 
-1. Open **Settings**, the section about the model of Ask.
-2. Set **Ollama URL** to `http://host.docker.internal:11434` and click **Test connection**.
-3. Pick the **Default model**, set **Status** to **Enabled**, and click **Save**.
+1. Open **Settings**, section **Ask**, and set **Answer model** to **Enabled**.
+2. Click the **Ollama** logo. Set **Ollama address** to `http://host.docker.internal:11434` and click **Test connection** (**Retry** once it has failed).
+3. Choose a model Ollama lists, or **Download** a recommended one, then click **Use for Ask**. It saves. When Ollama is already the one in use, click **Save** instead.
 
-The **Ask** tab then shows up on result pages. What you save in Settings is stored in the app database and takes priority over the environment variables. **Reset to environment** removes it.
+The **Ask** button then shows in the header of result pages. What you save in Settings is stored in the app database and takes priority over the environment variables. **Reset to environment** removes it. See [Answering with a local model](configuration.md#answering-with-a-local-model).
 
 ## Upgrade
 
@@ -130,6 +130,19 @@ With the volumes from [Keep your data](#keep-your-data), this copies the databas
 ```bash
 docker run --rm -v docling-data:/data -v "$PWD":/backup alpine cp /data/docling_studio.db /backup/
 ```
+
+### From 0.7.4 to 0.7.5
+
+The first start of 0.7.5 upgrades a 0.7.4 database in place, and 0.7.4 no longer starts on the upgraded file. Nothing needs to be analyzed again.
+
+1. **Back up the database file first**, as above. Restoring it is the only way back to 0.7.4: see the [rollback playbook](release/rollback-playbook.md).
+2. **Start 0.7.5 on the same volumes.** The backend adds the tables and columns it needs, renames `document_analysis_state.active_analysis_id` to `current_analysis_id`, and moves the Ask settings saved in **Settings** from `reasoning` to `ask`. The logs show a line starting with `Upgraded database:` for each step.
+3. **Update scripts that call the Ask settings API.** `/api/config/reasoning` becomes `/api/config/ask`, and its `/test`, `/test-key` and `/pull` routes move with it. In the bodies, `ollamaModel` replaces `modelId`. `maxIterations`, `providerType` and `diagnostics.depsPresent` are gone, and `/api/health` no longer gives `reasoningAvailable`: read `askLevel`. `POST /api/documents/{id}/reasoning` answers `410 Gone`.
+4. **Clean the environment.** `LLM_PROVIDER_TYPE` and `REASONING_MAX_ITERATIONS` are no longer read: remove them. The other variables keep their names, `REASONING_ENABLED`, `OLLAMA_HOST` and `REASONING_MODEL_ID` included.
+5. **If Studio is reached from other machines**, open it again: it now listens on `127.0.0.1` by default. Set `STUDIO_BIND_ADDRESS=0.0.0.0` with compose, or `-p 3000:3000` with `docker run`, and set `ADMIN_TOKEN`. See [Opening Studio to other machines](configuration.md#opening-studio-to-other-machines).
+6. **The stores need the admin token** when the server has one: scripts that create, change or delete a store, remove a document from it or test its connection send `X-Admin-Token`. On a Hugging Face Space, the stores are read-only.
+
+The full list is in the BREAKING CHANGES of [`CHANGELOG.md`](https://github.com/scub-france/Docling-Studio/blob/main/CHANGELOG.md).
 
 ### From 0.7.3 to 0.7.4
 
