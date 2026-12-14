@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, runtime_checkable
 # re-exported here: every port is reachable from `domain.ports`.
 from domain.chat_ports import AnalysisCompletionListener as AnalysisCompletionListener
 from domain.chat_ports import DocumentCardRepository as DocumentCardRepository
+from domain.chat_ports import ChatTurnRepository as ChatTurnRepository
+from domain.chat_ports import ConversationRepository as ConversationRepository
 from domain.chat_ports import TagRepository as TagRepository
 
 if TYPE_CHECKING:

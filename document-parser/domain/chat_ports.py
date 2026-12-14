@@ -75,3 +75,74 @@ class AnalysisCompletionListener(Protocol):
     """Told when an analysis has completed and is its document's current one (#486)."""
 
     async def on_analysis_completed(self, analysis_id: str) -> None: ...
+
+
+# --- Conversations and their turns (#487) --------------------------------------
+
+if TYPE_CHECKING:
+    from datetime import datetime
+
+    from domain.chat import Admission, ChatTurn, Conversation, ConversationSummary
+
+
+class ConversationRepository(Protocol):
+    """Port for the chat conversations (#487)."""
+
+    async def create(self, conversation: Conversation) -> None: ...
+
+    async def find(self, conversation_id: str) -> Conversation | None: ...
+
+    async def list_recent(self, limit: int, before: datetime | None) -> list[ConversationSummary]:
+        """The conversations last changed before `before`, latest first."""
+        ...
+
+    async def save(self, conversation: Conversation) -> None:
+        """Its title, its perimeter and when it changed."""
+        ...
+
+    async def delete(self, conversation_id: str) -> None:
+        """The conversation and its turns. One that is gone is not an error."""
+        ...
+
+
+class ChatTurnRepository(Protocol):
+    """Port for the turns of the chat conversations (#487).
+
+    A conversation has one running turn at most, and a turn id names one
+    turn: both hold whatever arrives at the same time.
+    """
+
+    async def start(self, turn: ChatTurn, conversation: Conversation) -> Admission:
+        """Store the turn as running, at the next position of its
+        conversation, with the conversation as the question leaves it (its
+        title, its labels, when it changed). All of it, or nothing.
+
+        A turn of that id already in the conversation is returned as it is
+        stored, and nothing is written.
+
+        Raises:
+            ConversationNotFoundError: the conversation is gone.
+            TurnRunningError: another turn of the conversation is running.
+            ConversationFullError: the conversation holds `MAX_TURNS` turns.
+            QuestionInvalidError: the id is a turn of another conversation.
+        """
+        ...
+
+    async def finish(self, turn: ChatTurn) -> bool:
+        """Store how a running turn ended and what it showed. False when it
+        is no longer there to end: its conversation was deleted."""
+        ...
+
+    async def find(self, turn_id: str) -> ChatTurn | None: ...
+
+    async def find_running_id(self, conversation_id: str) -> str | None:
+        """The id of the turn of the conversation that is running, if any."""
+        ...
+
+    async def list_for_conversation(self, conversation_id: str) -> list[ChatTurn]:
+        """The turns of a conversation, oldest first."""
+        ...
+
+    async def interrupt_running(self, at: datetime) -> int:
+        """Mark every running turn interrupted: how many there were."""
+        ...
