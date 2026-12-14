@@ -293,46 +293,14 @@
       </div>
     </div>
 
-    <!-- Batch analysis (#354) and deletion: floats over the list while rows are selected. -->
-    <Transition name="bulk">
-      <div
-        v-if="selected.size"
-        class="bulk-bar ui-glass"
-        role="region"
-        :aria-label="t('docs.selectedCount', { n: selected.size })"
-        data-e2e="docs-bulk-bar"
-      >
-        <span class="bulk-count">{{ t('docs.selectedCount', { n: selected.size }) }}</span>
-        <span class="ui-glass__sep" aria-hidden="true" />
-        <button
-          type="button"
-          class="ui-glass__btn"
-          :disabled="launching || deleting"
-          data-e2e="docs-clear-selection"
-          @click="clearSelection"
-        >
-          {{ t('docs.clearSelection') }}
-        </button>
-        <button
-          type="button"
-          class="ui-glass__btn bulk-delete"
-          :disabled="launching || deleting"
-          data-e2e="docs-delete-selected"
-          @click="deleteSelected"
-        >
-          {{ deleting ? t('docs.deleting') : t('docs.deleteSelected') }}
-        </button>
-        <button
-          type="button"
-          class="ui-glass__btn bulk-go"
-          :disabled="launching || deleting"
-          data-e2e="docs-analyze-selected"
-          @click="analyzeSelected"
-        >
-          {{ launching ? t('docs.analyzeStarting') : t('docs.analyzeSelected') }}
-        </button>
-      </div>
-    </Transition>
+    <LibraryBulkBar
+      :count="selected.size"
+      :launching="launching"
+      :deleting="deleting"
+      @clear="clearSelection"
+      @delete="deleteSelected"
+      @analyze="analyzeSelected"
+    />
   </div>
 </template>
 
@@ -355,6 +323,7 @@ import {
   DocumentVersions,
   getOpenTarget,
   getVerifiedProgress,
+  LibraryBulkBar,
   useLibraryStore,
   type VerifiedProgress,
 } from '../features/library'
@@ -936,69 +905,9 @@ onBeforeUnmount(() => library.stopFollowing())
   height: 19px;
 }
 
-/* Batch analysis (#354): the floating bar and its one bright action. */
-.bulk-bar {
-  position: absolute;
-  bottom: 22px;
-  left: 50%;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 5px 5px 14px;
-  border-radius: var(--radius-lg);
-  transform: translateX(-50%);
-}
-
-.bulk-count {
-  color: var(--glass-text);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.bulk-go,
-.bulk-go:hover:not(:disabled) {
-  background: var(--glass-on);
-  color: var(--glass-on-text);
-  font-weight: 600;
-}
-
-.bulk-go:hover:not(:disabled) {
-  opacity: 0.9;
-}
-
-.bulk-delete:hover:not(:disabled),
-.bulk-delete:focus-visible {
-  background: var(--error);
-  color: var(--on-accent);
-}
-
-.bulk-go:disabled {
-  background: var(--glass-hover);
-  color: var(--glass-text);
-}
-
-.bulk-enter-active,
-.bulk-leave-active {
-  transition:
-    opacity 200ms var(--ease-out),
-    transform 200ms var(--ease-out);
-}
-
-.bulk-enter-from,
-.bulk-leave-to {
-  opacity: 0;
-  transform: translate(-50%, 10px);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .doc-row,
   .versions-toggle svg {
-    transition: none;
-  }
-  .bulk-enter-active,
-  .bulk-leave-active {
     transition: none;
   }
 }
