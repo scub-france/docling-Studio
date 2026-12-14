@@ -6,22 +6,14 @@ import {
   type ChatRefusal,
   cancelTurn,
   createConversation,
-  deleteConversation,
-  fetchPerimeters,
-  listConversations,
   readConversation,
   updateConversation,
 } from './api'
+import { createConversationList } from './conversationList'
 import { sizeOfPerimeter } from './perimeter'
 import { applyChatEvent, pendingTurn, turnFromWire } from './turnReducer'
 import { followTurn, submitTurn } from './turnStream'
-import type {
-  ChatTurn,
-  ConversationDetail,
-  ConversationSummary,
-  OpenConversation,
-  PerimeterChoice,
-} from './types'
+import type { ChatTurn, ConversationDetail, OpenConversation, PerimeterChoice } from './types'
 
 /**
  * Chat as the server holds it: the conversations, and the one on screen with
@@ -30,17 +22,15 @@ import type {
  * here.
  */
 export const useChatStore = defineStore('chat', () => {
-  const conversations = ref<ConversationSummary[]>([])
-  const nextBefore = ref<string | null>(null)
   const active = ref<OpenConversation | null>(null)
-  /** The readable documents of the library; null until the server said. */
-  const librarySize = ref<number | null>(null)
   const loading = ref(false)
   /** The conversation could not be read. */
   const error = ref<string | null>(null)
   const refusal = ref<ChatRefusal | null>(null)
   /** The stream of the running turn could not be kept; the turn may still run. */
   const connectionLost = ref(false)
+  const list = createConversationList(refusal)
+  const { conversations, nextBefore, librarySize, loadConversations, loadLibrary } = list
 
   /** Changes with the conversation on screen: what arrives for another is dropped. */
   let epoch = 0
@@ -75,28 +65,6 @@ export const useChatStore = defineStore('chat', () => {
     const next = change(turns[index])
     if (next) turns[index] = next
     else turns.splice(index, 1)
-  }
-
-  /** The conversations, last changed first; with `more`, the page after those listed. */
-  async function loadConversations(more = false): Promise<void> {
-    if (more && !nextBefore.value) return
-    try {
-      const page = await listConversations(more ? (nextBefore.value ?? undefined) : undefined)
-      conversations.value = more ? [...conversations.value, ...page.items] : page.items
-      nextBefore.value = page.nextBefore
-    } catch (e) {
-      // The list on screen stays; the conversation that is open is not hidden by it.
-      refusal.value = toRefusal(e)
-    }
-  }
-
-  /** How large the library is, to say it before any question is asked. */
-  async function loadLibrary(): Promise<void> {
-    try {
-      librarySize.value = (await fetchPerimeters('')).library.size
-    } catch {
-      // The size stays unsaid: the perimeter is still named.
-    }
   }
 
   /** Bring the list, and the title of the conversation on screen, up to date. */
@@ -201,28 +169,16 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function rename(id: string, title: string): Promise<void> {
-    try {
-      const renamed = await updateConversation(id, { title })
-      const listed = conversations.value.find((item) => item.id === id)
-      if (listed) listed.title = renamed.title
-      const open = active.value
-      if (open?.conversation.id === id) {
-        open.conversation = { ...open.conversation, title: renamed.title }
-      }
-    } catch (e) {
-      refusal.value = toRefusal(e)
+    const renamed = await list.renameListed(id, title)
+    const open = active.value
+    if (renamed && open?.conversation.id === id) {
+      open.conversation = { ...open.conversation, title: renamed.title }
     }
   }
 
   /** Forget a conversation. The server stops its turn if one runs. */
   async function remove(id: string): Promise<void> {
-    try {
-      await deleteConversation(id)
-      conversations.value = conversations.value.filter((item) => item.id !== id)
-      if (active.value?.conversation.id === id) close()
-    } catch (e) {
-      refusal.value = toRefusal(e)
-    }
+    if ((await list.forgetListed(id)) && active.value?.conversation.id === id) close()
   }
 
   /** Choose what the next question is asked over. Not while a turn runs. */
