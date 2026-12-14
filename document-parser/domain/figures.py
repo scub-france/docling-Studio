@@ -15,7 +15,9 @@ costs as much trust as a miss. Hence two different readings of a number:
                       list marker are left alone.
     in a passage      generous: every value the text can be read to hold.
                       "1,200" holds 1200 and 1.2; "sixty" holds 60, "third"
-                      3 and "May" 5; a date holds its day, month and year.
+                      3 and "12 May" 5; a date holds its day, month and
+                      year. A word as often something else ("may", "une",
+                      "second" alone) holds no value, and only excuses one.
 
 Numbers are compared by value: "1 200,50", "1,200.50" and "1200.5" are one
 figure, a percent sign, a currency or a unit is dropped, "2 million" is
@@ -25,7 +27,8 @@ figure, a percent sign, a currency or a unit is dropped, "2 million" is
     match       every figure is in the elements the sentence cites
     mismatch    a figure is in none of them
     unchecked   a figure is not in them as written, and may still be right:
-                it is in what the sentence before or after cites, it rounds
+                it is in what the sentence before or after cites, a word of
+                the passage that may not be a number would be it, it rounds
                 a figure of the passage, or the sentence says it is a total
                 or a difference and two figures of the passage give it
 
@@ -45,7 +48,7 @@ from decimal import Decimal
 from itertools import combinations
 from typing import TYPE_CHECKING, Literal
 
-from domain.number_words import MAGNITUDES, read_spelled
+from domain.number_words import MAGNITUDES, spell_out
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
@@ -110,7 +113,7 @@ def check_figures(
     missing = [figure for figure in figures if not _holds(held, figure)]
     if not missing:
         return FiguresVerdict("match")
-    around = read_values(nearby) | _derive(held, sentence)
+    around = read_values(nearby) | read_doubtful(cited) | _derive(held, sentence)
     wrong = [figure for figure in missing if not _excuses(held, around, figure)]
     return FiguresVerdict(
         "mismatch" if wrong else "unchecked",
@@ -130,8 +133,15 @@ def read_values(texts: Iterable[str]) -> frozenset[str]:
     for text in texts:
         for found in _scan(text):
             values.update(found.values)
-        values.update(read_spelled(text))
+        values.update(spell_out(text).sure)
     return frozenset(values)
+
+
+def read_doubtful(texts: Iterable[str]) -> frozenset[str]:
+    """What words these texts hold that may not be numbers would be: "may",
+    "une", "second" alone. Enough to leave a figure unchecked, never to
+    find it."""
+    return frozenset(value for text in texts for value in spell_out(text).doubtful)
 
 
 @dataclass(frozen=True)

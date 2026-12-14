@@ -231,12 +231,63 @@ def test_a_sentence_that_cites_nothing_readable_is_checked_against_nothing():
         ("deux mille vingt-quatre", {"2024"}),
         ("cinq cents", {"500"}),
         ("a hundred", {"100"}),
-        ("mai", {"5"}),
+        ("le douze mai", {"12", "5"}),
         ("the second of March", {"2", "3"}),
     ],
 )
 def test_the_words_of_a_number_spell_its_value(text: str, held: set[str]):
     assert held <= read_spelled(text)
+
+
+@pytest.mark.parametrize(
+    ("sentence", "passage"),
+    [
+        pytest.param(
+            "The tenant may terminate with 5 days notice.",
+            "The tenant may terminate with 60 days notice.",
+            id="may, a verb",
+        ),
+        pytest.param("Allow 1 week.", "Allow one more week than the 60 days.", id="one, a word"),
+        pytest.param("Wait 2 minutes.", "Wait a second time for 60 minutes.", id="second, alone"),
+        pytest.param(
+            "Le d\u00e9lai est de 1 mois.", "Un d\u00e9lai de 3 semaines.", id="un, article"
+        ),
+        pytest.param("1 jour.", "Une semaine de 60 jours.", id="une, article"),
+        pytest.param("Il marche 3 jours.", "Il marche au pas de mars.", id="mars, alone"),
+        pytest.param("Un appareil de 9 ans.", "Un appareil neuf de 2 ans.", id="neuf, new"),
+    ],
+)
+def test_a_word_that_may_not_be_a_number_never_makes_a_figure_match(sentence, passage):
+    """At most a doubt: what it could be is not what it surely is."""
+    assert _check(sentence, passage)[0] == "unchecked"
+
+
+@pytest.mark.parametrize(
+    ("sentence", "passage"),
+    [
+        pytest.param("Signed on 05/12/2024.", "signed on 12 May 2024", id="May next to a day"),
+        pytest.param("Le 03/03/2023.", "le 3 mars 2023", id="mars next to a day"),
+        pytest.param("In 2024-05.", "in May 2024", id="May next to a year"),
+        pytest.param("On 2/3.", "the second of March", id="second next to a month"),
+        pytest.param("21 jours.", "vingt et un jours", id="un in a run"),
+        pytest.param("101 pages.", "one hundred and one pages", id="one in a run"),
+    ],
+)
+def test_a_word_that_may_not_be_a_number_is_one_where_it_plainly_is(sentence, passage):
+    assert _check(sentence, passage) == ("match", ())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The tenant may terminate.",
+        "One of them said so, the second did not.",
+        "Un locataire et une locataire.",
+        "En mars, un appareil neuf.",
+    ],
+)
+def test_words_that_may_not_be_numbers_alone_spell_none(text: str):
+    assert read_spelled(text) == set()
 
 
 def test_words_that_are_not_numbers_spell_none():
