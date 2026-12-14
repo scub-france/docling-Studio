@@ -11,7 +11,6 @@ Ask is hidden unless the backend runs with `ASK_MODE=visible`. Hidden, there is 
 No model is set: Ask then stops at the sections. Open **Settings**, the section about the model of Ask:
 
 - **Status** is **Disabled**: set it to **Enabled**, give the Ollama URL and a model, and click **Save**.
-- `LLM_PROVIDER_TYPE` set to anything but `ollama` also keeps the model off.
 
 The environment variables only give the starting values. After a **Save** in Settings, the values come from the database, and changing `REASONING_ENABLED` has no effect until you click **Reset to environment**.
 

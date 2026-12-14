@@ -21,16 +21,12 @@ from pydantic import (
 
 from domain.analysis_editing import CommandType
 from domain.app_config import (
-    DEFAULT_TETRA_HOST,
-    DEFAULT_TETRA_MODEL,
     HOSTED_PROVIDERS,
-    MAX_ITERATIONS_MAX,
-    MAX_ITERATIONS_MIN,
+    AskModelConfigView,
     AskProvider,
     ConfigSource,
     LLMHostProbeResult,
     PullProgress,
-    ReasoningConfigView,
     name_model_setting,
 )
 from domain.ask import QUESTION_MAX_CHARS, AskConfidence, AskLevel, AskMessage, AskThread
@@ -85,8 +81,6 @@ class HealthResponse(_CamelModel):
     ask_remote: str | None = None
     # The server has an admin token: changing Settings needs it (#466).
     settings_protected: bool = False
-    # Kept for older frontends: true when `ask_level` is "answer".
-    reasoning_available: bool = False
     # ASK_MODE: "hidden" or "visible". Whether the UI shows Ask at all, apart
     # from how far it goes (`ask_level`).
     ask_mode: str = "hidden"
@@ -1176,22 +1170,21 @@ class AskThreadResponse(_CamelModel):
 
 
 # ---------------------------------------------------------------------------
-# Runtime config of the model that writes Ask's answers (#317). The namespace
-# is still called `reasoning`: its saved values and its routes are unchanged.
+# The Ask model config: the runtime config of the model that writes Ask's
+# answers (#317), under `/api/config/ask`.
 # ---------------------------------------------------------------------------
 
 
-class ReasoningDiagnosticsResponse(_CamelModel):
+class AskModelDiagnosticsResponse(_CamelModel):
     """Read-only diagnostics of Ask (#317, #462) — what ranks the sections
     and whether a model writes the answers, mirrored from
-    `domain.app_config.ReasoningDiagnostics`."""
+    `domain.app_config.AskModelDiagnostics`."""
 
-    deps_present: bool
     provenance: str
     available: bool
 
 
-class ReasoningConfigSourcesResponse(_CamelModel):
+class AskModelConfigSourcesResponse(_CamelModel):
     """Where each effective config value comes from — `env` (bootstrap
     default) or `db` (persisted override).
 
@@ -1204,8 +1197,7 @@ class ReasoningConfigSourcesResponse(_CamelModel):
 
     enabled: ConfigSource
     ollama_host: ConfigSource
-    model_id: ConfigSource
-    max_iterations: ConfigSource
+    ollama_model: ConfigSource
     provider: ConfigSource
     custom_base_url: ConfigSource
     tetra_host: ConfigSource
@@ -1223,39 +1215,32 @@ class HostedProviderResponse(_CamelModel):
     key_source: ConfigSource | None
 
 
-class ReasoningConfigResponse(_CamelModel):
-    """Effective reasoning runtime config (#317)."""
+class AskModelConfigResponse(_CamelModel):
+    """The Ask model config in effect (#317)."""
 
     enabled: bool
-    # Who writes the answers (#464, #468): "ollama" (local) or a hosted one.
+    # Who writes the answers (#464, #468, #470): "ollama" or "tetra" (local)
+    # or a hosted one.
     provider: AskProvider
     # Each hosted provider by its id ("anthropic", "mistral", "custom"…).
     hosted: dict[str, HostedProviderResponse]
     # The address of the "custom" provider's OpenAI-compatible API.
     custom_base_url: str
+    # The two local runtimes (#470), each its address and its model.
     ollama_host: str
-    model_id: str
-    # Tetra, the second local runtime (#470): its address and its model.
+    ollama_model: str
     tetra_host: str
     tetra_model: str
-    max_iterations: int = Field(
-        ge=MAX_ITERATIONS_MIN,
-        le=MAX_ITERATIONS_MAX,
-        description="Kept for saved settings; Ask does not read it (its rounds follow the MCP cap)",
-    )
-    sources: ReasoningConfigSourcesResponse
-    provider_type: str
+    sources: AskModelConfigSourcesResponse
     read_only: bool
     # The server has an admin token and the request did not bring it (#466):
     # the values are shown, read-only, until Settings is unlocked.
     locked: bool = False
-    diagnostics: ReasoningDiagnosticsResponse
+    diagnostics: AskModelDiagnosticsResponse
 
     @classmethod
-    def from_view(
-        cls, view: ReasoningConfigView, *, locked: bool = False
-    ) -> ReasoningConfigResponse:
-        """Project the service's `ReasoningConfigView` onto its wire shape."""
+    def from_view(cls, view: AskModelConfigView, *, locked: bool = False) -> AskModelConfigResponse:
+        """Project the service's `AskModelConfigView` onto its wire shape."""
         config, sources = view.config, view.sources
         return cls(
             enabled=config.enabled,
@@ -1270,27 +1255,23 @@ class ReasoningConfigResponse(_CamelModel):
             },
             custom_base_url=config.custom_base_url,
             ollama_host=config.ollama_host,
-            model_id=config.model_id,
+            ollama_model=config.ollama_model,
             tetra_host=config.tetra_host,
             tetra_model=config.tetra_model,
-            max_iterations=config.max_iterations,
-            sources=ReasoningConfigSourcesResponse(
-                **{name: sources[name] for name in ReasoningConfigSourcesResponse.model_fields}
+            sources=AskModelConfigSourcesResponse(
+                **{name: sources[name] for name in AskModelConfigSourcesResponse.model_fields}
             ),
-            provider_type=view.provider_type,
             read_only=view.read_only or locked,
             locked=locked,
-            diagnostics=ReasoningDiagnosticsResponse(**asdict(view.diagnostics)),
+            diagnostics=AskModelDiagnosticsResponse(**asdict(view.diagnostics)),
         )
 
 
-class ReasoningConfigUpdateRequest(_CamelModel):
-    """Body for `PUT /api/config/reasoning` — full-state replace (#317).
+class AskModelConfigUpdateRequest(_CamelModel):
+    """Body for `PUT /api/config/ask` — full-state replace (#317).
 
-    All four knobs are required by design: the panel submits the whole form,
-    sparse PATCH semantics were rejected in the design doc (§6-B). The
-    provider and the hosted providers (#464, #468) default to what a client
-    older than them means: a local model.
+    Every knob is required by design: the panel submits the whole form,
+    sparse PATCH semantics were rejected in the design doc (§6-B).
 
     `models` holds the model of each hosted provider by its id; one left out
     keeps its default. `api_keys` is write-only, by provider: absent or null
@@ -1298,21 +1279,18 @@ class ReasoningConfigUpdateRequest(_CamelModel):
     """
 
     enabled: bool
+    provider: str
     ollama_host: str
-    model_id: str
-    max_iterations: int
-    provider: str = "ollama"
+    ollama_model: str
+    tetra_host: str
+    tetra_model: str
+    custom_base_url: str
     models: dict[str, str] = Field(default_factory=dict)
     api_keys: dict[str, str | None] = Field(default_factory=dict, repr=False)
-    custom_base_url: str = ""
-    # Tetra's address and model (#470); a client older than Tetra sends
-    # neither, and keeps the defaults.
-    tetra_host: str = DEFAULT_TETRA_HOST
-    tetra_model: str = DEFAULT_TETRA_MODEL
 
 
 class KeyProbeRequest(_CamelModel):
-    """Body for `POST /api/config/reasoning/test-key` (#464): the hosted
+    """Body for `POST /api/config/ask/test-key` (#464): the hosted
     provider, the model to check, and the key typed in the panel. Without a
     key, the one in effect is checked."""
 
@@ -1324,14 +1302,14 @@ class KeyProbeRequest(_CamelModel):
     base_url: str | None = None
 
 
-class ReasoningProbeRequest(_CamelModel):
-    """Body for `POST /api/config/reasoning/test`."""
+class AskModelProbeRequest(_CamelModel):
+    """Body for `POST /api/config/ask/test`: the address of a local runtime."""
 
     host: str
 
 
 class ModelPullRequest(_CamelModel):
-    """Body for `POST /api/config/reasoning/pull` (#470): the local runtime,
+    """Body for `POST /api/config/ask/pull` (#470): the local runtime,
     its address as typed in the panel, and the model to download."""
 
     provider: str
@@ -1353,7 +1331,7 @@ class ModelPullStepResponse(_CamelModel):
         return cls(**asdict(step))
 
 
-class ReasoningProbeResponse(_CamelModel):
+class AskModelProbeResponse(_CamelModel):
     """Probe outcome — an unreachable host is a 200 with `reachable: false`."""
 
     reachable: bool
@@ -1361,7 +1339,7 @@ class ReasoningProbeResponse(_CamelModel):
     error: str | None = None
 
     @classmethod
-    def from_result(cls, result: LLMHostProbeResult) -> ReasoningProbeResponse:
+    def from_result(cls, result: LLMHostProbeResult) -> AskModelProbeResponse:
         return cls(**asdict(result))
 
 
@@ -1424,7 +1402,7 @@ class McpConfigResponse(_CamelModel):
 
 
 class McpConfigUpdateRequest(_CamelModel):
-    """Body for `PUT /api/config/mcp` — full-state replace, like reasoning.
+    """Body for `PUT /api/config/mcp` — full-state replace, like the Ask model config.
 
     Every field is required: an omitted base URL must not silently clear the
     deep links, an omitted switch must not turn the server back on. Send `""`

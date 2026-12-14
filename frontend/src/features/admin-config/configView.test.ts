@@ -1,23 +1,26 @@
 import { describe, expect, it } from 'vitest'
 import {
-  LOCAL_FIELDS,
   buildLocalUpdate,
   createLocalDefaults,
+  localField,
   mapProviders,
   readLocalSettings,
   readSavedModel,
 } from './configView'
-import { DEFAULT_TETRA_HOST, DEFAULT_TETRA_MODEL, type ReasoningConfigView } from './types'
+import type { AskModelConfigView } from './types'
 
 const VIEW = {
   enabled: true,
   provider: 'tetra',
-  hosted: { anthropic: { model: 'claude-opus-5-5', modelSource: 'env', keySource: null } },
+  hosted: {
+    anthropic: { model: 'claude-opus-5-5', modelSource: 'env', keySource: null },
+    openai: { model: '', modelSource: 'env', keySource: null },
+  },
   ollamaHost: 'http://ollama:11434',
-  modelId: 'granite3.3:8b',
+  ollamaModel: 'granite3.3:8b',
   tetraHost: 'http://tetra:11435',
   tetraModel: 'qwen3:8b',
-} as ReasoningConfigView
+} as unknown as AskModelConfigView
 
 describe('configView', () => {
   it('gives a value for each provider of a list', () => {
@@ -27,6 +30,11 @@ describe('configView', () => {
     })
   })
 
+  it('names the wire fields of a local runtime after it', () => {
+    expect(localField('ollama', 'Model')).toBe('ollamaModel')
+    expect(localField('tetra', 'Host')).toBe('tetraHost')
+  })
+
   it('reads each local runtime under its own name', () => {
     expect(readLocalSettings(VIEW)).toEqual({
       ollama: { host: 'http://ollama:11434', model: 'granite3.3:8b' },
@@ -34,19 +42,10 @@ describe('configView', () => {
     })
   })
 
-  it("falls back on Tetra's defaults for a server older than #470", () => {
-    const old = { ...VIEW, tetraHost: undefined, tetraModel: undefined }
-    expect(readLocalSettings(old).tetra).toEqual({
-      host: DEFAULT_TETRA_HOST,
-      model: DEFAULT_TETRA_MODEL,
-    })
-    expect(createLocalDefaults().tetra).toEqual(readLocalSettings(old).tetra)
-  })
-
-  it('gives a new copy of the defaults each time', () => {
+  it('gives a new empty form each time', () => {
     const first = createLocalDefaults()
     first.tetra.model = 'changed'
-    expect(createLocalDefaults().tetra.model).toBe(DEFAULT_TETRA_MODEL)
+    expect(createLocalDefaults().tetra).toEqual({ host: '', model: '' })
   })
 
   it('writes the local runtimes back under their wire names, trimmed', () => {
@@ -56,11 +55,10 @@ describe('configView', () => {
     })
     expect(update).toEqual({
       ollamaHost: 'http://o',
-      modelId: 'm1',
+      ollamaModel: 'm1',
       tetraHost: 'http://t',
       tetraModel: 'm2',
     })
-    expect(LOCAL_FIELDS.tetra).toEqual({ host: 'tetraHost', model: 'tetraModel' })
   })
 
   it('reads the saved model of any provider', () => {

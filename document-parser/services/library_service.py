@@ -1,5 +1,5 @@
 """Library (#460) — what the documents list shows of each document's analyses,
-and which one is the active one."""
+and which one is the current one."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ from services.errors import ServiceError
 if TYPE_CHECKING:
     from domain.models import AnalysisJob
     from domain.ports import (
-        ActiveAnalysisResultReader,
         AnalysisRepository,
         CurrentAnalysisReader,
+        CurrentAnalysisResultReader,
         DocumentRepository,
         GraphWriter,
         PageReviewRepository,
@@ -30,8 +30,10 @@ class LibraryNotFoundError(ServiceError):
     http_status = 404
 
 
-class AnalysisNotActivableError(ServiceError):
-    """The analysis cannot be the active one: it did not complete."""
+class AnalysisCannotBeCurrentError(ServiceError):
+    """The analysis cannot be the current one: it did not complete
+    (`AnalysisJob.can_be_current`). One that is gone is a
+    `LibraryNotFoundError`."""
 
     http_status = 409
 
@@ -58,7 +60,7 @@ class LibraryService:
         analysis_repo: AnalysisRepository,
         current_analysis: CurrentAnalysisReader,
         review_repo: PageReviewRepository,
-        results: ActiveAnalysisResultReader,
+        results: CurrentAnalysisResultReader,
         graph_writer: GraphWriter | None = None,
     ) -> None:
         self._documents = document_repo
@@ -90,7 +92,7 @@ class LibraryService:
         ]
 
     async def select_current(self, document_id: str, analysis_id: str) -> str:
-        """Make a completed analysis of the document its active one.
+        """Make a completed analysis of the document its current one.
 
         Only the selection changes: the chunks stay, and read as stale when
         they were made from another analysis.
@@ -102,7 +104,7 @@ class LibraryService:
         if analysis is None or analysis.document_id != document_id:
             raise LibraryNotFoundError(f"Analysis not found: {analysis_id}")
         if not analysis.can_be_current():
-            raise AnalysisNotActivableError("Only a completed analysis can be made active")
+            raise AnalysisCannotBeCurrentError("Only a completed analysis can be made current")
         try:
             await self._analyses.select_as_current(document_id, analysis_id)
         except AnalysisNotSelectableError as exc:
@@ -113,7 +115,7 @@ class LibraryService:
         return analysis_id
 
     async def _refresh_graph(self, document_id: str, filename: str, analysis_id: str) -> None:
-        """Mirror the newly active analysis, with its saved edits, into the
+        """Mirror the newly current analysis, with its saved edits, into the
         graph store, when one is wired."""
         if self._graph_writer is None:
             return

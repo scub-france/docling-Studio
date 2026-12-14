@@ -1,11 +1,11 @@
 @regression
-Feature: Library — the analyses of each document, and the active one (#460)
+Feature: Library — the analyses of each document, and the current one (#460)
 
   # GET /api/documents/analysis-overview sums up, for each listed document:
-  # its active analysis (the one it opens on), how many analyses it has, the
+  # its current analysis (the one it opens on), how many analyses it has, the
   # most recent one whatever its status, and its verified pages. It carries
   # no analysis content. PUT /api/documents/{id}/current-analysis makes a
-  # completed analysis of the document its active one.
+  # completed analysis of the document its current one.
 
   Background:
     * url baseUrl
@@ -14,7 +14,7 @@ Feature: Library — the analyses of each document, and the active one (#460)
     * def docId = upload.docId
     * configure afterScenario = function(){ karate.call('classpath:common/helpers/cleanup.feature', { docId: docId }) }
 
-  Scenario: A document never analysed has no active analysis
+  Scenario: A document never analysed has no current analysis
     Given path '/api/documents/analysis-overview'
     When method GET
     Then status 200
@@ -32,7 +32,7 @@ Feature: Library — the analyses of each document, and the active one (#460)
     Then status 200
     And match response.id == docId
 
-  Scenario: A completed analysis becomes the active one, and the overview carries no content
+  Scenario: A completed analysis becomes the current one, and the overview carries no content
     * def analysis = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
     * match analysis.response.status == 'COMPLETED'
 
@@ -48,7 +48,7 @@ Feature: Library — the analyses of each document, and the active one (#460)
     And match entry.latestAnalysis contains { contentMarkdown: '#notpresent', pagesJson: '#notpresent', contentHtml: '#notpresent' }
     And match entry.verifiedPageCount == 0
 
-    # A verified page of the active analysis is counted.
+    # A verified page of the current analysis is counted.
     Given path '/api/analyses', analysis.jobId, 'page-reviews', 1
     When method PUT
     Then status 200
@@ -57,7 +57,7 @@ Feature: Library — the analyses of each document, and the active one (#460)
     Then status 200
     And match entryOf(response, docId).verifiedPageCount == 1
 
-  Scenario: The newest analysis is active by default; an older one can take its place
+  Scenario: The newest analysis is current by default; an older one can take its place
     * def first = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
     * def second = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
     * match second.response.status == 'COMPLETED'
@@ -72,7 +72,7 @@ Feature: Library — the analyses of each document, and the active one (#460)
     And match entry.analysisCount == 2
     And match entry.currentAnalysisId == second.jobId
     And match entry.latestAnalysis.id == second.jobId
-    # The verified page belongs to the first analysis, which is not the active one.
+    # The verified page belongs to the first analysis, which is not the current one.
     And match entry.verifiedPageCount == 0
 
     Given path '/api/documents', docId, 'current-analysis'
@@ -102,7 +102,7 @@ Feature: Library — the analyses of each document, and the active one (#460)
     * def anyId = response.model.elements[0].id
     And match anyId contains first.jobId
 
-  Scenario: Deleting the active analysis hands the place to the one that remains
+  Scenario: Deleting the current analysis hands the place to the one that remains
     * def first = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
     * def second = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
 
@@ -118,7 +118,7 @@ Feature: Library — the analyses of each document, and the active one (#460)
     And match entry.currentAnalysisId == first.jobId
     And match entry.latestAnalysis.id == first.jobId
 
-  Scenario Outline: What cannot be made active is refused: <case>
+  Scenario Outline: What cannot be made current is refused: <case>
     * def analysis = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
     * def other = call read('classpath:common/helpers/upload.feature') { file: 'small.pdf' }
     * def otherAnalysis = call read('classpath:common/helpers/analyze.feature') { docId: '#(other.docId)' }

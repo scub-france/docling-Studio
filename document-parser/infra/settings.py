@@ -13,8 +13,6 @@ from domain.app_config import DEFAULT_ANTHROPIC_MODEL as _DEFAULT_ANTHROPIC_MODE
 from domain.app_config import DEFAULT_OPENAI_MODEL as _DEFAULT_OPENAI_MODEL
 from domain.app_config import DEFAULT_TETRA_HOST as _DEFAULT_TETRA_HOST
 from domain.app_config import DEFAULT_TETRA_MODEL as _DEFAULT_TETRA_MODEL
-from domain.app_config import MAX_ITERATIONS_MAX as _MAX_ITERATIONS_MAX
-from domain.app_config import MAX_ITERATIONS_MIN as _MAX_ITERATIONS_MIN
 from domain.ask import ANSWER_TEMPERATURE as _ANSWER_TEMPERATURE
 from domain.mcp_config import MAX_ROUNDS_MAX as _MCP_ROUNDS_MAX
 from domain.mcp_config import MAX_ROUNDS_MIN as _MCP_ROUNDS_MIN
@@ -22,8 +20,9 @@ from domain.mcp_config import MAX_ROUNDS_MIN as _MCP_ROUNDS_MIN
 logger = logging.getLogger(__name__)
 
 ASK_RANKERS = ("auto", "cross-encoder", "lexical")
-# The providers Settings offers, and "stub", the model of the test suites.
-ASK_CHAT_MODELS = (*_ASK_PROVIDERS, "stub")
+# The providers Ask can start on (ASK_CHAT_MODEL): those Settings offers, and
+# "stub", the model of the test suites.
+ASK_START_PROVIDERS = (*_ASK_PROVIDERS, "stub")
 ASK_SECTIONS_PER_ROUND_MAX = 10
 # The deployment mode of the Hugging Face Space: a public demo, so its
 # runtime settings are read-only and its MCP server is off by default.
@@ -65,25 +64,17 @@ class Settings:
     store_secret_key: str = ""
     # Embedder recorded on the seeded `default` store (deprecated, #421).
     default_embedder: str = "bge-m3"
-    # Whether a model writes Ask's answers — off by default: it needs an
-    # Ollama host reachable from the backend. Off, Ask still finds the
-    # sections that speak of the question (level "find"). Toggle
-    # REASONING_ENABLED=true + point OLLAMA_HOST at a running instance.
-    reasoning_enabled: bool = False
-    # DEPRECATED (04-4.2): answers are written through Ollama only. Still
-    # read so existing configurations behave as before: any other value
-    # leaves Ask without a model, with a warning at start-up
-    # (`build_chat_model`), and the admin panel shows it read-only.
-    llm_provider_type: str = "ollama"
+    # Whether a model writes Ask's answers (REASONING_ENABLED) — off by
+    # default: it needs a model host reachable from the backend. Off, Ask
+    # still finds the sections that speak of the question (level "find").
+    ask_model_enabled: bool = False
+    # Ollama's address (OLLAMA_HOST) and model (REASONING_MODEL_ID).
     ollama_host: str = "http://localhost:11434"
-    reasoning_model_id: str = "gpt-oss:20b"
+    ollama_model: str = "gpt-oss:20b"
     # Tetra (`llvq`), the second local runtime (#470): it speaks Ollama's API
     # one port above it. Its address and model until Settings says otherwise.
     tetra_host: str = _DEFAULT_TETRA_HOST
     tetra_model: str = _DEFAULT_TETRA_MODEL
-    # Kept for the settings saved under it and the admin panel field (#317).
-    # Ask does not read it: its rounds are bounded by `mcp_max_rounds`.
-    reasoning_max_iterations: int = 5
     # Whether the UI shows Ask: "hidden" (default) or "visible". It hides, it
     # does not turn off: the Ask routes answer either way.
     ask_mode: str = "hidden"
@@ -96,12 +87,13 @@ class Settings:
     ask_ranker_model: str = "ibm-granite/granite-embedding-reranker-english-r2"
     # Sections read per round of a turn.
     ask_sections_per_round: int = 3
-    # What writes the answers until Settings says otherwise: "ollama" or
-    # "tetra" (a local model) or a hosted provider ("anthropic", "openai", "mistral",
-    # "gemini", "openrouter", "groq", "deepseek", "custom"), each with its key
-    # (`<PROVIDER>_API_KEY`): the passages read then leave the machine (#464,
-    # #468). Or "stub": a deterministic model for the test suites.
-    ask_chat_model: str = "ollama"
+    # Who writes the answers until Settings says otherwise (ASK_CHAT_MODEL):
+    # "ollama" or "tetra" (a local model) or a hosted provider ("anthropic",
+    # "openai", "mistral", "gemini", "openrouter", "groq", "deepseek",
+    # "custom"), each with its key (`<PROVIDER>_API_KEY`): the passages read
+    # then leave the machine (#464, #468). Or "stub": a deterministic model
+    # for the test suites.
+    ask_provider: str = "ollama"
     # The model of each hosted provider, until Settings says otherwise.
     ask_anthropic_model: str = _DEFAULT_ANTHROPIC_MODEL
     ask_openai_model: str = _DEFAULT_OPENAI_MODEL
@@ -258,11 +250,6 @@ class Settings:
         errors: list[str] = []
         if not (self.studio_mode_enabled or self.rag_pipeline_enabled):
             errors.append("at least one of STUDIO_MODE_ENABLED / RAG_PIPELINE_ENABLED must be true")
-        if not (_MAX_ITERATIONS_MIN <= self.reasoning_max_iterations <= _MAX_ITERATIONS_MAX):
-            errors.append(
-                f"reasoning_max_iterations must be between {_MAX_ITERATIONS_MIN} and "
-                f"{_MAX_ITERATIONS_MAX} (got {self.reasoning_max_iterations})"
-            )
         if self.default_table_mode not in ("accurate", "fast"):
             errors.append(
                 f"default_table_mode must be 'accurate' or 'fast' (got '{self.default_table_mode}')"
@@ -287,9 +274,9 @@ class Settings:
             errors.append("ask_anthropic_model must not be empty")
         if not self.ask_openai_model.strip():
             errors.append("ask_openai_model must not be empty")
-        if self.ask_chat_model not in ASK_CHAT_MODELS:
+        if self.ask_provider not in ASK_START_PROVIDERS:
             errors.append(
-                f"ask_chat_model must be one of {ASK_CHAT_MODELS} (got '{self.ask_chat_model}')"
+                f"ask_provider must be one of {ASK_START_PROVIDERS} (got '{self.ask_provider}')"
             )
         return errors
 
@@ -318,7 +305,7 @@ class Settings:
             **_read_conversion_env(),
             **_read_api_env(),
             **_read_storage_env(),
-            **_read_reasoning_env(),
+            **_read_ask_env(),
             **_read_surface_flags_env(),
             **_read_mcp_env(),
         )
@@ -441,15 +428,15 @@ def read_store_secret_key() -> str:
     return _str("STORE_SECRET_KEY", "store_secret_key")
 
 
-def _read_reasoning_env() -> dict[str, Any]:
+def _read_ask_env() -> dict[str, Any]:
+    # The variables keep their names, the deployment contract: REASONING_*
+    # dates from the agent Ask replaced in 0.7.5.
     return {
-        "reasoning_enabled": _flag("REASONING_ENABLED", "reasoning_enabled"),
-        "llm_provider_type": _str("LLM_PROVIDER_TYPE", "llm_provider_type"),
+        "ask_model_enabled": _flag("REASONING_ENABLED", "ask_model_enabled"),
         "ollama_host": _str("OLLAMA_HOST", "ollama_host"),
-        "reasoning_model_id": _str("REASONING_MODEL_ID", "reasoning_model_id"),
+        "ollama_model": _str("REASONING_MODEL_ID", "ollama_model"),
         "tetra_host": _text("TETRA_HOST", "tetra_host"),
         "tetra_model": _text("TETRA_MODEL", "tetra_model"),
-        "reasoning_max_iterations": _int("REASONING_MAX_ITERATIONS", "reasoning_max_iterations"),
         # Empty counts as unset: compose passes `${ASK_MODE:-hidden}` through.
         "ask_mode": _word("ASK_MODE", "ask_mode"),
         "ask_ranker": _word("ASK_RANKER", "ask_ranker"),
@@ -457,7 +444,7 @@ def _read_reasoning_env() -> dict[str, Any]:
         "ask_sections_per_round": int(
             os.environ.get("ASK_SECTIONS_PER_ROUND") or _default("ask_sections_per_round")
         ),
-        "ask_chat_model": _word("ASK_CHAT_MODEL", "ask_chat_model"),
+        "ask_provider": _word("ASK_CHAT_MODEL", "ask_provider"),
         "ask_anthropic_model": _text("ASK_ANTHROPIC_MODEL", "ask_anthropic_model"),
         "ask_openai_model": _text("ASK_OPENAI_MODEL", "ask_openai_model"),
         "hosted_api_keys": _read_hosted_api_keys(),

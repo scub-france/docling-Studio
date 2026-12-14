@@ -1,10 +1,11 @@
 """Runtime application config service (#317) — env bootstrap, SQLite override.
 
 Owns the precedence rule for the runtime config of the model that writes Ask's
-answers, still stored under the name it had as "reasoning": persisted
-`app_settings` rows (namespace `reasoning`) override the env-derived bootstrap
-defaults. Reads are tolerant — an unparseable row falls back to env and keeps
-`source: env` — writes are strict (`domain.app_config.validate_reasoning_config`).
+answers: persisted `app_settings` rows (namespace `ask`) override the
+env-derived bootstrap defaults. Reads are tolerant — an unparseable row falls
+back to env and keeps `source: env`, a row no field reads (one a former version
+saved, such as `max_iterations`) is ignored — writes are strict
+(`domain.app_config.validate_ask_model_config`) and drop such rows.
 
 The service must not import `infra/` (architecture test). Everything
 infra-flavored is constructor-injected by the bootstrap: the env defaults as a
@@ -25,17 +26,15 @@ from domain.app_config import (
     HOSTED_PROVIDERS,
     KEY_OPTIONAL_PROVIDERS,
     LOCAL_PROVIDERS,
-    MAX_ITERATIONS_MAX,
-    MAX_ITERATIONS_MIN,
     MODEL_ID_MAX_LEN,
+    AskModelConfig,
+    AskModelConfigView,
     LLMHostProbeResult,
-    ReasoningConfig,
-    ReasoningConfigView,
     name_model_setting,
     validate_api_key,
+    validate_ask_model_config,
     validate_host_url,
     validate_model_id,
-    validate_reasoning_config,
 )
 from services.config_overrides import (
     AppConfigError,
@@ -43,7 +42,6 @@ from services.config_overrides import (
     AppConfigValidationError,
     NamespaceOverrides,
     parse_bool,
-    parse_int_between,
     parse_text,
     require_writable,
 )
@@ -51,7 +49,7 @@ from services.config_overrides import (
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Mapping
 
-    from domain.app_config import AskProvider, ConfigSource, PullProgress, ReasoningDiagnostics
+    from domain.app_config import AskModelDiagnostics, AskProvider, ConfigSource, PullProgress
     from domain.ports import (
         AppSettingsRepository,
         LLMHostProbe,
@@ -62,11 +60,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_NAMESPACE = "reasoning"
+# The rows are named after the fields of `AskModelConfig`.
+_NAMESPACE = "ask"
 _KEY_ENABLED = "enabled"
-_KEY_HOST = "ollama_host"
-_KEY_MODEL = "model_id"
-_KEY_MAX_ITERATIONS = "max_iterations"
+_KEY_OLLAMA_HOST = "ollama_host"
+_KEY_OLLAMA_MODEL = "ollama_model"
 _KEY_PROVIDER = "provider"
 _KEY_CUSTOM_BASE_URL = "custom_base_url"
 _KEY_TETRA_HOST = "tetra_host"
@@ -77,9 +75,6 @@ def _name_sealed_key_row(provider: str) -> str:
     """The row of the API key saved from Settings for a hosted provider,
     sealed: never the key itself."""
     return f"{provider}_api_key_sealed"
-
-
-_parse_iterations = parse_int_between(MAX_ITERATIONS_MIN, MAX_ITERATIONS_MAX)
 
 
 def _parse_provider(raw: str) -> AskProvider | None:
@@ -96,25 +91,23 @@ __all__ = [
 
 
 class AppConfigService:
-    """Resolve, persist and hot-apply the reasoning runtime config."""
+    """Resolve, persist and hot-apply the Ask model config."""
 
     def __init__(
         self,
         *,
         repo: AppSettingsRepository,
-        env_defaults: ReasoningConfig,
-        provider_type: str,
+        env_defaults: AskModelConfig,
         read_only: bool,
         probe: LLMHostProbe,
         key_probes: Mapping[str, LLMKeyProbe],
         secret_box: SecretBox,
-        apply_config: Callable[[ReasoningConfig], None],
-        diagnostics_provider: Callable[[], ReasoningDiagnostics],
+        apply_config: Callable[[AskModelConfig], None],
+        diagnostics_provider: Callable[[], AskModelDiagnostics],
         puller: ModelPuller | None = None,
     ) -> None:
         self._repo = repo
         self._env_defaults = env_defaults
-        self._provider_type = provider_type
         self._read_only = read_only
         self._probe = probe
         self._key_probes = key_probes
@@ -124,14 +117,14 @@ class AppConfigService:
         # None: this deployment downloads no model (`pull_model` refuses).
         self._puller = puller
 
-    async def get_reasoning(self) -> ReasoningConfigView:
+    async def get_ask_model(self) -> AskModelConfigView:
         """Effective config (db over env) + per-field sources + diagnostics."""
         config, sources, key_sources = await self._resolve()
         return self._build_view(config, sources, key_sources)
 
-    async def update_reasoning(
-        self, config: ReasoningConfig, api_keys: Mapping[str, str | None] | None = None
-    ) -> ReasoningConfigView:
+    async def update_ask_model(
+        self, config: AskModelConfig, api_keys: Mapping[str, str | None] | None = None
+    ) -> AskModelConfigView:
         """Validate, persist the full override set, rebuild the runner in place.
 
         `api_keys` holds, by hosted provider, the key as typed in Settings:
@@ -155,7 +148,7 @@ class AppConfigService:
         await self._repo.replace_namespace(_NAMESPACE, values)
         return await self._apply_and_view()
 
-    async def _complete(self, config: ReasoningConfig) -> ReasoningConfig:
+    async def _complete(self, config: AskModelConfig) -> AskModelConfig:
         """A provider whose model the request leaves out keeps the one in effect."""
         current = (await self._resolve())[0]
         return replace(config, hosted_models={**current.hosted_models, **config.hosted_models})
@@ -174,11 +167,11 @@ class AppConfigService:
                 rows[row] = saved[row]
         return rows
 
-    async def reset_reasoning(self) -> ReasoningConfigView:
+    async def reset_ask_model(self) -> AskModelConfigView:
         """Drop every override — env defaults become effective again."""
         self._require_writable()
         removed = await self._repo.delete_namespace(_NAMESPACE)
-        logger.info("Reasoning config reset to environment (%d override(s) dropped)", removed)
+        logger.info("Ask model config reset to environment (%d override(s) dropped)", removed)
         return await self._apply_and_view()
 
     async def test_connection(self, host: str) -> LLMHostProbeResult:
@@ -264,14 +257,13 @@ class AppConfigService:
     def _require_writable(self) -> None:
         require_writable(self._read_only)
 
-    async def _apply_and_view(self) -> ReasoningConfigView:
+    async def _apply_and_view(self) -> AskModelConfigView:
         config, sources, key_sources = await self._resolve()
         self._apply_config(config)
         # A hosted provider logs Ollama's address and model, as it always has.
         runtime = config.local_runtime(config.provider) or config.local_runtime("ollama")
         logger.info(
-            "Reasoning config applied: enabled=%s provider=%s host=%s model=%s "
-            "hosted=%s max_iterations=%d",
+            "Ask model config applied: enabled=%s provider=%s host=%s model=%s hosted=%s",
             config.enabled,
             config.provider,
             runtime.host,
@@ -283,13 +275,12 @@ class AppConfigService:
                 if config.provider in HOSTED_PROVIDERS
                 else None
             ),
-            config.max_iterations,
         )
         return self._build_view(config, sources, key_sources)
 
     async def _resolve(
         self,
-    ) -> tuple[ReasoningConfig, dict[str, ConfigSource], dict[str, ConfigSource | None]]:
+    ) -> tuple[AskModelConfig, dict[str, ConfigSource], dict[str, ConfigSource | None]]:
         """The config in effect: each saved row over its env default, with
         where each value came from, and where each hosted key came from."""
         rows = await self._repo.get_namespace(_NAMESPACE)
@@ -298,11 +289,8 @@ class AppConfigService:
         # One `pick` per field: the value, and the source the panel shows.
         picked = {
             "enabled": stored.pick(_KEY_ENABLED, env.enabled, parse_bool),
-            "ollama_host": stored.pick(_KEY_HOST, env.ollama_host, parse_text),
-            "model_id": stored.pick(_KEY_MODEL, env.model_id, parse_text),
-            "max_iterations": stored.pick(
-                _KEY_MAX_ITERATIONS, env.max_iterations, _parse_iterations
-            ),
+            "ollama_host": stored.pick(_KEY_OLLAMA_HOST, env.ollama_host, parse_text),
+            "ollama_model": stored.pick(_KEY_OLLAMA_MODEL, env.ollama_model, parse_text),
             "provider": stored.pick(_KEY_PROVIDER, env.provider, _parse_provider),
             "custom_base_url": stored.pick(_KEY_CUSTOM_BASE_URL, env.custom_base_url, parse_text),
             "tetra_host": stored.pick(_KEY_TETRA_HOST, env.tetra_host, parse_text),
@@ -314,7 +302,7 @@ class AppConfigService:
             row = name_model_setting(name)
             models[name], sources[row] = stored.pick(row, env.hosted_model(name), parse_text)
         keys, key_sources = self._resolve_api_keys(rows)
-        config = ReasoningConfig(
+        config = AskModelConfig(
             **{name: value for name, (value, _) in picked.items()},
             hosted_models=models,
             hosted_keys=keys,
@@ -357,23 +345,22 @@ class AppConfigService:
 
     def _build_view(
         self,
-        config: ReasoningConfig,
+        config: AskModelConfig,
         sources: dict[str, ConfigSource],
         key_sources: dict[str, ConfigSource | None],
-    ) -> ReasoningConfigView:
-        return ReasoningConfigView(
+    ) -> AskModelConfigView:
+        return AskModelConfigView(
             config=config,
             sources=sources,
             key_sources=key_sources,
-            provider_type=self._provider_type,
             read_only=self._read_only,
             diagnostics=self._diagnostics_provider(),
         )
 
 
-def _validate_update(config: ReasoningConfig, typed: Mapping[str, str | None]) -> None:
+def _validate_update(config: AskModelConfig, typed: Mapping[str, str | None]) -> None:
     """Refuse a config or a typed key that cannot be saved, every reason at once."""
-    errors = validate_reasoning_config(config)
+    errors = validate_ask_model_config(config)
     errors += [
         error for key in typed.values() if key and (error := validate_api_key(key)) is not None
     ]
@@ -381,14 +368,13 @@ def _validate_update(config: ReasoningConfig, typed: Mapping[str, str | None]) -
         raise AppConfigValidationError("; ".join(errors))
 
 
-def _to_rows(config: ReasoningConfig) -> dict[str, str]:
+def _to_rows(config: AskModelConfig) -> dict[str, str]:
     """The rows a config is saved as, its keys apart: the reverse of `_resolve`.
     An optional value left empty has no row, and falls back to its env default."""
     rows = {
         _KEY_ENABLED: "true" if config.enabled else "false",
-        _KEY_HOST: config.ollama_host.strip(),
-        _KEY_MODEL: config.model_id.strip(),
-        _KEY_MAX_ITERATIONS: str(config.max_iterations),
+        _KEY_OLLAMA_HOST: config.ollama_host.strip(),
+        _KEY_OLLAMA_MODEL: config.ollama_model.strip(),
         _KEY_PROVIDER: config.provider,
         _KEY_TETRA_HOST: config.tetra_host.strip(),
     }
@@ -403,7 +389,7 @@ def _to_rows(config: ReasoningConfig) -> dict[str, str]:
 
 
 def _choose_key_target(
-    config: ReasoningConfig, provider: str, base_url: str | None
+    config: AskModelConfig, provider: str, base_url: str | None
 ) -> tuple[str | None, str | None]:
     """Where a key check goes and the saved key it may use. The "custom"
     provider is checked at the URL typed, else the one saved.

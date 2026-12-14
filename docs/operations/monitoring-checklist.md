@@ -13,7 +13,7 @@ Alert when it does not answer with HTTP 200 within 1 second, or when:
 
 The backend itself always answers 200. Through port 3000, nginx answers 502 when the backend is down.
 
-The answer also gives `version`, `engine`, `deploymentMode`, the upload limits, and the flags `ingestionAvailable`, `reasoningAvailable`, `studioModeEnabled` and `ragPipelineEnabled`. Check `version` after each deploy.
+The answer also gives `version`, `engine`, `deploymentMode`, the upload limits, and the flags `ingestionAvailable`, `askLevel`, `studioModeEnabled` and `ragPipelineEnabled`. Check `version` after each deploy.
 
 No Docker healthcheck is defined for the app containers: use an external uptime check on `/api/health`.
 

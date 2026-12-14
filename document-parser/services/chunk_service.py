@@ -33,8 +33,8 @@ from services.chunk_errors import (
 
 if TYPE_CHECKING:
     from domain.ports import (
-        ActiveAnalysisResultReader,
         ChunkRepository,
+        CurrentAnalysisResultReader,
         DocumentChunker,
         DocumentRepository,
     )
@@ -54,7 +54,7 @@ class ChunkService:
         self,
         chunk_repo: ChunkRepository,
         document_repo: DocumentRepository,
-        active_result_service: ActiveAnalysisResultReader,
+        active_result_service: CurrentAnalysisResultReader,
         chunker: DocumentChunker | None = None,
     ) -> None:
         self._chunks = chunk_repo

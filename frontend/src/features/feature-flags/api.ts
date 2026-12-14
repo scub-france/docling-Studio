@@ -17,12 +17,10 @@ export interface HealthResponse {
   maxPageCount?: number
   maxFileSizeMb?: number
   ingestionAvailable?: boolean
-  reasoningAvailable?: boolean
   // ASK_MODE. Missing on an older backend, which always showed Ask: read as
   // 'visible'.
   askMode?: 'hidden' | 'visible'
-  // Missing on a backend older than #462, which answered only when
-  // `reasoningAvailable`: read from it.
+  // How far Ask goes (#462); the frontend decides from it alone.
   askLevel?: AskAvailability
   // Who writes the answers when it is a model outside the machine (#464):
   // "Anthropic" or "OpenAI". What Ask reads is sent to them. Null for a local

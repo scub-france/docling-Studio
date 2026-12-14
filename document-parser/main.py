@@ -189,7 +189,6 @@ async def health() -> HealthResponse:
         ask_level=ask_level,
         ask_remote=_ask_remote_provider(state),
         settings_protected=bool(state.admin_token),
-        reasoning_available=ask_level == "answer",
         ask_mode=settings.ask_mode,
         # 0.6.1 — Surface flags (#257).
         studio_mode_enabled=settings.studio_mode_enabled,

@@ -1,5 +1,5 @@
 """Library API (#460) — the analyses of each document, summed up for the
-documents list, and the choice of the active one."""
+documents list, and the choice of the current one."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/documents", tags=["library"])
 async def list_analysis_overview(
     service: deps.LibraryServiceDep,
 ) -> list[DocumentAnalysisOverviewResponse]:
-    """For each document of the documents list: its active analysis, how many
+    """For each document of the documents list: its current analysis, how many
     it has, the state of the most recent one and how many pages are verified.
 
     No analysis content: light enough to poll while analyses run.
@@ -60,7 +60,7 @@ async def list_analysis_overview(
 async def select_current_analysis(
     doc_id: str, body: SelectCurrentAnalysisRequest, service: deps.LibraryServiceDep
 ) -> CurrentAnalysisResponse:
-    """Make a completed analysis of the document its active one: the analysis
+    """Make a completed analysis of the document its current one: the analysis
     the document opens on, and that exports, the editor and Ask read."""
     analysis_id = await service.select_current(doc_id, body.analysis_id)
     return CurrentAnalysisResponse(document_id=doc_id, current_analysis_id=analysis_id)

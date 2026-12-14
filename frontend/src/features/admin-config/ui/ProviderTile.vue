@@ -5,9 +5,9 @@
     class="tile"
     :class="{ 'tile--shown': shown, 'tile--in-use': inUse }"
     :aria-selected="shown"
-    aria-controls="reasoning-provider-panel"
+    aria-controls="ask-model-provider-panel"
     :tabindex="shown ? 0 : -1"
-    :data-e2e="`reasoning-config-provider-${id}`"
+    :data-e2e="`ask-model-config-provider-${id}`"
     :data-in-use="inUse"
     @click="emit('show')"
   >
@@ -20,14 +20,14 @@
     </span>
     <span class="tile-name">{{ name }}</span>
     <!-- The one Ask uses, said in words; a grey dot for one whose key is ready. -->
-    <span v-if="inUse" class="tile-badge" :data-e2e="`reasoning-connector-status-${id}`">
+    <span v-if="inUse" class="tile-badge" :data-e2e="`ask-model-connector-status-${id}`">
       {{ inUseLabel }}
     </span>
     <span
       v-else-if="readyLabel"
       class="tile-dot"
       :title="readyLabel"
-      :data-e2e="`reasoning-connector-status-${id}`"
+      :data-e2e="`ask-model-connector-status-${id}`"
     >
       <span class="sr-only">{{ readyLabel }}</span>
     </span>

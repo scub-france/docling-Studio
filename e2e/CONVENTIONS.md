@@ -169,7 +169,7 @@ Never `waitFor()` an element that might not appear, such as a spinner that shows
 | `@ingestion` | API `ingestion/`, which needs OpenSearch and the embedding service. Deprecated, removed in 0.8.0 | No CI job |
 | `@critical` | A few core UI journeys | `ci.yml` on pushes to `main` and to `release/*`, through `UIRunner#testCritical`, and `release-gate.yml` on pull requests to `main`, through `UIRunner#testAll` with `@regression` |
 | `@ui` | Every UI feature | No CI job. Run them by hand with `UIRunner#testLocal`. |
-| `@reasoning-off` | UI scenarios that expect Ask to be off (the default) | Nothing selects it. It records the assumption. |
+| `@ask-off` | UI scenarios that expect Ask to be off (the default) | Nothing selects it. It records the assumption. |
 | `@env=sample-off` | API and UI scenarios that need a backend started with `SAMPLE_DOCUMENT_ENABLED=false` | No CI job. Karate skips them unless you pass `-Dkarate.env=sample-off`. Run them against that backend, naming the feature in `-Dkarate.options`. |
 | `@demo` | `demo/ask-demo.feature`, a video script of the Ask of 0.7 (its hooks are gone since #462: to be rewritten before the next take) | `DemoRunner` only |
 | `@env=ask-find`, `@env=ask-stub` | `analyses/ask.feature`: Ask without a model, and with the test model (`ASK_CHAT_MODEL=stub`) | Run by hand with `-Dkarate.env=ask-find` or `-Dkarate.env=ask-stub`, against a backend started that way, with `ASK_MODE=visible` and `ASK_RANKER=lexical` |

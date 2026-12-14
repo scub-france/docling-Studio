@@ -1,46 +1,42 @@
 <template>
   <!-- Where the runtime answers, checked as soon as the panel opens. -->
   <div class="field">
-    <label :for="`reasoning-${provider}-host`" class="ui-label field-label">
-      {{ t('settings.reasoning.localHost', { name }) }}
+    <label :for="`ask-model-${provider}-host`" class="ui-label field-label">
+      {{ t('settings.askModel.localHost', { name }) }}
       <span v-if="hostSource === 'db'" class="ui-chip ui-chip--label ui-chip--accent">db</span>
     </label>
     <div class="field-row">
       <input
-        :id="`reasoning-${provider}-host`"
+        :id="`ask-model-${provider}-host`"
         v-model="local.host"
         class="ui-input ui-mono-field"
         type="text"
         spellcheck="false"
         :disabled="readOnly"
-        :data-e2e="
-          provider === 'ollama' ? 'reasoning-config-host' : `reasoning-config-${provider}-host`
-        "
+        :data-e2e="`ask-model-config-${provider}-host`"
       />
       <button
         type="button"
         class="ui-btn"
         :disabled="readOnly || store.testing !== null || !local.host.trim()"
-        :data-e2e="
-          provider === 'ollama' ? 'reasoning-config-test' : `reasoning-config-${provider}-test`
-        "
+        :data-e2e="`ask-model-config-${provider}-test`"
         @click="store.testConnection(provider)"
       >
         {{
           store.testing === provider
-            ? t('settings.reasoning.testing')
+            ? t('settings.askModel.testing')
             : probe && !probe.reachable
-              ? t('settings.reasoning.retry')
-              : t('settings.reasoning.test')
+              ? t('settings.askModel.retry')
+              : t('settings.askModel.test')
         }}
       </button>
     </div>
     <div
       v-if="probe?.reachable"
       class="ui-test-result ui-test-result--ok"
-      :data-e2e="`reasoning-config-${provider}-test-result`"
+      :data-e2e="`ask-model-config-${provider}-test-result`"
     >
-      {{ t('settings.reasoning.localReady', { name, n: probe.models.length }) }}
+      {{ t('settings.askModel.localReady', { name, n: probe.models.length }) }}
     </div>
   </div>
 
@@ -48,68 +44,66 @@
   <div
     v-if="probe && !probe.reachable"
     class="guide"
-    :data-e2e="`reasoning-local-${provider}-guide`"
+    :data-e2e="`ask-model-local-${provider}-guide`"
   >
-    <p class="guide-title">{{ t('settings.reasoning.localDown', { name }) }}</p>
-    <p class="guide-text">{{ t('settings.reasoning.localDownHint', { name }) }}</p>
+    <p class="guide-title">{{ t('settings.askModel.localDown', { name }) }}</p>
+    <p class="guide-text">{{ t('settings.askModel.localDownHint', { name }) }}</p>
     <a
       class="ui-btn guide-download"
       :href="runtime.downloadUrl"
       target="_blank"
       rel="noopener noreferrer"
-      :data-e2e="`reasoning-local-${provider}-download`"
+      :data-e2e="`ask-model-local-${provider}-download`"
     >
-      {{ t('settings.reasoning.localDownload', { name }) }}
+      {{ t('settings.askModel.localDownload', { name }) }}
       <svg class="ui-icon ui-icon--12 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M7 17 17 7M9 7h8v8" />
       </svg>
     </a>
     <template v-if="runtime.installCommand">
-      <p class="guide-text">{{ t('settings.reasoning.localOrInstall') }}</p>
+      <p class="guide-text">{{ t('settings.askModel.localOrInstall') }}</p>
       <code class="guide-command">{{ runtime.installCommand }}</code>
     </template>
-    <p class="guide-text">{{ t('settings.reasoning.localStart') }}</p>
+    <p class="guide-text">{{ t('settings.askModel.localStart') }}</p>
     <code class="guide-command">{{ runtime.startCommand }}</code>
     <p v-if="probe.error" class="guide-error">{{ probe.error }}</p>
   </div>
 
   <div class="field">
-    <label :for="`reasoning-${provider}-model`" class="ui-label field-label">
-      {{ t('settings.reasoning.model') }}
+    <label :for="`ask-model-${provider}-model`" class="ui-label field-label">
+      {{ t('settings.askModel.model') }}
       <span v-if="modelSource === 'db'" class="ui-chip ui-chip--label ui-chip--accent">db</span>
     </label>
     <input
-      :id="`reasoning-${provider}-model`"
+      :id="`ask-model-${provider}-model`"
       v-model="local.model"
       class="ui-input ui-mono-field"
       type="text"
       spellcheck="false"
-      :list="`reasoning-${provider}-installed`"
+      :list="`ask-model-${provider}-installed`"
       :disabled="readOnly"
-      :data-e2e="
-        provider === 'ollama' ? 'reasoning-config-model' : `reasoning-config-${provider}-model`
-      "
+      :data-e2e="`ask-model-config-${provider}-model`"
     />
-    <datalist :id="`reasoning-${provider}-installed`">
+    <datalist :id="`ask-model-${provider}-installed`">
       <option v-for="installedModel in installed" :key="installedModel" :value="installedModel" />
     </datalist>
     <p
       v-if="probe?.reachable && local.model.trim() && !installed.includes(local.model.trim())"
       class="hint"
     >
-      {{ t('settings.reasoning.localNotInstalled', { name }) }}
+      {{ t('settings.askModel.localNotInstalled', { name }) }}
     </p>
   </div>
 
   <!-- Level 2 (#470): it answers. A few models worth having, one click each. -->
-  <div v-if="probe?.reachable" class="field" :data-e2e="`reasoning-local-${provider}-models`">
-    <span class="ui-label field-label">{{ t('settings.reasoning.localRecommended') }}</span>
+  <div v-if="probe?.reachable" class="field" :data-e2e="`ask-model-local-${provider}-models`">
+    <span class="ui-label field-label">{{ t('settings.askModel.localRecommended') }}</span>
     <ul class="models">
       <li
         v-for="item in runtime.recommended"
         :key="item.name"
         class="model-row"
-        :data-e2e="`reasoning-local-model-${item.name}`"
+        :data-e2e="`ask-model-local-model-${item.name}`"
       >
         <span class="model-name">{{ item.name }}</span>
         <span class="model-size">{{ formatSize(item.sizeGb) }}</span>
@@ -130,37 +124,37 @@
             <button
               type="button"
               class="ui-btn ui-btn--ghost"
-              data-e2e="reasoning-local-pull-cancel"
+              data-e2e="ask-model-local-pull-cancel"
               @click="store.cancelPull()"
             >
-              {{ t('settings.reasoning.localCancel') }}
+              {{ t('settings.askModel.localCancel') }}
             </button>
           </template>
           <span
             v-else-if="local.model.trim() === item.name && installed.includes(item.name)"
             class="model-chosen"
           >
-            {{ t('settings.reasoning.localChosen') }}
+            {{ t('settings.askModel.localChosen') }}
           </span>
           <button
             v-else-if="installed.includes(item.name)"
             type="button"
             class="ui-btn ui-btn--ghost"
             :disabled="readOnly"
-            :data-e2e="`reasoning-local-choose-${item.name}`"
+            :data-e2e="`ask-model-local-choose-${item.name}`"
             @click="local.model = item.name"
           >
-            {{ t('settings.reasoning.localChoose') }}
+            {{ t('settings.askModel.localChoose') }}
           </button>
           <button
             v-else
             type="button"
             class="ui-btn"
             :disabled="readOnly || store.pull.running"
-            :data-e2e="`reasoning-local-pull-${item.name}`"
+            :data-e2e="`ask-model-local-pull-${item.name}`"
             @click="store.pullModel(provider, item.name)"
           >
-            {{ t('settings.reasoning.localPull') }}
+            {{ t('settings.askModel.localPull') }}
           </button>
         </span>
       </li>
@@ -168,16 +162,16 @@
     <p
       v-if="pullError"
       class="ui-test-result ui-test-result--fail"
-      data-e2e="reasoning-local-pull-error"
+      data-e2e="ask-model-local-pull-error"
     >
-      {{ t('settings.reasoning.localPullFailed', { model: store.pull.model }) }} — {{ pullError }}
+      {{ t('settings.askModel.localPullFailed', { model: store.pull.model }) }} — {{ pullError }}
     </p>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { LOCAL_FIELDS } from '../configView'
+import { localField } from '../configView'
 import { findProvider, LOCAL_RUNTIMES } from '../providers'
 import { useAdminConfigStore } from '../store'
 import type { LocalProvider } from '../types'
@@ -196,8 +190,8 @@ const installed = computed(() => probe.value?.models ?? [])
 
 /** This runtime's address and model in the form: the fields write into it. */
 const local = computed(() => store.form.local[props.provider])
-const hostSource = computed(() => store.view?.sources[LOCAL_FIELDS[props.provider].host])
-const modelSource = computed(() => store.view?.sources[LOCAL_FIELDS[props.provider].model])
+const hostSource = computed(() => store.view?.sources[localField(props.provider, 'Host')])
+const modelSource = computed(() => store.view?.sources[localField(props.provider, 'Model')])
 
 const pulling = (item: string) =>
   store.pull.running && store.pull.provider === props.provider && store.pull.model === item
@@ -214,8 +208,7 @@ const pullError = computed(() =>
 )
 
 const sizeFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
-const formatSize = (gb: number) =>
-  t('settings.reasoning.localSize', { size: sizeFormat.format(gb) })
+const formatSize = (gb: number) => t('settings.askModel.localSize', { size: sizeFormat.format(gb) })
 
 // Opening the panel asks the runtime whether it answers: the guide or the models follow.
 onMounted(() => {

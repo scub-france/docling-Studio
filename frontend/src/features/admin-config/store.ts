@@ -2,12 +2,12 @@ import { defineStore } from 'pinia'
 import { computed, reactive, ref } from 'vue'
 import { toErrorMessage } from '@/shared/api/errorMessage'
 import {
-  getReasoningConfig,
+  getAskModelConfig,
   pullModel as requestPull,
-  putReasoningConfig,
-  resetReasoningConfig,
+  putAskModelConfig,
+  resetAskModelConfig,
+  testLocalRuntime,
   testProviderKey,
-  testReasoningConnection,
 } from './api'
 import {
   buildLocalUpdate,
@@ -24,9 +24,9 @@ import {
   type HostedProvider,
   type LocalProvider,
   type PullStep,
-  type ReasoningConfigUpdate,
-  type ReasoningConfigView,
-  type ReasoningProbeResult,
+  type AskModelConfigUpdate,
+  type AskModelConfigView,
+  type AskModelProbeResult,
 } from './types'
 import { useFeatureFlagStore } from '@/features/feature-flags'
 
@@ -36,7 +36,7 @@ const mapHosted = <T>(value: (provider: HostedProvider) => T): ByHosted<T> =>
   mapProviders(HOSTED_PROVIDERS, value)
 
 /** A probe that could not be made, shown like a probe that failed. */
-const toFailedProbe = (e: unknown): ReasoningProbeResult => ({
+const toFailedProbe = (e: unknown): AskModelProbeResult => ({
   reachable: false,
   models: [],
   error: toErrorMessage(e, 'probe failed'),
@@ -44,9 +44,9 @@ const toFailedProbe = (e: unknown): ReasoningProbeResult => ({
 
 /** Run a probe and keep its answer, or its failure, under `provider`. */
 async function recordProbe<P extends string>(
-  results: Record<P, ReasoningProbeResult | null>,
+  results: Record<P, AskModelProbeResult | null>,
   provider: P,
-  probe: () => Promise<ReasoningProbeResult>,
+  probe: () => Promise<AskModelProbeResult>,
 ): Promise<void> {
   results[provider] = null
   try {
@@ -59,7 +59,7 @@ async function recordProbe<P extends string>(
 /**
  * Admin runtime-config store (#317). Holds the server view plus an editable
  * form copy; `save`/`reset` re-sync the `feature-flags` store afterwards so
- * the sidebar and the Ask tab follow the reasoning toggle without a reload.
+ * the Ask tab follows the answer-model toggle without a reload.
  *
  * A hosted provider (#464, #468) has a model and an API key; `custom` also
  * has an address. The key is write-only:
@@ -71,12 +71,11 @@ async function recordProbe<P extends string>(
  * into it with progress.
  */
 export const useAdminConfigStore = defineStore('admin-config', () => {
-  const view = ref<ReasoningConfigView | null>(null)
+  const view = ref<AskModelConfigView | null>(null)
   const form = reactive({
     enabled: false,
-    maxIterations: 5,
     provider: 'ollama' as AskProvider,
-    // Each local runtime's address and model; configView.ts maps them to the wire.
+    // Each local runtime's address and model, by runtime.
     local: createLocalDefaults(),
     models: mapHosted(() => ''),
     customBaseUrl: '',
@@ -89,7 +88,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
   const saving = ref(false)
   // The local runtime whose address is being tested, and the last answer of each.
   const testing = ref<LocalProvider | null>(null)
-  const hostTests = reactive(mapProviders(LOCAL_PROVIDERS, (): ReasoningProbeResult | null => null))
+  const hostTests = reactive(mapProviders(LOCAL_PROVIDERS, (): AskModelProbeResult | null => null))
   // The download under way, or the last one: which runtime, which model, how far.
   const pull = reactive({
     provider: null as LocalProvider | null,
@@ -103,7 +102,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
   const loadError = ref<string | null>(null)
   const saveError = ref<string | null>(null)
   const keyTesting = ref<HostedProvider | null>(null)
-  const keyTestResults = reactive(mapHosted((): ReasoningProbeResult | null => null))
+  const keyTestResults = reactive(mapHosted((): AskModelProbeResult | null => null))
 
   const dirty = computed(() => {
     const saved = view.value
@@ -112,16 +111,15 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
   })
 
   /** The fields that belong to no provider in particular. */
-  function sharedChanged(saved: ReasoningConfigView): boolean {
+  function sharedChanged(saved: AskModelConfigView): boolean {
     return (
       form.enabled !== saved.enabled ||
-      form.maxIterations !== saved.maxIterations ||
       form.provider !== saved.provider ||
-      form.customBaseUrl !== (saved.customBaseUrl ?? '')
+      form.customBaseUrl !== saved.customBaseUrl
     )
   }
 
-  function localChanged(saved: ReasoningConfigView): boolean {
+  function localChanged(saved: AskModelConfigView): boolean {
     const local = readLocalSettings(saved)
     return LOCAL_PROVIDERS.some(
       (provider) =>
@@ -130,7 +128,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     )
   }
 
-  function hostedChanged(saved: ReasoningConfigView): boolean {
+  function hostedChanged(saved: AskModelConfigView): boolean {
     return HOSTED_PROVIDERS.some(
       (provider) =>
         form.models[provider] !== readSavedModel(saved, provider) ||
@@ -139,12 +137,11 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     )
   }
 
-  function applyView(next: ReasoningConfigView): void {
+  function applyView(next: AskModelConfigView): void {
     view.value = next
     form.enabled = next.enabled
-    form.maxIterations = next.maxIterations
     form.provider = next.provider
-    form.customBaseUrl = next.customBaseUrl ?? ''
+    form.customBaseUrl = next.customBaseUrl
     const local = readLocalSettings(next)
     for (const provider of LOCAL_PROVIDERS) Object.assign(form.local[provider], local[provider])
     for (const provider of HOSTED_PROVIDERS) {
@@ -159,9 +156,9 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     loading.value = true
     loadError.value = null
     try {
-      applyView(await getReasoningConfig())
+      applyView(await getAskModelConfig())
     } catch (e) {
-      loadError.value = toErrorMessage(e, 'Failed to load reasoning config')
+      loadError.value = toErrorMessage(e, 'Failed to load the Ask model config')
     } finally {
       loading.value = false
     }
@@ -175,7 +172,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
   }
 
   /** Only the keys typed or forgotten: an absent key keeps the saved one. */
-  function buildKeyUpdates(): Pick<ReasoningConfigUpdate, 'apiKeys'> {
+  function buildKeyUpdates(): Pick<AskModelConfigUpdate, 'apiKeys'> {
     const apiKeys: Partial<ByHosted<string>> = {}
     for (const provider of HOSTED_PROVIDERS) {
       const key = resolveKeyUpdate(provider)
@@ -184,10 +181,9 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     return Object.keys(apiKeys).length ? { apiKeys } : {}
   }
 
-  function buildUpdate(): ReasoningConfigUpdate {
+  function buildUpdate(): AskModelConfigUpdate {
     return {
       enabled: form.enabled,
-      maxIterations: form.maxIterations,
       provider: form.provider,
       ...buildLocalUpdate(form.local),
       models: mapHosted((provider) => form.models[provider].trim()),
@@ -197,10 +193,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
   }
 
   /** Write to the server, then follow it; false when it refused, with the reason in `saveError`. */
-  async function write(
-    call: () => Promise<ReasoningConfigView>,
-    failure: string,
-  ): Promise<boolean> {
+  async function write(call: () => Promise<AskModelConfigView>, failure: string): Promise<boolean> {
     saving.value = true
     saveError.value = null
     try {
@@ -216,10 +209,10 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
   }
 
   const save = (): Promise<boolean> =>
-    write(() => putReasoningConfig(buildUpdate()), 'Failed to save reasoning config')
+    write(() => putAskModelConfig(buildUpdate()), 'Failed to save the Ask model config')
 
   const reset = (): Promise<boolean> =>
-    write(resetReasoningConfig, 'Failed to reset reasoning config')
+    write(resetAskModelConfig, 'Failed to reset the Ask model config')
 
   /**
    * The provider has what a call needs, from what is saved or typed: a local
@@ -231,16 +224,14 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     if (provider === 'custom')
       return form.customBaseUrl.trim() !== '' && form.models.custom.trim() !== ''
     const typed = form.apiKeys[provider].trim() !== ''
-    const saved = Boolean(view.value?.hosted?.[provider]?.keySource) && !form.forgetKeys[provider]
+    const saved = Boolean(view.value?.hosted[provider].keySource) && !form.forgetKeys[provider]
     return typed || saved
   }
 
   /** Ask a local runtime, at the address typed, whether it answers and what it has. */
   async function testConnection(provider: LocalProvider = 'ollama'): Promise<void> {
     testing.value = provider
-    await recordProbe(hostTests, provider, () =>
-      testReasoningConnection(form.local[provider].host.trim()),
-    )
+    await recordProbe(hostTests, provider, () => testLocalRuntime(form.local[provider].host.trim()))
     testing.value = null
   }
 

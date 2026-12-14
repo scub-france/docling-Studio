@@ -5,45 +5,45 @@ import type {
   HostedProvider,
   LocalProvider,
   PullStep,
-  ReasoningConfigUpdate,
-  ReasoningConfigView,
-  ReasoningProbeResult,
+  AskModelConfigUpdate,
+  AskModelConfigView,
+  AskModelProbeResult,
 } from './types'
 
 /**
- * Runtime reasoning config API (#317). Env vars are bootstrap defaults; the
- * backend persists overrides in SQLite and rebuilds the reasoning runner in
- * place on every write — no restart involved.
+ * The Ask model config API (#317): the model that writes Ask's answers. Env
+ * vars are bootstrap defaults; the backend persists overrides in SQLite and
+ * rebuilds the chat model in place on every write — no restart involved.
  *
  * Errors (thrown as `Error` by `apiFetch`, which `adminFetch` wraps):
- *  - 400 on invalid values (malformed host URL, empty model, out-of-bounds iterations)
+ *  - 400 on invalid values (malformed host URL, empty model)
  *  - 403 on a read-only deployment (`DEPLOYMENT_MODE=huggingface`)
  */
 
 /** Effective config + per-field source (`env`/`db`) + diagnostics. */
-export function getReasoningConfig(): Promise<ReasoningConfigView> {
-  return adminFetch<ReasoningConfigView>('/api/config/reasoning')
+export function getAskModelConfig(): Promise<AskModelConfigView> {
+  return adminFetch<AskModelConfigView>('/api/config/ask')
 }
 
-/** Replace the override set (full-state PUT) and hot-rebuild the runner. */
-export function putReasoningConfig(body: ReasoningConfigUpdate): Promise<ReasoningConfigView> {
-  return adminFetch<ReasoningConfigView>('/api/config/reasoning', {
+/** Replace the override set (full-state PUT) and hot-rebuild the chat model. */
+export function putAskModelConfig(body: AskModelConfigUpdate): Promise<AskModelConfigView> {
+  return adminFetch<AskModelConfigView>('/api/config/ask', {
     method: 'PUT',
     body: JSON.stringify(body),
   })
 }
 
 /** Drop the persisted overrides — environment defaults become effective again. */
-export function resetReasoningConfig(): Promise<ReasoningConfigView> {
-  return adminFetch<ReasoningConfigView>('/api/config/reasoning', { method: 'DELETE' })
+export function resetAskModelConfig(): Promise<AskModelConfigView> {
+  return adminFetch<AskModelConfigView>('/api/config/ask', { method: 'DELETE' })
 }
 
 /**
- * Probe an Ollama host. An unreachable host resolves normally with
+ * Probe a local runtime, Ollama or Tetra, at `host`. An unreachable host resolves normally with
  * `reachable: false` — only a malformed URL rejects (400), or 403 read-only.
  */
-export function testReasoningConnection(host: string): Promise<ReasoningProbeResult> {
-  return adminFetch<ReasoningProbeResult>('/api/config/reasoning/test', {
+export function testLocalRuntime(host: string): Promise<AskModelProbeResult> {
+  return adminFetch<AskModelProbeResult>('/api/config/ask/test', {
     method: 'POST',
     body: JSON.stringify({ host }),
   })
@@ -60,8 +60,8 @@ export function testProviderKey(
   model: string,
   apiKey?: string,
   baseUrl?: string,
-): Promise<ReasoningProbeResult> {
-  return adminFetch<ReasoningProbeResult>('/api/config/reasoning/test-key', {
+): Promise<AskModelProbeResult> {
+  return adminFetch<AskModelProbeResult>('/api/config/ask/test-key', {
     method: 'POST',
     body: JSON.stringify({
       provider,
@@ -85,7 +85,7 @@ export async function pullModel(
   signal?: AbortSignal,
 ): Promise<PullStep | null> {
   const { provider, host, model } = request
-  const response = await adminFetchStream('/api/config/reasoning/pull', {
+  const response = await adminFetchStream('/api/config/ask/pull', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider, host, model }),

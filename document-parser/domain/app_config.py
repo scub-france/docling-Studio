@@ -1,9 +1,7 @@
 """Runtime application configuration — domain model (#317).
 
 Value objects and validation for the runtime-configurable knobs of the model
-that writes Ask's answers (#462). They keep the name they had when Ask ran an
-agent, "reasoning": the saved settings and the routes are unchanged.
-The precedence rule (SQLite overrides over env bootstrap defaults) lives in
+that writes Ask's answers (#462): the Ask model config. The precedence rule (SQLite overrides over env bootstrap defaults) lives in
 `services/app_config_service.py`; this module only defines the shapes and the
 write-path validation. Reads are tolerant by design — a corrupt persisted value
 falls back to the env default — so validation is a pure function called on
@@ -17,13 +15,6 @@ from typing import Literal, get_args
 from urllib.parse import urlparse
 
 ConfigSource = Literal["env", "db"]
-
-# Bounds for `max_iterations` — the settings bootstrap and the API write path
-# both validate against these (infra/api import them, never the reverse). The
-# value is kept for the settings saved under it; Ask no longer reads it (its
-# rounds are bounded by the MCP `max_rounds`).
-MAX_ITERATIONS_MIN = 1
-MAX_ITERATIONS_MAX = 20
 
 # Defensive caps on free-text fields — they end up in logs and config rows.
 HOST_MAX_LEN = 500
@@ -104,7 +95,7 @@ class LocalRuntime:
 
 
 @dataclass(frozen=True)
-class ReasoningConfig:
+class AskModelConfig:
     """Whether a model writes Ask's answers, and which: the provider, then
     the host and the model of a local one, or the model and the key of a
     hosted one.
@@ -116,15 +107,13 @@ class ReasoningConfig:
 
     enabled: bool
     ollama_host: str
-    model_id: str
-    max_iterations: int
+    ollama_model: str
     provider: AskProvider = "ollama"
     hosted_models: dict[str, str] = field(default_factory=_copy_default_models)
     hosted_keys: dict[str, str | None] = field(default_factory=dict, repr=False)
     # The address of the "custom" provider's OpenAI-compatible API.
     custom_base_url: str = ""
-    # Tetra's address and model (#470); Ollama's are `ollama_host` and
-    # `model_id`, named before there was a second local runtime.
+    # Tetra's address and model (#470), named like Ollama's.
     tetra_host: str = DEFAULT_TETRA_HOST
     tetra_model: str = DEFAULT_TETRA_MODEL
 
@@ -138,12 +127,12 @@ class ReasoningConfig:
 
     def local_runtime(self, provider: str) -> LocalRuntime | None:
         """The address and the model of a local runtime, None for a hosted
-        provider. Ollama's fields keep the names they had before Tetra."""
-        runtimes = {
-            "ollama": LocalRuntime(self.ollama_host, self.model_id),
-            "tetra": LocalRuntime(self.tetra_host, self.tetra_model),
-        }
-        return runtimes.get(provider)
+        provider."""
+        if provider == "ollama":
+            return LocalRuntime(self.ollama_host, self.ollama_model)
+        if provider == "tetra":
+            return LocalRuntime(self.tetra_host, self.tetra_model)
+        return None
 
 
 @dataclass(frozen=True)
@@ -159,35 +148,32 @@ class PullProgress:
 
 
 @dataclass(frozen=True)
-class ReasoningDiagnostics:
+class AskModelDiagnostics:
     """Read-only diagnostics of Ask surfaced by the admin panel.
 
-    `provenance` says what ranks the sections. `deps_present` is kept for the
-    panel and always true: nothing optional is left to install. `available`:
-    a model is wired to write the answers.
+    `provenance` says what ranks the sections. `available`: a model is wired
+    to write the answers.
     """
 
-    deps_present: bool
     provenance: str
     available: bool
 
 
 @dataclass(frozen=True)
-class ReasoningConfigView:
+class AskModelConfigView:
     """Effective config + provenance, as consumed by the API layer.
 
-    `sources` is keyed by `ReasoningConfig` field name and says where each
+    `sources` is keyed by `AskModelConfig` field name and says where each
     effective value came from (`env` bootstrap default or `db` override).
     """
 
-    config: ReasoningConfig
+    config: AskModelConfig
     sources: dict[str, ConfigSource]
     # Where the key in effect of each hosted provider comes from, None when
     # it has none. The keys themselves are not part of the view.
     key_sources: dict[str, ConfigSource | None]
-    provider_type: str
     read_only: bool
-    diagnostics: ReasoningDiagnostics
+    diagnostics: AskModelDiagnostics
 
 
 @dataclass(frozen=True)
@@ -244,36 +230,30 @@ def check_model_length(model: str, *, name: str) -> str | None:
     return None
 
 
-def validate_reasoning_config(config: ReasoningConfig) -> list[str]:
+def validate_ask_model_config(config: AskModelConfig) -> list[str]:
     """Validate a write-path config. Returns human-readable errors (empty = valid)."""
-    errors = [
+    return [
         *_check_provider(config),
         *_check_hosted_models(config),
         *_check_hosts(config),
         *_check_local_models(config),
     ]
-    if not (MAX_ITERATIONS_MIN <= config.max_iterations <= MAX_ITERATIONS_MAX):
-        errors.append(
-            f"max_iterations must be between {MAX_ITERATIONS_MIN} and "
-            f"{MAX_ITERATIONS_MAX} (got {config.max_iterations})"
-        )
-    return errors
 
 
-def _check_provider(config: ReasoningConfig) -> list[str]:
+def _check_provider(config: AskModelConfig) -> list[str]:
     if config.provider in ASK_PROVIDERS:
         return []
     return [f"provider must be one of {ASK_PROVIDERS} (got '{config.provider}')"]
 
 
-def _check_model(config: ReasoningConfig, provider: str, model: str, name: str) -> str | None:
+def _check_model(config: AskModelConfig, provider: str, model: str, name: str) -> str | None:
     """Only the provider in use needs a model: "custom" has no default."""
     if provider == config.provider:
         return validate_model_id(model, name=name)
     return check_model_length(model, name=name)
 
 
-def _check_hosted_models(config: ReasoningConfig) -> list[str]:
+def _check_hosted_models(config: AskModelConfig) -> list[str]:
     errors = [
         _check_model(config, provider, config.hosted_model(provider), name_model_setting(provider))
         for provider in HOSTED_PROVIDERS
@@ -281,17 +261,17 @@ def _check_hosted_models(config: ReasoningConfig) -> list[str]:
     return [error for error in errors if error is not None]
 
 
-def _check_local_models(config: ReasoningConfig) -> list[str]:
+def _check_local_models(config: AskModelConfig) -> list[str]:
     """Tetra's model when it is in use; Ollama's always, as before there was
     any other provider."""
     errors = [
         _check_model(config, "tetra", config.tetra_model, "tetra_model"),
-        validate_model_id(config.model_id, name="model_id"),
+        validate_model_id(config.ollama_model, name="ollama_model"),
     ]
     return [error for error in errors if error is not None]
 
 
-def _check_hosts(config: ReasoningConfig) -> list[str]:
+def _check_hosts(config: AskModelConfig) -> list[str]:
     errors: list[str | None] = []
     if config.custom_base_url.strip() or config.provider == "custom":
         errors.append(validate_host_url(config.custom_base_url, name="custom_base_url"))

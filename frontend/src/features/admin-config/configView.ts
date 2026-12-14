@@ -1,21 +1,19 @@
 /**
- * Between the wire shape of the reasoning config and the per-provider shape
- * the panel works with. The API names each local runtime's fields apart
- * (`ollamaHost`, `modelId`, `tetraHost`, `tetraModel`); the page keeps one
+ * Between the wire shape of the Ask model config and the per-provider shape
+ * the panel works with. The API names each local runtime's fields after it
+ * (`ollamaHost`, `ollamaModel`, `tetraHost`, `tetraModel`); the page keeps one
  * record per runtime, like `hosted`, so the components index by provider
- * instead of branching on it. The mapping lives here, once.
+ * instead of branching on it.
  */
 import {
-  DEFAULT_TETRA_HOST,
-  DEFAULT_TETRA_MODEL,
   LOCAL_PROVIDERS,
   isLocal,
+  type AskModelConfigUpdate,
+  type AskModelConfigView,
   type AskProvider,
   type LocalProvider,
+  type LocalRuntimeField,
   type LocalRuntimeSettings,
-  type ReasoningConfigField,
-  type ReasoningConfigUpdate,
-  type ReasoningConfigView,
 } from './types'
 
 /** A value for each provider of a list. */
@@ -29,56 +27,39 @@ export function mapProviders<P extends AskProvider, T>(
   >
 }
 
-/** The wire fields of each local runtime: Ollama's predate Tetra (#470), hence the names. */
-export const LOCAL_FIELDS = {
-  ollama: { host: 'ollamaHost', model: 'modelId' },
-  tetra: { host: 'tetraHost', model: 'tetraModel' },
-} as const satisfies Record<
-  LocalProvider,
-  { host: ReasoningConfigField; model: ReasoningConfigField }
->
+/** The wire name of a local runtime's address or model: `ollamaHost`, `tetraModel`… */
+export const localField = (provider: LocalProvider, part: 'Host' | 'Model'): LocalRuntimeField =>
+  `${provider}${part}`
 
-type LocalUpdate = Pick<
-  ReasoningConfigUpdate,
-  'ollamaHost' | 'modelId' | 'tetraHost' | 'tetraModel'
->
-
-/** What the form starts with; Tetra's are also what a server older than #470 implies. */
-const LOCAL_DEFAULTS: Record<LocalProvider, LocalRuntimeSettings> = {
-  ollama: { host: '', model: '' },
-  tetra: { host: DEFAULT_TETRA_HOST, model: DEFAULT_TETRA_MODEL },
-}
-
-/** A fresh copy of the defaults, for a new form. */
+/** An empty form; the server's values replace it on load. */
 export function createLocalDefaults(): Record<LocalProvider, LocalRuntimeSettings> {
-  return mapProviders(LOCAL_PROVIDERS, (provider) => ({ ...LOCAL_DEFAULTS[provider] }))
+  return mapProviders(LOCAL_PROVIDERS, () => ({ host: '', model: '' }))
 }
 
 /** Each local runtime's address and model, as the server holds them. */
 export function readLocalSettings(
-  view: ReasoningConfigView,
+  view: AskModelConfigView,
 ): Record<LocalProvider, LocalRuntimeSettings> {
-  return mapProviders(LOCAL_PROVIDERS, (provider) => {
-    const fields = LOCAL_FIELDS[provider]
-    return {
-      host: view[fields.host] ?? LOCAL_DEFAULTS[provider].host,
-      model: view[fields.model] ?? LOCAL_DEFAULTS[provider].model,
-    }
-  })
+  return mapProviders(LOCAL_PROVIDERS, (provider) => ({
+    host: view[localField(provider, 'Host')],
+    model: view[localField(provider, 'Model')],
+  }))
 }
 
 /** The local runtimes of the form under their wire names, trimmed, for a save. */
-export function buildLocalUpdate(local: Record<LocalProvider, LocalRuntimeSettings>): LocalUpdate {
-  const update: Record<string, string> = {}
+export function buildLocalUpdate(
+  local: Record<LocalProvider, LocalRuntimeSettings>,
+): Record<LocalRuntimeField, string> {
+  const update = {} as Pick<AskModelConfigUpdate, LocalRuntimeField>
   for (const provider of LOCAL_PROVIDERS) {
-    update[LOCAL_FIELDS[provider].host] = local[provider].host.trim()
-    update[LOCAL_FIELDS[provider].model] = local[provider].model.trim()
+    update[localField(provider, 'Host')] = local[provider].host.trim()
+    update[localField(provider, 'Model')] = local[provider].model.trim()
   }
-  return update as LocalUpdate
+  return update
 }
 
 /** The model the server holds for a provider, local or hosted; '' when it has none. */
-export function readSavedModel(view: ReasoningConfigView, provider: AskProvider): string {
-  if (isLocal(provider)) return readLocalSettings(view)[provider].model
-  return view.hosted?.[provider]?.model ?? ''
+export function readSavedModel(view: AskModelConfigView, provider: AskProvider): string {
+  if (isLocal(provider)) return view[localField(provider, 'Model')]
+  return view.hosted[provider].model
 }

@@ -86,7 +86,7 @@
       </template>
       <!-- #317 — server-backed runtime config; the section loads itself.
            Hidden with Ask (ASK_MODE), so it is not where Ask gets turned on. -->
-      <ReasoningConfigSection v-if="askShown" />
+      <AskModelConfigSection v-if="askShown" />
       <AccordionRow
         v-else
         :label="t('settings.ask.rowLabel')"
@@ -106,7 +106,7 @@ import { computed, provide } from 'vue'
 import { useSettingsStore } from '../store'
 import SettingsLock from './SettingsLock.vue'
 import { useFeatureFlagStore } from '@/features/feature-flags'
-import { ReasoningConfigSection } from '@/features/admin-config'
+import { AskModelConfigSection } from '@/features/admin-config'
 import { McpConfigSection } from '@/features/mcp-config'
 import { ACCORDION_KEY, AccordionRow, AccordionSection, createAccordion } from '@/shared/ui'
 import { STORAGE_KEYS } from '@/shared/storage/keys'

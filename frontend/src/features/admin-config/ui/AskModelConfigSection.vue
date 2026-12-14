@@ -1,45 +1,45 @@
 <template>
-  <div class="reasoning-config" data-e2e="reasoning-config-section">
-    <div v-if="store.loadError" class="notice error" data-e2e="reasoning-config-load-error">
+  <div class="ask-model-config" data-e2e="ask-model-config-section">
+    <div v-if="store.loadError" class="notice error" data-e2e="ask-model-config-load-error">
       {{ store.loadError }}
     </div>
 
     <template v-else-if="store.view">
-      <div v-if="store.view.readOnly" class="notice" data-e2e="reasoning-config-readonly">
-        {{ store.view.locked ? t('settings.lock.notice') : t('settings.reasoning.readOnly') }}
+      <div v-if="store.view.readOnly" class="notice" data-e2e="ask-model-config-readonly">
+        {{ store.view.locked ? t('settings.lock.notice') : t('settings.askModel.readOnly') }}
       </div>
 
-      <p class="intro" data-e2e="reasoning-config-intro">{{ t('settings.reasoning.intro') }}</p>
+      <p class="intro" data-e2e="ask-model-config-intro">{{ t('settings.askModel.intro') }}</p>
 
       <div class="setting-group">
-        <span id="reasoning-enabled-label" class="ui-label setting-label">
-          {{ t('settings.reasoning.enabled') }}
+        <span id="ask-model-enabled-label" class="ui-label setting-label">
+          {{ t('settings.askModel.enabled') }}
           <span
             v-if="store.view.sources.enabled === 'db'"
             class="ui-chip ui-chip--label ui-chip--accent"
             >db</span
           >
         </span>
-        <div class="ui-segmented segmented" role="group" aria-labelledby="reasoning-enabled-label">
+        <div class="ui-segmented segmented" role="group" aria-labelledby="ask-model-enabled-label">
           <button
             type="button"
             :class="{ active: store.form.enabled }"
             :aria-pressed="store.form.enabled"
             :disabled="store.view.readOnly"
-            data-e2e="reasoning-config-enabled"
+            data-e2e="ask-model-config-enabled"
             @click="store.form.enabled = true"
           >
-            {{ t('settings.reasoning.enabledOn') }}
+            {{ t('settings.askModel.enabledOn') }}
           </button>
           <button
             type="button"
             :class="{ active: !store.form.enabled }"
             :aria-pressed="!store.form.enabled"
             :disabled="store.view.readOnly"
-            data-e2e="reasoning-config-disabled"
+            data-e2e="ask-model-config-disabled"
             @click="store.form.enabled = false"
           >
-            {{ t('settings.reasoning.enabledOff') }}
+            {{ t('settings.askModel.enabledOff') }}
           </button>
         </div>
       </div>
@@ -49,30 +49,30 @@
         class="in-use"
         :class="{ 'in-use--off': !inUse.on }"
         role="status"
-        data-e2e="reasoning-in-use"
+        data-e2e="ask-model-in-use"
       >
         <span class="in-use-logo" aria-hidden="true">
           <img v-if="inUse.logo" :src="inUse.logo" alt="" />
         </span>
         <span class="in-use-text">
           <template v-if="inUse.on">
-            {{ t('settings.reasoning.inUseLead') }} <strong>{{ inUse.name }}</strong>
+            {{ t('settings.askModel.inUseLead') }} <strong>{{ inUse.name }}</strong>
             <span v-if="inUse.model" class="in-use-model">· {{ inUse.model }}</span>
           </template>
-          <template v-else>{{ t('settings.reasoning.inUseOff') }}</template>
+          <template v-else>{{ t('settings.askModel.inUseOff') }}</template>
         </span>
         <span
           v-if="inUse.on && !store.view.diagnostics.available"
           class="ui-chip"
-          data-e2e="reasoning-in-use-not-ready"
-          >{{ t('settings.reasoning.inUseNotReady') }}</span
+          data-e2e="ask-model-in-use-not-ready"
+          >{{ t('settings.askModel.inUseNotReady') }}</span
         >
       </div>
 
       <!-- The providers: clicking one shows its settings below; only "Use for Ask" changes what Ask uses. -->
       <div class="setting-group">
-        <span id="reasoning-provider-label" class="ui-label setting-label">
-          {{ t('settings.reasoning.providerChoice') }}
+        <span id="ask-model-provider-label" class="ui-label setting-label">
+          {{ t('settings.askModel.providerChoice') }}
           <span
             v-if="store.view.sources.provider === 'db'"
             class="ui-chip ui-chip--label ui-chip--accent"
@@ -83,8 +83,8 @@
           ref="grid"
           class="provider-grid"
           role="tablist"
-          aria-labelledby="reasoning-provider-label"
-          data-e2e="reasoning-provider-grid"
+          aria-labelledby="ask-model-provider-label"
+          data-e2e="ask-model-provider-grid"
           @keydown="moveShown"
         >
           <ProviderTile
@@ -95,7 +95,7 @@
             :logo="tile.logo"
             :shown="shown === tile.id"
             :in-use="tile.inUse"
-            :in-use-label="t('settings.reasoning.connectorActive')"
+            :in-use-label="t('settings.askModel.connectorActive')"
             :ready-label="tile.readyLabel"
             @show="shown = tile.id"
           />
@@ -103,11 +103,11 @@
       </div>
 
       <section
-        id="reasoning-provider-panel"
+        id="ask-model-provider-panel"
         class="provider-panel"
         role="tabpanel"
         :aria-label="chosen.name"
-        :data-e2e="`reasoning-connector-${chosen.id}`"
+        :data-e2e="`ask-model-connector-${chosen.id}`"
       >
         <header class="panel-head">
           <div class="panel-title">
@@ -117,53 +117,31 @@
           <span
             v-if="chosen.inUse"
             class="ui-chip ui-chip--success"
-            data-e2e="reasoning-provider-in-use"
+            data-e2e="ask-model-provider-in-use"
           >
             <span class="ui-chip__dot" aria-hidden="true" />
-            {{ t('settings.reasoning.inUseChip') }}
+            {{ t('settings.askModel.inUseChip') }}
           </span>
           <div v-else class="use-box">
             <button
               type="button"
               class="ui-btn ui-btn--primary"
               :disabled="store.view.readOnly || store.saving || chosen.missing !== null"
-              data-e2e="reasoning-provider-use"
+              data-e2e="ask-model-provider-use"
               @click="useShown"
             >
-              {{ t('settings.reasoning.useThis') }}
+              {{ t('settings.askModel.useThis') }}
             </button>
             <span v-if="chosen.missing && !store.view.readOnly" class="use-hint">
               {{ chosen.missing }}
             </span>
           </div>
         </header>
-        <template v-if="isLocal(chosen.id)">
-          <LocalRuntimeFields :key="chosen.id" :provider="chosen.id" />
-          <div v-if="chosen.id === 'ollama'" class="setting-group">
-            <label for="reasoning-max-iterations" class="ui-label setting-label">
-              {{ t('settings.reasoning.maxIterations') }}
-              <span
-                v-if="store.view.sources.maxIterations === 'db'"
-                class="ui-chip ui-chip--label ui-chip--accent"
-                >db</span
-              >
-            </label>
-            <input
-              id="reasoning-max-iterations"
-              v-model.number="store.form.maxIterations"
-              class="ui-input ui-mono-field iterations-input"
-              type="number"
-              :min="MAX_ITERATIONS_MIN"
-              :max="MAX_ITERATIONS_MAX"
-              :disabled="store.view.readOnly"
-              data-e2e="reasoning-config-max-iterations"
-            />
-          </div>
-        </template>
+        <LocalRuntimeFields v-if="isLocal(chosen.id)" :key="chosen.id" :provider="chosen.id" />
         <HostedProviderFields v-else :key="chosen.id" :provider="chosen.id" />
       </section>
 
-      <div v-if="store.saveError" class="notice error" data-e2e="reasoning-config-save-error">
+      <div v-if="store.saveError" class="notice error" data-e2e="ask-model-config-save-error">
         {{ store.saveError }}
       </div>
 
@@ -174,34 +152,34 @@
           type="button"
           class="ui-btn"
           :disabled="store.view.readOnly || store.saving || !store.dirty"
-          data-e2e="reasoning-config-save"
+          data-e2e="ask-model-config-save"
           @click="store.save()"
         >
-          {{ store.saving ? t('settings.reasoning.saving') : t('settings.reasoning.save') }}
+          {{ store.saving ? t('settings.askModel.saving') : t('settings.askModel.save') }}
         </button>
         <button
           type="button"
           class="ui-btn ui-btn--ghost"
           :disabled="store.view.readOnly || store.saving"
-          data-e2e="reasoning-config-reset"
+          data-e2e="ask-model-config-reset"
           @click="store.reset()"
         >
-          {{ t('settings.reasoning.reset') }}
+          {{ t('settings.askModel.reset') }}
         </button>
       </div>
 
-      <div class="diagnostics" data-e2e="reasoning-config-diagnostics">
-        <h3 class="ui-section-title">{{ t('settings.reasoning.diagnostics') }}</h3>
+      <div class="diagnostics" data-e2e="ask-model-config-diagnostics">
+        <h3 class="ui-section-title">{{ t('settings.askModel.diagnostics') }}</h3>
         <div class="diag-row">
           <span class="diag-dot" :class="{ on: store.view.diagnostics.available }" />
           {{
             store.view.diagnostics.available
-              ? t('settings.reasoning.available')
-              : t('settings.reasoning.unavailable')
+              ? t('settings.askModel.available')
+              : t('settings.askModel.unavailable')
           }}
         </div>
         <div class="diag-line">
-          {{ t('settings.reasoning.provider') }}:
+          {{ t('settings.askModel.provider') }}:
           <span class="ui-mono">{{ store.view.provider }}</span>
         </div>
         <div class="diag-line provenance ui-mono">{{ store.view.diagnostics.provenance }}</div>
@@ -215,7 +193,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { readSavedModel } from '../configView'
 import { findProvider, PROVIDERS } from '../providers'
 import { useAdminConfigStore } from '../store'
-import { isLocal, MAX_ITERATIONS_MAX, MAX_ITERATIONS_MIN, type AskProvider } from '../types'
+import { isLocal, type AskProvider } from '../types'
 import HostedProviderFields from './HostedProviderFields.vue'
 import LocalRuntimeFields from './LocalRuntimeFields.vue'
 import ProviderTile from './ProviderTile.vue'
@@ -228,7 +206,7 @@ const grid = ref<HTMLElement | null>(null)
 
 /** The name a tile and the panel show: `custom` is named in the page's language. */
 const resolveName = (id: AskProvider, name: string) =>
-  id === 'custom' ? t('settings.reasoning.customName') : name
+  id === 'custom' ? t('settings.askModel.customName') : name
 
 /** The provider whose settings are shown below the grid; not what Ask uses. */
 const shown = ref<AskProvider>('ollama')
@@ -248,18 +226,17 @@ const isInUse = (id: AskProvider) =>
 /** Why a provider cannot be used yet (the rule is the store's `canUse`); null when it can. */
 function explainMissing(id: AskProvider): string | null {
   if (store.canUse(id)) return null
-  if (isLocal(id)) return t('settings.reasoning.useNeedsModel')
-  if (id === 'custom') return t('settings.reasoning.useNeedsUrl')
-  return t('settings.reasoning.useNeedsKey')
+  if (isLocal(id)) return t('settings.askModel.useNeedsModel')
+  if (id === 'custom') return t('settings.askModel.useNeedsUrl')
+  return t('settings.askModel.useNeedsKey')
 }
 
 /** Said on a tile not in use whose key (or address) is saved. */
 function describeReadiness(id: AskProvider): string | null {
   const view = store.view
   if (!view || isLocal(id)) return null
-  if (id === 'custom')
-    return view.customBaseUrl ? t('settings.reasoning.connectorConfigured') : null
-  return view.hosted?.[id]?.keySource ? t('settings.reasoning.connectorKeySet') : null
+  if (id === 'custom') return view.customBaseUrl ? t('settings.askModel.connectorConfigured') : null
+  return view.hosted[id].keySource ? t('settings.askModel.connectorKeySet') : null
 }
 
 const tiles = computed(() =>
@@ -286,9 +263,9 @@ const recipient = useRecipient(() => shown.value)
 
 /** What the panel head says under the shown provider's name. */
 function describeShown(id: AskProvider, company: string | null): string {
-  if (isLocal(id)) return t('settings.reasoning.connectorLocal')
-  if (id === 'custom') return t('settings.reasoning.connectorCustom', { host: recipient.value })
-  return t('settings.reasoning.connectorHosted', { company: company ?? '' })
+  if (isLocal(id)) return t('settings.askModel.connectorLocal')
+  if (id === 'custom') return t('settings.askModel.connectorCustom', { host: recipient.value })
+  return t('settings.askModel.connectorHosted', { company: company ?? '' })
 }
 
 /** The provider shown below the grid, as its panel heads it. */
@@ -334,7 +311,7 @@ onMounted(() => {
 
 <style scoped>
 /* Sits inside the Ask section of the settings accordion, which titles it. */
-.reasoning-config {
+.ask-model-config {
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -350,10 +327,6 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-
-.iterations-input {
-  width: 100px;
 }
 
 /* The shared segmented control; wider options and a disabled state. */

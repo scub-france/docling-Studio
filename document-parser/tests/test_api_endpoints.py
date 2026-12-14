@@ -125,17 +125,15 @@ class TestHealthEndpoint:
     def test_health_says_ask_is_off_until_it_is_wired(self, client):
         with state_override(app, ask_service=None):
             data = client.get("/api/health").json()
-        assert (data["askLevel"], data["reasoningAvailable"]) == ("off", False)
+        assert data["askLevel"] == "off"
 
-    @pytest.mark.parametrize(
-        ("level", "reasoning_available"),
-        [("off", False), ("find", False), ("answer", True)],
-    )
-    def test_health_says_how_far_ask_goes(self, client, level, reasoning_available):
-        """#462: `askLevel`, and `reasoningAvailable` kept for older frontends."""
+    @pytest.mark.parametrize("level", ["off", "find", "answer"])
+    def test_health_says_how_far_ask_goes(self, client, level):
+        """#462: `askLevel` alone; `reasoningAvailable` is gone."""
         with state_override(app, ask_service=MagicMock(level=level)):
             data = client.get("/api/health").json()
-        assert (data["askLevel"], data["reasoningAvailable"]) == (level, reasoning_available)
+        assert data["askLevel"] == level
+        assert "reasoningAvailable" not in data
 
     def test_health_exposes_doc_mode_flags(self, client):
         """0.6.0 (#210, renamed in #257): /api/health surfaces inspect/linked sub-flags."""
@@ -977,7 +975,7 @@ class TestCors:
         origin = settings.cors_origins[0]
 
         resp = client.options(
-            "/api/config/reasoning",
+            "/api/config/ask",
             headers={"Origin": origin, "Access-Control-Request-Method": method},
         )
 

@@ -32,8 +32,8 @@ if TYPE_CHECKING:
     from domain.models import AnalysisJob
     from domain.parse_index import DocumentIndex
     from domain.ports import (
-        ActiveAnalysisResultReader,
         AnalysisRepository,
+        CurrentAnalysisResultReader,
         DocumentRepository,
         DocumentTreeReader,
     )
@@ -67,7 +67,7 @@ class AskDocumentLoader:
         *,
         analysis_repo: AnalysisRepository,
         document_repo: DocumentRepository,
-        results: ActiveAnalysisResultReader,
+        results: CurrentAnalysisResultReader,
         tree_reader: DocumentTreeReader,
     ) -> None:
         self._analyses = analysis_repo

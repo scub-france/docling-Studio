@@ -19,8 +19,8 @@ if TYPE_CHECKING:
 
     from domain.models import AnalysisJob, Document
     from domain.ports import (
-        ActiveAnalysisResultReader,
         AnalysisRepository,
+        CurrentAnalysisResultReader,
         DocLangSerializer,
         DocumentFileStore,
         DocumentRepository,
@@ -56,7 +56,7 @@ class ExportService:
         self,
         document_repo: DocumentRepository,
         analysis_repo: AnalysisRepository,
-        active_result_service: ActiveAnalysisResultReader,
+        active_result_service: CurrentAnalysisResultReader,
         *,
         file_store: DocumentFileStore,
         doclang_serializer: DocLangSerializer | None = None,

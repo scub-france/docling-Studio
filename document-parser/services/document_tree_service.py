@@ -16,8 +16,8 @@ from services.chunk_errors import ChunkNotFoundError, require_document
 
 if TYPE_CHECKING:
     from domain.ports import (
-        ActiveAnalysisResultReader,
         AnalysisRepository,
+        CurrentAnalysisResultReader,
         DocumentRepository,
         DocumentTreeReader,
     )
@@ -34,7 +34,7 @@ class DocumentTreeService:
         document_repo: DocumentRepository,
         analysis_repo: AnalysisRepository,
         tree_reader: DocumentTreeReader,
-        active_result_service: ActiveAnalysisResultReader,
+        active_result_service: CurrentAnalysisResultReader,
     ) -> None:
         self._documents = document_repo
         self._analyses = analysis_repo

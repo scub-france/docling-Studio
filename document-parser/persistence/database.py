@@ -250,7 +250,7 @@ CREATE INDEX IF NOT EXISTS idx_chunk_pushes_doc_store_pushed
 -- Runtime config overrides (#317) — namespaced key/value store. Values
 -- are opaque TEXT; the consuming service owns (de)serialization. Env
 -- vars are bootstrap defaults, rows here override them at runtime.
--- `reasoning` is the first namespace.
+-- Namespaces: `ask` (the model that writes Ask's answers), `mcp`.
 CREATE TABLE IF NOT EXISTS app_settings (
     namespace   TEXT NOT NULL,
     key         TEXT NOT NULL,
@@ -369,6 +369,7 @@ async def init_db() -> None:
         await _add_missing_columns(db, _ADDED_COLUMNS_0_7_5)
         await _add_missing_columns(db, _ADDED_COLUMNS_ASK)
         await _rebuild_edit_commands_for_new_types(db)
+        await _rename_ask_settings(db)
         await _seed_default_store(db)
         await db.commit()
     logger.info("Database initialized at %s", DB_PATH)
@@ -439,6 +440,27 @@ async def _add_missing_columns(
         if column not in existing:
             await db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
             logger.info("Upgraded database: added %s.%s", table, column)
+
+
+# The Ask model config was saved under `reasoning` until 0.7.5, Ollama's model
+# as `model_id`. A row that already exists under the new name wins (OR IGNORE).
+# Rows no field reads any more (`max_iterations`) are left: reads ignore them,
+# the next save drops them.
+_RENAME_ASK_SETTINGS = (
+    "UPDATE OR IGNORE app_settings SET namespace = 'ask' WHERE namespace = 'reasoning'",
+    "UPDATE OR IGNORE app_settings SET key = 'ollama_model' "
+    "WHERE namespace = 'ask' AND key = 'model_id'",
+)
+
+
+async def _rename_ask_settings(db: aiosqlite.Connection) -> None:
+    """Move the saved Ask model config to the names 0.7.5 reads. Idempotent."""
+    renamed = 0
+    for statement in _RENAME_ASK_SETTINGS:
+        cursor = await db.execute(statement)
+        renamed += max(cursor.rowcount, 0)
+    if renamed:
+        logger.info("Upgraded database: renamed %d saved Ask setting(s)", renamed)
 
 
 _EDIT_COMMAND_COLUMNS = (

@@ -34,7 +34,7 @@ describe('calls to the runtime settings (#466)', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     expect(await adminFetch('/api/config/mcp')).toEqual({ ok: true })
-    await adminFetchStream('/api/config/reasoning/pull', { method: 'POST' })
+    await adminFetchStream('/api/config/ask/pull', { method: 'POST' })
 
     expect(fetchMock.mock.calls[0][1].headers).toEqual({
       'Content-Type': 'application/json',

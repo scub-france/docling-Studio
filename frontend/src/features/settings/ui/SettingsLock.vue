@@ -76,9 +76,9 @@ const refused = ref(false)
 
 /** The sections read their values again, now with or without the token. */
 function reloadSections(): void {
-  const reasoning = useAdminConfigStore()
+  const askModel = useAdminConfigStore()
   const mcp = useMcpConfigStore()
-  if (reasoning.view) void reasoning.load()
+  if (askModel.view) void askModel.load()
   if (mcp.view) void mcp.load()
 }
 

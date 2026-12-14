@@ -9,21 +9,22 @@ vi.mock('@/shared/api/http', async (importOriginal) => ({
 }))
 
 import {
-  getReasoningConfig,
+  getAskModelConfig,
   pullModel,
-  putReasoningConfig,
-  resetReasoningConfig,
+  putAskModelConfig,
+  resetAskModelConfig,
+  testLocalRuntime,
   testProviderKey,
-  testReasoningConnection,
 } from './api'
 import { getMcpConfig, putMcpConfig, resetMcpConfig } from '../mcp-config/api'
 
 const BODY = {
   enabled: true,
-  ollamaHost: 'http://h',
-  modelId: 'm',
-  maxIterations: 5,
   provider: 'ollama' as const,
+  ollamaHost: 'http://h',
+  ollamaModel: 'm',
+  tetraHost: 'http://t',
+  tetraModel: 'm2',
   models: { anthropic: 'a', openai: 'o' },
   customBaseUrl: '',
 }
@@ -36,10 +37,10 @@ describe('the settings calls carry the admin token of the session (#466)', () =>
   })
 
   const calls: Array<[string, () => Promise<unknown>]> = [
-    ['GET reasoning', () => getReasoningConfig()],
-    ['PUT reasoning', () => putReasoningConfig(BODY)],
-    ['DELETE reasoning', () => resetReasoningConfig()],
-    ['test host', () => testReasoningConnection('http://h')],
+    ['GET ask', () => getAskModelConfig()],
+    ['PUT ask', () => putAskModelConfig(BODY)],
+    ['DELETE ask', () => resetAskModelConfig()],
+    ['test host', () => testLocalRuntime('http://h')],
     ['test key', () => testProviderKey('openai', 'o', 'sk-test')],
     ['GET mcp', () => getMcpConfig()],
     [
@@ -83,7 +84,7 @@ describe('pullModel (#470)', () => {
     )
 
     const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe('/api/config/reasoning/pull')
+    expect(url).toBe('/api/config/ask/pull')
     expect(init.headers).toEqual({
       'Content-Type': 'application/json',
       'X-Admin-Token': 'test-admin-token',

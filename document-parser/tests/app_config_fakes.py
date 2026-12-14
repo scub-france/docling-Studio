@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from domain.app_config import LLMHostProbeResult, ReasoningConfig, ReasoningDiagnostics
+from domain.app_config import AskModelConfig, AskModelDiagnostics, LLMHostProbeResult
 from services.app_config_service import AppConfigService
 
 # The admin token of every test server that has one (#466).
@@ -15,13 +15,12 @@ TEST_ADMIN_TOKEN = "test-admin-token-0123456789"
 ADMIN_HEADER = {"X-Admin-Token": TEST_ADMIN_TOKEN}
 
 # The environment defaults of a config test: a local model, off.
-TEST_ENV = ReasoningConfig(
+TEST_ENV = AskModelConfig(
     enabled=False,
     ollama_host="http://env-host:11434",
-    model_id="env-model:7b",
-    max_iterations=5,
+    ollama_model="env-model:7b",
 )
-TEST_DIAGNOSTICS = ReasoningDiagnostics(deps_present=True, provenance="test", available=True)
+TEST_DIAGNOSTICS = AskModelDiagnostics(provenance="test", available=True)
 
 
 class FakeSecretBox:
@@ -98,7 +97,7 @@ class ConfigServiceUnderTest:
 
     service: AppConfigService
     repo: FakeAppSettingsRepo
-    applied: list[ReasoningConfig] = field(default_factory=list)
+    applied: list[AskModelConfig] = field(default_factory=list)
 
 
 def build_app_config_service(
@@ -107,11 +106,10 @@ def build_app_config_service(
     """An `AppConfigService` over fakes, `rows` saved; any constructor
     argument can be overridden by name."""
     repo = FakeAppSettingsRepo(rows)
-    applied: list[ReasoningConfig] = []
+    applied: list[AskModelConfig] = []
     arguments: dict[str, Any] = {
         "repo": repo,
         "env_defaults": TEST_ENV,
-        "provider_type": "ollama",
         "read_only": False,
         "probe": FakeHostProbe(),
         "key_probes": {"anthropic": FakeKeyProbe(), "openai": FakeKeyProbe()},

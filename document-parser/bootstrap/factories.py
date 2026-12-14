@@ -16,7 +16,7 @@ from domain.app_config import (
     ASK_PROVIDERS,
     DEFAULT_HOSTED_MODELS,
     KEY_OPTIONAL_PROVIDERS,
-    ReasoningConfig,
+    AskModelConfig,
 )
 from domain.mcp_config import McpRuntimeConfig
 from infra.llm.ollama_chat import OllamaChatModel
@@ -86,22 +86,21 @@ def build_chunker():
     return LocalChunker()
 
 
-def build_env_reasoning_config() -> ReasoningConfig:
+def build_env_ask_model_config() -> AskModelConfig:
     """Bootstrap defaults for the runtime-configurable knobs of the model that
     writes Ask's answers (#317).
 
     Env vars seed the config; `app_settings` rows override them at runtime via
     `AppConfigService`.
     """
-    return ReasoningConfig(
-        enabled=settings.reasoning_enabled,
+    return AskModelConfig(
+        enabled=settings.ask_model_enabled,
         ollama_host=settings.ollama_host,
-        model_id=settings.reasoning_model_id,
-        max_iterations=settings.reasoning_max_iterations,
-        # ASK_CHAT_MODEL names the provider to start on; Settings can change it.
+        ollama_model=settings.ollama_model,
+        # The provider to start on; Settings can change it. "stub" is not one.
         provider=(
-            settings.ask_chat_model  # type: ignore[arg-type]
-            if settings.ask_chat_model in ASK_PROVIDERS
+            settings.ask_provider  # type: ignore[arg-type]
+            if settings.ask_provider in ASK_PROVIDERS
             else "ollama"
         ),
         tetra_host=settings.tetra_host,
@@ -156,17 +155,15 @@ def describe_section_ranker(ranker: SectionRanker | None) -> str:
     return f"sections ranked by {settings.ask_ranker_model}"
 
 
-def build_chat_model(config: ReasoningConfig) -> ChatModel | None:
+def build_chat_model(config: AskModelConfig) -> ChatModel | None:
     """The model that words Ask's answers, or None: Ask then stops at the
     sections it found (level "find").
 
     `ASK_CHAT_MODEL=stub` is the deterministic model of the test suites.
     Otherwise the provider is the one of the config: a hosted one (#464,
-    #468), or a local runtime, Ollama or Tetra (#470). With Ollama, the
-    deprecated `LLM_PROVIDER_TYPE` set to anything else leaves Ask without a
-    model, as it left it off before, with a logged warning.
+    #468), or a local runtime, Ollama or Tetra (#470).
     """
-    if settings.ask_chat_model == "stub":
+    if settings.ask_provider == "stub":
         logger.warning("ASK_CHAT_MODEL=stub: Ask answers with the test model, not a real one")
         return StubChatModel()
     if not config.enabled:
@@ -174,18 +171,11 @@ def build_chat_model(config: ReasoningConfig) -> ChatModel | None:
     runtime = config.local_runtime(config.provider)
     if runtime is None:
         return _build_hosted_chat_model(config)
-    if config.provider == "ollama" and settings.llm_provider_type != "ollama":
-        logger.warning(
-            "Unsupported LLM_PROVIDER_TYPE=%s: Ask has no model to write answers. The "
-            "variable is deprecated: answers are written through Ollama only; unset it.",
-            settings.llm_provider_type,
-        )
-        return None
     # Tetra speaks Ollama's API (#470): the same adapter, at its address.
     return OllamaChatModel(runtime.host, runtime.model, temperature=settings.ask_temperature)
 
 
-def _build_hosted_chat_model(config: ReasoningConfig) -> ChatModel | None:
+def _build_hosted_chat_model(config: AskModelConfig) -> ChatModel | None:
     """The model of a hosted provider, when it has what it needs: a key
     (saved in Settings, or the server's), and for "custom" an address and a
     model, its key being optional. Without them Ask finds and does not answer."""
@@ -212,7 +202,7 @@ def _build_hosted_chat_model(config: ReasoningConfig) -> ChatModel | None:
     return OpenAIChatModel(model_id, api_key, endpoint=endpoint)
 
 
-def _find_missing_hosted_setting(config: ReasoningConfig) -> str | None:
+def _find_missing_hosted_setting(config: AskModelConfig) -> str | None:
     """What keeps the hosted provider of `config` from answering, said for
     the log, or None when it has all it needs."""
     provider = config.provider

@@ -252,7 +252,7 @@ class CurrentAnalysisReader(Protocol):
     async def load_current_original(self, document_id: str) -> AnalysisJob | None:
         """The current analysis as stored: the original result, without edits.
 
-        `ActiveAnalysisResultReader.load_current_edited` reads the same
+        `CurrentAnalysisResultReader.load_current_edited` reads the same
         analysis with its saved edits."""
         ...
 
@@ -319,7 +319,7 @@ class ChunkRepository(Protocol):
         were soft-deleted. Used by a restore.
 
         `replacement.chunk_source` is recorded as given (None forgets it).
-        `replacement.active_analysis_id` becomes the active analysis (None
+        `replacement.active_analysis_id` becomes the current analysis (None
         clears an existing selection).
 
         Raises:
@@ -336,7 +336,7 @@ class ChunkRepository(Protocol):
 
         `replacement.chunk_source` is recorded as given (None forgets it). A
         rechunk never changes an existing selection: an analysis that became
-        active while the chunker ran stays active, and the new chunks report
+        current while the chunker ran stays current, and the new chunks report
         stale against it. `replacement.active_analysis_id`, the chunked
         analysis, only goes into a state row this write creates, so a document
         without one keeps the analysis the fallback rule gave it.
@@ -424,7 +424,7 @@ class AnalysisRepository(Protocol):
         ...
 
     async def select_as_current(self, document_id: str, analysis_id: str) -> None:
-        """Make `analysis_id` the active analysis of `document_id` (#460).
+        """Make `analysis_id` the current analysis of `document_id` (#460).
 
         Raises `AnalysisNotSelectableError` when the analysis is gone or
         belongs to another document."""
@@ -457,7 +457,7 @@ class AnalysisRepository(Protocol):
     async def update_status(self, job: AnalysisJob) -> None: ...
 
     async def complete_and_select(self, job: AnalysisJob) -> None:
-        """Persist a completed analysis and make it the active one, atomically."""
+        """Persist a completed analysis and make it the current one, atomically."""
         ...
 
     async def update_progress(self, analysis_id: str, current: int, total: int) -> None: ...
@@ -465,7 +465,7 @@ class AnalysisRepository(Protocol):
     async def update_chunks(self, analysis_id: str, chunks_json: str) -> bool: ...
 
     async def delete(self, analysis_id: str) -> bool:
-        """Delete an analysis; when it was the active one, select the latest
+        """Delete an analysis; when it was the current one, select the latest
         remaining completed analysis with a Docling document, atomically."""
         ...
 
@@ -531,7 +531,7 @@ class AnalysisResultListener(Protocol):
     async def on_result_saved(self, analysis_id: str, pages_json: str) -> None: ...
 
 
-class ActiveAnalysisResultReader(Protocol):
+class CurrentAnalysisResultReader(Protocol):
     """Read the analysis result downstream features use, edits included.
 
     Implemented by the analysis editor service; chunking and export depend on
@@ -686,8 +686,7 @@ class AppSettingsRepository(Protocol):
     """Port for the namespaced runtime-config override store (#317).
 
     Values are opaque TEXT — the consuming service owns (de)serialization.
-    `reasoning` is the first namespace; the table is groundwork for future
-    runtime-configurable domains.
+    One namespace per runtime-configurable domain: `ask`, `mcp`.
     """
 
     async def get_namespace(self, namespace: str) -> dict[str, str]: ...

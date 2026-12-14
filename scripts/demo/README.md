@@ -97,7 +97,7 @@ cd frontend && npm run dev        # :3000
 ollama run granite4.1:3b "hi"
 ```
 
-`record.sh` refuses to start unless `/api/health` reports `reasoningAvailable: true`.
+`record.sh` refuses to start unless `/api/health` reports `askLevel: "answer"`.
 
 ## Pick the document
 

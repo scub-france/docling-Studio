@@ -24,8 +24,7 @@ from urllib.parse import urlparse
 if TYPE_CHECKING:
     from domain.app_config import ConfigSource
 
-# The round cap: one section read per round. Same bounds as the reasoning
-# loop's iteration cap, the other runner of the same idea.
+# The round cap: one section read per round.
 MAX_ROUNDS_MIN = 1
 MAX_ROUNDS_MAX = 20
 

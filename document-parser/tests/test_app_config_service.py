@@ -13,9 +13,9 @@ import pytest
 from domain.app_config import (
     DEFAULT_HOSTED_MODELS,
     HOSTED_PROVIDERS,
+    AskModelConfig,
+    AskModelDiagnostics,
     LLMHostProbeResult,
-    ReasoningConfig,
-    ReasoningDiagnostics,
 )
 from services.app_config_service import (
     AppConfigReadOnlyError,
@@ -29,14 +29,13 @@ from tests.app_config_fakes import (
     build_app_config_service,
 )
 
-ENV = ReasoningConfig(
+ENV = AskModelConfig(
     enabled=False,
     ollama_host="http://env-host:11434",
-    model_id="env-model:7b",
-    max_iterations=5,
+    ollama_model="env-model:7b",
 )
 
-DIAGNOSTICS = ReasoningDiagnostics(deps_present=True, provenance="test-provenance", available=True)
+DIAGNOSTICS = AskModelDiagnostics(provenance="test-provenance", available=True)
 
 
 def _service(
@@ -45,8 +44,8 @@ def _service(
     read_only: bool = False,
     probe: FakeHostProbe | None = None,
     key_probe: FakeKeyProbe | None = None,
-    env: ReasoningConfig | None = None,
-) -> tuple[AppConfigService, FakeAppSettingsRepo, list[ReasoningConfig], FakeHostProbe]:
+    env: AskModelConfig | None = None,
+) -> tuple[AppConfigService, FakeAppSettingsRepo, list[AskModelConfig], FakeHostProbe]:
     probe = probe or FakeHostProbe(LLMHostProbeResult(reachable=True, models=["a", "b"]))
     built = build_app_config_service(
         rows=rows,
@@ -59,25 +58,23 @@ def _service(
     return built.service, built.repo, built.applied, probe
 
 
-class TestGetReasoning:
+class TestGetAskModel:
     async def test_env_only_view(self):
         service, _, _, _ = _service()
 
-        view = await service.get_reasoning()
+        view = await service.get_ask_model()
 
         assert view.config == ENV
         assert view.sources == {
             "enabled": "env",
             "ollama_host": "env",
-            "model_id": "env",
-            "max_iterations": "env",
+            "ollama_model": "env",
             "provider": "env",
             "custom_base_url": "env",
             "tetra_host": "env",
             "tetra_model": "env",
             **{f"{name}_model": "env" for name in HOSTED_PROVIDERS},
         }
-        assert view.provider_type == "ollama"
         assert view.read_only is False
         assert view.diagnostics == DIAGNOSTICS
 
@@ -86,69 +83,82 @@ class TestGetReasoning:
             rows={
                 "enabled": "true",
                 "ollama_host": "http://db-host:11434",
-                "model_id": "db-model:8b",
-                "max_iterations": "9",
+                "ollama_model": "db-model:8b",
             }
         )
 
-        view = await service.get_reasoning()
+        view = await service.get_ask_model()
 
-        assert view.config == ReasoningConfig(
+        assert view.config == AskModelConfig(
             enabled=True,
             ollama_host="http://db-host:11434",
-            model_id="db-model:8b",
-            max_iterations=9,
+            ollama_model="db-model:8b",
         )
-        stored = ("enabled", "ollama_host", "model_id", "max_iterations")
+        stored = ("enabled", "ollama_host", "ollama_model")
         assert all(view.sources[name] == "db" for name in stored)
 
     async def test_partial_rows_yield_mixed_sources(self):
-        service, _, _, _ = _service(rows={"model_id": "db-model:8b"})
+        service, _, _, _ = _service(rows={"ollama_model": "db-model:8b"})
 
-        view = await service.get_reasoning()
+        view = await service.get_ask_model()
 
-        assert view.config.model_id == "db-model:8b"
+        assert view.config.ollama_model == "db-model:8b"
         assert view.config.ollama_host == ENV.ollama_host
-        assert view.sources["model_id"] == "db"
+        assert view.sources["ollama_model"] == "db"
         assert view.sources["ollama_host"] == "env"
 
     @pytest.mark.parametrize(
         "rows",
         [
             {"enabled": "maybe"},
-            {"max_iterations": "abc"},
-            {"max_iterations": "999"},  # out of bounds
-            {"max_iterations": "0"},
             {"ollama_host": "   "},
-            {"model_id": ""},
+            {"ollama_model": ""},
         ],
     )
     async def test_corrupt_rows_fall_back_to_env(self, rows):
         service, _, _, _ = _service(rows=rows)
 
-        view = await service.get_reasoning()
+        view = await service.get_ask_model()
 
         assert view.config == ENV
         assert all(source == "env" for source in view.sources.values())
 
+    async def test_rows_a_former_version_saved_are_ignored(self):
+        """A config saved before 0.7.5 may hold rows no field reads any more:
+        the agent's iteration cap, the deprecated provider type. It loads,
+        and the next save drops them."""
+        old_rows = {
+            "enabled": "true",
+            "ollama_model": "db-model:8b",
+            "max_iterations": "9",
+            "provider_type": "ollama",
+        }
+        service, repo, _, _ = _service(rows=old_rows)
 
-class TestUpdateReasoning:
+        view = await service.get_ask_model()
+
+        assert view.config == AskModelConfig(
+            enabled=True, ollama_host=ENV.ollama_host, ollama_model="db-model:8b"
+        )
+        await service.update_ask_model(view.config)
+        assert not {"max_iterations", "provider_type"} & repo.rows.keys()
+
+
+class TestUpdateAskModel:
     async def test_persists_applies_and_reports_db_sources(self):
         service, repo, applied, _ = _service()
-        config = ReasoningConfig(
+        config = AskModelConfig(
             enabled=True,
             ollama_host="http://new-host:11434",
-            model_id="new-model:8b",
-            max_iterations=7,
+            ollama_model="new-model:8b",
         )
 
-        view = await service.update_reasoning(config)
+        view = await service.update_ask_model(config)
 
         assert repo.rows == {
             "enabled": "true",
             "ollama_host": "http://new-host:11434",
-            "model_id": "new-model:8b",
-            "max_iterations": "7",
+            "ollama_model": "new-model:8b",
             "provider": "ollama",
             "tetra_host": "http://localhost:11435",
             "tetra_model": "qwen3:4b",
@@ -165,50 +175,31 @@ class TestUpdateReasoning:
     async def test_strips_text_fields_before_persisting(self):
         service, repo, _, _ = _service()
 
-        await service.update_reasoning(
-            ReasoningConfig(
+        await service.update_ask_model(
+            AskModelConfig(
                 enabled=False,
                 ollama_host="  http://h:11434  ",
-                model_id="  m:7b  ",
-                max_iterations=5,
+                ollama_model="  m:7b  ",
             )
         )
 
         assert repo.rows["ollama_host"] == "http://h:11434"
-        assert repo.rows["model_id"] == "m:7b"
+        assert repo.rows["ollama_model"] == "m:7b"
 
     @pytest.mark.parametrize(
         ("config", "match"),
         [
             (
-                ReasoningConfig(
-                    enabled=True, ollama_host="not-a-url", model_id="m", max_iterations=5
-                ),
+                AskModelConfig(enabled=True, ollama_host="not-a-url", ollama_model="m"),
                 "http",
             ),
             (
-                ReasoningConfig(
-                    enabled=True, ollama_host="ftp://h:1", model_id="m", max_iterations=5
-                ),
+                AskModelConfig(enabled=True, ollama_host="ftp://h:1", ollama_model="m"),
                 "http",
             ),
             (
-                ReasoningConfig(
-                    enabled=True, ollama_host="http://h:1", model_id="  ", max_iterations=5
-                ),
-                "model_id",
-            ),
-            (
-                ReasoningConfig(
-                    enabled=True, ollama_host="http://h:1", model_id="m", max_iterations=0
-                ),
-                "max_iterations",
-            ),
-            (
-                ReasoningConfig(
-                    enabled=True, ollama_host="http://h:1", model_id="m", max_iterations=21
-                ),
-                "max_iterations",
+                AskModelConfig(enabled=True, ollama_host="http://h:1", ollama_model="  "),
+                "ollama_model",
             ),
         ],
     )
@@ -216,7 +207,7 @@ class TestUpdateReasoning:
         service, repo, applied, _ = _service()
 
         with pytest.raises(AppConfigValidationError, match=match) as exc_info:
-            await service.update_reasoning(config)
+            await service.update_ask_model(config)
 
         assert exc_info.value.http_status == 400
         assert repo.rows == {}
@@ -226,10 +217,8 @@ class TestUpdateReasoning:
         service, repo, applied, _ = _service(read_only=True)
 
         with pytest.raises(AppConfigReadOnlyError) as exc_info:
-            await service.update_reasoning(
-                ReasoningConfig(
-                    enabled=True, ollama_host="http://h:1", model_id="m", max_iterations=5
-                )
+            await service.update_ask_model(
+                AskModelConfig(enabled=True, ollama_host="http://h:1", ollama_model="m")
             )
 
         assert exc_info.value.http_status == 403
@@ -237,11 +226,11 @@ class TestUpdateReasoning:
         assert applied == []
 
 
-class TestResetReasoning:
+class TestResetAskModel:
     async def test_drops_overrides_and_applies_env(self):
-        service, repo, applied, _ = _service(rows={"enabled": "true", "model_id": "db:8b"})
+        service, repo, applied, _ = _service(rows={"enabled": "true", "ollama_model": "db:8b"})
 
-        view = await service.reset_reasoning()
+        view = await service.reset_ask_model()
 
         assert repo.rows == {}
         assert applied == [ENV]
@@ -252,7 +241,7 @@ class TestResetReasoning:
         service, repo, _, _ = _service(rows={"enabled": "true"}, read_only=True)
 
         with pytest.raises(AppConfigReadOnlyError):
-            await service.reset_reasoning()
+            await service.reset_ask_model()
 
         assert repo.rows == {"enabled": "true"}
 
@@ -294,15 +283,10 @@ class TestApplyEffective:
         assert applied == [ENV]
 
     async def test_applies_db_overrides_at_boot(self):
-        service, _, applied, _ = _service(rows={"enabled": "true", "max_iterations": "3"})
+        service, _, applied, _ = _service(rows={"enabled": "true", "ollama_model": "db:8b"})
 
         await service.apply_effective()
 
         assert applied == [
-            ReasoningConfig(
-                enabled=True,
-                ollama_host=ENV.ollama_host,
-                model_id=ENV.model_id,
-                max_iterations=3,
-            )
+            AskModelConfig(enabled=True, ollama_host=ENV.ollama_host, ollama_model="db:8b")
         ]

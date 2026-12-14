@@ -51,7 +51,7 @@ Feature: DEMO — Ask panel walkthrough, driven for video capture (#303)
     Given path '/api/health'
     When method GET
     Then status 200
-    And match response.reasoningAvailable == true
+    And match response.askLevel == 'answer'
     And match response.askMode == 'visible'
 
     Given path '/api/documents', docId

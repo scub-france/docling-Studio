@@ -57,8 +57,8 @@ It runs on every pull request to `main` and posts a verdict: GO, GO CONDITIONAL 
 |-------|--------------|
 | Lint and type-check | Ruff, ESLint, vue-tsc |
 | Unit tests | pytest, Vitest |
-| Dependency audit | pip-audit (base, `local` and `reasoning` groups), npm audit |
-| Docker build | Both images, amd64. `local` is built with the reasoning stack, as published, but without baked models |
+| Dependency audit | pip-audit (base and `local` groups), npm audit |
+| Docker build | Both images, amd64. `local` is built as published, but without baked models |
 | Smoke test | The remote image answers `/api/health`, and nginx sends the cache, security and gzip headers |
 | Image scan | Trivy on both images. Critical findings block. |
 | Image size | Compared with the previous release. Warning only. |

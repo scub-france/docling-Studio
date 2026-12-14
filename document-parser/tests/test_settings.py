@@ -151,16 +151,38 @@ class TestSettingsValidation:
         assert "conversion_timeout" in str(exc_info.value)
 
 
-class TestReasoningMaxIterations:
-    """#317 — a bounded bootstrap default, kept for the settings saved under it."""
+class TestAskModelFromEnv:
+    """The variables keep their names (the deployment contract); the fields
+    are Ask's."""
 
-    def test_default_is_five(self):
-        assert Settings().reasoning_max_iterations == 5
+    def test_the_variables_fill_the_ask_fields(self, monkeypatch):
+        monkeypatch.setenv("REASONING_ENABLED", "true")
+        monkeypatch.setenv("OLLAMA_HOST", "http://gpu:11434")
+        monkeypatch.setenv("REASONING_MODEL_ID", "qwen3:8b")
+        monkeypatch.setenv("ASK_CHAT_MODEL", "tetra")
 
-    def test_from_env(self, monkeypatch):
-        monkeypatch.setenv("REASONING_MAX_ITERATIONS", "9")
-        assert Settings.from_env().reasoning_max_iterations == 9
+        s = Settings.from_env()
 
+        assert (s.ask_model_enabled, s.ollama_host, s.ollama_model, s.ask_provider) == (
+            True,
+            "http://gpu:11434",
+            "qwen3:8b",
+            "tetra",
+        )
+
+    def test_the_variables_of_the_removed_agent_are_not_read(self, monkeypatch):
+        """REASONING_MAX_ITERATIONS and LLM_PROVIDER_TYPE no longer mean
+        anything: whatever they hold, the settings load."""
+        monkeypatch.setenv("REASONING_MAX_ITERATIONS", "not a number")
+        monkeypatch.setenv("LLM_PROVIDER_TYPE", "openai")
+
+        s = Settings.from_env()
+
+        assert not hasattr(s, "reasoning_max_iterations")
+        assert not hasattr(s, "llm_provider_type")
+
+
+class TestFlagsFromEnv:
     def test_analysis_editor_can_be_disabled_from_env(self, monkeypatch):
         monkeypatch.setenv("ANALYSIS_EDITOR_ENABLED", "false")
         assert Settings.from_env().analysis_editor_enabled is False
@@ -178,14 +200,6 @@ class TestReasoningMaxIterations:
         assert Settings.from_env().mcp_citation_card is False
         monkeypatch.setenv("MCP_CITATION_CARD", "true")
         assert Settings.from_env().mcp_citation_card is True
-
-    def test_out_of_bounds_rejected(self):
-        import pytest
-
-        with pytest.raises(ValueError, match="reasoning_max_iterations"):
-            Settings(reasoning_max_iterations=0)
-        with pytest.raises(ValueError, match="reasoning_max_iterations"):
-            Settings(reasoning_max_iterations=21)
 
 
 class TestMcpEnabled:
@@ -249,7 +263,7 @@ class TestAsk:
             assert s.ask_ranker == "auto"
             assert s.ask_ranker_model == "ibm-granite/granite-embedding-reranker-english-r2"
             assert s.ask_sections_per_round == 3
-            assert s.ask_chat_model == "ollama"
+            assert s.ask_provider == "ollama"
 
     def test_from_env(self, monkeypatch):
         monkeypatch.setenv("ASK_RANKER", " Lexical ")
@@ -262,7 +276,7 @@ class TestAsk:
         assert s.ask_ranker == "lexical"
         assert s.ask_ranker_model == "/models/granite-fine-tuned"
         assert s.ask_sections_per_round == 5
-        assert s.ask_chat_model == "stub"
+        assert s.ask_provider == "stub"
 
     def test_empty_values_count_as_unset(self, monkeypatch):
         """Compose passes `${ASK_RANKER:-}` through."""
@@ -271,7 +285,7 @@ class TestAsk:
 
         s = Settings.from_env()
 
-        assert (s.ask_ranker, s.ask_sections_per_round, s.ask_chat_model) == ("auto", 3, "ollama")
+        assert (s.ask_ranker, s.ask_sections_per_round, s.ask_provider) == ("auto", 3, "ollama")
         assert s.ask_ranker_model == Settings().ask_ranker_model
 
     def test_unknown_values_are_rejected(self):
@@ -279,8 +293,8 @@ class TestAsk:
 
         with pytest.raises(ValueError, match="ask_ranker must be one of"):
             Settings(ask_ranker="bm25")
-        with pytest.raises(ValueError, match="ask_chat_model must be one of"):
-            Settings(ask_chat_model="cohere")
+        with pytest.raises(ValueError, match="ask_provider must be one of"):
+            Settings(ask_provider="cohere")
         with pytest.raises(ValueError, match="ask_ranker_model must not be empty"):
             Settings(ask_ranker_model="  ")
 

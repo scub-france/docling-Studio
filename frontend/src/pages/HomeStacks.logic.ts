@@ -60,7 +60,7 @@ export interface Stack {
   y: number
   /** Height of the stack, in px. */
   height: number
-  /** Height of the green band on top: the verified pages of the active analysis. */
+  /** Height of the green band on top: the verified pages of the current analysis. */
   verifiedHeight: number
 }
 
@@ -93,7 +93,7 @@ export function computeStackHeight(pageCount: number | null | undefined): number
   return Math.min(Math.max(pageCount ?? 1, 1), PAGE_CAP) * PX_PER_PAGE
 }
 
-/** The share of the stack that is verified, from the top; 0 without an active analysis. */
+/** The share of the stack that is verified, from the top; 0 without a current analysis. */
 export function computeVerifiedHeight(
   pageCount: number | null | undefined,
   entry: DocumentAnalysisOverview | undefined,

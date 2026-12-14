@@ -62,7 +62,7 @@ describe('verified band', () => {
     )
   })
 
-  it('is empty without an active analysis or a verified page', () => {
+  it('is empty without a current analysis or a verified page', () => {
     expect(computeVerifiedHeight(20, undefined)).toBe(0)
     expect(
       computeVerifiedHeight(20, entry({ currentAnalysisId: null, verifiedPageCount: 5 })),

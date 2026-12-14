@@ -1,2 +1,2 @@
 export { useAdminConfigStore } from './store'
-export { default as ReasoningConfigSection } from './ui/ReasoningConfigSection.vue'
+export { default as AskModelConfigSection } from './ui/AskModelConfigSection.vue'

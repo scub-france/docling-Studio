@@ -179,7 +179,7 @@ One prompt, which the user invokes as a slash command:
   rounds did not answer.
 
 The rounds are docling-agent's loop, run by the client model, with the same
-cap as Studio's own Ask (`REASONING_MAX_ITERATIONS`, 5). The server cannot
+cap as Studio's own Ask (`MCP_MAX_ROUNDS`, 5). The server cannot
 enforce the cap, since it is stateless and the client drives the loop; the
 sources card counts the rounds against it and says so when it was passed.
 

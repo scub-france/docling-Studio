@@ -19,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from bootstrap import factories
-from domain.app_config import ReasoningConfig
+from domain.app_config import AskModelConfig
 from domain.ask import ANSWER_MAX_TOKENS, ChatMessage, ChatModelError
 from domain.ports import ChatModel
 from infra.llm.anthropic_chat import AnthropicChatModel
@@ -27,9 +27,7 @@ from infra.settings import Settings, settings
 from tests.app_state import state_override
 
 _MODEL = "claude-test"
-_CONFIG = ReasoningConfig(
-    enabled=True, ollama_host="http://ollama:11434", model_id="qwen3:4b", max_iterations=5
-)
+_CONFIG = AskModelConfig(enabled=True, ollama_host="http://ollama:11434", ollama_model="qwen3:4b")
 _KEY = "sk-ant-test-not-a-real-key"
 
 
@@ -208,7 +206,7 @@ class TestWiring:
         monkeypatch.setattr(factories, "settings", replace(settings, **changes))
 
     def test_claude_is_built_from_the_config_and_its_key(self, monkeypatch, caplog):
-        self._with(monkeypatch, ask_chat_model="ollama")
+        self._with(monkeypatch, ask_provider="ollama")
         config = replace(
             _CONFIG,
             provider="anthropic",
@@ -230,7 +228,7 @@ class TestWiring:
         assert _KEY not in repr(config)
 
     def test_without_a_key_ask_has_no_model(self, monkeypatch, caplog):
-        self._with(monkeypatch, ask_chat_model="ollama")
+        self._with(monkeypatch, ask_provider="ollama")
 
         with caplog.at_level(logging.WARNING, logger=factories.__name__):
             model = factories.build_chat_model(replace(_CONFIG, provider="anthropic"))
@@ -239,7 +237,7 @@ class TestWiring:
         assert "has no API key" in caplog.text
 
     def test_answers_turned_off_build_nothing(self, monkeypatch):
-        self._with(monkeypatch, ask_chat_model="ollama")
+        self._with(monkeypatch, ask_provider="ollama")
         config = replace(
             _CONFIG, enabled=False, provider="anthropic", hosted_keys={"anthropic": _KEY}
         )
@@ -247,7 +245,7 @@ class TestWiring:
         assert factories.build_chat_model(config) is None
 
     def test_the_local_model_is_not_remote(self, monkeypatch):
-        self._with(monkeypatch, ask_chat_model="ollama", llm_provider_type="ollama")
+        self._with(monkeypatch, ask_provider="ollama")
 
         assert factories.build_chat_model(_CONFIG).remote_provider is None
 
@@ -267,12 +265,12 @@ class TestWiring:
         keys = Settings.from_env().hosted_api_keys
         self._with(
             monkeypatch,
-            ask_chat_model=chat_model,
+            ask_provider=chat_model,
             ask_anthropic_model="claude-x",
             hosted_api_keys=keys,
         )
 
-        seeded = factories.build_env_reasoning_config()
+        seeded = factories.build_env_ask_model_config()
 
         assert (
             seeded.provider,
@@ -286,7 +284,7 @@ class TestWiring:
 
         loaded = Settings.from_env()
 
-        assert (loaded.ask_chat_model, loaded.ask_anthropic_model) == (
+        assert (loaded.ask_provider, loaded.ask_anthropic_model) == (
             "anthropic",
             "claude-haiku-5-5",
         )

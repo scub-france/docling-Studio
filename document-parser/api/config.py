@@ -1,8 +1,9 @@
 """Runtime configuration API (#317, #364) — HTTP layer over the config services.
 
-DDD-granular routes (#269), one aggregate per path: the reasoning runtime
-config (read, replace, reset to environment, probe an Ollama host) and the MCP
-runtime config (read, replace, reset). The router only maps DTOs — the
+DDD-granular routes (#269), one aggregate per path: the Ask model config
+under `/ask` (read, replace, reset to environment, probe a local runtime,
+check a hosted key, pull a model) and the MCP runtime config under `/mcp`
+(read, replace, reset). The router only maps DTOs — the
 services own precedence, validation, persistence and the hot rebuild.
 Zero imports from infra / persistence.
 
@@ -21,17 +22,17 @@ from fastapi.responses import StreamingResponse
 
 from api import deps
 from api.schemas import (
+    AskModelConfigResponse,
+    AskModelConfigUpdateRequest,
+    AskModelProbeRequest,
+    AskModelProbeResponse,
     KeyProbeRequest,
     McpConfigResponse,
     McpConfigUpdateRequest,
     ModelPullRequest,
     ModelPullStepResponse,
-    ReasoningConfigResponse,
-    ReasoningConfigUpdateRequest,
-    ReasoningProbeRequest,
-    ReasoningProbeResponse,
 )
-from domain.app_config import HOSTED_PROVIDERS, ReasoningConfig
+from domain.app_config import HOSTED_PROVIDERS, AskModelConfig
 from domain.mcp_config import McpRuntimeConfig
 
 if TYPE_CHECKING:
@@ -53,22 +54,21 @@ async def unlock_settings() -> None:
     it does not. A server without a token unlocks for anyone."""
 
 
-@router.get("/reasoning", response_model=ReasoningConfigResponse)
-async def get_reasoning_config(
+@router.get("/ask", response_model=AskModelConfigResponse)
+async def get_ask_model_config(
     service: deps.AppConfigServiceDep, admin: deps.SettingsAdminDep
-) -> ReasoningConfigResponse:
-    return ReasoningConfigResponse.from_view(await service.get_reasoning(), locked=not admin)
+) -> AskModelConfigResponse:
+    return AskModelConfigResponse.from_view(await service.get_ask_model(), locked=not admin)
 
 
-@router.put("/reasoning", response_model=ReasoningConfigResponse, dependencies=_ADMIN_ONLY)
-async def put_reasoning_config(
-    body: ReasoningConfigUpdateRequest, service: deps.AppConfigServiceDep
-) -> ReasoningConfigResponse:
-    config = ReasoningConfig(
+@router.put("/ask", response_model=AskModelConfigResponse, dependencies=_ADMIN_ONLY)
+async def put_ask_model_config(
+    body: AskModelConfigUpdateRequest, service: deps.AppConfigServiceDep
+) -> AskModelConfigResponse:
+    config = AskModelConfig(
         enabled=body.enabled,
         ollama_host=body.ollama_host,
-        model_id=body.model_id,
-        max_iterations=body.max_iterations,
+        ollama_model=body.ollama_model,
         provider=body.provider,  # type: ignore[arg-type]  # the service validates it
         # A provider the body leaves out keeps its model (the service fills
         # it in from the config in effect); an unknown id is ignored.
@@ -80,35 +80,35 @@ async def put_reasoning_config(
         tetra_model=body.tetra_model,
     )
     typed_keys = {name: body.api_keys.get(name) for name in HOSTED_PROVIDERS}
-    view = await service.update_reasoning(config, typed_keys)
-    return ReasoningConfigResponse.from_view(view)
+    view = await service.update_ask_model(config, typed_keys)
+    return AskModelConfigResponse.from_view(view)
 
 
-@router.delete("/reasoning", response_model=ReasoningConfigResponse, dependencies=_ADMIN_ONLY)
-async def reset_reasoning_config(service: deps.AppConfigServiceDep) -> ReasoningConfigResponse:
-    view = await service.reset_reasoning()
-    return ReasoningConfigResponse.from_view(view)
+@router.delete("/ask", response_model=AskModelConfigResponse, dependencies=_ADMIN_ONLY)
+async def reset_ask_model_config(service: deps.AppConfigServiceDep) -> AskModelConfigResponse:
+    view = await service.reset_ask_model()
+    return AskModelConfigResponse.from_view(view)
 
 
-@router.post("/reasoning/test", response_model=ReasoningProbeResponse, dependencies=_ADMIN_ONLY)
-async def test_reasoning_connection(
-    body: ReasoningProbeRequest, service: deps.AppConfigServiceDep
-) -> ReasoningProbeResponse:
+@router.post("/ask/test", response_model=AskModelProbeResponse, dependencies=_ADMIN_ONLY)
+async def test_local_runtime(
+    body: AskModelProbeRequest, service: deps.AppConfigServiceDep
+) -> AskModelProbeResponse:
     result = await service.test_connection(body.host)
-    return ReasoningProbeResponse.from_result(result)
+    return AskModelProbeResponse.from_result(result)
 
 
-@router.post("/reasoning/test-key", response_model=ReasoningProbeResponse, dependencies=_ADMIN_ONLY)
+@router.post("/ask/test-key", response_model=AskModelProbeResponse, dependencies=_ADMIN_ONLY)
 async def test_provider_key(
     body: KeyProbeRequest, service: deps.AppConfigServiceDep
-) -> ReasoningProbeResponse:
+) -> AskModelProbeResponse:
     """Check the key and the model of a hosted provider (#464). A refused key
     is a 200 with `reachable: false`, like an unreachable host."""
     result = await service.test_key(body.provider, body.model, body.api_key, body.base_url)
-    return ReasoningProbeResponse.from_result(result)
+    return AskModelProbeResponse.from_result(result)
 
 
-@router.post("/reasoning/pull", dependencies=_ADMIN_ONLY)
+@router.post("/ask/pull", dependencies=_ADMIN_ONLY)
 async def pull_model(
     body: ModelPullRequest, service: deps.AppConfigServiceDep
 ) -> StreamingResponse:

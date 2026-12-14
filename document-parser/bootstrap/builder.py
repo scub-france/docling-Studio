@@ -32,8 +32,8 @@ from bootstrap.factories import (
     build_document_file_store,
     build_document_service,
     build_document_tools,
+    build_env_ask_model_config,
     build_env_mcp_config,
-    build_env_reasoning_config,
     build_ingestion_service,
     build_parse_loader,
     build_section_ranker,
@@ -43,7 +43,7 @@ from bootstrap.factories import (
     warn_if_settings_exposed,
 )
 from bootstrap.mcp_mount import describe_mcp_server
-from domain.app_config import ReasoningConfig, ReasoningDiagnostics
+from domain.app_config import AskModelConfig, AskModelDiagnostics
 from infra.docling_analysis_engine import DoclingAnalysisEngine
 from infra.docling_doclang import DoclingDocLangSerializer
 from infra.docling_tree import DoclingTreeReader
@@ -222,14 +222,13 @@ class AppStateBuilder:
         """The runtime config of Ask's model: a write rebuilds the chat model,
         then Ask around it."""
 
-        def apply_config(config: ReasoningConfig) -> None:
+        def apply_config(config: AskModelConfig) -> None:
             self._ask = replace(self._ask, chat=build_chat_model(config))
             self._publish_ask()
 
         return AppConfigService(
             repo=SqliteAppSettingsRepository(),
-            env_defaults=build_env_reasoning_config(),
-            provider_type=settings.llm_provider_type,
+            env_defaults=build_env_ask_model_config(),
             read_only=settings.read_only,
             probe=OllamaProbe(),
             key_probes={
@@ -264,13 +263,11 @@ class AppStateBuilder:
             )
         )
 
-    def _read_ask_diagnostics(self) -> ReasoningDiagnostics:
+    def _read_ask_diagnostics(self) -> AskModelDiagnostics:
         """What the admin panel shows about Ask as it is wired now."""
         service = self._state.ask_service
         ranker = self._ask.ranker if self._ask else None
-        return ReasoningDiagnostics(
-            # Nothing optional is left to install: the answers go through httpx.
-            deps_present=True,
+        return AskModelDiagnostics(
             provenance=describe_section_ranker(ranker),
             available=service is not None and service.level == "answer",
         )

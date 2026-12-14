@@ -87,8 +87,8 @@ The model that writes the answers runs in [Ollama](https://ollama.com) or Tetra.
 | `REASONING_MODEL_ID` | `gpt-oss:20b` | The model. It must be pulled in Ollama. A model of 4 to 8 billion parameters is enough: it words an answer from three sections, it does not search. |
 | `TETRA_HOST` | `http://localhost:11435` | Tetra's address, as seen from the backend. |
 | `TETRA_MODEL` | `qwen3:4b` | Tetra's model. `ASK_CHAT_MODEL=tetra` starts on it. |
-| `REASONING_MAX_ITERATIONS` | `5` | No longer used: the rounds of Ask follow `MCP_MAX_ROUNDS`. Still accepted, from 1 to 20, and still shown in **Settings**. |
-| `LLM_PROVIDER_TYPE` | `ollama` | **Deprecated**, to be removed: answers are written through Ollama only. Leave it unset. Any other value leaves Ask without a model and logs a warning at start-up. **Settings** shows it read-only. |
+
+`REASONING_MAX_ITERATIONS` and `LLM_PROVIDER_TYPE` are no longer read since 0.7.5: remove them from your environment. The `REASONING_` names of the variables above date from the agent Ask replaced; they are kept so that existing deployments keep working.
 
 A section is read up to 1,200 tokens, and never more than `MCP_MAX_READ_TOKENS`. Ask and the [MCP server](mcp-server.md) share these two reading budgets on purpose.
 

@@ -24,7 +24,7 @@ from persistence.document_repo import SqliteDocumentRepository
 from persistence.page_review_repo import SqlitePageReviewRepository
 from services.current_analysis import CurrentAnalysisResolver
 from services.library_service import (
-    AnalysisNotActivableError,
+    AnalysisCannotBeCurrentError,
     LibraryNotFoundError,
     LibraryService,
 )
@@ -208,7 +208,7 @@ async def test_an_analysis_that_did_not_complete_cannot_be_made_active(library, 
     await _add_analysis("done", "doc", minutes=1)
     await _add_analysis("other", "doc", status, minutes=2)
 
-    with pytest.raises(AnalysisNotActivableError):
+    with pytest.raises(AnalysisCannotBeCurrentError):
         await library.select_current("doc", "other")
 
     assert (await library.read_overview())[0].current_analysis_id == "done"

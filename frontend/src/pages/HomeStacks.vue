@@ -90,7 +90,7 @@
             v-for="(offset, k) in footprints"
             :key="`f${k}`"
             class="footprint"
-            :class="{ 'footprint--active': k === 0 }"
+            :class="{ 'footprint--current': k === 0 }"
             :style="{ '--footprint-offset': `${offset}px` }"
             aria-hidden="true"
           />
@@ -557,7 +557,7 @@ const pagesTotalLabel = computed(() => {
   border: 1.5px dashed var(--text-muted);
   border-radius: 6px;
 }
-.footprint--active {
+.footprint--current {
   border: 2.5px solid var(--accent);
   background: var(--accent-muted);
 }

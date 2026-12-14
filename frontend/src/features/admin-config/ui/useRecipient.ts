@@ -16,6 +16,6 @@ export function useRecipient(provider: () => AskProvider): ComputedRef<string> {
     () =>
       findProvider(provider()).company ??
       readHost(store.form.customBaseUrl) ??
-      t('settings.reasoning.customRecipient'),
+      t('settings.askModel.customRecipient'),
   )
 }
