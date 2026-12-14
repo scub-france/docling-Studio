@@ -5,6 +5,9 @@ run them over several documents. The move must change nothing for Ask: the
 transcripts in `fixtures/ask_transcripts/` were captured before it, at
 0.7.5, and every scenario is still compared with them byte for byte: the
 events as sent, the prompts each model call received, the thread as stored.
+
+Then the rounds themselves, over a pool of two documents: a section is read,
+and a quote cited, in its own document only.
 """
 
 from __future__ import annotations
@@ -20,9 +23,23 @@ import pytest
 
 from api.ask import encode_event
 from api.schemas import AskThreadResponse
+from domain.ask_events import CitationEvent, ReadEvent, RoundEvent
+from domain.ask_markers import format_mark
+from domain.ask_ranking import ReadingBudget
+from domain.ask_sections import list_sections
 from infra.llm.stub_chat import StubChatModel
 from infra.rankers.lexical import LexicalRanker
 from persistence import database
+from services.ask_answer import AnswerWriter, Outline
+from services.ask_document import AskDocument
+from services.reading_rounds import (
+    PoolEntry,
+    Reading,
+    ReadingConfig,
+    ReadingRequest,
+    ReadingRounds,
+    RoundBrief,
+)
 from tests.ask_helpers import (
     ANALYSIS,
     BY_RELEVANCE,
@@ -30,13 +47,17 @@ from tests.ask_helpers import (
     PrintedPages,
     ScriptedChat,
     build_manual,
+    index_of,
     seed,
 )
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
+    from docling_core.types.doc import DoclingDocument
+
     from domain.ask import ChatMessage
+    from services.ask_prompt import RoundKind
     from services.ask_service import AskService
 
 TRANSCRIPTS = Path(__file__).parent / "fixtures" / "ask_transcripts"
@@ -202,3 +223,198 @@ async def test_ask_without_a_model_sends_what_it_sent_before_the_extraction(manu
     )
 
     _check("no_model", {"sse": sent, "thread.json": await _read_stored(service)})
+
+
+# --- The rounds over a pool of two documents ---------------------------------------
+
+# The same sentence as the manual's, in the same place of another document.
+SHARED = "Replace the water filter every six months."
+FROST = "Damage by frost is not covered."
+SEVEN_YEARS = "The compressor is covered for seven years."
+FIVE_YEARS = "The compressor is covered for five years."
+MANUAL_PDF, TERMS_PDF = "/files/manual.pdf", "/files/terms.pdf"
+
+
+def _build_terms() -> DoclingDocument:
+    """Warranty terms laid out as the manual is: element for element the
+    same refs and the same boxes, other words."""
+    terms = build_manual(2)
+    for position, text in enumerate(
+        (
+            "Warranty terms",
+            "These terms say what the guarantee of the unit covers.",
+            "1 Cover",
+            SEVEN_YEARS,
+            "2 Exclusions",
+            f"{SHARED} {FROST}",
+        )
+    ):
+        terms.texts[position].text = text
+    return terms
+
+
+def _load(document: DoclingDocument, analysis_id: str, storage_path: str) -> AskDocument:
+    index = index_of(document)
+    return AskDocument(
+        analysis_id=analysis_id,
+        document_id=f"doc-{analysis_id}",
+        storage_path=storage_path,
+        applied_sequence=0,
+        index=index,
+        outline=list_sections(index),
+    )
+
+
+class TwoFiles:
+    """The text layers of the two stored files, and which pages were read."""
+
+    def __init__(self, **documents: DoclingDocument) -> None:
+        self._pages = {path: PrintedPages(document) for path, document in documents.items()}
+        self.read: list[tuple[str, int]] = []
+
+    def read_glyphs(self, storage_path: str, *, page: int) -> list:
+        self.read.append((storage_path, page))
+        return self._pages[storage_path].read_glyphs(storage_path, page=page)
+
+
+class PoolBrief(RoundBrief):
+    """A brief over several documents: every entry of the pool on a line of
+    its own, numbered as it stands in the pool."""
+
+    def write_rules(self, kind: RoundKind) -> str:
+        return f"Answer from the excerpts of several documents ({kind.name})."
+
+    def render_outline(self, pool, opened) -> Outline:
+        lines = [
+            f"S{number} {entry.document.analysis_id}: {entry.section.breadcrumb}"
+            for number, entry in enumerate(pool, start=1)
+        ]
+        return Outline(text="\n".join(lines), numbered=tuple(range(len(pool))))
+
+
+class TwoDocuments:
+    """The manual and the warranty terms pooled, and the rounds over them."""
+
+    def __init__(self, *titles: str) -> None:
+        manual, terms = build_manual(), _build_terms()
+        self.files = TwoFiles(**{MANUAL_PDF: manual, TERMS_PDF: terms})
+        entries = {
+            entry.section.title: entry
+            for document in (_load(manual, "manual", MANUAL_PDF), _load(terms, "terms", TERMS_PDF))
+            for entry in (PoolEntry(document, section) for section in document.outline.sections)
+        }
+        self.pool = tuple(entries[title] for title in titles)
+
+    async def read(self, chat: ScriptedChat | None, *, per_round: int) -> tuple[list, Reading]:
+        """The events of the rounds, the pool opened in its order, and what
+        they left."""
+        writer = (
+            AnswerWriter(chat=chat, page_text=self.files, context_tokens=8192) if chat else None
+        )
+        rounds = ReadingRounds(
+            writer=writer,
+            config=ReadingConfig(
+                budget=ReadingBudget(per_round=per_round, max_reads=len(self.pool)),
+                read_tokens=1200,
+                round_tokens=4000,
+            ),
+        )
+        queue = list(range(len(self.pool)))
+        reading = Reading(queue=queue, batch=rounds.take_first_round(self.pool, queue, 0))
+        request = ReadingRequest(
+            pool=self.pool, question="How long?", history=[], brief=PoolBrief()
+        )
+        return [event async for event in rounds.run(request, reading)], reading
+
+
+def _citations(events: list) -> list[tuple[int, str, str, bool]]:
+    return [
+        (c.n, c.section_title, c.ref, c.verified)
+        for c in (event.citation for event in events if isinstance(event, CitationEvent))
+    ]
+
+
+async def test_a_section_is_read_in_its_own_document():
+    # Both sections are `#/texts/4` of their document.
+    pooled = TwoDocuments("2 Maintenance", "2 Exclusions")
+
+    events, reading = await pooled.read(None, per_round=2)
+
+    assert [(e.read.ref, e.read.title) for e in events] == [
+        ("#/texts/4", "2 Maintenance"),
+        ("#/texts/4", "2 Exclusions"),
+    ]
+    assert all(isinstance(event, ReadEvent) for event in events)
+    assert reading.opened == [0, 1]
+
+
+async def test_a_quote_is_cited_in_the_document_of_its_handle_and_in_no_other():
+    pooled = TwoDocuments("2 Maintenance", "2 Exclusions")
+    chat = ScriptedChat(
+        "FOUND\n"
+        f'In the manual [E1: "{SHARED}"]. '
+        f'In the terms [E2: "{SHARED}"]. '
+        f'Frost [E1: "{FROST}"]. '
+        f'Frost again [E2: "{FROST}"].'
+    )
+
+    events, reading = await pooled.read(chat, per_round=2)
+
+    # The same words under the same ref in two documents are two citations,
+    # each where its handle is. Words only the terms hold, given under a
+    # handle of the manual, are not looked for in the terms, though both
+    # were read this round.
+    assert _citations(events) == [
+        (1, "2 Maintenance", "#/texts/5", True),
+        (2, "2 Exclusions", "#/texts/5", True),
+        (3, "2 Maintenance", "#/texts/5", False),
+        (4, "2 Exclusions", "#/texts/5", True),
+    ]
+    assert reading.answer.text.count(format_mark(1)) == 1
+    assert reading.answer.text.count(format_mark(2)) == 1
+    # Each quote is placed on a page of its own file; page 1 of one file is
+    # not page 1 of the other.
+    assert pooled.files.read == [(MANUAL_PDF, 1), (TERMS_PDF, 1)]
+    marked = [e.citation for e in events if isinstance(e, CitationEvent) and e.citation.marks]
+    assert [citation.n for citation in marked] == [1, 2, 4]
+
+
+async def test_words_under_the_wrong_handle_are_looked_for_in_the_same_document_only():
+    pooled = TwoDocuments("2 Maintenance", "1 Cover", "3 Warranty")
+    chat = ScriptedChat(
+        "FOUND\n"
+        f'Five years [E1: "{FIVE_YEARS}"], not [E2: "{FIVE_YEARS}"]. '
+        f'Seven [E3: "{SEVEN_YEARS}"].'
+    )
+
+    events, _ = await pooled.read(chat, per_round=3)
+
+    assert _citations(events) == [
+        # Under a handle of the manual: found in another section of the manual.
+        (1, "3 Warranty", "#/texts/7", True),
+        # Under the handle of the terms: the terms do not hold it.
+        (2, "1 Cover", "#/texts/3", False),
+        # And the other way round.
+        (3, "3 Warranty", "#/texts/7", False),
+    ]
+
+
+async def test_the_model_reads_the_brief_and_names_an_entry_of_the_pool_by_its_number():
+    pooled = TwoDocuments("2 Maintenance", "1 Cover", "3 Warranty", "2 Exclusions")
+    chat = ScriptedChat("NOT FOUND\nREAD S4, S9", f'FOUND\nFrost [E3: "{FROST}"].')
+
+    events, reading = await pooled.read(chat, per_round=2)
+
+    # The fourth line of the outline is the fourth entry of the pool: it is
+    # opened before the third, which the order alone would have opened.
+    assert reading.opened == [0, 1, 3, 2]
+    assert [type(event) for event in events[:5]] == [ReadEvent] * 2 + [RoundEvent] + [ReadEvent] * 2
+    assert _citations(events) == [(1, "2 Exclusions", "#/texts/5", True)]
+    system, user = chat.prompts[0]
+    assert system.content == "Answer from the excerpts of several documents (MORE_TO_READ)."
+    assert "S2 terms: 1 Cover\nS3 manual: 3 Warranty" in user.content
+    # Handles go on across the documents of a round, and of the turn.
+    assert f"[E1] {SHARED}" in user.content
+    assert f"[E2] {SEVEN_YEARS}" in user.content
+    assert f"[E3] {SHARED} {FROST}" in chat.prompts[1][-1].content
+    assert chat.prompts[1][0].content.endswith("(LAST).")
