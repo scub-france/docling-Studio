@@ -19,12 +19,15 @@ real model does from time to time:
                no passage holds, a second sentence states a figure the
                passage does not hold, a third cites nothing
     unplugged  the model fails after its first sentence
+    slowly     each piece of an answer waits `SLOW_PIECE_SECONDS` first: a
+               turn that lasts long enough to be stopped by hand
 
 Never a model for readers: it understands nothing.
 """
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import TYPE_CHECKING
 
@@ -56,6 +59,9 @@ _BARE_WORD = re.compile(r"\bbare\b", re.IGNORECASE)
 _MISQUOTE_WORD = re.compile(r"\bmisquote\b", re.IGNORECASE)
 _UNPLUGGED_WORD = re.compile(r"\bunplugged\b", re.IGNORECASE)
 _DOUBTFUL_WORD = re.compile(r"\bdoubtful\b", re.IGNORECASE)
+_SLOW_WORD = re.compile(r"\bslowly\b", re.IGNORECASE)
+# How long "slowly" waits before each piece of an answer.
+SLOW_PIECE_SECONDS = 0.5
 _SECTION_NAMED = re.compile(r"\bS(\d{1,3})\b")
 _SENTENCE = re.compile(r"^(.+?[.!?])(?:\s|$)")
 # An element under its handle, or the line that says which document an
@@ -83,7 +89,10 @@ class StubChatModel:
         question = prompt.rsplit(QUESTION_LABEL, 1)[-1].strip()
         # Word by word, as a model streams: the readers of the stream are
         # exercised on pieces, not on one block.
+        slow = bool(_SLOW_WORD.search(question)) and bool(_find_cited(prompt))
         for piece in re.findall(r"\S+\s*", _reply(rules, prompt, question)):
+            if slow:
+                await asyncio.sleep(SLOW_PIECE_SECONDS)
             yield piece
         if _UNPLUGGED_WORD.search(question) and _find_cited(prompt):
             raise ChatModelError(UNPLUGGED)

@@ -57,7 +57,7 @@ Feature: Chat — conversations, turns that run on the server, a stream that can
     And match response.chatLevel == '#regex off|find|answer'
     And match response.chatMode == '#regex hidden|visible'
 
-  @envnot=chat
+  @envnot=chat,chat-stub
   Scenario: Hidden, Chat does not run and every route says so
     Given path '/api/chat/conversations'
     And request { perimeter: { kind: 'library' } }

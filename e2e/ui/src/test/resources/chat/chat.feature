@@ -46,7 +46,8 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
   #   Run with -Dkarate.env=chat.
   # - @env=chat-stub: the same with ASK_CHAT_MODEL=stub, the test model. It
   #   quotes the first sentence it is given; a question holding the word
-  #   "misquote" makes it quote words the passage does not hold. Run with
+  #   "misquote" makes it quote words the passage does not hold, "slowly"
+  #   makes it wait before each piece of its answer. Run with
   #   -Dkarate.env=chat-stub.
   # - @envnot=chat,chat-stub: the default of a backend, CHAT_MODE unset.
   #   Runs in the usual suite.
@@ -140,7 +141,8 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
     # One staff per document kept, in rank order: the manual, which speaks of the filter, first.
     * assert count("[data-e2e=chat-staff][data-kept='true']") >= 1
     * assert count("[data-e2e=chat-staff][data-kept='true']") <= 2
-    * match text("[data-e2e=chat-staff][data-kept='true']") contains 'medium.pdf'
+    # A staff is named by the title of its document's card.
+    * match text("[data-e2e=chat-staff][data-kept='true']") contains 'Heat pump manual'
     # Its bars: one per section, those read lit.
     * assert count("[data-e2e=chat-staff][data-kept='true'] [data-e2e=chat-bar]") >= 5
     * assert count("[data-e2e=chat-bar][data-read='true']") >= 1
@@ -205,7 +207,8 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
     * match text('[data-e2e=chat-perimeter-divider]') contains library.tag
     # The rail shows the last turn: no staff for the manual.
     * def staffs = scriptAll('[data-e2e=chat-staff]', '_.textContent')
-    * def ofManual = karate.filter(staffs, function(text){ return text.indexOf('medium.pdf') >= 0 })
+    * assert staffs.length > 0
+    * def ofManual = karate.filter(staffs, function(text){ return text.indexOf('Heat pump manual') >= 0 })
     * match ofManual == []
     Given path '/api/chat/conversations', conversationId
     When method GET
@@ -312,6 +315,11 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
     * waitFor('[data-e2e=chat-clip]')
     * match count('[data-e2e=chat-clip]') == uncertain
     * match count('[data-e2e=chat-clip][data-certainty=solid]') == 0
+    # Each says why it is to check, and every reason shown has its entry in the key.
+    * def shown = scriptAll('[data-e2e=chat-reason]', '_.dataset.reason')
+    * assert shown.length >= uncertain
+    * def keyed = scriptAll('[data-e2e=chat-key-reason]', '_.dataset.reason')
+    * match keyed contains only karate.distinct(shown)
 
   # ---------------- the margin, the three links, the unfolded page (scenario 4)
 
@@ -352,10 +360,6 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
     * match attribute('[data-e2e=chat-clip] [data-e2e=chat-proof-passage]', 'data-status') == '#regex exact|relocated|selected|mismatch'
     * match attribute('[data-e2e=chat-clip] [data-e2e=chat-proof-relation]', 'data-status') == '#regex pending|figure_mismatch|weak|unchecked|match|related|unmeasured'
     * match attribute('[data-e2e=chat-clip] [data-e2e=chat-proof-extraction]', 'data-status') == '#regex checked|corrected|sound|fragile|unmeasured'
-    # Every reason a clipping carries has its entry in the key.
-    * def shown = scriptAll('[data-e2e=chat-reason]', '_.dataset.reason')
-    * def keyed = scriptAll('[data-e2e=chat-key-reason]', '_.dataset.reason')
-    * match keyed contains only karate.distinct(shown)
 
     # Clicking the clipping unfolds its page, in a column of its own: the answer stays whole.
     * click('[data-e2e=chat-clip] [data-e2e=chat-clip-open]')
@@ -380,8 +384,8 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
 
   # ------------------------- stopping a turn: what was written stays (scenario 8)
 
-  # Needs a turn that lasts long enough to be stopped by hand: the page waits
-  # for the stop button, and fails if the turn is over before it shows.
+  # "slowly": the test model waits before each piece of its answer, so the
+  # turn lasts long enough to be stopped by hand.
   @env=chat-stub
   Scenario: Stopping a turn leaves the partial answer on screen, marked stopped, after a reload too
     * def library = karate.call('@library')
@@ -390,7 +394,7 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
 
     * driver uiBaseUrl + '/chat'
     * waitFor('[data-e2e=chat-page]')
-    * askQuestion('How often should the water filter be replaced?')
+    * askQuestion('How often should the water filter be replaced, slowly?')
     * waitFor('[data-e2e=chat-stop]')
     # While it runs, the perimeter cannot change.
     * match script("document.querySelector('[data-e2e=chat-perimeter-menu]').disabled") == true
@@ -444,7 +448,8 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
     * match count('[data-e2e=chat-anchor]') == 0
 
     # The passage is corrected in the editor: what the editor saves, saved through the API.
-    * call read('classpath:common/helpers/edit-text.feature') { docId: '#(library.manual.docId)', analysisId: '#(library.manual.analysisId)', holding: 'water filter', text: 'Replace the water filter every twelve months. Clean the evaporator fins with a soft brush.', sequence: 0 }
+    # Assigned: a shared call would bring its 'text' argument in, over the driver's text().
+    * def edited = call read('classpath:common/helpers/edit-text.feature') { docId: '#(library.manual.docId)', analysisId: '#(library.manual.analysisId)', holding: 'water filter', text: 'Replace the water filter every twelve months. Clean the evaporator fins with a soft brush.', sequence: 0 }
 
     # Back in the conversation: the citation says its document was edited
     # since. It is not to check yet: nobody looked at the passage again.

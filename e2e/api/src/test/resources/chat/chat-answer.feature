@@ -170,9 +170,11 @@ Feature: Chat — an answer across documents, each citation the document's own t
     * match ofWarranty == '#[1]'
     * match ofContract == '#[1]'
     * match ofWarranty[0] contains { documentTitle: 'Warranty terms 2024', analysisId: '#(warranty.analysisId)' }
-    * match 'Frost damage is excluded from the cover. A power surge is excluded too.' contains ofWarranty[0].quote
+    * def warrantyText = 'Frost damage is excluded from the cover. A power surge is excluded too.'
+    * match warrantyText contains ofWarranty[0].quote
     * match ofContract[0] contains { documentTitle: 'Service contract', analysisId: '#(contract.analysisId)' }
-    * match ['The contract is renewed every twelve months.', 'Either party ends the contract with a notice of sixty days.'] contains ofContract[0].quote
+    * def contractSentences = ['The contract is renewed every twelve months.', 'Either party ends the contract with a notice of sixty days.']
+    * match contractSentences contains ofContract[0].quote
     * match ofWarranty[0].label != ofContract[0].label
 
     * def sources = of(asked.stream, 'sources.summarised')[0]

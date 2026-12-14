@@ -18,6 +18,7 @@ from domain.app_config import AskModelConfig
 from domain.ask import ANSWER_MAX_TOKENS, ChatMessage, ChatModelError, RankerLoadError, Ranking
 from domain.ask_ranking import judge_confidence, order_by_score
 from domain.ports import ChatModel, SectionRanker
+from infra.llm import stub_chat
 from infra.llm.ollama_chat import OllamaChatModel
 from infra.llm.stub_chat import MISQUOTED, StubChatModel
 from infra.rankers.cross_encoder import CrossEncoderRanker, has_cross_encoder_deps
@@ -367,6 +368,24 @@ async def test_the_stub_fails_after_its_first_sentence_when_the_question_holds_u
         "FOUND\nReplace the water filter every six months. "
         '[E1: "Replace the water filter every six months."]'
     )
+
+
+async def test_the_stub_waits_before_each_piece_when_the_question_holds_slowly(monkeypatch):
+    waits: list[float] = []
+
+    async def wait(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(stub_chat.asyncio, "sleep", wait)
+    asked = ChatMessage("user", f"{_EXCERPTS}Question: How often, slowly?")
+
+    pieces = await _say(StubChatModel(), asked)
+    assert "".join(pieces).startswith("FOUND\nReplace the water filter")
+    assert waits == [stub_chat.SLOW_PIECE_SECONDS] * len(pieces)
+    # Asked to make the question stand alone, it does not keep the turn waiting.
+    waits.clear()
+    await _say(StubChatModel(), ChatMessage("user", "Question: How often, slowly?"))
+    assert waits == []
 
 
 async def test_the_stub_repeats_a_question_it_is_asked_to_make_stand_alone():
