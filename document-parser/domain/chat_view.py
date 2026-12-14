@@ -23,6 +23,9 @@ KeptReason = Literal["ranked", "previous", "perimeter"]
 # Why a document of the perimeter could not be read.
 SkippedReason = Literal["unreadable", "load_failed", "no_card"]
 
+# Document candidates sent with a turn: the ones kept, then the best of the
+# others.
+MAX_DOCUMENT_CANDIDATES = 8
 # Section candidates sent with a turn.
 MAX_SECTION_CANDIDATES = 12
 
