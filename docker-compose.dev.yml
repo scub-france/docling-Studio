@@ -162,6 +162,8 @@ services:
       ASK_MODE: ${ASK_MODE:-hidden}
       # Chat over the library: off unless CHAT_MODE=visible (docs/configuration.md).
       CHAT_MODE: ${CHAT_MODE:-hidden}
+      CHAT_DOCUMENTS_PER_TURN: ${CHAT_DOCUMENTS_PER_TURN:-}
+      CHAT_CARD_PREFILTER: ${CHAT_CARD_PREFILTER:-}
       # How Ask ranks sections and who writes its answers (docs/configuration.md).
       # The model itself is set in Settings, or with REASONING_ENABLED,
       # OLLAMA_HOST and REASONING_MODEL_ID.
