@@ -44,8 +44,9 @@ from domain.ask_ranking import (
 )
 from domain.ask_sections import find_scope, find_sections
 from services.ask_answer import AnswerWriter
-from services.ask_prompt import HISTORY_TURNS, build_rewrite_messages
-from services.ask_turn import AskConfig, AskTurn, TurnPlan
+from services.ask_cite import CitationBuilder
+from services.ask_prompt import HISTORY_TURNS, REWRITE_RULES
+from services.ask_turn import ASK_CITATIONS, AskConfig, AskTurn, TurnPlan
 from services.reading_rank import QuestionRanker, RewriteCall
 from services.reading_rounds import Reading, ReadingRounds
 
@@ -82,15 +83,16 @@ class AskService:
         # through every rebuild of this service.
         self._rank_executor = rank_executor
         window = config.context_tokens
-        rewrite = RewriteCall(build_rewrite_messages, config.rewrite_timeout, window)
+        rewrite = RewriteCall(REWRITE_RULES, config.rewrite_timeout, window)
         # None without a ranker: Ask is then off, and no turn is accepted.
         self._questions = (
             QuestionRanker(ranker=ranker, chat=chat, rewrite=rewrite, executor=rank_executor)
             if ranker is not None
             else None
         )
+        citations = CitationBuilder(page_text=page_text, rules=ASK_CITATIONS)
         writer = (
-            AnswerWriter(chat=chat, page_text=page_text, context_tokens=window) if chat else None
+            AnswerWriter(chat=chat, citations=citations, context_tokens=window) if chat else None
         )
         self._rounds = ReadingRounds(writer=writer, config=config.reading)
 

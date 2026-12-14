@@ -6,8 +6,8 @@ The rewrite only helps the ranking. It is never what the reader asked, and
 a turn is not lost for it: without a model, on a first question, or when the
 rewrite fails or takes too long, the question is ranked as typed.
 
-Each use case says how it asks for the rewrite (`RewriteCall`); the reply
-is read one way.
+Each use case says under which rules it asks for the rewrite (`RewriteCall`);
+the reply is read one way.
 """
 
 from __future__ import annotations
@@ -19,13 +19,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from domain.ask import QUESTION_MAX_CHARS, ChatModelError
-from services.ask_prompt import read_rewritten
+from services.ask_prompt import build_rewrite_messages, read_rewritten
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from concurrent.futures import Executor
 
-    from domain.ask import AskHistoryEntry, ChatMessage, Ranking
+    from domain.ask import AskHistoryEntry, Ranking
     from domain.ports import ChatModel, SectionRanker
 
 logger = logging.getLogger(__name__)
@@ -35,8 +34,8 @@ logger = logging.getLogger(__name__)
 class RewriteCall:
     """How a use case has its model make a follow-up stand alone."""
 
-    # The messages for a question and what was said before it.
-    build_messages: Callable[[str, list[AskHistoryEntry]], list[ChatMessage]]
+    # The rules the model rewrites under: what the conversation is about.
+    rules: str
     # How long the model may take: past it, the question is ranked as typed.
     timeout: float
     # The window asked for: the one of every other call of the turn, or a
@@ -71,7 +70,7 @@ class QuestionRanker:
         if self._chat is None or not history:
             return question
         rewrite = self._rewrite
-        messages = rewrite.build_messages(question, history)
+        messages = build_rewrite_messages(rewrite.rules, question, history)
         reply = ""
         try:
             async with (

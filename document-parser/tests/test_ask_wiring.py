@@ -16,7 +16,8 @@ from domain.app_config import AskModelConfig
 from domain.mcp_config import McpRuntimeConfig
 from infra.settings import settings
 from persistence import database
-from services.ask_prompt import size_context
+from services.ask_prompt import PROMPT_OVERHEAD_TOKENS
+from services.reading_window import size_context
 
 _MODEL = AskModelConfig(enabled=True, ollama_host="http://ollama:11434", ollama_model="qwen3:4b")
 
@@ -193,11 +194,13 @@ async def test_the_ranker_keeps_its_own_thread_through_every_rebuild(tmp_path, m
 async def test_the_window_asked_of_the_model_follows_the_budgets(tmp_path, monkeypatch):
     builder, _ = await _boot(tmp_path, monkeypatch)
     # Three sections of 1,200 tokens, with room for text denser than the estimate.
-    assert builder.state.ask_service.config.context_tokens == size_context(3, 1200)
+    assert builder.state.ask_service.config.context_tokens == size_context(
+        3, 1200, PROMPT_OVERHEAD_TOKENS
+    )
     assert 8192 < builder.state.ask_service.config.context_tokens < 12000
 
     wide, _ = await _boot(tmp_path, monkeypatch, ask_sections_per_round=8)
 
     config = wide.state.ask_service.config
-    assert config.context_tokens == size_context(8, config.read_tokens)
+    assert config.context_tokens == size_context(8, config.read_tokens, PROMPT_OVERHEAD_TOKENS)
     assert 8 * config.read_tokens < config.context_tokens <= 32768

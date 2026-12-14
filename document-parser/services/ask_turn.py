@@ -12,17 +12,22 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from domain.ask import MAX_CITATIONS
 from domain.ask_ranking import ReadingBudget
+from domain.evidence import locate_as_quoted
+from domain.untrusted import neutralise
 from services.ask_answer import Outline
+from services.ask_cite import CitationRules
 from services.ask_prompt import (
+    OUTLINE_LABEL,
     OUTLINE_MAX_ENTRIES,
+    PROMPT_OVERHEAD_TOKENS,
     build_outline,
-    size_context,
-    size_round,
     write_rules,
 )
 from services.navigation_config import MAX_ROUNDS
 from services.reading_rounds import PoolEntry, ReadingConfig, ReadingRequest, RoundBrief
+from services.reading_window import size_context, size_round
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -36,6 +41,9 @@ if TYPE_CHECKING:
 # How long a model may take to make a follow-up stand alone. The rewrite
 # only helps the ranker: past this, the question is ranked as typed.
 REWRITE_TIMEOUT_SECONDS = 15.0
+# Ask quotes the words its model gave, and says whether the document holds
+# them, as it always did.
+ASK_CITATIONS = CitationRules(locate=locate_as_quoted, max_citations=MAX_CITATIONS)
 
 
 @dataclass(frozen=True)
@@ -54,12 +62,12 @@ class AskConfig:
     def context_tokens(self) -> int:
         """The window the model is asked for: what a full round sends, and
         the answer. One value for every call of a turn and of the next."""
-        return size_context(self.sections_per_round, self.read_tokens)
+        return size_context(self.sections_per_round, self.read_tokens, PROMPT_OVERHEAD_TOKENS)
 
     @property
     def round_tokens(self) -> int:
         """Tokens of sections one prompt can carry in that window."""
-        return size_round(self.context_tokens)
+        return size_round(self.context_tokens, PROMPT_OVERHEAD_TOKENS)
 
     @property
     def budget(self) -> ReadingBudget:
@@ -110,8 +118,8 @@ class TurnPlan:
 
 @dataclass(frozen=True)
 class AskBrief(RoundBrief):
-    """What Ask says around the excerpts: its rules, and the outline of the
-    document the turn is about."""
+    """What Ask says around the excerpts: its rules, the outline of the
+    document the turn is about, and the section each excerpt is from."""
 
     document: AskDocument
 
@@ -124,8 +132,11 @@ class AskBrief(RoundBrief):
         sections = self.document.outline.sections
         positions = {entry.section.ref: position for position, entry in enumerate(pool)}
         return Outline(
-            text=build_outline(sections),
+            text=f"{OUTLINE_LABEL}\n{build_outline(sections)}",
             numbered=tuple(
                 positions.get(section.ref) for section in sections[:OUTLINE_MAX_ENTRIES]
             ),
         )
+
+    def head_excerpt(self, entry: PoolEntry) -> str:
+        return f"Section: {neutralise(entry.section.breadcrumb)}"

@@ -31,7 +31,9 @@ from infra.llm.stub_chat import StubChatModel
 from infra.rankers.lexical import LexicalRanker
 from persistence import database
 from services.ask_answer import AnswerWriter, Outline
+from services.ask_cite import CitationBuilder
 from services.ask_document import AskDocument
+from services.ask_turn import ASK_CITATIONS
 from services.reading_rounds import (
     PoolEntry,
     Reading,
@@ -293,6 +295,9 @@ class PoolBrief(RoundBrief):
         ]
         return Outline(text="\n".join(lines), numbered=tuple(range(len(pool))))
 
+    def head_excerpt(self, entry) -> str:
+        return f"Section: {entry.section.breadcrumb}"
+
 
 class TwoDocuments:
     """The manual and the warranty terms pooled, and the rounds over them."""
@@ -311,7 +316,13 @@ class TwoDocuments:
         """The events of the rounds, the pool opened in its order, and what
         they left."""
         writer = (
-            AnswerWriter(chat=chat, page_text=self.files, context_tokens=8192) if chat else None
+            AnswerWriter(
+                chat=chat,
+                citations=CitationBuilder(page_text=self.files, rules=ASK_CITATIONS),
+                context_tokens=8192,
+            )
+            if chat
+            else None
         )
         rounds = ReadingRounds(
             writer=writer,

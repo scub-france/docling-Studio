@@ -9,8 +9,9 @@ rewrite prompt turns a follow-up ("and for the other one?") into a question
 that stands alone, so the ranker, which knows nothing of the conversation,
 ranks the right thing.
 
-The rules and the outline are Ask's own (`services.ask_turn.AskBrief`); the
-excerpts, the handles and the messages are the reading core's (#484).
+The rules, the outline and the line an excerpt opens with are Ask's own
+(`services.ask_turn.AskBrief`); the excerpts, the handles and the messages
+are the reading core's (#484).
 
 Document text goes in neutralised, inside `<document-content>`: it is data.
 So do the earlier answers, which were written from it. Excerpts of earlier
@@ -20,12 +21,11 @@ their marks, so the context stays small.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
-from domain.ask import ANSWER_MAX_TOKENS, QUESTION_MAX_CHARS, ChatMessage
+from domain.ask import QUESTION_MAX_CHARS, ChatMessage
 from domain.ask_markers import (
     QUESTION_LABEL,
     READ_WORD,
@@ -115,10 +115,12 @@ Rules:
 
 @dataclass(frozen=True)
 class OpenedSection:
-    """A section as a turn opened it, and the document it is in."""
+    """A section as a turn opened it, the document it is in, and the line
+    its excerpt opens with."""
 
     document: AskDocument
     reading: SectionReading
+    heading: str
 
 
 @dataclass(frozen=True)
@@ -145,7 +147,7 @@ def assign_handles(
     number = first
     for section in opened:
         reading = section.reading
-        lines = [f"Section: {neutralise(reading.section.breadcrumb)}"]
+        lines = [section.heading]
         for position, element in enumerate(reading.elements):
             text = neutralise(element.text.strip())
             if is_heading(element.label):
@@ -173,7 +175,7 @@ def build_outline(sections: tuple[AskSection, ...]) -> str:
     size = 0
     for section in sections[:OUTLINE_MAX_ENTRIES]:
         name = clip(" ".join(neutralise(section.breadcrumb).split()), _OUTLINE_LINE_CHARS)
-        line = f"{format_section_number(len(lines) + 1)} {name} ({_format_pages(section)})"
+        line = f"{format_section_number(len(lines) + 1)} {name} ({format_pages(section)})"
         if size + len(line) + 1 > OUTLINE_MAX_CHARS:
             break
         lines.append(line)
@@ -185,7 +187,7 @@ def build_outline(sections: tuple[AskSection, ...]) -> str:
     return f"<{CONTENT_TAG}>\n{body}\n{CONTENT_CLOSE}"
 
 
-def _format_pages(section: AskSection) -> str:
+def format_pages(section: AskSection) -> str:
     if section.page_end > section.page_start:
         return f"pages {section.page_start}-{section.page_end}"
     return f"page {section.page_start}"
@@ -194,7 +196,7 @@ def _format_pages(section: AskSection) -> str:
 @dataclass(frozen=True)
 class AnswerPrompt:
     """What one round asks the model: the question, under the rules of who
-    asks, over their outline and the excerpts just read."""
+    asks, over their outline, under its own label, and the excerpts just read."""
 
     question: str
     rules: str
@@ -210,13 +212,17 @@ def build_answer_messages(
         *_replay(history),
         ChatMessage(
             "user",
-            f"{OUTLINE_LABEL}\n{prompt.outline}\n\n{EXCERPTS_LABEL}\n{prompt.excerpts}\n\n"
+            f"{prompt.outline}\n\n{EXCERPTS_LABEL}\n{prompt.excerpts}\n\n"
             f"{QUESTION_LABEL} {prompt.question}",
         ),
     ]
 
 
-def build_rewrite_messages(question: str, history: list[AskHistoryEntry]) -> list[ChatMessage]:
+def build_rewrite_messages(
+    rules: str, question: str, history: list[AskHistoryEntry]
+) -> list[ChatMessage]:
+    """What asks a model to make `question` stand alone, under the rewrite
+    rules of who asks."""
     lines = [
         f"Q: {_clip(message.content, HISTORY_QUESTION_CHARS)}"
         if message.role == "user"
@@ -226,7 +232,7 @@ def build_rewrite_messages(question: str, history: list[AskHistoryEntry]) -> lis
     ]
     conversation = "\n".join(lines)
     return [
-        ChatMessage("system", REWRITE_RULES),
+        ChatMessage("system", rules),
         ChatMessage("user", f"Conversation:\n{conversation}\n\n{QUESTION_LABEL} {question}"),
     ]
 
@@ -267,34 +273,13 @@ def _clip(text: str, limit: int) -> str:
 
 
 # What a prompt holds besides the sections of its round, at its largest: the
-# rules, the outline, the earlier turns and the question. With the sections
-# and the answer, it sizes the window a model is asked for.
-_PROMPT_OVERHEAD_CHARS = (
-    len(ANSWER_RULES)
-    + len(READ_NEXT_RULE)
-    + OUTLINE_MAX_CHARS
-    + HISTORY_TURNS * (HISTORY_QUESTION_CHARS + HISTORY_ANSWER_CHARS)
-    + QUESTION_MAX_CHARS
+# earlier turns and the question, whoever asks.
+SHARED_OVERHEAD_CHARS = (
+    HISTORY_TURNS * (HISTORY_QUESTION_CHARS + HISTORY_ANSWER_CHARS) + QUESTION_MAX_CHARS
+)
+# And with Ask's rules and its outline: what sizes the window Ask asks for.
+PROMPT_OVERHEAD_CHARS = (
+    len(ANSWER_RULES) + len(READ_NEXT_RULE) + OUTLINE_MAX_CHARS + SHARED_OVERHEAD_CHARS
 )
 # Counted as a read counts its text, so both sides of the sum are one unit.
-PROMPT_OVERHEAD_TOKENS = estimate_tokens("x" * _PROMPT_OVERHEAD_CHARS)
-MIN_CONTEXT_TOKENS = 8192
-MAX_CONTEXT_TOKENS = 32768
-# Tokens are estimated at four characters each. Tables, numbers and languages
-# other than English run nearer three: the window keeps that much room, so a
-# dense round is not cut by the model's host, which would drop the rules first.
-PROMPT_MARGIN = 1.5
-
-
-def size_context(sections_per_round: int, read_tokens: int) -> int:
-    """The window a turn asks its model for: a full round of sections, what
-    goes around them, and the answer. Never under the 8k a small model is
-    run with, never over what a laptop holds."""
-    prompt = sections_per_round * read_tokens + PROMPT_OVERHEAD_TOKENS
-    needed = math.ceil(prompt * PROMPT_MARGIN) + ANSWER_MAX_TOKENS
-    return max(MIN_CONTEXT_TOKENS, min(MAX_CONTEXT_TOKENS, needed))
-
-
-def size_round(context_tokens: int) -> int:
-    """Tokens of sections one prompt can carry in a window of `context_tokens`."""
-    return int((context_tokens - ANSWER_MAX_TOKENS) / PROMPT_MARGIN) - PROMPT_OVERHEAD_TOKENS
+PROMPT_OVERHEAD_TOKENS = estimate_tokens("x" * PROMPT_OVERHEAD_CHARS)

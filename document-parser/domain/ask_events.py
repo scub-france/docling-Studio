@@ -21,6 +21,7 @@ if TYPE_CHECKING:
         AskScope,
         AskSources,
     )
+    from domain.evidence import PassageProof
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,10 @@ class DeltaEvent:
 @dataclass(frozen=True)
 class CitationEvent:
     citation: AskCitation
+    # The analysis the citation is in, and how its passage was obtained:
+    # filled by the reading core, for a turn that reads several documents.
+    analysis_id: str = ""
+    passage: PassageProof | None = None
 
 
 @dataclass(frozen=True)

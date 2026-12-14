@@ -10,8 +10,9 @@ can still be opened: the reader sees the next ones being read, not a "no"
 that the turn is about to take back.
 
 The model is bounded on every side: its reply is no longer read past
-`ANSWER_MAX_CHARS`, an answer keeps `MAX_CITATIONS` citations, and its stream
-is closed as soon as the round has what it needs, or the reader has left.
+`ANSWER_MAX_CHARS`, an answer keeps as many citations as its use case allows
+(`CitationRules`), and its stream is closed as soon as the round has what it
+needs, or the reader has left.
 
 The writer is part of the reading core (#484): it knows the sections a round
 opened, each with its document, and nothing of who asks. The rules and the
@@ -26,8 +27,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from domain.anchors import normalise_quote
-from domain.ask import ANSWER_MAX_CHARS, MAX_CITATIONS
-from domain.ask_citations import locate_cited, quotes_itself
+from domain.ask import ANSWER_MAX_CHARS
 from domain.ask_events import CitationEvent, DeltaEvent
 from domain.ask_markers import (
     READ_WORD,
@@ -39,7 +39,6 @@ from domain.ask_markers import (
     read_wanted,
     strip_mark_characters,
 )
-from services.ask_cite import CitationBuilder
 from services.ask_prompt import AnswerPrompt, RoundKind, assign_handles, build_answer_messages
 
 if TYPE_CHECKING:
@@ -47,8 +46,9 @@ if TYPE_CHECKING:
 
     from domain.ask import AskCitation, AskHistoryEntry, ChatMessage
     from domain.ask_events import AskEvent
-    from domain.ports import ChatModel, PageTextReader
+    from domain.ports import ChatModel
     from domain.quote_marks import Glyph
+    from services.ask_cite import CitationBuilder
     from services.ask_prompt import CitableElement, OpenedSection
 
 logger = logging.getLogger(__name__)
@@ -75,6 +75,8 @@ class TurnAnswer:
     # The characters of each page looked at, by stored file and page number,
     # read once for the turn.
     glyphs: dict[tuple[str, int], list[Glyph]] = field(default_factory=dict)
+    # Markers whose handle named no element read: they cite nothing.
+    dropped_markers: int = 0
 
 
 @dataclass(frozen=True)
@@ -123,12 +125,12 @@ class AnswerWriter:
         self,
         *,
         chat: ChatModel,
-        page_text: PageTextReader | None,
+        citations: CitationBuilder,
         context_tokens: int | None = None,
     ) -> None:
         self._chat = chat
         self._context_tokens = context_tokens
-        self._citations = CitationBuilder(page_text=page_text, locate=locate_cited)
+        self._citations = citations
 
     async def write(self, request: AnswerRound, answer: TurnAnswer) -> AsyncIterator[AskEvent]:
         """Ask the model about the sections just read. `answer.found` says
@@ -206,42 +208,29 @@ class AnswerWriter:
                 answer.text += piece
                 yield DeltaEvent(piece)
                 continue
+            # A reply that says the excerpts do not answer has nothing to cite.
+            if state.gate.found is False:
+                continue
             cited = state.handles.get(piece.handle)
-            # A handle the model made up names nothing; and a reply that says
-            # the excerpts do not answer has nothing to cite.
-            if cited is None or state.gate.found is False:
+            if cited is None:
+                # A handle the model made up names nothing.
+                answer.dropped_markers += 1
                 continue
             key = (cited.document.analysis_id, cited.element.ref, normalise_quote(piece.quote))
             number = answer.numbers.get(key)
-            citation = None
+            new = None
             if number is None:
-                citation = await self._cite_new(state, cited, piece.quote)
-                if citation is None:
+                new = await self._citations.cite(answer, cited, piece.quote)
+                if new is None:
                     continue
-                number = citation.n
+                number = new.citation.n
                 answer.numbers[key] = number
-                answer.citations.append(citation)
+                answer.citations.append(new.citation)
             mark = format_mark(number)
             answer.text += mark
             yield DeltaEvent(mark)
-            if citation is not None:
-                yield CitationEvent(citation)
-
-    async def _cite_new(
-        self, state: _RoundState, cited: CitableElement, quote: str
-    ) -> AskCitation | None:
-        """The next citation, or None when there is to be none."""
-        answer = state.answer
-        # An answer is a few sentences: past the cap a marker is a model that
-        # cites without end, and leaves no mark.
-        if len(answer.citations) >= MAX_CITATIONS:
-            return None
-        citation = await self._citations.cite(answer, cited, quote)
-        # Words the document does not hold and the answer does: the model
-        # quoted itself. Nothing is cited.
-        if not citation.verified and quotes_itself(answer.text, citation.quote):
-            return None
-        return citation
+            if new is not None:
+                yield CitationEvent(new.citation, cited.document.analysis_id, new.passage)
 
 
 def _read_wanted(outline: Outline, reply: str) -> list[int]:

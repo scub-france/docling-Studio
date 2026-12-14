@@ -57,8 +57,13 @@ class RoundBrief(ABC):
 
     @abstractmethod
     def render_outline(self, pool: Sequence[PoolEntry], opened: Sequence[int]) -> Outline:
-        """What the model is shown of what can be read, and what each of its
-        numbers names in `pool`. `opened` are the positions read so far."""
+        """What the model is shown of what can be read, under its own label,
+        and what each of its numbers names in `pool`. `opened` are the
+        positions read so far."""
+
+    @abstractmethod
+    def head_excerpt(self, entry: PoolEntry) -> str:
+        """The line the excerpt of a section opens with: where it is from."""
 
 
 @dataclass(frozen=True)
@@ -120,7 +125,8 @@ class ReadingRounds:
                     entry.document.index, entry.section, self._config.read_tokens
                 )
                 if section is not None:
-                    opened.append(OpenedSection(entry.document, section))
+                    heading = request.brief.head_excerpt(entry)
+                    opened.append(OpenedSection(entry.document, section, heading))
                     reading.reads.append(section.read)
                     yield ReadEvent(section.read)
             if self._writer is None:

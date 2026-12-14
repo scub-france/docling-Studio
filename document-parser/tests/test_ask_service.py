@@ -1064,16 +1064,16 @@ async def test_an_answer_keeps_twelve_citations_and_drops_the_markers_past_them(
 
 
 async def test_a_quote_is_looked_for_off_the_event_loop(wired, monkeypatch):
-    from services import ask_answer
+    from domain import evidence
 
     threads: list[bool] = []
-    original = ask_answer.locate_cited
+    original = evidence.locate_cited
 
     def recording(*args):
         threads.append(threading.current_thread() is threading.main_thread())
         return original(*args)
 
-    monkeypatch.setattr(ask_answer, "locate_cited", recording)
+    monkeypatch.setattr(evidence, "locate_cited", recording)
 
     events = await collect(wired.service(chat=ScriptedChat(ANSWER)), QUESTION)
 
@@ -1085,7 +1085,8 @@ async def test_a_quote_is_looked_for_off_the_event_loop(wired, monkeypatch):
 
 
 def test_the_window_asked_for_follows_what_a_round_can_send():
-    from services.ask_prompt import PROMPT_MARGIN, PROMPT_OVERHEAD_TOKENS
+    from services.ask_prompt import PROMPT_OVERHEAD_TOKENS
+    from services.reading_window import PROMPT_MARGIN
 
     tiny = AskConfig(sections_per_round=1, read_tokens=400)
     small = AskConfig()
