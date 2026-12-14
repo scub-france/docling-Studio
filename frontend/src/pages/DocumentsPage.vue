@@ -143,7 +143,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useDocumentStore } from '../features/document/store'
+import { matchesFilename, useDocumentStore } from '../features/document'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useIngestionStore } from '../features/ingestion/store'
 import { AnalysisImportButton, useAnalysisStore } from '../features/analysis'
@@ -174,8 +174,7 @@ const filteredDocs = computed(() => {
 
   // Search filter
   if (searchQuery.value.trim()) {
-    const q = searchQuery.value.toLowerCase()
-    docs = docs.filter((d) => d.filename.toLowerCase().includes(q))
+    docs = docs.filter((d) => matchesFilename(d, searchQuery.value))
   }
 
   // Status filter

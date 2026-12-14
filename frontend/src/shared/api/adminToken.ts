@@ -34,7 +34,7 @@ export function forgetAdminToken(): void {
 }
 
 /** The header that carries the token, when this session has one. */
-export function adminHeaders(): Record<string, string> {
+export function buildAdminHeaders(): Record<string, string> {
   const token = readAdminToken()
   return token ? { [ADMIN_TOKEN_HEADER]: token } : {}
 }

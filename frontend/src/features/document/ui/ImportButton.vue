@@ -9,8 +9,8 @@
       :data-e2e="hook"
       @click="pick"
     >
-      <span v-if="busy" class="import-spinner" aria-hidden="true" />
-      <svg v-else-if="icon" class="import-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <span v-if="busy" class="ui-spinner ui-spinner--ink" aria-hidden="true" />
+      <svg v-else-if="icon" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 5v14M5 12h14" />
       </svg>
       {{ busy ? t('import.progress', { done, total }) : label }}
@@ -25,13 +25,12 @@
       @change="onPicked"
     />
     <span
-      v-if="message"
+      v-if="error"
       class="import-message"
-      :role="message.error ? 'alert' : 'status'"
-      :class="{ 'import-message--error': message.error }"
+      role="alert"
       :data-e2e="hook ? `${hook}-message` : undefined"
     >
-      {{ message.text }}
+      {{ error }}
     </span>
   </span>
 </template>
@@ -43,8 +42,10 @@
  */
 import { onBeforeUnmount, ref } from 'vue'
 
+import { useFilePicker } from '../../../shared/composables/useFilePicker'
 import { useI18n } from '../../../shared/i18n'
 import type { Document } from '../../../shared/types'
+import { isPdf } from '../files'
 import { useDocumentStore } from '../store'
 
 withDefaults(
@@ -68,93 +69,70 @@ withDefaults(
 
 const emit = defineEmits<{ imported: [documents: Document[]] }>()
 
+/** Long enough to read a list of failed files. */
+const ERROR_SHOWN_MS = 8000
+
 const { t } = useI18n()
 const docStore = useDocumentStore()
+const { input, open, takeFiles } = useFilePicker()
 
-const input = ref<HTMLInputElement | null>(null)
 const busy = ref(false)
 const done = ref(0)
 const total = ref(0)
-const message = ref<{ text: string; error: boolean } | null>(null)
+const error = ref<string | null>(null)
 
 let clearing: ReturnType<typeof setTimeout> | null = null
-function say(text: string, error: boolean): void {
-  message.value = { text, error }
+function showError(text: string): void {
+  error.value = text
   if (clearing) clearTimeout(clearing)
-  clearing = setTimeout(() => (message.value = null), error ? 8000 : 4000)
+  clearing = setTimeout(() => (error.value = null), ERROR_SHOWN_MS)
 }
 onBeforeUnmount(() => {
   if (clearing) clearTimeout(clearing)
 })
 
 function pick(): void {
-  if (!busy.value) input.value?.click()
-}
-
-function isPdf(file: File): boolean {
-  return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+  if (!busy.value) open()
 }
 
 async function onPicked(event: Event): Promise<void> {
-  const target = event.target as HTMLInputElement
-  const files = target.files ? [...target.files] : []
-  target.value = ''
-  await importFiles(files)
-}
-
-async function importFiles(files: File[]): Promise<void> {
+  const files = takeFiles(event)
   const pdfs = files.filter(isPdf)
   if (!pdfs.length) {
-    if (files.length) say(t('import.pdfOnly'), true)
+    if (files.length) showError(t('import.pdfOnly'))
     return
   }
+  const { imported, failed } = await uploadAll(pdfs)
+  if (failed.length) showError(failed.join(' · '))
+  else if (pdfs.length < files.length) showError(t('import.pdfOnly'))
+  if (imported.length) emit('imported', imported)
+}
+
+/** Upload one after the other, not to flood the backend; a failure does not stop the rest. */
+async function uploadAll(pdfs: File[]): Promise<{ imported: Document[]; failed: string[] }> {
   busy.value = true
   done.value = 0
   total.value = pdfs.length
-  message.value = null
+  error.value = null
   const imported: Document[] = []
   const failed: string[] = []
-  // One after the other, not to flood the backend.
   for (const file of pdfs) {
     try {
       imported.push(await docStore.upload(file))
-    } catch (error) {
-      failed.push(`${file.name}: ${(error as Error).message || t('import.failed')}`)
+    } catch (e) {
+      failed.push(`${file.name}: ${(e as Error).message || t('import.failed')}`)
     }
     done.value += 1
   }
   busy.value = false
-  if (failed.length) say(failed.join(' · '), true)
-  else if (pdfs.length < files.length) say(t('import.pdfOnly'), true)
-  if (imported.length) emit('imported', imported)
+  return { imported, failed }
 }
-
-defineExpose({ importFiles })
 </script>
 
 <style scoped>
 .import {
   position: relative;
   display: inline-flex;
-}
-.import-icon {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-width: 2.2;
-}
-.import-spinner {
-  width: 14px;
-  height: 14px;
-  box-sizing: border-box;
-  flex: none;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin 800ms linear infinite;
 }
 .import-message {
   position: absolute;
@@ -164,6 +142,8 @@ defineExpose({ importFiles })
   width: max-content;
   max-width: 420px;
   padding: 8px 12px;
+  /* Only errors are shown here. */
+  border-left: 3px solid var(--error);
   border-radius: var(--radius);
   background: var(--glass-bg);
   box-shadow: var(--shadow-md);
@@ -174,18 +154,5 @@ defineExpose({ importFiles })
 .import--end .import-message {
   right: 0;
   left: auto;
-}
-.import-message--error {
-  border-left: 3px solid var(--error);
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .import-spinner {
-    animation: none;
-  }
 }
 </style>

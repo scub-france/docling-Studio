@@ -50,10 +50,8 @@ const VIEW = {
 async function mountFor(provider: 'ollama' | 'tetra'): Promise<VueWrapper> {
   const store = useAdminConfigStore()
   store.view = VIEW
-  store.form.ollamaHost = VIEW.ollamaHost
-  store.form.modelId = VIEW.modelId
-  store.form.tetraHost = VIEW.tetraHost!
-  store.form.tetraModel = VIEW.tetraModel!
+  store.form.local.ollama = { host: VIEW.ollamaHost, model: VIEW.modelId }
+  store.form.local.tetra = { host: VIEW.tetraHost!, model: VIEW.tetraModel! }
   const wrapper = mount(LocalRuntimeFields, { props: { provider } })
   await flushPromises()
   return wrapper
@@ -96,7 +94,7 @@ describe('LocalRuntimeFields (#470)', () => {
     let step: (s: PullStep) => void = () => {}
     let finish: (s: PullStep) => void = () => {}
     mockPull.mockImplementation(
-      (_provider, _host, _model, onStep: (s: PullStep) => void) =>
+      (_request, onStep: (s: PullStep) => void) =>
         new Promise<PullStep>((resolve) => {
           step = onStep
           finish = resolve
@@ -105,11 +103,11 @@ describe('LocalRuntimeFields (#470)', () => {
     const wrapper = await mountFor('tetra')
 
     await wrapper.get(hook('reasoning-local-pull-qwen3:8b')).trigger('click')
-    expect(mockPull.mock.calls[0].slice(0, 3)).toEqual([
-      'tetra',
-      'http://localhost:11435',
-      'qwen3:8b',
-    ])
+    expect(mockPull.mock.calls[0][0]).toEqual({
+      provider: 'tetra',
+      host: 'http://localhost:11435',
+      model: 'qwen3:8b',
+    })
     step({ status: 'pulling', total: 200, completed: 50, error: null })
     await flushPromises()
     expect(wrapper.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('25')
@@ -120,7 +118,7 @@ describe('LocalRuntimeFields (#470)', () => {
     finish(done)
     await flushPromises()
 
-    expect(useAdminConfigStore().form.tetraModel).toBe('qwen3:8b')
+    expect(useAdminConfigStore().form.local.tetra.model).toBe('qwen3:8b')
     expect(mockTest).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[role="progressbar"]').exists()).toBe(false)
   })
@@ -139,7 +137,7 @@ describe('LocalRuntimeFields (#470)', () => {
     await flushPromises()
 
     expect(wrapper.get(hook('reasoning-local-pull-error')).text()).toContain('disk full')
-    expect(useAdminConfigStore().form.modelId).toBe('qwen3:4b')
+    expect(useAdminConfigStore().form.local.ollama.model).toBe('qwen3:4b')
   })
 
   it('does not take a stream that stops early for a success', async () => {
@@ -151,6 +149,6 @@ describe('LocalRuntimeFields (#470)', () => {
     await flushPromises()
 
     expect(wrapper.find(hook('reasoning-local-pull-error')).exists()).toBe(true)
-    expect(useAdminConfigStore().form.tetraModel).toBe('qwen3:4b')
+    expect(useAdminConfigStore().form.local.tetra.model).toBe('qwen3:4b')
   })
 })

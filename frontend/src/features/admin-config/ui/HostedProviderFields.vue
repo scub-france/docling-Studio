@@ -17,7 +17,7 @@
     <input
       id="reasoning-custom-url"
       v-model="store.form.customBaseUrl"
-      class="ui-input mono-field"
+      class="ui-input ui-mono-field"
       type="url"
       spellcheck="false"
       placeholder="http://localhost:1234/v1"
@@ -52,7 +52,7 @@
       <input
         :id="`reasoning-${provider}-key`"
         v-model="store.form.apiKeys[provider]"
-        class="ui-input mono-field"
+        class="ui-input ui-mono-field"
         type="password"
         autocomplete="new-password"
         spellcheck="false"
@@ -94,8 +94,8 @@
     </p>
     <div
       v-if="result"
-      class="test-result"
-      :class="result.reachable ? 'ok' : 'fail'"
+      class="ui-test-result"
+      :class="result.reachable ? 'ui-test-result--ok' : 'ui-test-result--fail'"
       :data-e2e="`reasoning-config-${provider}-test-result`"
     >
       <template v-if="result.reachable">
@@ -114,7 +114,7 @@
     <input
       :id="`reasoning-${provider}-model`"
       v-model="store.form.models[provider]"
-      class="ui-input mono-field"
+      class="ui-input ui-mono-field"
       type="text"
       spellcheck="false"
       autocomplete="off"
@@ -138,23 +138,19 @@
  */
 import { computed } from 'vue'
 import { useI18n } from '../../../shared/i18n'
-import { hostOf, providerInfo } from '../providers'
+import { findProvider } from '../providers'
 import { useAdminConfigStore } from '../store'
 import type { HostedProvider } from '../types'
+import { useRecipient } from './useRecipient'
 
 const props = defineProps<{ provider: HostedProvider }>()
 
 const store = useAdminConfigStore()
 const { t } = useI18n()
 
-const info = computed(() => providerInfo(props.provider))
+const info = computed(() => findProvider(props.provider))
 /** Who the passages go to: the company, or the host of a server of one's own. */
-const recipient = computed(
-  () =>
-    info.value.company ??
-    hostOf(store.form.customBaseUrl) ??
-    t('settings.reasoning.customRecipient'),
-)
+const recipient = useRecipient(() => props.provider)
 const readOnly = computed(() => store.view?.readOnly ?? true)
 const model = computed(() => store.form.models[props.provider])
 const result = computed(() => store.keyTestResults[props.provider])
@@ -170,19 +166,8 @@ const keyState = computed(() => {
   if (info.value.keyOptional) return t('settings.reasoning.keyNoneOptional')
   return t('settings.reasoning.keyNone')
 })
-/**
- * Something to check: a key typed, else the one in effect unless it is being
- * forgotten. A server of one's own is checked with or without a key, once it
- * has an address and a model.
- */
-const canTest = computed(() => {
-  if (info.value.keyOptional)
-    return store.form.customBaseUrl.trim() !== '' && model.value.trim() !== ''
-  return (
-    store.form.apiKeys[props.provider].trim() !== '' ||
-    (Boolean(keySource.value) && !store.form.forgetKeys[props.provider])
-  )
-})
+/** Something to check: the same rule as for using the provider (see `canUse`). */
+const canTest = computed(() => store.canUse(props.provider))
 </script>
 
 <style scoped>
@@ -249,16 +234,6 @@ const canTest = computed(() => {
   gap: 8px;
 }
 
-.mono-field {
-  font-family: var(--font-mono);
-  font-size: 13px;
-}
-
-.mono-field:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
 .key-state {
   display: flex;
   flex-wrap: wrap;
@@ -283,18 +258,5 @@ const canTest = computed(() => {
   outline: none;
   border-radius: 4px;
   box-shadow: var(--focus-ring);
-}
-
-.test-result {
-  margin-top: 6px;
-  font-size: 13px;
-}
-
-.test-result.ok {
-  color: var(--success);
-}
-
-.test-result.fail {
-  color: var(--error);
 }
 </style>

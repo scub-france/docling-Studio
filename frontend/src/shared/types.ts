@@ -4,6 +4,9 @@
  */
 export type ConfigSource = 'env' | 'db'
 
+/** What Ask can do in a panel: point at the sections (`find`), or also write an answer. */
+export type AskLevel = 'find' | 'answer'
+
 /**
  * Canonical document lifecycle state — mirrors the backend enum
  * `DocumentLifecycleState` (see `domain/value_objects.py`).

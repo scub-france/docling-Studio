@@ -78,9 +78,9 @@ const { t } = useI18n()
   justify-content: center;
   border-radius: 14px;
   /* Ink and highlighter, the same in both themes. */
-  background: #18181b;
+  background: var(--on-bright);
   box-shadow: var(--shadow-md);
-  color: #ffe14d;
+  color: var(--highlighter);
 }
 .invitation-title {
   margin: 18px 0 0;
@@ -99,16 +99,16 @@ const { t } = useI18n()
   background-color: transparent;
   background-image: linear-gradient(
     100deg,
-    #ffe14d00 0.8%,
-    #ffe14d 2.6%,
-    #ffe14db8 6%,
-    #ffe14da0 92%,
-    #ffe14d 96.5%,
-    #ffe14d00 99%
+    transparent 0.8%,
+    var(--highlighter) 2.6%,
+    color-mix(in srgb, var(--highlighter) 72%, transparent) 6%,
+    color-mix(in srgb, var(--highlighter) 63%, transparent) 92%,
+    var(--highlighter) 96.5%,
+    transparent 99%
   );
   background-repeat: no-repeat;
   background-size: 100% 100%;
-  color: #3d2c00;
+  color: var(--highlighter-ink);
   animation: pen-sweep 700ms 260ms var(--ease-out) both;
 }
 .invitation-text {

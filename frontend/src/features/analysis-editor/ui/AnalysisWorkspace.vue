@@ -197,6 +197,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { Analysis } from '../../../shared/types'
 import { useI18n } from '../../../shared/i18n'
+import { useStoredSwitch } from '../../../shared/composables/useStoredSwitch'
 import { STORAGE_KEYS } from '../../../shared/storage/keys'
 import { TableModal } from '../../document'
 import { appLocale } from '@/shared/appConfig'
@@ -255,7 +256,8 @@ const { t } = useI18n()
 const store = useAnalysisEditorStore()
 const scene = ref<SceneHandle | null>(null)
 const view = ref<SceneView>('page')
-const structureOpen = ref(readStructureOpen())
+/** The structure drawer, as it was left: open or closed, in both modes. */
+const structureOpen = useStoredSwitch(STORAGE_KEYS.structureOpen, false)
 
 const panel = useBlockPanel({ askOpen, historyOpen, confidenceOpen })
 
@@ -546,21 +548,6 @@ const panelRank = computed(() => {
 
 // ------------------------------------------------------------ the structure
 
-/** The structure drawer, as it was left: open or closed, in both modes. */
-function readStructureOpen(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_KEYS.structureOpen) === 'on'
-  } catch {
-    return false
-  }
-}
-watch(structureOpen, (open) => {
-  try {
-    localStorage.setItem(STORAGE_KEYS.structureOpen, open ? 'on' : 'off')
-  } catch {
-    // Storage can be unavailable (private mode): the drawer still works for this visit.
-  }
-})
 /** A row of the outline: its element is selected and brought into view. */
 function pickFromStructure(id: string): void {
   if (!active.value.elements.some((element) => element.id === id)) return

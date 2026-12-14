@@ -434,8 +434,7 @@ function revealBlock(id: string, smooth: boolean): void {
   const top = rect.y + PAD_TOP
   const target = computeRevealScroll(
     { top, bottom: top + rect.h },
-    scroller.scrollTop,
-    scroller.clientHeight,
+    { scrollTop: scroller.scrollTop, height: scroller.clientHeight },
   )
   if (target === null) return
   if (typeof scroller.scrollTo === 'function') {

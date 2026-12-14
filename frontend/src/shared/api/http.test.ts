@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { apiFetch } from './http'
+import { apiFetch, readApiError, readErrorDetail } from './http'
 
 describe('apiFetch', () => {
   beforeEach(() => {
@@ -97,5 +97,42 @@ describe('apiFetch', () => {
     const headers = spy.mock.calls[0][1].headers
     expect(headers['Content-Type']).toBe('application/json')
     expect(headers['X-Custom']).toBe('value')
+  })
+})
+
+const jsonResponse = (body: unknown, status = 400) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+describe('readErrorDetail', () => {
+  it('reads a string detail', async () => {
+    expect(await readErrorDetail(jsonResponse({ detail: 'Ask is off' }))).toBe('Ask is off')
+  })
+
+  it('joins the field errors of a 422 into one line', async () => {
+    const body = {
+      detail: [{ loc: ['body', 'model'], msg: 'Field required' }, { msg: 'bad host' }, { loc: [] }],
+    }
+    expect(await readErrorDetail(jsonResponse(body, 422))).toBe(
+      'body.model: Field required; bad host',
+    )
+  })
+
+  it('says nothing for a body that is not JSON, or has no detail', async () => {
+    expect(await readErrorDetail(new Response('nope', { status: 500 }))).toBeNull()
+    expect(await readErrorDetail(jsonResponse({ error: 'x' }))).toBeNull()
+    const broken = new Response('{', {
+      status: 500,
+      headers: { 'content-type': 'application/json' },
+    })
+    expect(await readErrorDetail(broken)).toBeNull()
+  })
+})
+
+describe('readApiError', () => {
+  it('puts the status before the reason, or the status alone', async () => {
+    expect((await readApiError(jsonResponse({ detail: 'read-only' }, 403))).message).toBe(
+      '403: read-only',
+    )
+    expect((await readApiError(new Response('', { status: 502 }))).message).toBe('API error: 502')
   })
 })

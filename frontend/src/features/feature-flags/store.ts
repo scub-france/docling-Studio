@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import {
   fetchHealth,
-  type AskLevel,
+  type AskAvailability,
   type ConversionEngine,
   type DeploymentMode,
   type HealthResponse,
@@ -32,7 +32,7 @@ interface FeatureFlagContext {
   deploymentMode: DeploymentMode | null
   ingestionAvailable: boolean
   askVisible: boolean
-  askLevel: AskLevel
+  askLevel: AskAvailability
   studioModeEnabled: boolean
   ragPipelineEnabled: boolean
   inspectModeEnabled: boolean
@@ -108,7 +108,7 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   const reasoningAvailable = ref(false)
   const askVisible = ref(false)
   // What Ask can do (#462). Off until health says otherwise.
-  const askLevel = ref<AskLevel>('off')
+  const askLevel = ref<AskAvailability>('off')
   // Who the answers are written by, when it is outside the machine (#464).
   const askRemote = ref<string | null>(null)
   // Settings need the admin token to change (#466).

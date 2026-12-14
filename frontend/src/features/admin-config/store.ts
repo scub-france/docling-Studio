@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, reactive, ref } from 'vue'
+import { toErrorMessage } from '@/shared/api/errorMessage'
 import {
   getReasoningConfig,
   pullModel as requestPull,
@@ -9,9 +10,16 @@ import {
   testReasoningConnection,
 } from './api'
 import {
-  DEFAULT_TETRA_HOST,
-  DEFAULT_TETRA_MODEL,
+  buildLocalUpdate,
+  createLocalDefaults,
+  mapProviders,
+  readLocalSettings,
+  readSavedModel,
+} from './configView'
+import {
   HOSTED_PROVIDERS,
+  LOCAL_PROVIDERS,
+  isLocal,
   type AskProvider,
   type HostedProvider,
   type LocalProvider,
@@ -24,8 +32,29 @@ import { useFeatureFlagStore } from '@/features/feature-flags'
 
 type ByHosted<T> = Record<HostedProvider, T>
 
-const forEachHosted = <T>(value: (provider: HostedProvider) => T): ByHosted<T> =>
-  Object.fromEntries(HOSTED_PROVIDERS.map((provider) => [provider, value(provider)])) as ByHosted<T>
+const mapHosted = <T>(value: (provider: HostedProvider) => T): ByHosted<T> =>
+  mapProviders(HOSTED_PROVIDERS, value)
+
+/** A probe that could not be made, shown like a probe that failed. */
+const toFailedProbe = (e: unknown): ReasoningProbeResult => ({
+  reachable: false,
+  models: [],
+  error: toErrorMessage(e, 'probe failed'),
+})
+
+/** Run a probe and keep its answer, or its failure, under `provider`. */
+async function recordProbe<P extends string>(
+  results: Record<P, ReasoningProbeResult | null>,
+  provider: P,
+  probe: () => Promise<ReasoningProbeResult>,
+): Promise<void> {
+  results[provider] = null
+  try {
+    results[provider] = await probe()
+  } catch (e) {
+    results[provider] = toFailedProbe(e)
+  }
+}
 
 /**
  * Admin runtime-config store (#317). Holds the server view plus an editable
@@ -37,34 +66,30 @@ const forEachHosted = <T>(value: (provider: HostedProvider) => T): ByHosted<T> =
  * `form.apiKeys` holds what is typed, is sent on save and emptied; the server
  * never sends a key back, only where the one in effect comes from.
  *
- * A local runtime (Ollama, Tetra: #470) has an address and a model; its
- * address can be tested, and a model downloaded into it with progress.
+ * A local runtime (Ollama, Tetra: #470) has an address and a model, kept in
+ * `form.local` by runtime; its address can be tested, and a model downloaded
+ * into it with progress.
  */
 export const useAdminConfigStore = defineStore('admin-config', () => {
   const view = ref<ReasoningConfigView | null>(null)
   const form = reactive({
     enabled: false,
-    ollamaHost: '',
-    modelId: '',
     maxIterations: 5,
     provider: 'ollama' as AskProvider,
-    models: forEachHosted(() => ''),
+    // Each local runtime's address and model; configView.ts maps them to the wire.
+    local: createLocalDefaults(),
+    models: mapHosted(() => ''),
     customBaseUrl: '',
-    tetraHost: DEFAULT_TETRA_HOST,
-    tetraModel: DEFAULT_TETRA_MODEL,
     // What is typed in each key field: sent on save, never filled from the server.
-    apiKeys: forEachHosted(() => ''),
+    apiKeys: mapHosted(() => ''),
     // The saved key of a provider is to be forgotten on save.
-    forgetKeys: forEachHosted(() => false),
+    forgetKeys: mapHosted(() => false),
   })
   const loading = ref(false)
   const saving = ref(false)
   // The local runtime whose address is being tested, and the last answer of each.
   const testing = ref<LocalProvider | null>(null)
-  const hostTests = reactive<Record<LocalProvider, ReasoningProbeResult | null>>({
-    ollama: null,
-    tetra: null,
-  })
+  const hostTests = reactive(mapProviders(LOCAL_PROVIDERS, (): ReasoningProbeResult | null => null))
   // The download under way, or the last one: which runtime, which model, how far.
   const pull = reactive({
     provider: null as LocalProvider | null,
@@ -78,41 +103,52 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
   const loadError = ref<string | null>(null)
   const saveError = ref<string | null>(null)
   const keyTesting = ref<HostedProvider | null>(null)
-  const keyTestResults = reactive(forEachHosted<ReasoningProbeResult | null>(() => null))
+  const keyTestResults = reactive(mapHosted((): ReasoningProbeResult | null => null))
 
   const dirty = computed(() => {
     const saved = view.value
     if (!saved) return false
+    return sharedChanged(saved) || localChanged(saved) || hostedChanged(saved)
+  })
+
+  /** The fields that belong to no provider in particular. */
+  function sharedChanged(saved: ReasoningConfigView): boolean {
     return (
       form.enabled !== saved.enabled ||
-      form.ollamaHost !== saved.ollamaHost ||
-      form.modelId !== saved.modelId ||
       form.maxIterations !== saved.maxIterations ||
       form.provider !== saved.provider ||
-      form.customBaseUrl !== (saved.customBaseUrl ?? '') ||
-      form.tetraHost !== (saved.tetraHost ?? DEFAULT_TETRA_HOST) ||
-      form.tetraModel !== (saved.tetraModel ?? DEFAULT_TETRA_MODEL) ||
-      HOSTED_PROVIDERS.some(
-        (provider) =>
-          form.models[provider] !== modelOf(saved, provider) ||
-          form.apiKeys[provider].trim() !== '' ||
-          form.forgetKeys[provider],
-      )
+      form.customBaseUrl !== (saved.customBaseUrl ?? '')
     )
-  })
+  }
+
+  function localChanged(saved: ReasoningConfigView): boolean {
+    const local = readLocalSettings(saved)
+    return LOCAL_PROVIDERS.some(
+      (provider) =>
+        form.local[provider].host !== local[provider].host ||
+        form.local[provider].model !== local[provider].model,
+    )
+  }
+
+  function hostedChanged(saved: ReasoningConfigView): boolean {
+    return HOSTED_PROVIDERS.some(
+      (provider) =>
+        form.models[provider] !== readSavedModel(saved, provider) ||
+        form.apiKeys[provider].trim() !== '' ||
+        form.forgetKeys[provider],
+    )
+  }
 
   function applyView(next: ReasoningConfigView): void {
     view.value = next
     form.enabled = next.enabled
-    form.ollamaHost = next.ollamaHost
-    form.modelId = next.modelId
     form.maxIterations = next.maxIterations
     form.provider = next.provider
     form.customBaseUrl = next.customBaseUrl ?? ''
-    form.tetraHost = next.tetraHost ?? DEFAULT_TETRA_HOST
-    form.tetraModel = next.tetraModel ?? DEFAULT_TETRA_MODEL
+    const local = readLocalSettings(next)
+    for (const provider of LOCAL_PROVIDERS) Object.assign(form.local[provider], local[provider])
     for (const provider of HOSTED_PROVIDERS) {
-      form.models[provider] = modelOf(next, provider)
+      form.models[provider] = readSavedModel(next, provider)
       // A key is not kept in the page once it is on the server.
       form.apiKeys[provider] = ''
       form.forgetKeys[provider] = false
@@ -125,48 +161,52 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     try {
       applyView(await getReasoningConfig())
     } catch (e) {
-      loadError.value = e instanceof Error ? e.message : 'Failed to load reasoning config'
+      loadError.value = toErrorMessage(e, 'Failed to load reasoning config')
     } finally {
       loading.value = false
     }
   }
 
   /** What save says about a key: a new one, forget the saved one, or nothing. */
-  function keyUpdate(provider: HostedProvider): string | undefined {
+  function resolveKeyUpdate(provider: HostedProvider): string | undefined {
     const typed = form.apiKeys[provider].trim()
     if (typed) return typed
     return form.forgetKeys[provider] ? '' : undefined
   }
 
-  function buildUpdate(): ReasoningConfigUpdate {
-    const update: ReasoningConfigUpdate = {
-      enabled: form.enabled,
-      ollamaHost: form.ollamaHost.trim(),
-      modelId: form.modelId.trim(),
-      maxIterations: form.maxIterations,
-      provider: form.provider,
-      models: forEachHosted((provider) => form.models[provider].trim()),
-      customBaseUrl: form.customBaseUrl.trim(),
-      tetraHost: form.tetraHost.trim(),
-      tetraModel: form.tetraModel.trim(),
-    }
+  /** Only the keys typed or forgotten: an absent key keeps the saved one. */
+  function buildKeyUpdates(): Pick<ReasoningConfigUpdate, 'apiKeys'> {
     const apiKeys: Partial<ByHosted<string>> = {}
     for (const provider of HOSTED_PROVIDERS) {
-      const key = keyUpdate(provider)
+      const key = resolveKeyUpdate(provider)
       if (key !== undefined) apiKeys[provider] = key
     }
-    // Only the keys typed or forgotten: an absent key keeps the saved one.
-    if (Object.keys(apiKeys).length) update.apiKeys = apiKeys
-    return update
+    return Object.keys(apiKeys).length ? { apiKeys } : {}
   }
 
-  async function save(): Promise<boolean> {
+  function buildUpdate(): ReasoningConfigUpdate {
+    return {
+      enabled: form.enabled,
+      maxIterations: form.maxIterations,
+      provider: form.provider,
+      ...buildLocalUpdate(form.local),
+      models: mapHosted((provider) => form.models[provider].trim()),
+      customBaseUrl: form.customBaseUrl.trim(),
+      ...buildKeyUpdates(),
+    }
+  }
+
+  /** Write to the server, then follow it; false when it refused, with the reason in `saveError`. */
+  async function write(
+    call: () => Promise<ReasoningConfigView>,
+    failure: string,
+  ): Promise<boolean> {
     saving.value = true
     saveError.value = null
     try {
-      applyView(await putReasoningConfig(buildUpdate()))
+      applyView(await call())
     } catch (e) {
-      saveError.value = e instanceof Error ? e.message : 'Failed to save reasoning config'
+      saveError.value = toErrorMessage(e, failure)
       return false
     } finally {
       saving.value = false
@@ -175,46 +215,33 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     return true
   }
 
-  async function reset(): Promise<boolean> {
-    saving.value = true
-    saveError.value = null
-    try {
-      applyView(await resetReasoningConfig())
-    } catch (e) {
-      saveError.value = e instanceof Error ? e.message : 'Failed to reset reasoning config'
-      return false
-    } finally {
-      saving.value = false
-    }
-    await useFeatureFlagStore().reload()
-    return true
-  }
+  const save = (): Promise<boolean> =>
+    write(() => putReasoningConfig(buildUpdate()), 'Failed to save reasoning config')
 
-  /** The address typed for a local runtime. */
-  const hostFor = (provider: LocalProvider) =>
-    (provider === 'tetra' ? form.tetraHost : form.ollamaHost).trim()
+  const reset = (): Promise<boolean> =>
+    write(resetReasoningConfig, 'Failed to reset reasoning config')
 
-  /** Set the model of a local runtime in the form. */
-  function setLocalModel(provider: LocalProvider, model: string): void {
-    if (provider === 'tetra') form.tetraModel = model
-    else form.modelId = model
+  /**
+   * The provider has what a call needs, from what is saved or typed: a local
+   * runtime a model; `custom` an address and a model; any other hosted one a
+   * key typed, or one in effect that is not being forgotten.
+   */
+  function canUse(provider: AskProvider): boolean {
+    if (isLocal(provider)) return form.local[provider].model.trim() !== ''
+    if (provider === 'custom')
+      return form.customBaseUrl.trim() !== '' && form.models.custom.trim() !== ''
+    const typed = form.apiKeys[provider].trim() !== ''
+    const saved = Boolean(view.value?.hosted?.[provider]?.keySource) && !form.forgetKeys[provider]
+    return typed || saved
   }
 
   /** Ask a local runtime, at the address typed, whether it answers and what it has. */
   async function testConnection(provider: LocalProvider = 'ollama'): Promise<void> {
     testing.value = provider
-    hostTests[provider] = null
-    try {
-      hostTests[provider] = await testReasoningConnection(hostFor(provider))
-    } catch (e) {
-      hostTests[provider] = {
-        reachable: false,
-        models: [],
-        error: e instanceof Error ? e.message : 'probe failed',
-      }
-    } finally {
-      testing.value = null
-    }
+    await recordProbe(hostTests, provider, () =>
+      testReasoningConnection(form.local[provider].host.trim()),
+    )
+    testing.value = null
   }
 
   /**
@@ -224,32 +251,37 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
    */
   async function pullModel(provider: LocalProvider, model: string): Promise<void> {
     if (pull.running) return
-    pullAbort = new AbortController()
+    const abort = new AbortController()
+    pullAbort = abort
     Object.assign(pull, { provider, model, running: true, step: null, error: null, done: false })
     try {
-      const last = await requestPull(
-        provider,
-        hostFor(provider),
-        model,
-        (step) => {
-          pull.step = step
-        },
-        pullAbort.signal,
-      )
-      // Done only when the runtime says so: a stream cut short is no success.
-      if (last?.status !== 'success') pull.error = last?.error || 'the download ended early'
-      else {
-        pull.done = true
-        setLocalModel(provider, model)
+      const host = form.local[provider].host.trim()
+      const onStep = (step: PullStep) => {
+        pull.step = step
       }
+      finishPull(
+        provider,
+        model,
+        await requestPull({ provider, host, model }, onStep, abort.signal),
+      )
     } catch (e) {
       // A cancel is no error: the bar just goes.
-      if (!pullAbort.signal.aborted) pull.error = e instanceof Error ? e.message : 'download failed'
+      if (!abort.signal.aborted) pull.error = toErrorMessage(e, 'download failed')
     } finally {
       pull.running = false
       pullAbort = null
     }
     if (pull.done) await testConnection(provider)
+  }
+
+  /** Done only when the runtime says so: a stream cut short is no success. */
+  function finishPull(provider: LocalProvider, model: string, last: PullStep | null): void {
+    if (last?.status !== 'success') {
+      pull.error = last?.error || 'the download ended early'
+      return
+    }
+    pull.done = true
+    form.local[provider].model = model
   }
 
   /** Stop the download under way. */
@@ -261,23 +293,15 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
   /** Check the key typed for a provider, or, when the field is empty, the one in effect. */
   async function testKey(provider: HostedProvider): Promise<void> {
     keyTesting.value = provider
-    keyTestResults[provider] = null
-    try {
-      keyTestResults[provider] = await testProviderKey(
+    await recordProbe(keyTestResults, provider, () =>
+      testProviderKey(
         provider,
         form.models[provider].trim(),
         form.apiKeys[provider].trim() || undefined,
         provider === 'custom' ? form.customBaseUrl.trim() || undefined : undefined,
-      )
-    } catch (e) {
-      keyTestResults[provider] = {
-        reachable: false,
-        models: [],
-        error: e instanceof Error ? e.message : 'probe failed',
-      }
-    } finally {
-      keyTesting.value = null
-    }
+      ),
+    )
+    keyTesting.value = null
   }
 
   return {
@@ -296,15 +320,10 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     load,
     save,
     reset,
+    canUse,
     testConnection,
     pullModel,
     cancelPull,
-    setLocalModel,
     testKey,
   }
 })
-
-/** The model the server holds for a hosted provider. */
-function modelOf(view: ReasoningConfigView, provider: HostedProvider): string {
-  return view.hosted?.[provider]?.model ?? ''
-}

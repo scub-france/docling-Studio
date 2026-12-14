@@ -161,7 +161,7 @@
       @mousedown.prevent
     >
       <span class="bar-selection" data-e2e="analysis-table-selection">
-        <span class="bar-dot" aria-hidden="true" />
+        <span class="bar-dot" :style="{ background: TABLE_COLOR }" aria-hidden="true" />
         {{ selectionLabel }}
       </span>
       <span class="ui-glass__sep" aria-hidden="true" />
@@ -258,6 +258,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 
 import { getPreviewUrl } from '../../document'
+import { getElementColor } from '../../../shared/elementColors'
 import { useI18n } from '../../../shared/i18n'
 import type { Page } from '../../../shared/types'
 import {
@@ -276,6 +277,9 @@ import {
   type Slot,
 } from '../tableGrid'
 import type { EditorElement, EditorTable, TableOperation } from '../types'
+
+/** The dot of the selection wears the colour of tables on the page. */
+const TABLE_COLOR = getElementColor('table')
 
 const props = defineProps<{
   documentId: string
@@ -620,7 +624,7 @@ defineExpose({ commit })
   position: relative;
   overflow: hidden;
   border-radius: 3px;
-  background: #fff;
+  background: var(--page-bg);
   box-shadow: var(--shadow-page);
 }
 
@@ -830,7 +834,6 @@ defineExpose({ commit })
   width: 8px;
   height: 8px;
   border-radius: 2px;
-  background: #8b5cf6;
 }
 
 .bench-bar [aria-pressed='true'] {

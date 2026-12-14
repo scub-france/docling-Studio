@@ -1,5 +1,5 @@
 <template>
-  <div class="stacks" data-e2e="home-stacks">
+  <div class="stacks" :style="footprintSize" data-e2e="home-stacks">
     <div
       ref="stageRef"
       class="stage"
@@ -35,7 +35,7 @@
           }"
         >
           <span class="plate-month">{{ formatMonth(plate.month) }}</span>
-          <span class="plate-count">{{ countLabel(plate.stacks.length) }}</span>
+          <span class="plate-count">{{ formatCount(plate.stacks.length) }}</span>
         </div>
 
         <button
@@ -45,14 +45,14 @@
           class="stack"
           :class="{
             'stack--selected': stack.doc.id === selectedId,
-            'stack--dim': !matchesQuery(stack.doc, query),
-            'stack--hit': query.trim() && matchesQuery(stack.doc, query),
+            'stack--dim': !matchingIds.has(stack.doc.id),
+            'stack--hit': query.trim() && matchingIds.has(stack.doc.id),
           }"
           :style="{
             left: `${stack.x}px`,
             top: `${stack.y}px`,
-            '--h': `${stack.height}px`,
-            '--v': `${stack.verifiedHeight}px`,
+            '--stack-h': `${stack.height}px`,
+            '--verified-h': `${stack.verifiedHeight}px`,
           }"
           :aria-label="
             t('home.stacks.stackLabel', {
@@ -63,13 +63,14 @@
           :aria-pressed="stack.doc.id === selectedId"
           data-e2e="home-stack"
           :data-doc-id="stack.doc.id"
-          @click="select(stack.doc.id)"
+          @click="selectedId = stack.doc.id"
         >
           <span class="face face-shadow" aria-hidden="true" />
           <span class="face face-front" aria-hidden="true" />
           <span class="face face-side" aria-hidden="true" />
           <span class="face face-top" aria-hidden="true">
             <img
+              v-if="thumbIds.has(stack.doc.id)"
               class="face-thumb"
               :src="getPreviewUrl(stack.doc.id, 1, THUMB_DPI)"
               alt=""
@@ -86,11 +87,11 @@
           :style="{ left: `${selected.x}px`, top: `${selected.y}px` }"
         >
           <span
-            v-for="(footprint, k) in footprints"
+            v-for="(offset, k) in footprints"
             :key="`f${k}`"
             class="footprint"
             :class="{ 'footprint--active': k === 0 }"
-            :style="{ '--o': `${7 + k * 8}px` }"
+            :style="{ '--footprint-offset': `${offset}px` }"
             aria-hidden="true"
           />
           <span
@@ -117,7 +118,7 @@
             <span class="sign-pill">
               <span class="sign-dot" aria-hidden="true" />
               <span class="sign-name">{{ selected.doc.filename }}</span>
-              <span class="sign-pages">{{ pagesLabel(selected.doc.pageCount) }}</span>
+              <span class="sign-pages">{{ formatPages(selected.doc.pageCount) }}</span>
               <RouterLink
                 :to="getOpenTarget(selected.doc.id, selectedEntry)"
                 class="sign-open"
@@ -135,7 +136,7 @@
 
       <div class="overlay overlay--head">
         <div class="ui-eyebrow">{{ t('home.stacks.eyebrow') }}</div>
-        <h1 class="headline">{{ countLabel(documents.length) }}<br />{{ pagesTotalLabel }}</h1>
+        <h1 class="headline">{{ formatCount(documents.length) }}<br />{{ pagesTotalLabel }}</h1>
         <div class="head-actions">
           <ImportButton
             :label="t('home.import')"
@@ -145,15 +146,14 @@
             hook="home-import"
             @imported="onImported"
           />
-          <label class="search">
-            <svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <label class="ui-search search">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="11" cy="11" r="7" />
               <path d="M20 20l-3.5-3.5" />
             </svg>
             <input
               v-model="query"
               type="search"
-              class="search-input"
               :placeholder="t('home.stacks.search')"
               :aria-label="t('home.stacks.search')"
               data-e2e="home-search"
@@ -181,10 +181,14 @@
         </li>
       </ul>
 
-      <div class="overlay overlay--zoom" role="group" :aria-label="t('home.stacks.zoom')">
+      <div
+        class="overlay overlay--zoom ui-segmented"
+        role="group"
+        :aria-label="t('home.stacks.zoom')"
+      >
         <button
           type="button"
-          class="zoom-btn zoom-btn--step"
+          class="zoom-step"
           :aria-label="t('home.stacks.zoomOut')"
           :title="t('home.stacks.zoomOut')"
           data-e2e="home-zoom-out"
@@ -194,7 +198,7 @@
         </button>
         <button
           type="button"
-          class="zoom-btn zoom-btn--step"
+          class="zoom-step"
           :aria-label="t('home.stacks.zoomIn')"
           :title="t('home.stacks.zoomIn')"
           data-e2e="home-zoom-in"
@@ -207,8 +211,6 @@
           v-for="level in ZOOM_LEVELS"
           :key="level"
           type="button"
-          class="zoom-btn"
-          :class="{ 'zoom-btn--on': zoom === level }"
           :aria-pressed="zoom === level"
           :data-e2e="`home-zoom-${level}`"
           @click="zoom = level"
@@ -223,82 +225,53 @@
       <li v-for="doc in sortedDocuments" :key="doc.id">
         <RouterLink :to="getOpenTarget(doc.id, overview.get(doc.id))" class="list-item">
           <span class="list-name">{{ doc.filename }}</span>
-          <span class="ui-mono list-pages">{{ pagesLabel(doc.pageCount) }}</span>
+          <span class="ui-mono list-pages">{{ formatPages(doc.pageCount) }}</span>
         </RouterLink>
       </li>
     </ul>
 
-    <footer v-if="selected" class="dock" data-e2e="home-dock">
-      <div class="dock-doc">
-        <div class="dock-meta ui-mono">
-          {{ formatMonth(new Date(selected.doc.createdAt)) }} ·
-          {{ pagesLabel(selected.doc.pageCount) }}
-        </div>
-        <div class="dock-name" :title="selected.doc.filename">{{ selected.doc.filename }}</div>
-      </div>
-      <div class="dock-facts">
-        <AnalysisStatusChip
-          v-if="selectedEntry?.latestAnalysis"
-          :analysis="selectedEntry.latestAnalysis"
-          hook="home-dock-status"
-        />
-        <span v-if="selectedEntry?.analysisCount" class="dock-fact ui-mono">
-          {{ t('library.analysisCount', { n: selectedEntry.analysisCount }) }}
-        </span>
-        <span v-if="selectedVerified" class="dock-fact dock-fact--verified ui-mono">
-          {{
-            t('home.stacks.verified', {
-              verified: selectedVerified.verified,
-              total: selectedVerified.total,
-            })
-          }}
-        </span>
-      </div>
-      <RouterLink :to="{ name: ROUTES.DOCS_LIBRARY }" class="dock-library">
-        {{ t('home.allDocuments') }}
-      </RouterLink>
-      <RouterLink
-        :to="getOpenTarget(selected.doc.id, selectedEntry)"
-        class="ui-btn ui-btn--primary dock-open"
-        data-e2e="home-open"
-      >
-        {{ t('home.stacks.open') }}
-      </RouterLink>
-    </footer>
+    <HomeStacksDock v-if="selected" :doc="selected.doc" :entry="selectedEntry" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
-import { getPreviewUrl } from '../features/document/api'
-import ImportButton from '../features/document/ui/ImportButton.vue'
-import { AnalysisStatusChip, getOpenTarget, getVerifiedProgress } from '../features/library'
+import { getPreviewUrl, ImportButton, matchesFilename } from '../features/document'
+import { getOpenTarget } from '../features/library'
 import { appLocale } from '../shared/appConfig'
 import { useI18n } from '../shared/i18n'
-import { ROUTES } from '../shared/routing/names'
 import type { Document, DocumentAnalysisOverview } from '../shared/types'
 import {
-  cameraFor,
-  explodedSheets,
+  explodeStack,
+  FOOT_H,
+  FOOT_W,
   layoutTable,
-  matchesQuery,
   PAGE_CAP,
+  pickThumbnails,
+  spaceFootprints,
   TILT_X,
   TURN_Z,
   type ZoomLevel,
 } from './HomeStacks.logic'
+import HomeStacksDock from './HomeStacksDock.vue'
+import { useStackWords } from './stackWords'
+import { useTableCamera } from './useTableCamera'
 
 const props = defineProps<{
   documents: readonly Document[]
   overview: ReadonlyMap<string, DocumentAnalysisOverview>
 }>()
 
-/** The page on top of every stack: small, there can be hundreds. */
+/** The page on top of a stack: small, there can be many. */
 const THUMB_DPI = 72
-
 const ZOOM_LEVELS: readonly ZoomLevel[] = ['library', 'month', 'document']
+const ZOOM_STEP = 1.25
+/** The label above the selection floats this high over its top sheet, in px. */
+const SIGN_RISE = 26
+/** The footprint of a stack, for the CSS: drawn from the same numbers as the layout. */
+const footprintSize = { '--foot-w': `${FOOT_W}px`, '--foot-h': `${FOOT_H}px` }
 
 const { t } = useI18n()
 
@@ -321,10 +294,6 @@ watch(
   { immediate: true },
 )
 
-function select(id: string): void {
-  selectedId.value = id
-}
-
 /** What was just imported stands on the table: the first of it is selected. */
 function onImported(imported: Document[]): void {
   if (imported[0]) selectedId.value = imported[0].id
@@ -334,158 +303,58 @@ const selected = computed(() => table.value.stacks.find((s) => s.doc.id === sele
 const selectedEntry = computed(() =>
   selected.value ? props.overview.get(selected.value.doc.id) : undefined,
 )
-const selectedVerified = computed(() =>
-  selected.value ? getVerifiedProgress(selected.value.doc.pageCount, selectedEntry.value) : null,
+/** Read once per search, not once per stack and per render. */
+const matchingIds = computed(
+  () =>
+    new Set(
+      props.documents.filter((doc) => matchesFilename(doc, query.value)).map((doc) => doc.id),
+    ),
 )
-const matchCount = computed(
-  () => props.documents.filter((doc) => matchesQuery(doc, query.value)).length,
+const matchCount = computed(() => matchingIds.value.size)
+
+// ---------------------------------------------------------------------------
+// The camera, and the thumbnails it asks for
+// ---------------------------------------------------------------------------
+const {
+  stageRef,
+  scale,
+  moving,
+  planeTransform,
+  zoomBy,
+  onWheel,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onClickCapture,
+} = useTableCamera(table, zoom, selectedId)
+
+/**
+ * The stacks whose top page is shown. A thumbnail once shown stays: dropping
+ * it would ask the API for it again on the way back.
+ */
+const thumbIds = shallowRef(new Set<string>())
+watch(
+  () => pickThumbnails(table.value, zoom.value, selectedId.value),
+  (ids) => {
+    const added = ids.filter((id) => !thumbIds.value.has(id))
+    if (added.length) thumbIds.value = new Set([...thumbIds.value, ...added])
+  },
+  { immediate: true },
 )
 
-// ---------------------------------------------------------------------------
-// The camera: the stage is measured, the table fitted into it
-// ---------------------------------------------------------------------------
-const stageRef = ref<HTMLElement | null>(null)
-const stage = ref({ width: 1100, height: 640 })
-let observer: ResizeObserver | null = null
-
-onMounted(() => {
-  if (!stageRef.value || typeof ResizeObserver === 'undefined') return
-  observer = new ResizeObserver(([entry]) => {
-    const { width, height } = entry.contentRect
-    if (width > 0 && height > 0) stage.value = { width, height }
-  })
-  observer.observe(stageRef.value)
-})
-onBeforeUnmount(() => observer?.disconnect())
-
-const camera = computed(() => cameraFor(table.value, zoom.value, selectedId.value, stage.value))
-
-// ---------------------------------------------------------------------------
-// Free zoom and pan, on top of the camera: the wheel (or a pinch on a
-// trackpad) zooms where the pointer is, a drag moves the table, + and −
-// zoom on the centre. Choosing a zoom level starts again from the camera.
-// ---------------------------------------------------------------------------
-const ZOOM_STEP = 1.25
-const MIN_SCALE = 0.2
-const MAX_SCALE = 5
-const DRAG_THRESHOLD = 4
-
-const freeZoom = ref(1)
-const pan = ref({ x: 0, y: 0 })
-const moving = ref(false)
-
-function resetFree(): void {
-  freeZoom.value = 1
-  pan.value = { x: 0, y: 0 }
-}
-watch(zoom, resetFree)
-watch(selectedId, () => {
-  if (zoom.value !== 'library') resetFree()
-})
-
-/** Close in, the exploded stack rises: the table moves down to make room. */
-const lift = computed(() => (zoom.value === 'document' ? 80 * camera.value.scale : 16))
-const scale = computed(() => camera.value.scale * freeZoom.value)
-
-/** Zoom by `factor` keeping the point `at` (from the centre of the stage) where it is. */
-function zoomBy(factor: number, at = { x: 0, y: 0 }): void {
-  const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale.value * factor))
-  const k = next / scale.value
-  if (k === 1) return
-  const px = pan.value.x
-  const py = lift.value + pan.value.y
-  pan.value = { x: at.x - k * (at.x - px), y: at.y - k * (at.y - py) - lift.value }
-  freeZoom.value = next / camera.value.scale
-}
-
-let settle: ReturnType<typeof setTimeout> | null = null
-function onWheel(event: WheelEvent): void {
-  const rect = stageRef.value?.getBoundingClientRect()
-  if (!rect) return
-  const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1)
-  // A pinch on a trackpad comes as a wheel with ctrlKey, in small steps.
-  const factor = Math.exp(-delta * (event.ctrlKey ? 0.01 : 0.0015))
-  moving.value = true
-  zoomBy(factor, {
-    x: event.clientX - rect.left - rect.width / 2,
-    y: event.clientY - rect.top - rect.height / 2,
-  })
-  if (settle) clearTimeout(settle)
-  settle = setTimeout(() => (moving.value = false), 160)
-}
-
-let drag: { id: number; x: number; y: number; from: { x: number; y: number } } | null = null
-let dragged = false
-function onPointerDown(event: PointerEvent): void {
-  if (event.button !== 0 || (event.target as Element).closest('.overlay')) return
-  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, from: { ...pan.value } }
-  dragged = false
-}
-function onPointerMove(event: PointerEvent): void {
-  if (!drag || event.pointerId !== drag.id) return
-  const dx = event.clientX - drag.x
-  const dy = event.clientY - drag.y
-  if (!dragged && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
-  if (!dragged) {
-    dragged = true
-    moving.value = true
-    stageRef.value?.setPointerCapture?.(event.pointerId)
-  }
-  pan.value = { x: drag.from.x + dx, y: drag.from.y + dy }
-}
-function onPointerUp(event: PointerEvent): void {
-  if (!drag || event.pointerId !== drag.id) return
-  drag = null
-  if (dragged) moving.value = false
-}
-/** A drag ends with a click: it must not select the stack it ended on. */
-function onClickCapture(event: MouseEvent): void {
-  if (!dragged) return
-  dragged = false
-  event.stopPropagation()
-  event.preventDefault()
-}
-onBeforeUnmount(() => {
-  if (settle) clearTimeout(settle)
-})
-
-const planeTransform = computed(() => {
-  const { cx, cy } = camera.value
-  const dx = table.value.width / 2 - cx
-  const dy = table.value.height / 2 - cy
-  return `translate(${pan.value.x}px, ${lift.value + pan.value.y}px) scale(${scale.value}) rotateX(${TILT_X}deg) rotateZ(${TURN_Z}deg) translate(${dx}px, ${dy}px)`
-})
-
-const sheets = computed(() => explodedSheets(selected.value?.doc.pageCount, selectedEntry.value))
+const sheets = computed(() => explodeStack(selected.value?.doc.pageCount, selectedEntry.value))
 const topZ = computed(() => (sheets.value.count - 1) * sheets.value.gap)
-const footprints = computed(() =>
-  Array.from({ length: Math.min(selectedEntry.value?.analysisCount ?? 0, 4) }),
-)
+const footprints = computed(() => spaceFootprints(selectedEntry.value?.analysisCount ?? 0))
 /** The label above the selection faces the screen: the tilt undone, the zoom too. */
 const signTransform = computed(
   () =>
-    `translateZ(${topZ.value + 26}px) rotateZ(${-TURN_Z}deg) rotateX(${-TILT_X}deg) scale(${1 / scale.value}) translate(-50%, -100%)`,
+    `translateZ(${topZ.value + SIGN_RISE}px) rotateZ(${-TURN_Z}deg) rotateX(${-TILT_X}deg) scale(${1 / scale.value}) translate(-50%, -100%)`,
 )
 
 // ---------------------------------------------------------------------------
 // Words
 // ---------------------------------------------------------------------------
-const monthFormat = computed(
-  () => new Intl.DateTimeFormat(appLocale.value, { month: 'long', year: 'numeric' }),
-)
-
-function formatMonth(date: Date): string {
-  const label = monthFormat.value.format(date)
-  return label.charAt(0).toUpperCase() + label.slice(1)
-}
-
-function countLabel(count: number): string {
-  return t(count === 1 ? 'home.stacks.document' : 'home.stacks.documents', { count })
-}
-
-function pagesLabel(pageCount: number | null): string {
-  return t('home.stacks.pages', { count: pageCount ?? '?' })
-}
+const { formatMonth, formatCount, formatPages } = useStackWords()
 
 const pagesTotalLabel = computed(() => {
   const total = props.documents.reduce((sum, doc) => sum + (doc.pageCount ?? 0), 0)
@@ -572,8 +441,8 @@ const pagesTotalLabel = computed(() => {
 /* Paper keeps its colours in both themes: it is a page, not a surface. */
 .stack {
   position: absolute;
-  width: 44px;
-  height: 57px;
+  width: var(--foot-w);
+  height: var(--foot-h);
   padding: 0;
   border: 0;
   background: transparent;
@@ -595,41 +464,53 @@ const pagesTotalLabel = computed(() => {
   transition: opacity 400ms ease;
 }
 .face-shadow {
-  width: 44px;
-  height: 57px;
+  width: var(--foot-w);
+  height: var(--foot-h);
   background: rgba(0, 0, 0, 0.18);
   filter: blur(5px);
   transform: translate(4px, 5px);
 }
 .face-front {
-  top: 57px;
-  width: 44px;
-  height: var(--h);
+  top: var(--foot-h);
+  width: var(--foot-w);
+  height: var(--stack-h);
   background:
-    linear-gradient(to bottom, transparent calc(var(--h) - var(--v)), #4ade80 0),
-    repeating-linear-gradient(to bottom, #fffdf8 0 1.2px, #dcd4c6 1.2px 2.4px);
+    linear-gradient(
+      to bottom,
+      transparent calc(var(--stack-h) - var(--verified-h)),
+      var(--verified) 0
+    ),
+    repeating-linear-gradient(to bottom, var(--paper) 0 1.2px, var(--paper-front-line) 1.2px 2.4px);
   transform: rotateX(90deg);
   transform-origin: top;
 }
 .face-side {
-  width: var(--h);
-  height: 57px;
+  width: var(--stack-h);
+  height: var(--foot-h);
   background:
-    linear-gradient(to right, transparent calc(var(--h) - var(--v)), #22c55e 0),
-    repeating-linear-gradient(to right, #efe9df 0 1.2px, #cfc6b6 1.2px 2.4px);
+    linear-gradient(
+      to right,
+      transparent calc(var(--stack-h) - var(--verified-h)),
+      var(--verified-side) 0
+    ),
+    repeating-linear-gradient(
+      to right,
+      var(--paper-side) 0 1.2px,
+      var(--paper-side-line) 1.2px 2.4px
+    );
   transform: rotateY(-90deg);
   transform-origin: left;
 }
 .face-top {
-  width: 44px;
-  height: 57px;
+  width: var(--foot-w);
+  height: var(--foot-h);
   padding: 9px 8px;
-  border: 1px solid #d6cec0;
+  border: 1px solid var(--paper-edge);
   border-radius: 2px;
   background:
-    repeating-linear-gradient(#e6dfd2 0 1.5px, transparent 1.5px 6px) content-box,
-    #fffdf8;
-  transform: translateZ(var(--h));
+    repeating-linear-gradient(var(--paper-rule) 0 1.5px, transparent 1.5px 6px) content-box,
+    var(--paper);
+  transform: translateZ(var(--stack-h));
 }
 .face-thumb {
   position: absolute;
@@ -657,17 +538,17 @@ const pagesTotalLabel = computed(() => {
 /* ------------------------------------------------------- the selection -- */
 .exploded {
   position: absolute;
-  width: 44px;
-  height: 57px;
+  width: var(--foot-w);
+  height: var(--foot-h);
   pointer-events: none;
   transform-style: preserve-3d;
 }
 .footprint {
   position: absolute;
-  top: calc(-1 * var(--o));
-  left: calc(-1 * var(--o));
-  width: calc(44px + 2 * var(--o));
-  height: calc(57px + 2 * var(--o));
+  top: calc(-1 * var(--footprint-offset));
+  left: calc(-1 * var(--footprint-offset));
+  width: calc(var(--foot-w) + 2 * var(--footprint-offset));
+  height: calc(var(--foot-h) + 2 * var(--footprint-offset));
   box-sizing: border-box;
   border: 1.5px dashed var(--text-muted);
   border-radius: 6px;
@@ -680,14 +561,14 @@ const pagesTotalLabel = computed(() => {
   position: absolute;
   inset: 0;
   box-sizing: border-box;
-  border: 1px solid #d6cec0;
+  border: 1px solid var(--paper-edge);
   border-radius: 2px;
-  background: #fffdf8;
+  background: var(--paper);
   transition: transform 900ms var(--ease-out);
 }
 .sheet--verified {
-  border-color: #16a34a;
-  background: #dcfce7;
+  border-color: var(--verified-edge);
+  background: var(--verified-sheet);
 }
 .sheet--top {
   overflow: hidden;
@@ -699,10 +580,11 @@ const pagesTotalLabel = computed(() => {
   object-fit: cover;
   object-position: top;
 }
+/* Over the centre of the stack. */
 .sign {
   position: absolute;
-  top: 28px;
-  left: 22px;
+  top: calc(var(--foot-h) / 2);
+  left: calc(var(--foot-w) / 2);
   transform-origin: 0 0;
   transition: transform 1.1s var(--ease-out);
 }
@@ -739,7 +621,7 @@ const pagesTotalLabel = computed(() => {
   padding: 0 12px;
   border-radius: var(--radius-pill);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 13px;
   font-weight: 600;
   pointer-events: auto;
@@ -797,30 +679,20 @@ const pagesTotalLabel = computed(() => {
   min-height: 44px;
   padding: 0 18px;
 }
+/* The shared search field, at the height of the Import button beside it. */
 .search {
-  display: flex;
   height: 44px;
-  box-sizing: border-box;
-  align-items: center;
-  gap: 8px;
   padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-surface);
-  color: var(--text-muted);
+  border-color: var(--border);
 }
 .search:focus-within {
-  box-shadow: var(--focus-ring);
+  border-color: var(--border);
 }
-.search-input {
+.search input {
   user-select: text;
   width: 180px;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
+  flex: none;
   font-size: 14px;
-  outline: none;
 }
 .matches {
   align-self: flex-start;
@@ -830,16 +702,6 @@ const pagesTotalLabel = computed(() => {
   color: var(--glass-text);
   font-size: 12px;
 }
-.btn-icon {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-width: 2.2;
-}
-
 .overlay--legend {
   bottom: 20px;
   left: 32px;
@@ -864,122 +726,56 @@ const pagesTotalLabel = computed(() => {
   flex: none;
 }
 .legend-swatch--paper {
-  border: 1px solid #d6cec0;
-  background: repeating-linear-gradient(#fffdf8 0 1.2px, #d6cec0 1.2px 2.4px);
+  border: 1px solid var(--paper-edge);
+  background: repeating-linear-gradient(var(--paper) 0 1.2px, var(--paper-edge) 1.2px 2.4px);
 }
 .legend-swatch--verified {
-  border: 1px solid #16a34a;
-  background: #4ade80;
+  border: 1px solid var(--verified-edge);
+  background: var(--verified);
 }
 .legend-swatch--active {
   border: 2px solid var(--accent);
   border-radius: 3px;
 }
 
+/* The shared segmented control, larger, its choice inverted like a key pressed. */
 .overlay--zoom {
   right: 32px;
   bottom: 20px;
-  display: flex;
   gap: 4px;
   padding: 4px;
   border-radius: var(--radius-lg);
-  background: var(--bg-elevated);
   box-shadow: 0 0 0 1px var(--border);
 }
-.zoom-btn {
+.overlay--zoom > button {
+  height: auto;
   min-height: 40px;
   padding: 0 16px;
-  border: 0;
   border-radius: var(--radius);
-  background: transparent;
   color: var(--text);
-  cursor: pointer;
-  font: inherit;
-  font-size: 13px;
   font-weight: 600;
 }
-.zoom-btn--step {
+.overlay--zoom > button.zoom-step {
   min-width: 40px;
   padding: 0;
   font-size: 18px;
+}
+.overlay--zoom > button:hover {
+  background: var(--bg-hover);
+}
+.overlay--zoom > button[aria-pressed='true'],
+.overlay--zoom > button[aria-pressed='true']:hover {
+  background: var(--text);
+  box-shadow: none;
+  color: var(--bg);
+}
+.overlay--zoom > button:focus-visible {
+  box-shadow: var(--focus-ring);
 }
 .zoom-sep {
   width: 1px;
   margin: 6px 2px;
   background: var(--border);
-}
-.zoom-btn:hover {
-  background: var(--bg-hover);
-}
-.zoom-btn--on,
-.zoom-btn--on:hover {
-  background: var(--text);
-  color: var(--bg);
-}
-.zoom-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
-/* ----------------------------------------------------------------- dock -- */
-.dock {
-  display: flex;
-  min-height: 76px;
-  box-sizing: border-box;
-  flex: none;
-  align-items: center;
-  gap: 20px;
-  padding: 0 32px;
-  border-top: 1px solid var(--glass-border);
-  background: var(--glass-bg);
-  color: var(--glass-text);
-}
-.dock-doc {
-  min-width: 0;
-  flex: 1 1 200px;
-}
-.dock-meta {
-  color: var(--glass-muted);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.dock-name {
-  overflow: hidden;
-  margin-top: 4px;
-  font-size: 14px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dock-facts {
-  display: flex;
-  overflow: hidden;
-  min-width: 0;
-  flex: 0 1 auto;
-  white-space: nowrap;
-  align-items: center;
-  gap: 12px;
-}
-.dock-fact {
-  color: var(--glass-muted);
-  font-size: 12px;
-}
-.dock-fact--verified {
-  color: #4ade80;
-}
-.dock-library {
-  color: var(--glass-muted);
-  font-size: 13px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-.dock-library:hover {
-  color: var(--glass-text);
-}
-.dock-open {
-  min-height: 44px;
-  padding: 0 22px;
 }
 
 /* ----------------------------------------------------------------- list -- */
@@ -1033,8 +829,7 @@ const pagesTotalLabel = computed(() => {
 
 /* The table needs room: below this, a list. */
 @media (max-width: 720px) {
-  .stage,
-  .dock {
+  .stage {
     display: none;
   }
   .list {

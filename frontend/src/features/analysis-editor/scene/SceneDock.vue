@@ -341,12 +341,12 @@ onBeforeUnmount(() => observer?.disconnect())
 .dock-review--verified,
 .dock-review--verified:hover:not(:disabled) {
   background: color-mix(in srgb, var(--success) 26%, transparent);
-  color: #bbf7d0;
+  color: var(--glass-success);
 }
 .dock-review--modified,
 .dock-review--modified:hover:not(:disabled) {
   background: color-mix(in srgb, var(--warning) 28%, transparent);
-  color: #fde68a;
+  color: var(--glass-warning);
 }
 /* Structure says its name while the stage has room: an icon alone hid it. */
 .dock-structure {

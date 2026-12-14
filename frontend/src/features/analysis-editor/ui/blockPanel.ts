@@ -8,6 +8,7 @@
  * history or the confidence panel takes its place when it opens.
  */
 import { nextTick, ref, watch, type Ref } from 'vue'
+import { useStoredSwitch } from '../../../shared/composables/useStoredSwitch'
 import { STORAGE_KEYS } from '../../../shared/storage/keys'
 
 interface PanelBindings {
@@ -16,25 +17,10 @@ interface PanelBindings {
   confidenceOpen: Ref<boolean>
 }
 
-function readWanted(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_KEYS.blockPanel) !== 'off'
-  } catch {
-    return true
-  }
-}
-function keepWanted(wanted: boolean): void {
-  try {
-    localStorage.setItem(STORAGE_KEYS.blockPanel, wanted ? 'on' : 'off')
-  } catch {
-    // Storage can be unavailable (private mode): the panel still works for this visit.
-  }
-}
-
 export function useBlockPanel(bindings: PanelBindings) {
   const open = ref(false)
   /** The reader wants the panel to follow the selection. */
-  const wanted = ref(readWanted())
+  const wanted = useStoredSwitch(STORAGE_KEYS.blockPanel, true)
   const drawer = ref<{ focusText(): Promise<void> } | null>(null)
 
   function show(): void {
@@ -42,10 +28,6 @@ export function useBlockPanel(bindings: PanelBindings) {
     bindings.historyOpen.value = false
     bindings.confidenceOpen.value = false
     open.value = true
-  }
-  function want(next: boolean): void {
-    wanted.value = next
-    keepWanted(next)
   }
   // One drawer on the right at a time.
   watch(
@@ -72,12 +54,12 @@ export function useBlockPanel(bindings: PanelBindings) {
     toggle(): void {
       if (open.value) open.value = false
       else show()
-      want(open.value)
+      wanted.value = open.value
     },
     /** Closed by its cross: it waits to be asked for. */
     dismiss(): void {
       open.value = false
-      want(false)
+      wanted.value = false
     },
     /** Closed for now (Escape), without changing what the reader wants. */
     hide(): void {
@@ -86,7 +68,7 @@ export function useBlockPanel(bindings: PanelBindings) {
     /** Open with the cursor in the text of the selected element (edit mode). */
     async openText(): Promise<void> {
       show()
-      want(true)
+      wanted.value = true
       await nextTick()
       await drawer.value?.focusText()
     },

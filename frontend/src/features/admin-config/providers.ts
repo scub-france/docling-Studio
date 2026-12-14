@@ -129,12 +129,13 @@ export const PROVIDERS: ProviderInfo[] = [
   },
 ]
 
-export function providerInfo(id: AskProvider): ProviderInfo {
+/** How a provider is shown; the first one for an id this page does not know. */
+export function findProvider(id: AskProvider): ProviderInfo {
   return PROVIDERS.find((provider) => provider.id === id) ?? PROVIDERS[0]
 }
 
 /** Who the passages go to for `custom`: the host of its address. */
-export function hostOf(url: string): string | null {
+export function readHost(url: string): string | null {
   try {
     return new URL(url).hostname || null
   } catch {

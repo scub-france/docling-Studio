@@ -147,7 +147,7 @@ const summary = computed(() => {
 }
 /* Read: amber, with a small pop as it lights. */
 .bar--read {
-  background: #f5a524;
+  background: var(--ask-read);
   animation: bar-pop 420ms calc(var(--i) * 70ms) var(--ease-out) backwards;
 }
 .strip-line {

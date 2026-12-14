@@ -107,7 +107,11 @@
         :disabled="ingestionStore.ingesting || !analysisId"
         @click="runIngestion"
       >
-        <span v-if="ingestionStore.ingesting" class="spinner-inline" aria-hidden="true" />
+        <span
+          v-if="ingestionStore.ingesting"
+          class="ui-spinner ui-spinner--ink"
+          aria-hidden="true"
+        />
         <svg
           v-else
           class="btn-icon"
@@ -307,16 +311,6 @@ async function runIngestion() {
 .btn-icon {
   width: 15px;
   height: 15px;
-}
-
-/* Spinner in the button's own ink. */
-.spinner-inline {
-  width: 13px;
-  height: 13px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

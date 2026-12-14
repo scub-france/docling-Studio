@@ -4,8 +4,9 @@
  * Ask read, a span `a..b`, or a page ref `#/pages/N`.
  */
 
-/** What Ask can do here: point at the sections (`find`), or also write an answer. */
-export type AskLevel = 'find' | 'answer'
+import type { AskLevel } from '../../shared/types'
+
+export type { AskLevel }
 export type AskConfidence = 'ok' | 'low'
 
 /** `[left, top, right, bottom]`. */

@@ -110,7 +110,7 @@ import { computed } from 'vue'
 
 import { useI18n } from '../../../shared/i18n'
 import type { GraphNode, GraphProvenance } from '../graphApi'
-import { graphNodeColor } from '../graphColors'
+import { GRAPH_INK, graphNodeColor } from '../graphColors'
 
 const props = defineProps<{
   node: GraphNode | null
@@ -138,7 +138,7 @@ const kindLabel = computed<string>(() => {
   return n.label ?? 'Element'
 })
 
-const kindColor = computed<string>(() => (props.node ? graphNodeColor(props.node) : '#64748B'))
+const kindColor = computed<string>(() => (props.node ? graphNodeColor(props.node) : GRAPH_INK.none))
 
 const selfRef = computed(() => props.node?.self_ref ?? null)
 const doclingLabel = computed(() => (props.node?.docling_label as string | undefined) ?? null)

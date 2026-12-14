@@ -8,8 +8,8 @@
     <div class="field-row">
       <input
         :id="`reasoning-${provider}-host`"
-        v-model="host"
-        class="ui-input mono-field"
+        v-model="local.host"
+        class="ui-input ui-mono-field"
         type="text"
         spellcheck="false"
         :disabled="readOnly"
@@ -20,7 +20,7 @@
       <button
         type="button"
         class="ui-btn"
-        :disabled="readOnly || store.testing !== null || !host.trim()"
+        :disabled="readOnly || store.testing !== null || !local.host.trim()"
         :data-e2e="
           provider === 'ollama' ? 'reasoning-config-test' : `reasoning-config-${provider}-test`
         "
@@ -37,7 +37,7 @@
     </div>
     <div
       v-if="probe?.reachable"
-      class="test-result ok"
+      class="ui-test-result ui-test-result--ok"
       :data-e2e="`reasoning-config-${provider}-test-result`"
     >
       {{ t('settings.reasoning.localReady', { name, n: probe.models.length }) }}
@@ -78,8 +78,8 @@
     </label>
     <input
       :id="`reasoning-${provider}-model`"
-      v-model="model"
-      class="ui-input mono-field"
+      v-model="local.model"
+      class="ui-input ui-mono-field"
       type="text"
       spellcheck="false"
       :list="`reasoning-${provider}-installed`"
@@ -91,7 +91,10 @@
     <datalist :id="`reasoning-${provider}-installed`">
       <option v-for="installedModel in installed" :key="installedModel" :value="installedModel" />
     </datalist>
-    <p v-if="probe?.reachable && model.trim() && !installed.includes(model.trim())" class="hint">
+    <p
+      v-if="probe?.reachable && local.model.trim() && !installed.includes(local.model.trim())"
+      class="hint"
+    >
       {{ t('settings.reasoning.localNotInstalled', { name }) }}
     </p>
   </div>
@@ -132,7 +135,7 @@
             </button>
           </template>
           <span
-            v-else-if="model.trim() === item.name && installed.includes(item.name)"
+            v-else-if="local.model.trim() === item.name && installed.includes(item.name)"
             class="model-chosen"
           >
             {{ t('settings.reasoning.localChosen') }}
@@ -143,7 +146,7 @@
             class="ui-btn ui-btn--ghost"
             :disabled="readOnly"
             :data-e2e="`reasoning-local-choose-${item.name}`"
-            @click="model = item.name"
+            @click="local.model = item.name"
           >
             {{ t('settings.reasoning.localChoose') }}
           </button>
@@ -160,7 +163,11 @@
         </span>
       </li>
     </ul>
-    <p v-if="pullError" class="test-result fail" data-e2e="reasoning-local-pull-error">
+    <p
+      v-if="pullError"
+      class="ui-test-result ui-test-result--fail"
+      data-e2e="reasoning-local-pull-error"
+    >
       {{ t('settings.reasoning.localPullFailed', { model: store.pull.model }) }} — {{ pullError }}
     </p>
   </div>
@@ -168,7 +175,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
-import { LOCAL_RUNTIMES, providerInfo } from '../providers'
+import { LOCAL_FIELDS } from '../configView'
+import { findProvider, LOCAL_RUNTIMES } from '../providers'
 import { useAdminConfigStore } from '../store'
 import type { LocalProvider } from '../types'
 import { useI18n } from '../../../shared/i18n'
@@ -178,29 +186,16 @@ const props = defineProps<{ provider: LocalProvider }>()
 const store = useAdminConfigStore()
 const { t } = useI18n()
 
-const name = computed(() => providerInfo(props.provider).name)
+const name = computed(() => findProvider(props.provider).name)
 const runtime = computed(() => LOCAL_RUNTIMES[props.provider])
 const readOnly = computed(() => store.view?.readOnly ?? true)
 const probe = computed(() => store.hostTests[props.provider])
 const installed = computed(() => probe.value?.models ?? [])
 
-const host = computed({
-  get: () => (props.provider === 'tetra' ? store.form.tetraHost : store.form.ollamaHost),
-  set: (value: string) => {
-    if (props.provider === 'tetra') store.form.tetraHost = value
-    else store.form.ollamaHost = value
-  },
-})
-const model = computed({
-  get: () => (props.provider === 'tetra' ? store.form.tetraModel : store.form.modelId),
-  set: (value: string) => store.setLocalModel(props.provider, value),
-})
-const hostSource = computed(
-  () => store.view?.sources[props.provider === 'tetra' ? 'tetraHost' : 'ollamaHost'],
-)
-const modelSource = computed(
-  () => store.view?.sources[props.provider === 'tetra' ? 'tetraModel' : 'modelId'],
-)
+/** This runtime's address and model in the form: the fields write into it. */
+const local = computed(() => store.form.local[props.provider])
+const hostSource = computed(() => store.view?.sources[LOCAL_FIELDS[props.provider].host])
+const modelSource = computed(() => store.view?.sources[LOCAL_FIELDS[props.provider].model])
 
 const pulling = (item: string) =>
   store.pull.running && store.pull.provider === props.provider && store.pull.model === item
@@ -222,7 +217,7 @@ const formatSize = (gb: number) =>
 
 // Opening the panel asks the runtime whether it answers: the guide or the models follow.
 onMounted(() => {
-  if (!readOnly.value && !probe.value && host.value.trim())
+  if (!readOnly.value && !probe.value && local.value.host.trim())
     void store.testConnection(props.provider)
 })
 </script>
@@ -244,33 +239,10 @@ onMounted(() => {
   gap: 8px;
 }
 
-.mono-field {
-  font-family: var(--font-mono);
-  font-size: 13px;
-}
-
-.mono-field:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
 .hint {
   margin: 6px 0 0;
   color: var(--text-muted);
   font-size: 12px;
-}
-
-.test-result {
-  margin-top: 6px;
-  font-size: 13px;
-}
-
-.test-result.ok {
-  color: var(--success);
-}
-
-.test-result.fail {
-  color: var(--error);
 }
 
 /* Nothing answers: what to do, in order. */

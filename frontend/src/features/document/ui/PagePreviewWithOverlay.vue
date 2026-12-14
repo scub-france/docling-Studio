@@ -706,7 +706,7 @@ onBeforeUnmount(() => {
   margin: 0 auto;
   overflow: hidden;
   border-radius: 2px;
-  background: #fff;
+  background: var(--page-bg);
   box-shadow: var(--shadow-page);
 }
 

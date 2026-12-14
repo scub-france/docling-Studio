@@ -330,11 +330,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
-import { useDocumentStore } from '../features/document/store'
+import {
+  ImportButton,
+  matchesFilename,
+  SampleDocumentCard,
+  useDocumentStore,
+  useSampleOffer,
+} from '../features/document'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
-import ImportButton from '../features/document/ui/ImportButton.vue'
-import SampleDocumentCard from '../features/document/ui/SampleDocumentCard.vue'
-import { useSampleOffer } from '../features/document/sampleOffer'
 import { AnalysisImportButton } from '../features/analysis'
 import { fetchDocumentAnalysisSummaries } from '../features/analysis/api'
 import {
@@ -397,13 +400,9 @@ function clearFilters(): void {
 // ---------------------------------------------------------------------------
 // Filtered documents
 // ---------------------------------------------------------------------------
-const filteredDocs = computed(() => {
-  const q = debouncedSearch.value.toLowerCase()
-  return docStore.documents.filter((doc) => {
-    if (q && !doc.filename.toLowerCase().includes(q)) return false
-    return true
-  })
-})
+const filteredDocs = computed(() =>
+  docStore.documents.filter((doc) => matchesFilename(doc, debouncedSearch.value)),
+)
 
 // ---------------------------------------------------------------------------
 // Selection and batch analysis (#354)
@@ -628,15 +627,6 @@ onBeforeUnmount(() => library.stopFollowing())
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
-  stroke-linecap: round;
-}
-
-.btn-icon {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
   stroke-linecap: round;
 }
 
@@ -1006,7 +996,7 @@ onBeforeUnmount(() => library.stopFollowing())
 .bulk-delete:hover:not(:disabled),
 .bulk-delete:focus-visible {
   background: var(--error);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .bulk-go:disabled {

@@ -8,7 +8,7 @@
       :class="{ 'ui-btn--icon ui-btn--ghost': iconOnly }"
       :title="t('analysisImport.button')"
       :aria-label="t('analysisImport.button')"
-      @click="fileInput?.click()"
+      @click="openPicker"
     >
       <svg
         v-if="iconOnly"
@@ -33,8 +33,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { importAnalysis } from '../api'
+import { useFilePicker } from '@/shared/composables/useFilePicker'
+import { useAnalysisImport } from '../useAnalysisImport'
 import { useI18n } from '@/shared/i18n'
 
 const props = withDefaults(defineProps<{ documentId: string; iconOnly?: boolean }>(), {
@@ -42,27 +42,14 @@ const props = withDefaults(defineProps<{ documentId: string; iconOnly?: boolean 
 })
 const emit = defineEmits<{ imported: [analysisId: string] }>()
 const { t } = useI18n()
-const fileInput = ref<HTMLInputElement | null>(null)
-const importing = ref(false)
-const error = ref<string | null>(null)
+const { input: fileInput, open: openPicker, takeFiles } = useFilePicker()
+const { importing, error, importFile } = useAnalysisImport()
 
 async function onSelect(event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
+  const [file] = takeFiles(event)
   if (!file) return
-
-  importing.value = true
-  error.value = null
-  try {
-    const document = JSON.parse(await file.text()) as Record<string, unknown>
-    const analysis = await importAnalysis(props.documentId, document)
-    emit('imported', analysis.id)
-  } catch (e) {
-    error.value = (e as Error).message || t('analysisImport.failed')
-  } finally {
-    importing.value = false
-  }
+  const analysis = await importFile(props.documentId, file)
+  if (analysis) emit('imported', analysis.id)
 }
 </script>
 

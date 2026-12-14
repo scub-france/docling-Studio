@@ -10,8 +10,7 @@ export function revealIn(scroller: HTMLElement, el: HTMLElement, smooth: boolean
     el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
   const target = computeRevealScroll(
     { top, bottom: top + el.offsetHeight },
-    scroller.scrollTop,
-    scroller.clientHeight,
+    { scrollTop: scroller.scrollTop, height: scroller.clientHeight },
   )
   if (target === null) return
   if (typeof scroller.scrollTo === 'function') {

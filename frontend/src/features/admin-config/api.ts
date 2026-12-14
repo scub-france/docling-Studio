@@ -1,5 +1,6 @@
-import { adminHeaders } from '@/shared/api/adminToken'
-import { apiFetch } from '@/shared/api/http'
+import { adminFetch, adminFetchStream } from '@/shared/api/adminFetch'
+import { readApiError } from '@/shared/api/http'
+import { readTextLines } from '@/shared/api/textStream'
 import type {
   HostedProvider,
   LocalProvider,
@@ -14,31 +15,27 @@ import type {
  * backend persists overrides in SQLite and rebuilds the reasoning runner in
  * place on every write — no restart involved.
  *
- * Errors (thrown as `Error` by `apiFetch`):
+ * Errors (thrown as `Error` by `apiFetch`, which `adminFetch` wraps):
  *  - 400 on invalid values (malformed host URL, empty model, out-of-bounds iterations)
  *  - 403 on a read-only deployment (`DEPLOYMENT_MODE=huggingface`)
  */
 
 /** Effective config + per-field source (`env`/`db`) + diagnostics. */
 export function getReasoningConfig(): Promise<ReasoningConfigView> {
-  return apiFetch<ReasoningConfigView>('/api/config/reasoning', { headers: adminHeaders() })
+  return adminFetch<ReasoningConfigView>('/api/config/reasoning')
 }
 
 /** Replace the override set (full-state PUT) and hot-rebuild the runner. */
 export function putReasoningConfig(body: ReasoningConfigUpdate): Promise<ReasoningConfigView> {
-  return apiFetch<ReasoningConfigView>('/api/config/reasoning', {
+  return adminFetch<ReasoningConfigView>('/api/config/reasoning', {
     method: 'PUT',
-    headers: adminHeaders(),
     body: JSON.stringify(body),
   })
 }
 
 /** Drop the persisted overrides — environment defaults become effective again. */
 export function resetReasoningConfig(): Promise<ReasoningConfigView> {
-  return apiFetch<ReasoningConfigView>('/api/config/reasoning', {
-    method: 'DELETE',
-    headers: adminHeaders(),
-  })
+  return adminFetch<ReasoningConfigView>('/api/config/reasoning', { method: 'DELETE' })
 }
 
 /**
@@ -46,9 +43,8 @@ export function resetReasoningConfig(): Promise<ReasoningConfigView> {
  * `reachable: false` — only a malformed URL rejects (400), or 403 read-only.
  */
 export function testReasoningConnection(host: string): Promise<ReasoningProbeResult> {
-  return apiFetch<ReasoningProbeResult>('/api/config/reasoning/test', {
+  return adminFetch<ReasoningProbeResult>('/api/config/reasoning/test', {
     method: 'POST',
-    headers: adminHeaders(),
     body: JSON.stringify({ host }),
   })
 }
@@ -65,9 +61,8 @@ export function testProviderKey(
   apiKey?: string,
   baseUrl?: string,
 ): Promise<ReasoningProbeResult> {
-  return apiFetch<ReasoningProbeResult>('/api/config/reasoning/test-key', {
+  return adminFetch<ReasoningProbeResult>('/api/config/reasoning/test-key', {
     method: 'POST',
-    headers: adminHeaders(),
     body: JSON.stringify({
       provider,
       model,
@@ -85,40 +80,23 @@ export function testProviderKey(
  * connection breaks.
  */
 export async function pullModel(
-  provider: LocalProvider,
-  host: string,
-  model: string,
+  request: { provider: LocalProvider; host: string; model: string },
   onStep: (step: PullStep) => void,
   signal?: AbortSignal,
 ): Promise<PullStep | null> {
-  const response = await fetch('/api/config/reasoning/pull', {
+  const { provider, host, model } = request
+  const response = await adminFetchStream('/api/config/reasoning/pull', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...adminHeaders() },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider, host, model }),
     signal,
   })
-  if (!response.ok || !response.body) {
-    const body = await response.json().catch(() => null)
-    const detail = typeof body?.detail === 'string' ? body.detail : ''
-    throw new Error(detail ? `${response.status}: ${detail}` : `API error: ${response.status}`)
-  }
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
+  if (!response.ok || !response.body) throw await readApiError(response)
   let last: PullStep | null = null
-  const take = (line: string) => {
+  await readTextLines(response.body, (line) => {
     if (!line.trim()) return
     last = JSON.parse(line) as PullStep
     onStep(last)
-  }
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    buffer = lines.pop() ?? ''
-    lines.forEach(take)
-  }
-  take(buffer + decoder.decode())
+  })
   return last
 }

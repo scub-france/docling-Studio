@@ -151,7 +151,7 @@
             <input
               id="reasoning-max-iterations"
               v-model.number="store.form.maxIterations"
-              class="ui-input mono-field iterations-input"
+              class="ui-input ui-mono-field iterations-input"
               type="number"
               :min="MAX_ITERATIONS_MIN"
               :max="MAX_ITERATIONS_MAX"
@@ -212,19 +212,22 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { hostOf, PROVIDERS, providerInfo } from '../providers'
+import { readSavedModel } from '../configView'
+import { findProvider, PROVIDERS } from '../providers'
 import { useAdminConfigStore } from '../store'
 import { isLocal, MAX_ITERATIONS_MAX, MAX_ITERATIONS_MIN, type AskProvider } from '../types'
 import HostedProviderFields from './HostedProviderFields.vue'
 import LocalRuntimeFields from './LocalRuntimeFields.vue'
 import ProviderTile from './ProviderTile.vue'
+import { useRecipient } from './useRecipient'
 import { useI18n } from '../../../shared/i18n'
 
 const store = useAdminConfigStore()
 const { t } = useI18n()
 const grid = ref<HTMLElement | null>(null)
 
-const nameOf = (id: AskProvider, name: string) =>
+/** The name a tile and the panel show: `custom` is named in the page's language. */
+const resolveName = (id: AskProvider, name: string) =>
   id === 'custom' ? t('settings.reasoning.customName') : name
 
 /** The provider whose settings are shown below the grid; not what Ask uses. */
@@ -242,23 +245,16 @@ watch(
 const isInUse = (id: AskProvider) =>
   Boolean(store.view && store.view.enabled && store.view.provider === id)
 
-/** Why a provider cannot be used yet, from what is saved or typed; null when it can. */
-function missingFor(id: AskProvider): string | null {
-  if (isLocal(id)) {
-    const model = id === 'tetra' ? store.form.tetraModel : store.form.modelId
-    return model.trim() ? null : t('settings.reasoning.useNeedsModel')
-  }
-  if (id === 'custom')
-    return store.form.customBaseUrl.trim() && store.form.models.custom.trim()
-      ? null
-      : t('settings.reasoning.useNeedsUrl')
-  const typed = store.form.apiKeys[id].trim() !== ''
-  const saved = Boolean(store.view?.hosted?.[id]?.keySource) && !store.form.forgetKeys[id]
-  return typed || saved ? null : t('settings.reasoning.useNeedsKey')
+/** Why a provider cannot be used yet (the rule is the store's `canUse`); null when it can. */
+function explainMissing(id: AskProvider): string | null {
+  if (store.canUse(id)) return null
+  if (isLocal(id)) return t('settings.reasoning.useNeedsModel')
+  if (id === 'custom') return t('settings.reasoning.useNeedsUrl')
+  return t('settings.reasoning.useNeedsKey')
 }
 
 /** Said on a tile not in use whose key (or address) is saved. */
-function readyLabelOf(id: AskProvider): string | null {
+function describeReadiness(id: AskProvider): string | null {
   const view = store.view
   if (!view || isLocal(id)) return null
   if (id === 'custom')
@@ -269,10 +265,10 @@ function readyLabelOf(id: AskProvider): string | null {
 const tiles = computed(() =>
   PROVIDERS.map((provider) => ({
     id: provider.id,
-    name: nameOf(provider.id, provider.name),
+    name: resolveName(provider.id, provider.name),
     logo: provider.logo,
     inUse: isInUse(provider.id),
-    readyLabel: readyLabelOf(provider.id),
+    readyLabel: describeReadiness(provider.id),
   })),
 )
 
@@ -280,32 +276,30 @@ const tiles = computed(() =>
 const inUse = computed(() => {
   const view = store.view
   if (!view?.enabled) return { on: false, name: '', model: '', logo: null as string | null }
-  const info = providerInfo(view.provider)
-  const model =
-    view.provider === 'ollama'
-      ? view.modelId
-      : view.provider === 'tetra'
-        ? (view.tetraModel ?? '')
-        : (view.hosted?.[view.provider]?.model ?? '')
-  return { on: true, name: nameOf(info.id, info.name), model, logo: info.logo }
+  const info = findProvider(view.provider)
+  const model = readSavedModel(view, view.provider)
+  return { on: true, name: resolveName(info.id, info.name), model, logo: info.logo }
 })
+
+/** Who the passages of the shown provider go to, for the `custom` panel head. */
+const recipient = useRecipient(() => shown.value)
+
+/** What the panel head says under the shown provider's name. */
+function describeShown(id: AskProvider, company: string | null): string {
+  if (isLocal(id)) return t('settings.reasoning.connectorLocal')
+  if (id === 'custom') return t('settings.reasoning.connectorCustom', { host: recipient.value })
+  return t('settings.reasoning.connectorHosted', { company: company ?? '' })
+}
 
 /** The provider shown below the grid, as its panel heads it. */
 const chosen = computed(() => {
-  const info = providerInfo(shown.value)
-  let description: string
-  if (isLocal(info.id)) description = t('settings.reasoning.connectorLocal')
-  else if (info.id === 'custom')
-    description = t('settings.reasoning.connectorCustom', {
-      host: hostOf(store.form.customBaseUrl) ?? t('settings.reasoning.customRecipient'),
-    })
-  else description = t('settings.reasoning.connectorHosted', { company: info.company ?? '' })
+  const info = findProvider(shown.value)
   return {
     id: info.id,
-    name: nameOf(info.id, info.name),
-    description,
+    name: resolveName(info.id, info.name),
+    description: describeShown(info.id, info.company),
     inUse: isInUse(info.id),
-    missing: missingFor(info.id),
+    missing: explainMissing(info.id),
   }
 })
 
@@ -358,24 +352,8 @@ onMounted(() => {
   gap: 8px;
 }
 
-/* Hosts, model ids and counts are machine-written. */
-.mono-field {
-  font-family: var(--font-mono);
-  font-size: 13px;
-}
-
-.mono-field:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
 .iterations-input {
   width: 100px;
-}
-
-.host-row {
-  display: flex;
-  gap: 8px;
 }
 
 /* The shared segmented control; wider options and a disabled state. */
@@ -395,25 +373,6 @@ onMounted(() => {
 .actions-row {
   display: flex;
   gap: 8px;
-}
-
-.test-result {
-  margin-top: 6px;
-  font-size: 13px;
-}
-
-.test-result.ok {
-  color: var(--success);
-}
-
-.test-result.fail {
-  color: var(--error);
-}
-
-.test-error {
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 12px;
 }
 
 /* What this section drives, said once above its fields. */
@@ -459,7 +418,7 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   border-radius: 7px;
-  background: #fff;
+  background: var(--logo-tile);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
 }
 

@@ -119,7 +119,7 @@ onMounted(async () => {
   width: 150px;
   height: auto;
   border-radius: 3px;
-  background: #fff;
+  background: var(--page-bg);
   box-shadow:
     0 8px 20px -10px rgba(24, 24, 27, 0.35),
     0 0 0 1px rgba(24, 24, 27, 0.06);

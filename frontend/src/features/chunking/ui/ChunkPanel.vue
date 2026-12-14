@@ -78,7 +78,11 @@
           :disabled="!canRechunk || chunkingStore.rechunking"
           @click="doRechunk"
         >
-          <span v-if="chunkingStore.rechunking" class="spinner-inline" aria-hidden="true" />
+          <span
+            v-if="chunkingStore.rechunking"
+            class="ui-spinner ui-spinner--ink"
+            aria-hidden="true"
+          />
           {{ chunkingStore.rechunking ? t('chunking.chunking') : t('chunking.run') }}
         </button>
 
@@ -529,16 +533,6 @@ async function doRechunk() {
 .chunk-btn {
   width: 100%;
   margin-top: 4px;
-}
-
-/* Spinner in the button's own ink. */
-.spinner-inline {
-  width: 13px;
-  height: 13px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
 }
 
 .batch-notice {

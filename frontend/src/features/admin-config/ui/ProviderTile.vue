@@ -110,7 +110,7 @@ const emit = defineEmits<{ show: [] }>()
   align-items: center;
   justify-content: center;
   border-radius: 10px;
-  background: #fff;
+  background: var(--logo-tile);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
 }
 
@@ -123,7 +123,7 @@ const emit = defineEmits<{ show: [] }>()
   width: 20px;
   height: 20px;
   fill: none;
-  stroke: #3f3f46;
+  stroke: var(--logo-tile-ink);
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -145,7 +145,7 @@ const emit = defineEmits<{ show: [] }>()
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--success);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 11px;
   font-weight: 600;
   line-height: 16px;

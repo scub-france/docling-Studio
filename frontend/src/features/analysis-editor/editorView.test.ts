@@ -195,19 +195,27 @@ describe('page column', () => {
 
 describe('reveal scroll', () => {
   it('leaves a block that already shows where it is', () => {
-    expect(computeRevealScroll({ top: 300, bottom: 340 }, 200, 600)).toBeNull()
+    expect(
+      computeRevealScroll({ top: 300, bottom: 340 }, { scrollTop: 200, height: 600 }),
+    ).toBeNull()
   })
 
   it('centres a block that is out of the view', () => {
-    expect(computeRevealScroll({ top: 1000, bottom: 1040 }, 0, 600)).toBe(720)
+    expect(computeRevealScroll({ top: 1000, bottom: 1040 }, { scrollTop: 0, height: 600 })).toBe(
+      720,
+    )
   })
 
   it('treats a block under the bar or the dock as hidden', () => {
-    expect(computeRevealScroll({ top: 210, bottom: 250 }, 200, 600)).toBe(0)
-    expect(computeRevealScroll({ top: 740, bottom: 780 }, 200, 600)).toBe(460)
+    expect(computeRevealScroll({ top: 210, bottom: 250 }, { scrollTop: 200, height: 600 })).toBe(0)
+    expect(computeRevealScroll({ top: 740, bottom: 780 }, { scrollTop: 200, height: 600 })).toBe(
+      460,
+    )
   })
 
   it('aligns a block taller than the view on its top', () => {
-    expect(computeRevealScroll({ top: 1000, bottom: 2000 }, 0, 600)).toBe(976)
+    expect(computeRevealScroll({ top: 1000, bottom: 2000 }, { scrollTop: 0, height: 600 })).toBe(
+      976,
+    )
   })
 })

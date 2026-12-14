@@ -129,7 +129,7 @@ function snippetOf(candidate: AskCandidate): SnippetPart[] {
 .candidate-rank {
   flex: none;
   padding-top: 2px;
-  color: #b97a0a;
+  color: var(--ask-rank);
   font:
     600 12px/1.4 var(--font-mono),
     monospace;
@@ -189,8 +189,8 @@ function snippetOf(candidate: AskCandidate): SnippetPart[] {
 .hit {
   padding: 0 0.12em;
   border-radius: 0.4em 0.2em 0.35em 0.25em;
-  background-color: color-mix(in srgb, #ffe14d 78%, transparent);
-  color: #18181b;
+  background-color: color-mix(in srgb, var(--highlighter) 78%, transparent);
+  color: var(--on-bright);
 }
 .candidate-state {
   flex: none;

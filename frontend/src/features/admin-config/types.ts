@@ -10,34 +10,18 @@ export type ReasoningConfigField =
   | 'tetraHost'
   | 'tetraModel'
 
-/**
- * Who writes Ask's answers (#464, #468, #470): a local model, through Ollama
- * or Tetra, or a hosted one.
- * Every hosted provider but Claude speaks OpenAI's protocol; `custom` is one
- * at an address the admin types.
- */
-export type AskProvider =
-  | 'ollama'
-  | 'tetra'
-  | 'anthropic'
-  | 'openai'
-  | 'mistral'
-  | 'gemini'
-  | 'openrouter'
-  | 'groq'
-  | 'deepseek'
-  | 'custom'
 /** The runtimes on a machine of one's own; both speak Ollama's API (#470). */
-export type LocalProvider = 'ollama' | 'tetra'
-export const LOCAL_PROVIDERS: LocalProvider[] = ['ollama', 'tetra']
-export const isLocal = (provider: AskProvider): provider is LocalProvider =>
-  provider === 'ollama' || provider === 'tetra'
+export const LOCAL_PROVIDERS = ['ollama', 'tetra'] as const
+export type LocalProvider = (typeof LOCAL_PROVIDERS)[number]
 export const DEFAULT_TETRA_HOST = 'http://localhost:11435'
 export const DEFAULT_TETRA_MODEL = 'qwen3:4b'
 
-/** The providers called over the network: what Ask reads is sent to them. */
-export type HostedProvider = Exclude<AskProvider, LocalProvider>
-export const HOSTED_PROVIDERS: HostedProvider[] = [
+/**
+ * The providers called over the network: what Ask reads is sent to them.
+ * Every one but Claude speaks OpenAI's protocol; `custom` is one at an
+ * address the admin types.
+ */
+export const HOSTED_PROVIDERS = [
   'anthropic',
   'openai',
   'mistral',
@@ -46,7 +30,24 @@ export const HOSTED_PROVIDERS: HostedProvider[] = [
   'groq',
   'deepseek',
   'custom',
-]
+] as const
+export type HostedProvider = (typeof HOSTED_PROVIDERS)[number]
+
+/**
+ * Who writes Ask's answers (#464, #468, #470): a local model, through Ollama
+ * or Tetra, or a hosted one. Derived from the two lists, so a provider is
+ * named once.
+ */
+export type AskProvider = LocalProvider | HostedProvider
+
+export const isLocal = (provider: AskProvider): provider is LocalProvider =>
+  (LOCAL_PROVIDERS as readonly AskProvider[]).includes(provider)
+
+/** A local runtime in the form: where it answers and the model it runs. */
+export interface LocalRuntimeSettings {
+  host: string
+  model: string
+}
 
 /** A hosted provider as the server holds it: never its key, only where it comes from. */
 export interface HostedProviderView {

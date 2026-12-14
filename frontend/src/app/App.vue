@@ -184,10 +184,64 @@ function dismissDisclaimer() {
   --glass-on: #ffffff;
   --glass-on-text: #18181b;
   --glass-danger: #fca5a5;
+  /* Review states on the glass: light tints that read on the dark bar. */
+  --glass-success: #bbf7d0;
+  --glass-warning: #fde68a;
   --glass-blur: blur(14px) saturate(1.6);
   --glass-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 18px 44px -10px rgba(0, 0, 0, 0.75),
     0 3px 8px rgba(0, 0, 0, 0.4);
+
+  /* Fixed palettes. Each one stands for a real object (a PDF page, a sheet
+     of paper, a highlighter, a vendor logo) and keeps its colours in both
+     themes on purpose: they are named here, never themed. */
+
+  /* A PDF page and what is drawn on it. */
+  --page-bg: #ffffff;
+  /* A number pinned on the page: amber ring, brown digit. */
+  --page-chip-ink: #92400e;
+  /* A step of the reading line that goes back up the page. */
+  --page-back: #ef4444;
+  /* Confidence marks on the page: unsure, low, and the stripes of a fair band. */
+  --page-unsure: #b45309;
+  --page-low: #dc2626;
+  --page-fair-ink: #52525b;
+  --page-fair-paper: #e4e4e7;
+
+  /* Paper: the sheets of the home page, warm white with grey edges. */
+  --paper: #fffdf8;
+  /* The border of a sheet and the lines between sheets on a stack's front. */
+  --paper-edge: #d6cec0;
+  --paper-front-line: #dcd4c6;
+  /* The side of a stack, a shade darker than its front. */
+  --paper-side: #efe9df;
+  --paper-side-line: #cfc6b6;
+  /* The ruled lines printed on a sheet. */
+  --paper-rule: #e6dfd2;
+  /* The printed sample page of the home page: text, figure, formula, table. */
+  --print-text: #8a8a92;
+  --print-figure-light: #cbd5e1;
+  --print-figure-mid: #94a3b8;
+  --print-figure-dark: #64748b;
+  --print-formula: #3f3f46;
+  --print-rule: #a1a1aa;
+
+  /* Verified pages: a green that reads on paper and on the dark glass. */
+  --verified: #4ade80;
+  --verified-side: #22c55e;
+  --verified-edge: #16a34a;
+  --verified-sheet: #dcfce7;
+
+  /* A highlighter on ink: the Ask marks. */
+  --highlighter: #ffe14d;
+  --highlighter-ink: #3d2c00;
+  /* Ask, amber: a section read, and the rank of a candidate. */
+  --ask-read: #f5a524;
+  --ask-rank: #b97a0a;
+
+  /* A vendor logo sits on a white tile in both themes, as its brand asks. */
+  --logo-tile: #ffffff;
+  --logo-tile-ink: #3f3f46;
 
   /* Behind a dialog. */
   --veil: rgba(0, 0, 0, 0.6);

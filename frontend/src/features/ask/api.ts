@@ -1,4 +1,5 @@
-import { apiFetch } from '@/shared/api/http'
+import { apiFetch, readApiError } from '@/shared/api/http'
+import { createLineSplitter, readTextStream } from '@/shared/api/textStream'
 import type { AskEvent, AskRequest, AskThread } from './types'
 
 const base = (analysisId: string) => `/api/analyses/${encodeURIComponent(analysisId)}/ask`
@@ -24,8 +25,7 @@ export interface SseFrame {
  * and unknown fields are skipped.
  */
 export function createSseParser() {
-  let pending = ''
-  let afterCr = false
+  const lines = createLineSplitter()
   let event = ''
   let data: string[] = []
 
@@ -49,14 +49,7 @@ export function createSseParser() {
     /** The frames this chunk completes, in order. */
     push(chunk: string): SseFrame[] {
       const frames: SseFrame[] = []
-      if (!chunk) return frames
-      // A CRLF cut in two: the CR ended its line with the chunk before.
-      const text = afterCr && chunk.startsWith('\n') ? chunk.slice(1) : chunk
-      afterCr = chunk.endsWith('\r')
-      const lines = (pending + text).split(/\r\n|\n|\r/)
-      // The last piece is a line that has not ended yet.
-      pending = lines.pop() ?? ''
-      for (const line of lines) readLine(line, frames)
+      for (const line of lines.push(chunk)) readLine(line, frames)
       return frames
     },
   }
@@ -83,17 +76,6 @@ export function toAskEvent(frame: SseFrame): AskEvent | null {
   }
 }
 
-/** What the backend said before the stream opened: the `detail` of its JSON, else the status. */
-async function readRefusal(response: Response): Promise<string> {
-  try {
-    const body = await response.json()
-    if (typeof body?.detail === 'string') return `${response.status}: ${body.detail}`
-  } catch {
-    // Not JSON: the status says enough.
-  }
-  return `API error: ${response.status}`
-}
-
 /**
  * Ask a question about an analysis and hand over the events of the turn as
  * they arrive. Resolves when the stream ends; rejects when the backend
@@ -112,11 +94,9 @@ export async function streamAsk(
     body: JSON.stringify(request),
     signal,
   })
-  if (!response.ok) throw new Error(await readRefusal(response))
+  if (!response.ok) throw await readApiError(response)
   if (!response.body) throw new Error('The answer came without a stream')
 
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
   const parser = createSseParser()
   const emit = (chunk: string): void => {
     for (const frame of parser.push(chunk)) {
@@ -124,15 +104,7 @@ export async function streamAsk(
       if (event) onEvent(event)
     }
   }
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      emit(decoder.decode(value, { stream: true }))
-    }
-    // A last frame without its blank line still counts.
-    emit(`${decoder.decode()}\n\n`)
-  } finally {
-    reader.releaseLock?.()
-  }
+  await readTextStream(response.body, emit)
+  // A last frame without its blank line still counts.
+  emit('\n\n')
 }

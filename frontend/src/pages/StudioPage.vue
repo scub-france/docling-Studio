@@ -173,7 +173,11 @@
           :disabled="analysisStore.running"
           @click="runAnalysis"
         >
-          <span v-if="analysisStore.running" class="spinner-inline" aria-hidden="true" />
+          <span
+            v-if="analysisStore.running"
+            class="ui-spinner ui-spinner--ink"
+            aria-hidden="true"
+          />
           <svg v-else class="btn-icon" v-bind="STROKE_ICON">
             <path
               d="M8 5.6v12.8a.8.8 0 0 0 1.2.7l10-6.4a.8.8 0 0 0 0-1.4l-10-6.4a.8.8 0 0 0-1.2.7Z"
@@ -711,17 +715,6 @@ onBeforeUnmount(() => {
   width: 15px;
   height: 15px;
   flex-shrink: 0;
-}
-
-/* Spinner on a button: drawn in the button's own ink, so it reads on the
-   orange primary as well as on a default button. */
-.spinner-inline {
-  width: 13px;
-  height: 13px;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
 }
 
 /* --- Main content --- */

@@ -97,7 +97,7 @@ describe('useAdminConfigStore', () => {
 
       expect(store.view?.modelId).toBe('granite3.3:8b')
       expect(store.form.enabled).toBe(true)
-      expect(store.form.modelId).toBe('granite3.3:8b')
+      expect(store.form.local.ollama.model).toBe('granite3.3:8b')
       expect(store.loadError).toBeNull()
       expect(store.dirty).toBe(false)
     })
@@ -140,7 +140,7 @@ describe('useAdminConfigStore', () => {
       await store.load()
 
       store.form.enabled = true
-      store.form.ollamaHost = '  http://new:11434  '
+      store.form.local.ollama.host = '  http://new:11434  '
       const ok = await store.save()
 
       expect(ok).toBe(true)
@@ -216,7 +216,7 @@ describe('useAdminConfigStore', () => {
       const store = useAdminConfigStore()
       await store.load()
 
-      store.form.ollamaHost = ' http://probe:11434 '
+      store.form.local.ollama.host = ' http://probe:11434 '
       await store.testConnection()
 
       expect(mockTest).toHaveBeenCalledWith('http://probe:11434')
@@ -351,6 +351,51 @@ describe('useAdminConfigStore', () => {
       // Claude's saved key is left as it is.
       expect(body.apiKeys).not.toHaveProperty('anthropic')
       expect(store.form.apiKeys.openai).toBe('')
+    })
+  })
+
+  describe('canUse', () => {
+    it('needs a model for a local runtime, a key for a hosted one, an address for custom', async () => {
+      mockGet.mockResolvedValue(makeView({ hosted: hosted({ openai: 'env' }) }))
+      const store = useAdminConfigStore()
+      await store.load()
+
+      expect(store.canUse('ollama')).toBe(true)
+      store.form.local.tetra.model = ' '
+      expect(store.canUse('tetra')).toBe(false)
+
+      // A key in effect counts, until it is being forgotten; a typed key always does.
+      expect(store.canUse('openai')).toBe(true)
+      store.form.forgetKeys.openai = true
+      expect(store.canUse('openai')).toBe(false)
+      expect(store.canUse('mistral')).toBe(false)
+      store.form.apiKeys.mistral = 'sk-test-not-a-real-key'
+      expect(store.canUse('mistral')).toBe(true)
+
+      expect(store.canUse('custom')).toBe(false)
+      store.form.customBaseUrl = 'http://llm:8000/v1'
+      store.form.models.custom = 'm'
+      expect(store.canUse('custom')).toBe(true)
+    })
+  })
+
+  describe('a local runtime (#470)', () => {
+    it("tracks Tetra's address and model apart from Ollama's, and saves them under their wire names", async () => {
+      mockGet.mockResolvedValue(makeView())
+      mockPut.mockResolvedValue(makeView())
+      const store = useAdminConfigStore()
+      await store.load()
+
+      store.form.local.tetra.host = ' http://tetra:11435 '
+      expect(store.dirty).toBe(true)
+      await store.save()
+
+      expect(mockPut.mock.calls[0][0]).toMatchObject({
+        ollamaHost: 'http://env-host:11434',
+        modelId: 'env-model:7b',
+        tetraHost: 'http://tetra:11435',
+        tetraModel: 'qwen3:4b',
+      })
     })
   })
 
