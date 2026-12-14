@@ -17,7 +17,6 @@ describe('router', () => {
     const router = buildRouter()
     const cases: Array<{ path: string; name: string }> = [
       { path: '/docs', name: ROUTES.DOCS_LIBRARY },
-      { path: '/docs/new', name: ROUTES.DOCS_NEW },
       { path: '/docs/abc', name: ROUTES.DOC_WORKSPACE },
       { path: '/analyses/abc', name: ROUTES.ANALYSIS_DETAIL },
     ]
@@ -26,6 +25,12 @@ describe('router', () => {
       expect(resolved.name, `route ${c.path}`).toBe(c.name)
       expect(resolved.matched.length, `route ${c.path} has a component`).toBeGreaterThan(0)
     }
+  })
+
+  it('sends the old import page to the documents library (#472)', async () => {
+    const router = buildRouter()
+    await router.push('/docs/new')
+    expect(router.currentRoute.value.name).toBe(ROUTES.DOCS_LIBRARY)
   })
 
   it('sends the old list of analyses to the documents library (#460)', async () => {

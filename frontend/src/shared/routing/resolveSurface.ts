@@ -23,7 +23,6 @@ export const STUDIO_SURFACE_ROUTES: ReadonlySet<string> = new Set([
 
 export const RAG_SURFACE_ROUTES: ReadonlySet<string> = new Set([
   ROUTES.DOCS_LIBRARY,
-  ROUTES.DOCS_NEW,
   ROUTES.DOC_WORKSPACE,
 ])
 

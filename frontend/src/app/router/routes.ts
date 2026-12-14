@@ -84,11 +84,8 @@ export const routes: RouteRecordRaw[] = [
     name: ROUTES.DOCS_LIBRARY,
     component: () => import('../../pages/DocsLibraryPage.vue'),
   },
-  {
-    path: '/docs/new',
-    name: ROUTES.DOCS_NEW,
-    component: () => import('../../pages/DocsNewPage.vue'),
-  },
+  // Import opens the file picker from where it is (#472): the old page leads to the library.
+  { path: '/docs/new', redirect: { name: ROUTES.DOCS_LIBRARY } },
   {
     path: '/docs/:id',
     name: ROUTES.DOC_WORKSPACE,
