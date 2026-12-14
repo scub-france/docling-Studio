@@ -33,6 +33,33 @@ vi.mock('../api', async (original) => ({
   openTurnEvents: vi.fn(),
 }))
 
+// The scene and the analysis it draws are the editor's: here, only that the page gets them.
+vi.mock('@/features/analysis-editor', async () => {
+  const { defineComponent, h } = await import('vue')
+  const { buildReadElements } = await import('@/features/analysis-editor/readElements')
+  const { ZOOM_LEVELS, computePageBox } = await import('@/features/analysis-editor/editorView')
+  const AnalysisScene = defineComponent({
+    name: 'AnalysisScene',
+    inheritAttrs: false,
+    setup(_, { expose }) {
+      expose({ reveal: async () => {} })
+      return () => h('div', { 'data-e2e': 'scene-stub' })
+    },
+  })
+  return { AnalysisScene, buildReadElements, ZOOM_LEVELS, computePageBox }
+})
+vi.mock('@/features/analysis', () => ({
+  fetchAnalysis: vi.fn(async (id: string) => ({ id, documentId: 'doc-manual', pagesJson: '[]' })),
+}))
+vi.mock('@/features/page-review/api', () => ({
+  fetchPageReviews: vi.fn(async (analysisId: string) => ({
+    analysisId,
+    pageCount: 0,
+    verifiedCount: 0,
+    pages: [],
+  })),
+}))
+
 const hook = (name: string) => `[data-e2e="${name}"]`
 const TURN = '00000000-0000-4000-8000-000000000001'
 const CONV = '00000000-0000-0000-0000-000000000001'
@@ -249,7 +276,9 @@ describe('ChatPage, a finished answer', () => {
     expect(wrapper.get(hook('chat-summary-check')).text()).toContain('2')
     expect(wrapper.findAll(hook('chat-unsourced'))).toHaveLength(1)
     expect(wrapper.get(hook('chat-sent')).text()).toContain('Anthropic')
-    expect(wrapper.find(hook('chat-margin-toggle')).exists()).toBe(false)
+    // All of it with the margin closed, as it is when a conversation opens.
+    expect(wrapper.get(hook('chat-margin-toggle')).attributes('data-mode')).toBe('none')
+    expect(wrapper.findAll(hook('chat-clip'))).toHaveLength(0)
   })
 
   it('points at a citation from either side: its mark in the answer, its number on the staff', async () => {
@@ -383,7 +412,141 @@ describe('ChatPage, the perimeter between two turns', () => {
   })
 })
 
+describe('ChatPage, the margin of clippings', () => {
+  const clips = () => wrapper.findAll(hook('chat-clip')).map((clip) => clip.attributes('data-n'))
+  const mode = () => wrapper.get(hook('chat-margin-toggle')).attributes('data-mode')
+  const pick = (name: string) => wrapper.get(`${hook('chat-margin-mode')}[data-mode="${name}"]`)
+  const lit = (name: string, cls: string) =>
+    wrapper.findAll(hook(name)).map((item) => item.classes().includes(cls))
+  async function opened() {
+    serve(conversationOf([turnOf('mismatch_and_figures')]))
+    await load(`/chat/${CONV}`)
+  }
+
+  it('is closed when a conversation opens', async () => {
+    await opened()
+    expect(mode()).toBe('none')
+    expect(clips()).toEqual([])
+    expect(wrapper.find(hook('chat-margin')).exists()).toBe(false)
+    expect(wrapper.find(hook('chat-page-unfolded')).exists()).toBe(false)
+    expect(pick('none').attributes('aria-pressed')).toBe('true')
+  })
+
+  it('has one control for all the clippings, those to check, or none', async () => {
+    await opened()
+    expect(wrapper.findAll(hook('chat-margin-mode'))).toHaveLength(3)
+    await pick('all').trigger('click')
+    expect(clips()).toEqual(['1', '2', '3'])
+    expect(pick('all').attributes('aria-pressed')).toBe('true')
+    await pick('uncertain').trigger('click')
+    expect(clips()).toEqual(['2', '3'])
+    await pick('none').trigger('click')
+    expect(clips()).toEqual([])
+  })
+
+  it('cannot ask for the clippings to check when nothing is to check', async () => {
+    serve(conversationOf([turnOf('answer_two_documents')]))
+    await load(`/chat/${CONV}`)
+    expect(pick('uncertain').attributes('disabled')).toBeDefined()
+    expect(wrapper.find(hook('chat-summary-check')).exists()).toBe(false)
+  })
+
+  it('opens exactly the clippings to check from their count in the summary line', async () => {
+    await opened()
+    await wrapper.findAll(hook('chat-cite'))[0].trigger('click')
+    expect(clips()).toEqual(['1'])
+    await wrapper.get(hook('chat-summary-check')).trigger('click')
+    expect(mode()).toBe('uncertain')
+    expect(clips()).toEqual(['2', '3'])
+    expect(wrapper.findAll(`${hook('chat-clip')}[data-certainty="solid"]`)).toHaveLength(0)
+  })
+
+  it('brings the clipping of a citation picked in the answer, and takes it back', async () => {
+    await opened()
+    const second = wrapper.findAll(hook('chat-cite'))[1]
+    await second.trigger('click')
+    expect(clips()).toEqual(['2'])
+    expect(mode()).toBe('none')
+    await second.trigger('click')
+    expect(clips()).toEqual([])
+  })
+
+  it('lights a citation in the three places at once, from any of them, and lets go', async () => {
+    await opened()
+    await pick('all').trigger('click')
+    // From its mark in the answer: its clipping and its number on the staff.
+    await wrapper.findAll(hook('chat-cite'))[1].trigger('mouseenter')
+    expect(lit('chat-clip', 'clip--lit')).toEqual([false, true, false])
+    expect(lit('chat-staff-cite', 'cite--focus')).toEqual([false, true, false])
+    await wrapper.findAll(hook('chat-cite'))[1].trigger('mouseleave')
+    expect(lit('chat-clip', 'clip--lit')).toEqual([false, false, false])
+    // And back, from its clipping: its mark in the answer and on the staff.
+    await wrapper.findAll(hook('chat-clip'))[2].trigger('mouseenter')
+    expect(lit('chat-cite', 'cite--focus')).toEqual([false, false, true])
+    expect(lit('chat-staff-cite', 'cite--focus')).toEqual([false, false, true])
+    await wrapper.findAll(hook('chat-clip'))[2].trigger('mouseleave')
+    // From the staff, with the keyboard.
+    await wrapper.findAll(hook('chat-staff-cite'))[0].trigger('focus')
+    expect(lit('chat-clip', 'clip--lit')).toEqual([true, false, false])
+    expect(lit('chat-cite', 'cite--focus')).toEqual([true, false, false])
+  })
+
+  it('unfolds the page of a clipping in a column of its own, in the place of the margin, and folds it back', async () => {
+    await opened()
+    await pick('all').trigger('click')
+    await wrapper.findAll(hook('chat-clip'))[1].trigger('click')
+    await flushPromises()
+
+    const page = wrapper.get(hook('chat-page-unfolded'))
+    expect(page.get(hook('chat-page-cite')).attributes('data-n')).toBe('2')
+    expect(page.find(hook('scene-stub')).exists()).toBe(true)
+    // Beside the thread and the rail, never inside nor over them.
+    const body = wrapper.get('.chat-body')
+    expect(body.classes()).toContain('chat-body--page')
+    expect(Array.from(body.element.children)).toContain(page.element)
+    expect(wrapper.get('.note').element.contains(page.element)).toBe(false)
+    expect(wrapper.get(hook('chat-rail')).classes()).toContain('rail--compact')
+    // The clippings fold away while the page is there; the control keeps its choice.
+    expect(clips()).toEqual([])
+    expect(mode()).toBe('all')
+    expect(wrapper.find(hook('chat-answer')).exists()).toBe(true)
+
+    // A citation picked now moves the page to it; the arrows step through the turn.
+    await wrapper.findAll(hook('chat-cite'))[2].trigger('click')
+    expect(page.get(hook('chat-page-cite')).attributes('data-n')).toBe('3')
+    await page.get(hook('chat-page-next')).trigger('click')
+    expect(page.get(hook('chat-page-cite')).attributes('data-n')).toBe('1')
+
+    await page.get(hook('chat-page-close')).trigger('click')
+    expect(wrapper.find(hook('chat-page-unfolded')).exists()).toBe(false)
+    expect(clips()).toEqual(['1', '2', '3'])
+    expect(wrapper.get(hook('chat-rail')).classes()).not.toContain('rail--compact')
+  })
+
+  it('closes with the conversation: the next one opens with no clipping and no page', async () => {
+    await opened()
+    await pick('all').trigger('click')
+    await wrapper.findAll(hook('chat-clip'))[0].trigger('click')
+    serve(conversationOf([turnOf('answer_two_documents')], { id: 'conv-2' }))
+    await router.push('/chat/conv-2')
+    await flushPromises()
+    expect(wrapper.find(hook('chat-page-unfolded')).exists()).toBe(false)
+    expect(clips()).toEqual([])
+    expect(mode()).toBe('none')
+  })
+})
+
 describe('ChatPage, accessibility', () => {
+  it('has no violation with the margin open on citations to check', async () => {
+    serve(conversationOf([turnOf('mismatch_and_figures')]))
+    await load(`/chat/${CONV}`)
+    await wrapper.get(`${hook('chat-margin-mode')}[data-mode="all"]`).trigger('click')
+    const results = await axe.run(wrapper.element, {
+      rules: { 'color-contrast': { enabled: false } },
+    })
+    expect(results.violations).toEqual([])
+  })
+
   it('has no violation on a finished answer with citations to check', async () => {
     serve(conversationOf([turnOf('mismatch_and_figures')]))
     await load(`/chat/${CONV}`)

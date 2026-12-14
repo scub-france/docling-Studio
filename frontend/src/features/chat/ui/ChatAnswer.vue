@@ -34,6 +34,10 @@
             :data-certainty="cited.get(piece.n)?.certainty.level"
             data-e2e="chat-cite"
             @click="emit('cite', piece.n)"
+            @mouseenter="emit('point', piece.n)"
+            @mouseleave="emit('point', null)"
+            @focus="emit('point', piece.n)"
+            @blur="emit('point', null)"
           >
             {{ piece.n }}<span v-if="uncertain(piece.n)" aria-hidden="true">?</span>
           </button>
@@ -76,7 +80,7 @@ const props = defineProps<{
   /** The citation in focus, when it is one of this answer. */
   focus: number | null
 }>()
-const emit = defineEmits<{ cite: [n: number] }>()
+const emit = defineEmits<{ cite: [n: number]; point: [n: number | null] }>()
 
 const HOOKS: Record<AnswerSentence['kind'], string | undefined> = {
   cited: 'chat-cited',

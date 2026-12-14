@@ -101,7 +101,7 @@ describe('the words of Chat', () => {
       return fr === en
     })
     appLocale.value = 'fr'
-    // Words the two languages share: "Conversations", "Tags", "p. {n}", "{n} citations"…
-    expect(same.length).toBeLessThan(16)
+    // Words the two languages share: "Conversations", "Tags", "Passage", "p. {n}", "OCR, {score}"…
+    expect(same.length).toBeLessThan(24)
   })
 })

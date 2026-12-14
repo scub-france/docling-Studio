@@ -1,0 +1,107 @@
+<template>
+  <aside class="margin" :aria-label="t('chat.margin.title')" data-e2e="chat-margin">
+    <div class="margin-head">
+      <span class="ui-section-title">{{ t('chat.margin.title') }}</span>
+      <!-- Whose colour is whose. -->
+      <ul class="margin-docs">
+        <li v-for="label in labels" :key="label" :style="documentPenStyle(label)">
+          <i />{{ label }}
+        </li>
+      </ul>
+    </div>
+
+    <ChatClipping
+      v-for="citation in citations"
+      :key="citation.n"
+      :citation="citation"
+      :lit="citation.n === focus"
+      @open="emit('open', citation.n)"
+      @point="(on) => emit('point', on ? citation.n : null)"
+    />
+
+    <!-- Every reason a clipping above carries, said in full. -->
+    <dl v-if="reasons.length" class="margin-key" data-e2e="chat-margin-key">
+      <dt class="ui-section-title">{{ t('chat.margin.reasons') }}</dt>
+      <dd v-for="reason in reasons" :key="reason" :data-reason="reason" data-e2e="chat-key-reason">
+        <b>{{ t(reasonLabel(reason)) }}</b> — {{ t(reasonMeaning(reason)) }}
+      </dd>
+    </dl>
+  </aside>
+</template>
+
+<script setup lang="ts">
+/**
+ * The margin of a turn: the clippings of the citations asked for, beside the
+ * answer that cites them, then the key of the reasons they carry. It never
+ * lies over the answer: it has its own column, or its own rows under it.
+ */
+import { computed } from 'vue'
+import { useI18n } from '@/shared/i18n'
+import type { ChatCitation } from '../citationTypes'
+import { documentPenStyle } from '../colours'
+import { reasonLabel, reasonMeaning, reasonsShown } from '../proofLabels'
+import ChatClipping from './ChatClipping.vue'
+
+const props = defineProps<{
+  /** The citations whose clipping shows, in the order of the answer. */
+  citations: readonly ChatCitation[]
+  /** The citation pointed at, when it is one of this turn. */
+  focus: number | null
+}>()
+const emit = defineEmits<{ open: [n: number]; point: [n: number | null] }>()
+const { t } = useI18n()
+
+const labels = computed(() => [...new Set(props.citations.map((citation) => citation.label))])
+const reasons = computed(() => reasonsShown(props.citations))
+</script>
+
+<style scoped>
+.margin {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+}
+.margin-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.margin-docs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  list-style: none;
+}
+.margin-docs li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.margin-docs i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--pen);
+}
+.margin-key {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.margin-key dd {
+  margin: 0;
+}
+.margin-key b {
+  color: color-mix(in srgb, var(--warning) 82%, var(--text));
+  font-weight: 600;
+}
+</style>

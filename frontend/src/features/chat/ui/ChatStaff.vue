@@ -65,6 +65,10 @@
         :data-certainty="cite.certainty"
         data-e2e="chat-staff-cite"
         @click="emit('cite', cite.n)"
+        @mouseenter="emit('point', cite.n)"
+        @mouseleave="emit('point', null)"
+        @focus="emit('point', cite.n)"
+        @blur="emit('point', null)"
       >
         {{ cite.n }}<span v-if="cite.certainty === 'uncertain'" aria-hidden="true">?</span>
       </button>
@@ -122,7 +126,7 @@ const props = defineProps<{
   /** Whether a model answers the turn: only then is a section cited or not. */
   level: ChatLevel
 }>()
-const emit = defineEmits<{ cite: [n: number] }>()
+const emit = defineEmits<{ cite: [n: number]; point: [n: number | null] }>()
 const { t } = useI18n()
 const { plural } = useChatWords()
 
@@ -406,7 +410,6 @@ html.light .bar--read {
 .read-meta {
   color: var(--text-muted);
   font-size: 11px;
-  white-space: nowrap;
 }
 .read-meta b {
   color: var(--warning);

@@ -27,7 +27,13 @@
         :selectable="turns.length > 1"
         :focus="focus?.turnId === turn.id ? focus.n : null"
         :busy="busy"
+        :margin="margin?.turnId === turn.id ? margin : null"
+        :unfolded="unfolded"
         @cite="(n) => emit('cite', turn.id, n)"
+        @point="(n) => emit('point', n === null ? null : { turnId: turn.id, n })"
+        @check="emit('check', turn.id)"
+        @margin="(mode) => emit('margin', turn.id, mode)"
+        @unfold="(n) => emit('unfold', turn.id, n)"
         @retry="emit('retry', turn.id)"
         @show="emit('show', turn.id)"
       />
@@ -55,7 +61,14 @@ import { computed } from 'vue'
 import { useI18n } from '@/shared/i18n'
 import { sameSaid } from '../perimeter'
 import { useChatWords } from '../words'
-import type { ChatTurn as Turn, PerimeterChoice, PerimeterSnapshot } from '../types'
+import type {
+  CitationAt,
+  ChatTurn as Turn,
+  MarginMode,
+  MarginState,
+  PerimeterChoice,
+  PerimeterSnapshot,
+} from '../types'
 import ChatTurn from './ChatTurn.vue'
 
 const props = defineProps<{
@@ -64,13 +77,21 @@ const props = defineProps<{
   perimeter: PerimeterChoice
   /** The turn whose result the rail shows. */
   shownId: string | null
-  /** The citation in focus. */
-  focus: { turnId: string; n: number } | null
+  /** The citation lit: pointed at, or picked. */
+  focus: CitationAt | null
   /** A turn runs: nothing can be asked again yet. */
   busy: boolean
+  /** The margin of the one turn that has it open. */
+  margin: MarginState | null
+  /** A page is unfolded in the place of the margin. */
+  unfolded: boolean
 }>()
 const emit = defineEmits<{
   cite: [turnId: string, n: number]
+  point: [at: CitationAt | null]
+  check: [turnId: string]
+  margin: [turnId: string, mode: MarginMode]
+  unfold: [turnId: string, n: number]
   retry: [turnId: string]
   show: [turnId: string]
 }>()

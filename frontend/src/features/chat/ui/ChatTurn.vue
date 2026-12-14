@@ -1,113 +1,131 @@
 <template>
   <article
     class="turn"
+    :class="{ 'turn--clips': clipped.length > 0 }"
     :data-status="turn.status"
     :data-level="turn.level"
     :data-found="turn.found ?? undefined"
     :data-id="turn.id"
     data-e2e="chat-turn"
   >
-    <div class="turn-q">
-      <!-- With several turns, the question shows its own result in the rail. -->
-      <button
-        v-if="selectable"
-        type="button"
-        class="bubble bubble--btn"
-        :aria-pressed="shown"
-        :title="t('chat.turn.show')"
-        data-e2e="chat-question"
-        @click="emit('show')"
-      >
-        {{ turn.question }}
-      </button>
-      <p v-else class="bubble" data-e2e="chat-question">{{ turn.question }}</p>
-    </div>
-    <p v-if="turn.standalone" class="turn-understood" data-e2e="chat-understood-as">
-      {{ t('chat.turn.understoodAs') }} <q>{{ turn.standalone }}</q>
-    </p>
-
-    <p v-if="running" class="turn-status" role="status" data-e2e="chat-status">{{ status }}</p>
-
-    <ChatAnswer
-      v-if="turn.answer && turn.found !== false"
-      :answer="turn.answer"
-      :citations="turn.citations"
-      :claims="turn.claims"
-      :live="running"
-      :focus="focus"
-      @cite="(n) => emit('cite', n)"
-    />
-
-    <ChatNotFound
-      v-if="turn.status === 'completed' && turn.found === false"
-      :sources="turn.sources"
-      :documents="turn.documents"
-      :skipped="turn.skipped"
-    />
-
-    <!-- No model wrote here: the sections read are the result. -->
-    <template v-if="turn.level === 'find' && turn.reads.length">
-      <ChatFound :reads="turn.reads" :candidates="turn.candidates" />
-      <p v-if="turn.status === 'completed'" class="turn-note" data-e2e="chat-find-note">
-        {{ t('chat.find.note') }}
-        <RouterLink :to="{ name: ROUTES.SETTINGS }" class="turn-link">
-          {{ t('chat.find.plug') }}
-        </RouterLink>
+    <div class="turn-main">
+      <div class="turn-q">
+        <!-- With several turns, the question shows its own result in the rail. -->
+        <button
+          v-if="selectable"
+          type="button"
+          class="bubble bubble--btn"
+          :aria-pressed="shown"
+          :title="t('chat.turn.show')"
+          data-e2e="chat-question"
+          @click="emit('show')"
+        >
+          {{ turn.question }}
+        </button>
+        <p v-else class="bubble" data-e2e="chat-question">{{ turn.question }}</p>
+      </div>
+      <p v-if="turn.standalone" class="turn-understood" data-e2e="chat-understood-as">
+        {{ t('chat.turn.understoodAs') }} <q>{{ turn.standalone }}</q>
       </p>
-    </template>
 
-    <p v-if="turn.status === 'cancelled'" class="turn-end" data-e2e="chat-stopped">
-      <span class="ui-chip ui-chip--label">{{ t('chat.turn.stopped') }}</span>
-      {{ t('chat.turn.stoppedNote') }}
-    </p>
-    <p v-if="turn.status === 'interrupted'" class="turn-end" role="alert">
-      <span class="ui-chip ui-chip--label ui-chip--warning">{{ t('chat.turn.interrupted') }}</span>
-      {{ t('chat.turn.interruptedNote') }}
-      <button
-        type="button"
-        class="ui-btn ui-btn--sm"
-        :disabled="busy"
-        data-e2e="chat-retry"
-        @click="emit('retry')"
-      >
-        {{ t('chat.turn.askAgain') }}
-      </button>
-    </p>
-    <p
-      v-if="turn.failure"
-      class="turn-end"
-      role="alert"
-      :data-code="turn.failure.code"
-      data-e2e="chat-failure"
-    >
-      <span class="ui-chip ui-chip--label ui-chip--error">{{ t('chat.turn.failed') }}</span>
-      <span :title="turn.failure.message">{{ t(`chat.failure.${turn.failure.code}`) }}</span>
-      <button
-        v-if="turn.failure.retryable"
-        type="button"
-        class="ui-btn ui-btn--sm"
-        :disabled="busy"
-        data-e2e="chat-retry"
-        @click="emit('retry')"
-      >
-        {{ t('chat.turn.retry') }}
-      </button>
-    </p>
+      <p v-if="running" class="turn-status" role="status" data-e2e="chat-status">{{ status }}</p>
 
-    <ChatSummaryLine
-      v-if="turn.summary || turn.citations.length"
-      :turn="turn"
-      @check="checkFirst"
+      <ChatAnswer
+        v-if="turn.answer && turn.found !== false"
+        :answer="turn.answer"
+        :citations="turn.citations"
+        :claims="turn.claims"
+        :live="running"
+        :focus="focus"
+        @cite="(n) => emit('cite', n)"
+        @point="(n) => emit('point', n)"
+      />
+
+      <ChatNotFound
+        v-if="turn.status === 'completed' && turn.found === false"
+        :sources="turn.sources"
+        :documents="turn.documents"
+        :skipped="turn.skipped"
+      />
+
+      <!-- No model wrote here: the sections read are the result. -->
+      <template v-if="turn.level === 'find' && turn.reads.length">
+        <ChatFound :reads="turn.reads" :candidates="turn.candidates" />
+        <p v-if="turn.status === 'completed'" class="turn-note" data-e2e="chat-find-note">
+          {{ t('chat.find.note') }}
+          <RouterLink :to="{ name: ROUTES.SETTINGS }" class="turn-link">
+            {{ t('chat.find.plug') }}
+          </RouterLink>
+        </p>
+      </template>
+
+      <p v-if="turn.status === 'cancelled'" class="turn-end" data-e2e="chat-stopped">
+        <span class="ui-chip ui-chip--label">{{ t('chat.turn.stopped') }}</span>
+        {{ t('chat.turn.stoppedNote') }}
+      </p>
+      <p v-if="turn.status === 'interrupted'" class="turn-end" role="alert">
+        <span class="ui-chip ui-chip--label ui-chip--warning">{{
+          t('chat.turn.interrupted')
+        }}</span>
+        {{ t('chat.turn.interruptedNote') }}
+        <button
+          type="button"
+          class="ui-btn ui-btn--sm"
+          :disabled="busy"
+          data-e2e="chat-retry"
+          @click="emit('retry')"
+        >
+          {{ t('chat.turn.askAgain') }}
+        </button>
+      </p>
+      <p
+        v-if="turn.failure"
+        class="turn-end"
+        role="alert"
+        :data-code="turn.failure.code"
+        data-e2e="chat-failure"
+      >
+        <span class="ui-chip ui-chip--label ui-chip--error">{{ t('chat.turn.failed') }}</span>
+        <span :title="turn.failure.message">{{ t(`chat.failure.${turn.failure.code}`) }}</span>
+        <button
+          v-if="turn.failure.retryable"
+          type="button"
+          class="ui-btn ui-btn--sm"
+          :disabled="busy"
+          data-e2e="chat-retry"
+          @click="emit('retry')"
+        >
+          {{ t('chat.turn.retry') }}
+        </button>
+      </p>
+
+      <ChatSummaryLine
+        v-if="turn.summary || turn.citations.length"
+        :turn="turn"
+        :margin="margin?.mode ?? 'none'"
+        @check="emit('check')"
+        @margin="(mode) => emit('margin', mode)"
+      />
+      <p v-if="turn.sent?.provider" class="turn-sent" data-e2e="chat-sent">
+        {{
+          t('chat.turn.sent', {
+            provider: turn.sent.provider,
+            sections: plural('chat.sections', turn.sent.sections),
+            documents: count(turn.sent.documents),
+          })
+        }}
+      </p>
+    </div>
+
+    <!-- The clippings asked for, in a column of their own beside the answer. -->
+    <ChatMargin
+      v-if="clipped.length"
+      class="turn-margin"
+      :citations="clipped"
+      :focus="focus"
+      @open="(n) => emit('unfold', n)"
+      @point="(n) => emit('point', n)"
     />
-    <p v-if="turn.sent?.provider" class="turn-sent" data-e2e="chat-sent">
-      {{
-        t('chat.turn.sent', {
-          provider: turn.sent.provider,
-          sections: plural('chat.sections', turn.sent.sections),
-          documents: count(turn.sent.documents),
-        })
-      }}
-    </p>
   </article>
 </template>
 
@@ -124,9 +142,10 @@ import { useI18n } from '@/shared/i18n'
 import { ROUTES } from '@/shared/routing/names'
 import { useChatWords } from '../words'
 import { phaseOf } from '../turnPhase'
-import type { ChatTurn } from '../types'
+import type { ChatTurn, MarginState } from '../types'
 import ChatAnswer from './ChatAnswer.vue'
 import ChatFound from './ChatFound.vue'
+import ChatMargin from './ChatMargin.vue'
 import ChatNotFound from './ChatNotFound.vue'
 import ChatSummaryLine from './ChatSummaryLine.vue'
 
@@ -140,8 +159,23 @@ const props = defineProps<{
   focus: number | null
   /** A turn runs in the conversation: nothing can be asked again yet. */
   busy: boolean
+  /** The margin, when it is this turn's. */
+  margin: MarginState | null
+  /** A page is unfolded in the place of the margin: the clippings fold away. */
+  unfolded: boolean
 }>()
-const emit = defineEmits<{ cite: [n: number]; retry: []; show: [] }>()
+const emit = defineEmits<{
+  cite: [n: number]
+  /** A citation is pointed at (hovered, focused), or no longer. */
+  point: [n: number | null]
+  /** The count of citations to check was clicked. */
+  check: []
+  margin: [mode: MarginState['mode']]
+  /** A clipping was clicked: unfold its page. */
+  unfold: [n: number]
+  retry: []
+  show: []
+}>()
 const { t } = useI18n()
 const { count, plural } = useChatWords()
 
@@ -173,20 +207,42 @@ function sayStatus(turn: ChatTurn): string {
 }
 const status = computed(() => sayStatus(props.turn))
 
-/** Go to the first citation to check. */
-function checkFirst(): void {
-  const first = props.turn.citations.find((citation) => citation.certainty.level === 'uncertain')
-  if (first) emit('cite', first.n)
-}
+/** The citations whose clipping shows: those of the mode, and those asked for one by one. */
+const clipped = computed(() => {
+  const margin = props.margin
+  if (!margin || props.unfolded) return []
+  return props.turn.citations.filter(
+    (citation) =>
+      margin.mode === 'all' ||
+      (margin.mode === 'uncertain' && citation.certainty.level === 'uncertain') ||
+      margin.opened.includes(citation.n),
+  )
+})
 </script>
 
 <style scoped>
 .turn {
   display: flex;
   min-width: 0;
+  flex: none;
+  flex-direction: column;
+  gap: 18px;
+}
+.turn-main {
+  display: flex;
+  min-width: 0;
   max-width: 680px;
   flex-direction: column;
   gap: 14px;
+}
+/* With room, the clippings stand beside the answer; without, under it. Never over it. */
+@container note (min-width: 760px) {
+  .turn--clips {
+    display: grid;
+    align-items: start;
+    column-gap: 30px;
+    grid-template-columns: minmax(0, 1fr) clamp(230px, 30%, 280px);
+  }
 }
 .turn-q {
   display: flex;

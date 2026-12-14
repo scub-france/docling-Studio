@@ -14,14 +14,16 @@
       <span v-if="model" class="chat-model" :title="t('chat.model')"><i />{{ model }}</span>
     </header>
 
-    <div class="chat-body">
+    <div class="chat-body" :class="{ 'chat-body--page': unfolded }">
       <ChatRail
         :perimeter="perimeter"
         :turn="shownTurn"
         :locked="running"
-        :focus="focus && focus.turnId === shownTurn?.id ? focus.n : null"
+        :focus="lit && lit.turnId === shownTurn?.id ? lit.n : null"
+        :compact="unfolded !== null"
         @choose="choose"
         @cite="(n) => shownTurn && cite(shownTurn.id, n)"
+        @point="(n) => (pointed = n === null || !shownTurn ? null : { turnId: shownTurn.id, n })"
       >
         <template #conversations>
           <ChatConversationList
@@ -47,9 +49,15 @@
               :turns="turns"
               :perimeter="perimeter"
               :shown-id="shownTurn?.id ?? null"
-              :focus="focus"
+              :focus="lit"
               :busy="running"
+              :margin="margin"
+              :unfolded="unfolded !== null"
               @cite="cite"
+              @point="(at) => (pointed = at)"
+              @check="check"
+              @margin="(turnId, mode) => (margin = { turnId, mode, opened: [] })"
+              @unfold="unfold"
               @retry="retry"
               @show="(turnId) => (shownTurnId = turnId)"
             />
@@ -108,6 +116,16 @@
           </AskComposer>
         </div>
       </section>
+
+      <!-- The page of a citation, unfolded in the place of the margin: a column of its own. -->
+      <ChatPageView
+        v-if="unfolded"
+        class="chat-unfolded"
+        :citations="unfolded.citations"
+        :citation="unfolded.citation"
+        @go="(n) => page && unfold(page.turnId, n)"
+        @close="page = null"
+      />
     </div>
   </div>
 </template>
@@ -118,7 +136,9 @@
  * turn as a score) and the note (the thread, and where a question is
  * written). What belongs to this screen only lives here and is handed down:
  * which turn the rail shows, the citation in focus, the list folded or not,
- * and the perimeter of a conversation that has no question yet.
+ * the margin of clippings (closed when a conversation opens), the page
+ * unfolded in its place, and the perimeter of a conversation that has no
+ * question yet.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -128,8 +148,9 @@ import { ROUTES } from '@/shared/routing/names'
 import { LIBRARY } from '../perimeter'
 import { useChatWords } from '../words'
 import { useChatStore } from '../store'
-import type { PerimeterChoice } from '../types'
+import type { CitationAt, MarginState, PerimeterChoice } from '../types'
 import ChatConversationList from './ChatConversationList.vue'
+import ChatPageView from './ChatPageView.vue'
 import ChatPerimeterMenu from './ChatPerimeterMenu.vue'
 import ChatRail from './ChatRail.vue'
 import ChatThread from './ChatThread.vue'
@@ -149,7 +170,13 @@ const { count } = useChatWords()
 const conversationsOpen = ref(false)
 /** The turn the rail shows; the last one unless another was picked. */
 const shownTurnId = ref<string | null>(null)
-const focus = ref<{ turnId: string; n: number } | null>(null)
+/** The citation picked by a click, and the one under the pointer or the keyboard focus. */
+const focus = ref<CitationAt | null>(null)
+const pointed = ref<CitationAt | null>(null)
+/** The clippings shown, for the one turn whose margin is open. */
+const margin = ref<MarginState | null>(null)
+/** The citation whose page is unfolded. */
+const page = ref<CitationAt | null>(null)
 /** What a conversation not started yet will be asked over. */
 const draft = ref<PerimeterChoice>({ perimeter: LIBRARY, label: '', size: null })
 const scroll = ref<HTMLElement | null>(null)
@@ -162,6 +189,14 @@ const shownTurn = computed(
     turns.value[turns.value.length - 1] ??
     null,
 )
+/** What is lit on the staff, in the answer and in the margin: what is pointed at, else what was picked. */
+const lit = computed(() => pointed.value ?? focus.value)
+/** The page unfolded, with the citations of its turn to step through. */
+const unfolded = computed(() => {
+  const turn = turns.value.find((candidate) => candidate.id === page.value?.turnId)
+  const citation = turn?.citations.find((candidate) => candidate.n === page.value?.n)
+  return turn && citation ? { citations: turn.citations, citation } : null
+})
 const perimeter = computed<PerimeterChoice>(() => {
   if (store.perimeter) return store.perimeter
   const library = draft.value.perimeter.kind === 'library'
@@ -182,6 +217,9 @@ const refusalText = computed(() => {
 function resetView(): void {
   shownTurnId.value = null
   focus.value = null
+  pointed.value = null
+  margin.value = null
+  page.value = null
 }
 
 /** A first question opens the conversation and gives it its address. */
@@ -205,10 +243,35 @@ function choose(choice: PerimeterChoice): void {
   else draft.value = choice
 }
 
-/** Point at a citation: its turn comes to the rail. Pointing at it again lets go. */
+/**
+ * Pick a citation, from its mark in the answer or on its staff: its turn
+ * comes to the rail and its clipping to the margin. Picking it again lets go
+ * of both. While a page is unfolded, the page goes to that citation instead.
+ */
 function cite(turnId: string, n: number): void {
+  shownTurnId.value = turnId
+  if (page.value) return unfold(turnId, n)
   const same = focus.value?.turnId === turnId && focus.value.n === n
   focus.value = same ? null : { turnId, n }
+  const current =
+    margin.value?.turnId === turnId ? margin.value : { turnId, mode: 'none' as const, opened: [] }
+  const opened = current.opened.filter((item) => item !== n)
+  margin.value = { ...current, opened: same ? opened : [...opened, n] }
+}
+
+/** "N to check": the margin shows exactly the clippings of the citations to check. */
+function check(turnId: string): void {
+  margin.value = { turnId, mode: 'uncertain', opened: [] }
+  shownTurnId.value = turnId
+  const turn = turns.value.find((candidate) => candidate.id === turnId)
+  const first = turn?.citations.find((citation) => citation.certainty.level === 'uncertain')
+  focus.value = first ? { turnId, n: first.n } : null
+}
+
+/** Unfold the page of a citation, where the margin was. */
+function unfold(turnId: string, n: number): void {
+  page.value = { turnId, n }
+  focus.value = { turnId, n }
   shownTurnId.value = turnId
 }
 
@@ -257,6 +320,26 @@ onBeforeUnmount(() => store.close())
   min-height: 0;
   flex: 1;
   overflow: hidden;
+  /* The rail and the page are sized against the room there is here, sidebar open or not. */
+  container: chat / inline-size;
+}
+/*
+ * A page is unfolded. The three columns share the width so that the answer
+ * keeps a measure one reads (about 55 to 75 characters a line) and the page
+ * shows whole: the rail narrows to 248px (ChatRail), the note takes up to
+ * 580px, the page the rest, 400px at least. Under 1340px the three do not
+ * fit: the rail gives way, and comes back when the page is folded.
+ */
+.chat-body--page .note {
+  min-width: 400px;
+  flex: 0 1 580px;
+}
+.chat-body--page .note-in {
+  padding-inline: 22px;
+}
+.chat-unfolded {
+  min-width: 400px;
+  flex: 1 1 460px;
 }
 .chat-model {
   display: inline-flex;
@@ -296,6 +379,8 @@ onBeforeUnmount(() => store.close())
   flex: 1;
   overflow-x: hidden;
   overflow-y: auto;
+  /* A turn puts its clippings beside its answer, or under it, by the room there is here. */
+  container: note / inline-size;
 }
 .note-in {
   display: flex;

@@ -28,6 +28,31 @@
     </button>
     <p v-if="unsourced" class="summary-text">· {{ plural('chat.summary.unsourced', unsourced) }}</p>
 
+    <!-- The one control of the clippings: none, those to check, or all. -->
+    <div v-if="hasCitations" class="summary-clips">
+      <span :id="switchId" class="ui-section-title">{{ t('chat.margin.switch') }}</span>
+      <div
+        class="ui-segmented"
+        role="group"
+        :aria-labelledby="switchId"
+        :data-mode="margin"
+        data-e2e="chat-margin-toggle"
+      >
+        <button
+          v-for="choice in choices"
+          :key="choice.mode"
+          type="button"
+          :aria-pressed="margin === choice.mode"
+          :disabled="choice.disabled"
+          :data-mode="choice.mode"
+          data-e2e="chat-margin-mode"
+          @click="emit('margin', choice.mode)"
+        >
+          {{ choice.label }}
+        </button>
+      </div>
+    </div>
+
     <!-- What each mark and each line of the answer means. -->
     <ul v-if="hasCitations || unsourced" class="summary-key" :aria-label="t('chat.key.label')">
       <li v-if="hasCitations"><b class="key-cite">1</b>{{ t('chat.key.answerSolid') }}</li>
@@ -49,13 +74,18 @@
  * them are to check, how many sentences have no source; then the key of the
  * marks the answer uses.
  */
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { useI18n } from '@/shared/i18n'
 import { useChatWords } from '../words'
-import type { ChatTurn } from '../types'
+import type { ChatTurn, MarginMode } from '../types'
 
-const props = defineProps<{ turn: ChatTurn }>()
-const emit = defineEmits<{ check: [] }>()
+const props = defineProps<{
+  turn: ChatTurn
+  /** Which clippings the margin of the turn shows. */
+  margin: MarginMode
+}>()
+const emit = defineEmits<{ check: []; margin: [mode: MarginMode] }>()
+const switchId = useId()
 const { t } = useI18n()
 const { count, plural } = useChatWords()
 
@@ -71,6 +101,22 @@ const hasCitations = computed(() => props.turn.citations.length > 0)
 const hasUncertain = computed(() =>
   props.turn.citations.some((citation) => citation.certainty.level === 'uncertain'),
 )
+/** The three choices of the switch; "to check" only when there is something to check. */
+const choices = computed(() => {
+  const all = props.turn.citations.length
+  const uncertain = props.turn.citations.filter(
+    (citation) => citation.certainty.level === 'uncertain',
+  ).length
+  return [
+    { mode: 'none' as const, label: t('chat.margin.none'), disabled: false },
+    {
+      mode: 'uncertain' as const,
+      label: t('chat.margin.uncertain', { n: uncertain || '' }).trim(),
+      disabled: uncertain === 0,
+    },
+    { mode: 'all' as const, label: t('chat.margin.all', { n: all }), disabled: false },
+  ]
+})
 const sectionsRead = computed(() =>
   plural('chat.summary.sectionsRead', summary.value?.sectionsRead ?? 0),
 )
@@ -116,6 +162,22 @@ const citations = computed(() => plural('chat.citations', cited.value?.total ?? 
 .summary-check:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
+}
+.summary-clips {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.summary-clips .ui-segmented > button {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.summary-clips .ui-segmented > button:disabled {
+  color: var(--text-faint);
+  cursor: default;
 }
 .summary-key {
   display: flex;

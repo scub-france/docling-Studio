@@ -1,5 +1,10 @@
 <template>
-  <aside class="rail" :aria-label="t('chat.rail.label')" data-e2e="chat-rail">
+  <aside
+    class="rail"
+    :class="{ 'rail--compact': compact }"
+    :aria-label="t('chat.rail.label')"
+    data-e2e="chat-rail"
+  >
     <slot name="conversations" />
     <ChatPerimeterMenu
       :current="perimeter"
@@ -19,6 +24,7 @@
         :live="live"
         :level="level"
         @cite="(n) => emit('cite', n)"
+        @point="(n) => emit('point', n)"
       />
       <li v-if="rail.setAside.length" class="aside">
         <button
@@ -102,8 +108,14 @@ const props = defineProps<{
   locked: boolean
   /** The citation in focus, when it is one of the turn shown. */
   focus: number | null
+  /** A page is unfolded beside the answer: the rail makes room for it. */
+  compact: boolean
 }>()
-const emit = defineEmits<{ choose: [choice: PerimeterChoice]; cite: [n: number] }>()
+const emit = defineEmits<{
+  choose: [choice: PerimeterChoice]
+  cite: [n: number]
+  point: [n: number | null]
+}>()
 
 /** "Read" in the key: the colours of the first three documents, since each has its own. */
 const READ_KEY = `linear-gradient(90deg, ${['D1', 'D2', 'D3']
@@ -144,6 +156,16 @@ const hint = computed(() => {
   flex-direction: column;
   border-right: 1px solid var(--border);
   background: var(--bg-surface);
+}
+/* A page is unfolded: the rail narrows to leave the answer its measure, and
+   gives way altogether where the three would not fit (see ChatPage). */
+.rail--compact {
+  width: 248px;
+}
+@container chat (max-width: 1339px) {
+  .rail--compact {
+    display: none;
+  }
 }
 .rail-hint {
   flex: none;
