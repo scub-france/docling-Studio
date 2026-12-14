@@ -17,6 +17,8 @@ from contextlib import asynccontextmanager
 
 import aiosqlite
 
+from persistence.chat_schema import CHAT_SCHEMA
+
 logger = logging.getLogger(__name__)
 
 # Set at boot by `configure_database()` from `infra.settings`: persistence does
@@ -358,6 +360,7 @@ CREATE TABLE IF NOT EXISTS edited_analysis_cache (
     updated_at TEXT NOT NULL
 );
 """
+    + CHAT_SCHEMA
 )
 
 

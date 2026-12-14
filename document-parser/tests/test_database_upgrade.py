@@ -205,6 +205,32 @@ async def test_upgrade_is_idempotent_and_keeps_user_choices(db_path):
     assert _columns(db_path, "document_versions").count("chunks_source_analysis_id") == 1
 
 
+def _documents(path: str) -> list[tuple]:
+    with sqlite3.connect(path) as db:
+        return db.execute("SELECT * FROM documents ORDER BY id").fetchall()
+
+
+@pytest.mark.asyncio
+async def test_upgrade_adds_the_tags_table_and_leaves_the_documents_untagged(db_path):
+    await database.init_db()
+    documents = _documents(db_path)
+    assert _columns(db_path, "document_tags") == ["document_id", "tag_key", "label", "created_at"]
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM document_tags").fetchone() == (0,)
+        db.execute(
+            "INSERT INTO document_tags VALUES ('doc-json', 'contrats', 'Contrats', '2026-12-14')"
+        )
+
+    # A second boot keeps the tags put on since, and touches no document.
+    await database.init_db()
+
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT document_id, label FROM document_tags").fetchall() == [
+            ("doc-json", "Contrats")
+        ]
+    assert _documents(db_path) == documents
+
+
 @pytest.mark.asyncio
 async def test_fresh_database_needs_no_upgrade(tmp_path, monkeypatch):
     path = str(tmp_path / "fresh.db")
