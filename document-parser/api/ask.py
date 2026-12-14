@@ -8,19 +8,17 @@ A turn is refused before the stream opens (404, 409, 422, 503) or not at all:
 once the first event has gone, a failure is an `error` event and the end of
 the stream. Event names and shapes: docs/design/462-ask-local-chat.md §8.
 
-While a turn has nothing to say (a model loading, a reasoning model
-thinking), a comment line goes out every few seconds: a proxy or a browser
-that sees nothing for a while takes the stream for dead.
+The frames and the comment line that keeps a silent stream open are
+`api/sse.py`'s, shared with the other streams of the API.
 """
 
 from __future__ import annotations
 
-import asyncio
-from contextlib import aclosing, suppress
+from contextlib import aclosing
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import StreamingResponse
 
 from api import deps  # noqa: TC001
@@ -36,7 +34,13 @@ from api.schemas import (
     AskSourcesResponse,
     AskThreadResponse,
 )
-from domain.ask import (
+
+# The two names below are not used here: the contract of the Ask stream has
+# been read from this module since #462.
+from api.sse import HEARTBEAT as HEARTBEAT
+from api.sse import STREAM_HEADERS, HeartbeatDep, encode_frame, keep_alive
+from api.sse import get_heartbeat_seconds as get_heartbeat_seconds
+from domain.ask_events import (
     CitationEvent,
     DeltaEvent,
     DoneEvent,
@@ -48,11 +52,11 @@ from domain.ask import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, AsyncIterator
+    from collections.abc import AsyncGenerator
 
     from pydantic import BaseModel
 
-    from domain.ask import AskEvent
+    from domain.ask_events import AskEvent
 
 router = APIRouter(prefix="/api/analyses", tags=["ask"])
 # Where the reasoning agent answered until 0.7.4. Kept as an address that says
@@ -67,27 +71,6 @@ REASONING_RETIRED = (
 @retired_router.post("/api/documents/{document_id}/reasoning", status_code=410, deprecated=True)
 async def reasoning_retired(document_id: str) -> None:
     raise HTTPException(status_code=410, detail=REASONING_RETIRED)
-
-
-_STREAM_HEADERS = {
-    "Cache-Control": "no-cache",
-    # Tells nginx not to hold the events back until its buffer fills.
-    "X-Accel-Buffering": "no",
-}
-
-
-# A line a client ignores (it opens with a colon): sent when nothing else was
-# for this long.
-HEARTBEAT = ": ping\n\n"
-HEARTBEAT_SECONDS = 15.0
-
-
-def get_heartbeat_seconds() -> float:
-    """How long the stream may stay silent before a comment line is sent."""
-    return HEARTBEAT_SECONDS
-
-
-HeartbeatDep = Annotated[float, Depends(get_heartbeat_seconds)]
 
 
 def _to_wire(event: AskEvent) -> tuple[str, BaseModel]:
@@ -112,42 +95,8 @@ def _to_wire(event: AskEvent) -> tuple[str, BaseModel]:
 
 
 def encode_event(event: AskEvent) -> str:
-    """One server-sent event: its name, and one JSON object on one line."""
-    name, data = _to_wire(event)
-    return f"event: {name}\ndata: {data.model_dump_json(by_alias=True)}\n\n"
-
-
-async def keep_alive(frames: AsyncGenerator[str, None], interval: float) -> AsyncIterator[str]:
-    """`frames`, with a comment line whenever `interval` seconds pass without
-    one. The turn is not disturbed: the next frame is waited for, not asked
-    again. Closing this closes `frames`, which is how a reader who left
-    stops the turn."""
-    pending: asyncio.Task[str] | None = None
-    try:
-        while True:
-            if pending is None:
-                pending = asyncio.ensure_future(anext(frames))
-            done, _ = await asyncio.wait({pending}, timeout=interval)
-            if not done:
-                yield HEARTBEAT
-                continue
-            task, pending = pending, None
-            try:
-                frame = task.result()
-            except StopAsyncIteration:
-                return
-            yield frame
-    finally:
-        if pending is not None and not pending.done():
-            # The turn is in the middle of something, a model's reply most
-            # likely: cancelled there, it closes what it holds on its way out.
-            pending.cancel()
-            with suppress(asyncio.CancelledError, Exception):
-                await pending
-        else:
-            if pending is not None and not pending.cancelled():
-                pending.exception()  # read, so that it is not reported as lost
-            await frames.aclose()
+    """An event of a turn as the stream carries it."""
+    return encode_frame(*_to_wire(event))
 
 
 @router.post(
@@ -172,7 +121,7 @@ async def ask(
                 yield encode_event(event)
 
     return StreamingResponse(
-        keep_alive(stream(), heartbeat), media_type="text/event-stream", headers=_STREAM_HEADERS
+        keep_alive(stream(), heartbeat), media_type="text/event-stream", headers=STREAM_HEADERS
     )
 
 
