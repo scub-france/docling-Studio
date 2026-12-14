@@ -1,9 +1,11 @@
 """The proof of a citation (#490): what "uncertain" means, reason by reason,
-and how a whole answer is proved."""
+and how a whole answer is proved; and where a citation stands against its
+document when it is read again (#493)."""
 
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from itertools import product
 
 import pytest
@@ -19,7 +21,10 @@ from domain.proof import (
     Certainty,
     CitationProof,
     CloserPassage,
+    DocumentStanding,
+    Rechecked,
     RelatesProof,
+    judge_anchor,
     judge_certainty,
     judge_relates,
 )
@@ -32,6 +37,15 @@ SOUND = CitationProof(
     relates=RelatesProof("related"),
 )
 WEAK = RelatesProof("weak", CloserPassage("#/texts/9", "D2"))
+# The document as a citation read it: analysis "a1", three edits saved.
+READ = DocumentStanding("a1", 3)
+EDITED = DocumentStanding("a1", 5)
+SUPERSEDED = DocumentStanding("a2", 0)
+CHECKED_AT = datetime(2026, 12, 14, 10, tzinfo=UTC)
+
+
+def _rechecked(result: str, against: DocumentStanding = EDITED) -> Rechecked:
+    return Rechecked(result, CHECKED_AT, against)
 
 
 def _with(**changes) -> CitationProof:
@@ -56,7 +70,10 @@ REASONS = [
         id="link 3: the reading of the page",
     ),
     pytest.param(
-        SOUND, AnchorCheck("edited", "changed"), "changed_since", id="re-checked: changed"
+        SOUND,
+        AnchorCheck("edited", _rechecked("changed")),
+        "changed_since",
+        id="re-checked: changed",
     ),
     pytest.param(SOUND, AnchorCheck("gone"), "changed_since", id="the document is gone"),
 ]
@@ -86,8 +103,8 @@ SOLID = [
     pytest.param(_with(extraction=ExtractionProof("corrected")), JUST_READ, id="corrected"),
     pytest.param(SOUND, AnchorCheck("edited"), id="edited since, not re-checked"),
     pytest.param(SOUND, AnchorCheck("superseded"), id="analysed again, not re-checked"),
-    pytest.param(SOUND, AnchorCheck("edited", "unchanged"), id="re-checked: unchanged"),
-    pytest.param(SOUND, AnchorCheck("superseded", "moved"), id="re-checked: moved"),
+    pytest.param(SOUND, AnchorCheck("edited", _rechecked("unchanged")), id="re-checked: unchanged"),
+    pytest.param(SOUND, AnchorCheck("superseded", _rechecked("moved")), id="re-checked: moved"),
 ]
 
 
@@ -110,6 +127,98 @@ def test_every_reason_that_holds_is_given_in_the_order_of_the_links():
         "weak_relation",
         "fragile_extraction",
         "changed_since",
+    )
+
+
+# --- Where a citation stands against its document -----------------------------------
+
+ANCHORS = [
+    pytest.param(READ, None, AnchorCheck("current"), id="the analysis and the edits it read"),
+    pytest.param(EDITED, None, AnchorCheck("edited"), id="an edit saved since"),
+    pytest.param(DocumentStanding("a1", 4), None, AnchorCheck("edited"), id="one edit is an edit"),
+    pytest.param(SUPERSEDED, None, AnchorCheck("superseded"), id="another analysis is current"),
+    pytest.param(
+        DocumentStanding("a2", 9),
+        None,
+        AnchorCheck("superseded"),
+        id="another analysis, itself edited",
+    ),
+    pytest.param(None, None, AnchorCheck("gone"), id="the document is gone"),
+    pytest.param(
+        EDITED,
+        _rechecked("unchanged"),
+        AnchorCheck("edited", _rechecked("unchanged")),
+        id="re-checked against the document as it is: the result is kept",
+    ),
+    pytest.param(
+        DocumentStanding("a1", 6),
+        _rechecked("unchanged"),
+        AnchorCheck("edited"),
+        id="edited again since the re-check: it says nothing any more",
+    ),
+    pytest.param(
+        SUPERSEDED,
+        _rechecked("changed"),
+        AnchorCheck("superseded"),
+        id="analysed again since the re-check: it says nothing any more",
+    ),
+    pytest.param(
+        SUPERSEDED,
+        _rechecked("moved", SUPERSEDED),
+        AnchorCheck("superseded", _rechecked("moved", SUPERSEDED)),
+        id="re-checked in the analysis that replaced the one read",
+    ),
+    pytest.param(
+        READ,
+        _rechecked("unchanged", READ),
+        AnchorCheck("current", _rechecked("unchanged", READ)),
+        id="re-checked though nothing moved",
+    ),
+    pytest.param(
+        None,
+        _rechecked("unchanged"),
+        AnchorCheck("gone"),
+        id="gone since the re-check: nothing of it is kept",
+    ),
+    pytest.param(
+        DocumentStanding("a1", 2),
+        None,
+        AnchorCheck("current"),
+        id="a sequence under the one read is no edit since",
+    ),
+]
+
+
+@pytest.mark.parametrize(("standing", "rechecked", "expected"), ANCHORS)
+def test_an_anchor_is_judged_from_what_the_document_is_now(standing, rechecked, expected):
+    assert judge_anchor("a1", 3, standing, rechecked) == expected
+
+
+def test_a_citation_just_made_stands_on_the_text_it_read():
+    assert AnchorCheck("current") == JUST_READ
+    assert judge_certainty(SOUND, judge_anchor("a1", 3, READ)) == Certainty("solid")
+
+
+@pytest.mark.parametrize(
+    ("standing", "rechecked", "uncertain"),
+    [
+        (EDITED, None, False),
+        (SUPERSEDED, None, False),
+        (EDITED, _rechecked("unchanged"), False),
+        (EDITED, _rechecked("moved"), False),
+        (EDITED, _rechecked("changed"), True),
+        # The re-check that said "changed" is of a document that moved since.
+        (DocumentStanding("a1", 6), _rechecked("changed"), False),
+        (None, None, True),
+    ],
+)
+def test_only_a_passage_that_is_gone_or_changed_makes_a_sound_citation_uncertain(
+    standing, rechecked, uncertain
+):
+    certainty = judge_certainty(SOUND, judge_anchor("a1", 3, standing, rechecked))
+
+    assert certainty == (
+        Certainty("uncertain", ("changed_since",)) if uncertain else Certainty("solid")
     )
 
 

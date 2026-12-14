@@ -20,6 +20,21 @@ reader is shown is unexplained. A reason, once it holds, holds: what is
 known when a citation is sent (links 1 and 3) can only be added to by what
 is known when the answer is whole (link 2).
 
+The fifth reason is not a link: it is what became of the document since
+(#493). A citation is anchored to the text its turn read, an analysis at a
+saved edit. Reading it again later, `judge_anchor` says where that text
+stands, from two facts about the document that cost nothing to read:
+
+    current      the same analysis, no edit saved since
+    edited       the same analysis, an edit saved since: the passage may or
+                 may not have changed
+    superseded   the document's current analysis is another one
+    gone         the document is deleted, or has no analysis left to read
+
+Only looking for the passage again says more (`domain.recheck`): what it
+found is kept with what it was looked for in, and holds until the document
+moves again.
+
 Pure.
 """
 
@@ -30,6 +45,7 @@ from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from datetime import datetime
 
     from domain.evidence import PassageProof
     from domain.extraction import ExtractionProof
@@ -84,11 +100,34 @@ class CitationProof:
 
 
 @dataclass(frozen=True)
+class DocumentStanding:
+    """A document as it stands now, known without loading it: its current
+    analysis, and the last edit saved on it."""
+
+    analysis_id: str
+    applied_sequence: int
+
+
+@dataclass(frozen=True)
+class Rechecked:
+    """What looking for a cited passage again found, and what it was looked
+    for in: it says nothing of the document once that has moved."""
+
+    result: Recheck
+    checked_at: datetime
+    against: DocumentStanding
+    # Where the passage is now, when it moved.
+    ref: str | None = None
+    page: int | None = None
+
+
+@dataclass(frozen=True)
 class AnchorCheck:
     """Where a citation stands against its document as it is now."""
 
     state: AnchorState = "current"
-    recheck: Recheck | None = None
+    # The last re-check, while the document is as it was looked at.
+    recheck: Rechecked | None = None
 
 
 # A citation as it is born: its document is the one the turn has just read.
@@ -108,10 +147,31 @@ def judge_certainty(proof: CitationProof, anchor: AnchorCheck = JUST_READ) -> Ce
         "figure_mismatch": proof.figures == "mismatch",
         "weak_relation": proof.relates is not None and proof.relates.status == "weak",
         "fragile_extraction": proof.extraction.status == "fragile",
-        "changed_since": anchor.recheck == "changed" or anchor.state == "gone",
+        "changed_since": anchor.state == "gone"
+        or (anchor.recheck is not None and anchor.recheck.result == "changed"),
     }
     reasons = tuple(reason for reason, holds in held.items() if holds)
     return Certainty("uncertain" if reasons else "solid", reasons)
+
+
+def judge_anchor(
+    analysis_id: str,
+    applied_sequence: int,
+    standing: DocumentStanding | None,
+    rechecked: Rechecked | None = None,
+) -> AnchorCheck:
+    """Where a citation of `analysis_id`, read at the saved edit
+    `applied_sequence`, stands against its document: `standing`, None when
+    the document is gone. `rechecked` is the last re-check of the citation:
+    it is kept while the document is as that re-check looked at it."""
+    if standing is None:
+        return AnchorCheck("gone")
+    held = rechecked if rechecked is not None and rechecked.against == standing else None
+    if standing.analysis_id != analysis_id:
+        return AnchorCheck("superseded", held)
+    if standing.applied_sequence > applied_sequence:
+        return AnchorCheck("edited", held)
+    return AnchorCheck("current", held)
 
 
 def judge_relates(scores: Sequence[float], cited: Sequence[int]) -> tuple[Relates, int | None]:
