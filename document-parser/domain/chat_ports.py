@@ -9,13 +9,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from datetime import datetime
 
     from domain.ask import AskHistoryEntry
     from domain.chat import Admission, ChatTurn, Conversation, ConversationSummary
     from domain.document_card import DocumentCard
     from domain.extraction import ExtractionSignals
+    from domain.proof import DocumentStanding, Rechecked
     from domain.tags import Tag, TagCount
 
 
@@ -164,6 +165,12 @@ class ChatTurnRepository(Protocol):
         """Mark every running turn interrupted: how many there were."""
         ...
 
+    async def save_recheck(self, turn_id: str, rechecks: Mapping[int, Rechecked]) -> None:
+        """Store what looking for the passages of a turn again found, by the
+        number of the citation, in place of what was stored before. Nothing
+        else of the turn is touched; a turn that is gone is not an error."""
+        ...
+
 
 # --- The proof of a citation (#490) --------------------------------------------
 
@@ -178,4 +185,19 @@ class ExtractionSignalsReader(Protocol):
         `applied_sequence`. What is not known is left empty, never guessed:
         an analysis without scores has no page, and the corrected elements
         are given only when they are known for that very sequence."""
+        ...
+
+
+# --- Stale citations (#493) ----------------------------------------------------
+
+
+class DocumentStandingReader(Protocol):
+    """Port for what documents are now, as far as a citation made earlier
+    needs to know (#493)."""
+
+    async def read_standings(self, document_ids: Sequence[str]) -> dict[str, DocumentStanding]:
+        """The current analysis of each document and the last edit saved on
+        it, in a fixed number of queries whatever the count. A document that
+        is gone, or has no analysis left to read, is absent. No document is
+        loaded."""
         ...

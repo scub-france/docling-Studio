@@ -8,6 +8,9 @@ runs it.
 What a turn showed is one JSON value, `view_json`. Its answer and the
 question as it was understood are columns too, so that the history a model
 is given back is read without opening a view.
+
+`recheck_json` is written apart, and after the turn ended (#493): what
+looking for its passages again found. It never rewrites what the turn showed.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from domain.chat import (
     TurnRunningError,
 )
 from persistence.chat_conversation_repo import write_time
+from persistence.chat_proof_codec import dump_rechecks
 from persistence.chat_turn_codec import (
     dump,
     dump_pins,
@@ -34,17 +38,20 @@ from persistence.chat_turn_codec import (
     load_failure,
     load_labels,
     load_snapshot,
+    load_turn_rechecks,
     load_view,
 )
 from persistence.database import get_connection
 from persistence.iso_datetime import parse_iso, require_iso
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from datetime import datetime
 
     import aiosqlite
 
     from domain.chat import Conversation
+    from domain.proof import Rechecked
 
 # What a conversation holds, read before a turn is added to it.
 _STANDING = """
@@ -70,6 +77,7 @@ def _to_turn(row) -> ChatTurn:
         failure=load_failure(row["failure_json"]),
         durations=load_durations(row["durations_json"]),
         finished_at=parse_iso(row["finished_at"]),
+        rechecks=load_turn_rechecks(row["recheck_json"]),
     )
 
 
@@ -251,3 +259,11 @@ class SqliteChatTurnRepository:
             )
             await db.commit()
             return cursor.rowcount
+
+    async def save_recheck(self, turn_id: str, rechecks: Mapping[int, Rechecked]) -> None:
+        async with get_connection() as db:
+            await db.execute(
+                "UPDATE chat_turns SET recheck_json = ? WHERE id = ?",
+                (dump_rechecks(rechecks), turn_id),
+            )
+            await db.commit()

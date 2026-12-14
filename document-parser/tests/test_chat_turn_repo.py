@@ -24,6 +24,7 @@ from domain.chat_events import apply_proof
 from domain.chat_view import EMPTY_VIEW
 from domain.evidence import PassageProof
 from domain.perimeter import Perimeter, PerimeterSnapshot
+from domain.proof import DocumentStanding, Rechecked
 from persistence import database
 from persistence.chat_conversation_repo import SqliteConversationRepository
 from persistence.chat_turn_repo import SqliteChatTurnRepository
@@ -588,3 +589,84 @@ async def test_a_view_that_is_not_json_reads_as_nothing_shown(turns):
 
     assert (stored.status, stored.view, stored.failure) == ("completed", EMPTY_VIEW, None)
     assert stored.question == make_turn().question
+
+
+# --- What a re-check found (#493) ----------------------------------------------------
+
+CHECKED_AT = T0 + timedelta(hours=1)
+AGAINST = DocumentStanding("analysis-D1", 4)
+RECHECKS = {
+    1: Rechecked("moved", CHECKED_AT, AGAINST, ref="#/texts/9", page=3),
+    2: Rechecked("changed", CHECKED_AT, AGAINST),
+}
+
+
+async def test_a_turn_never_rechecked_reads_with_no_recheck(turns):
+    await _run_to_the_end(turns, "turn-1", await _conversation())
+
+    assert (await turns.find("turn-1")).rechecks == {}
+    assert _query("SELECT recheck_json FROM chat_turns") == [(None,)]
+
+
+async def test_the_rechecks_of_a_turn_are_read_back_as_stored_and_touch_nothing_else(turns):
+    await _run_to_the_end(turns, "turn-1", await _conversation())
+    before = await turns.find("turn-1")
+
+    await turns.save_recheck("turn-1", RECHECKS)
+
+    stored = await turns.find("turn-1")
+    assert stored.rechecks == RECHECKS
+    assert replace(stored, rechecks={}) == before
+    (listed,) = await turns.list_for_conversation("conv-1")
+    assert listed.rechecks == RECHECKS
+
+
+async def test_a_later_recheck_takes_the_place_of_the_earlier_one(turns):
+    await _run_to_the_end(turns, "turn-1", await _conversation())
+    await turns.save_recheck("turn-1", RECHECKS)
+    later = {1: Rechecked("unchanged", CHECKED_AT, DocumentStanding("analysis-D1", 5))}
+
+    await turns.save_recheck("turn-1", later)
+
+    assert (await turns.find("turn-1")).rechecks == later
+
+
+async def test_rechecks_of_a_turn_that_is_gone_are_stored_nowhere(turns):
+    await turns.save_recheck("no-such-turn", RECHECKS)
+
+    assert _query("SELECT COUNT(*) FROM chat_turns") == [(0,)]
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "not json",
+        "[1, 2]",
+        '{"1": "changed"}',
+        '{"one": {"result": "changed"}}',
+        '{"1": {"result": "vanished", "checked_at": "2026-12-14T10:00:00+00:00",'
+        ' "against": {"analysis_id": "a", "applied_sequence": 1}}}',
+        '{"1": {"result": "changed", "checked_at": "yesterday",'
+        ' "against": {"analysis_id": "a", "applied_sequence": 1}}}',
+        '{"1": {"result": "changed", "checked_at": "2026-12-14T10:00:00+00:00"}}',
+    ],
+)
+async def test_a_recheck_that_cannot_be_read_is_as_if_nobody_had_looked(turns, stored: str):
+    await _run_to_the_end(turns, "turn-1", await _conversation())
+    with sqlite3.connect(database.DB_PATH) as db:
+        db.execute("UPDATE chat_turns SET recheck_json = ?", (stored,))
+
+    assert (await turns.find("turn-1")).rechecks == {}
+
+
+async def test_a_recheck_that_can_be_read_is_kept_beside_one_that_cannot(turns):
+    await _run_to_the_end(turns, "turn-1", await _conversation())
+    await turns.save_recheck("turn-1", RECHECKS)
+    with sqlite3.connect(database.DB_PATH) as db:
+        (text,) = db.execute("SELECT recheck_json FROM chat_turns").fetchone()
+        db.execute(
+            "UPDATE chat_turns SET recheck_json = ?",
+            (json.dumps(json.loads(text) | {"2": {"result": "changed"}, "3": 7}),),
+        )
+
+    assert (await turns.find("turn-1")).rechecks == {1: RECHECKS[1]}

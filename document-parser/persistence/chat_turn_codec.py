@@ -35,12 +35,18 @@ from domain.chat_view import (
     TurnView,
 )
 from domain.perimeter import Perimeter, PerimeterSnapshot
-from persistence.chat_proof_codec import load_certainty, load_claims, load_proof
+from persistence.chat_proof_codec import (
+    load_certainty,
+    load_claims,
+    load_proof,
+    load_rechecks,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from domain.chat import DocumentPin
+    from domain.proof import Rechecked
 
 logger = logging.getLogger(__name__)
 
@@ -253,3 +259,8 @@ def load_durations(text: str | None) -> TurnDurations | None:
 def load_labels(text: str | None) -> dict[str, str]:
     data = _load(text)
     return {str(key): str(label) for key, label in data.items()} if isinstance(data, dict) else {}
+
+
+def load_turn_rechecks(text: str | None) -> dict[int, Rechecked]:
+    """What the re-checks of a turn found; nothing for a turn never re-checked."""
+    return load_rechecks(_load(text))

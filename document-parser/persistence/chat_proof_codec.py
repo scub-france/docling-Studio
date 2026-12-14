@@ -1,5 +1,5 @@
 """How the proof of a citation and the sentences of an answer are read back
-from the row of a chat turn (#490).
+from the row of a chat turn (#490), and what its re-checks found (#493).
 
 Key by key, with a default for each, as the rest of a turn is
 (`persistence/chat_turn_codec.py`). What cannot be read never reads as
@@ -10,7 +10,9 @@ again from the links that are there.
 
 from __future__ import annotations
 
-from typing import Any
+import json
+from dataclasses import asdict
+from typing import TYPE_CHECKING, Any
 
 from domain.claims import Claim
 from domain.evidence import PassageProof
@@ -19,9 +21,16 @@ from domain.proof import (
     Certainty,
     CitationProof,
     CloserPassage,
+    DocumentStanding,
+    Rechecked,
     RelatesProof,
     judge_certainty,
 )
+from persistence.iso_datetime import parse_iso
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from datetime import datetime
 
 _PASSAGE = {"anchoring": "mismatch", "passage_hash": "", "on_page": False, "claimed": ""}
 _EXTRACTION = {"status": "unmeasured", "ocr": False, "block": None}
@@ -85,3 +94,49 @@ def load_claims(items: Any) -> tuple[Claim, ...]:
     return tuple(
         Claim(**_pick(item, _CLAIM), cites=tuple(item.get("cites") or ())) for item in claims
     )
+
+
+def dump_rechecks(rechecks: Mapping[int, Rechecked]) -> str:
+    """What the re-checks of a turn found, by the number of the citation."""
+    return json.dumps(
+        {
+            str(n): asdict(found) | {"checked_at": found.checked_at.isoformat()}
+            for n, found in rechecks.items()
+        },
+        ensure_ascii=False,
+    )
+
+
+def _read_time(value: Any) -> datetime | None:
+    try:
+        return parse_iso(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _to_rechecked(data: dict[str, Any]) -> Rechecked | None:
+    """A re-check as stored; None when the row does not say what it found,
+    when, or in what: it is then as if nobody had looked."""
+    against, checked_at = _object(data.get("against")), _read_time(data.get("checked_at"))
+    analysis_id, sequence = against.get("analysis_id"), against.get("applied_sequence")
+    if data.get("result") not in ("unchanged", "moved", "changed") or checked_at is None:
+        return None
+    if not isinstance(analysis_id, str) or not isinstance(sequence, int):
+        return None
+    return Rechecked(
+        result=data["result"],
+        checked_at=checked_at,
+        against=DocumentStanding(analysis_id, sequence),
+        ref=data.get("ref"),
+        page=data.get("page"),
+    )
+
+
+def load_rechecks(data: Any) -> dict[int, Rechecked]:
+    """The re-checks of a turn, each that can be read."""
+    found = {
+        number: _to_rechecked(item)
+        for number, item in _object(data).items()
+        if number.isdigit() and isinstance(item, dict)
+    }
+    return {int(number): rechecked for number, rechecked in found.items() if rechecked}

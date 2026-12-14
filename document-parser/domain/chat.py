@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from domain.chat_failures import TurnFailure
     from domain.chat_view import TurnView
     from domain.perimeter import Perimeter, PerimeterSnapshot
+    from domain.proof import Rechecked
 
 # How far a turn goes: "find" stops at the sections read, "answer" has a
 # model word the answer. Chat itself is "off" without a ranker.
@@ -163,6 +164,9 @@ class ChatTurn:
     failure: TurnFailure | None = None
     durations: TurnDurations | None = None
     finished_at: datetime | None = None
+    # What looking for the passage of a citation again found, by the number
+    # of the citation (#493): asked for after the turn, kept with it.
+    rechecks: dict[int, Rechecked] = field(default_factory=dict)
 
     @property
     def is_over(self) -> bool:

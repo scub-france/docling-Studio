@@ -15,6 +15,7 @@ from domain.chat_ports import AnalysisCompletionListener as AnalysisCompletionLi
 from domain.chat_ports import ChatTurnRepository as ChatTurnRepository
 from domain.chat_ports import ConversationRepository as ConversationRepository
 from domain.chat_ports import DocumentCardRepository as DocumentCardRepository
+from domain.chat_ports import DocumentStandingReader as DocumentStandingReader
 from domain.chat_ports import ExtractionSignalsReader as ExtractionSignalsReader
 from domain.chat_ports import TagRepository as TagRepository
 
@@ -496,6 +497,11 @@ class AnalysisEditRepository(Protocol):
     async def find_last_sequence(self, analysis_id: str) -> int:
         """The sequence of the last stored command, 0 for an empty stream:
         `list_commands` without reading a command."""
+        ...
+
+    async def find_last_sequences(self, analysis_ids: list[str]) -> dict[str, int]:
+        """`find_last_sequence` for several analyses in one query; one
+        without a saved edit is absent."""
         ...
 
     async def find_cache(self, analysis_id: str) -> EditedAnalysisCache | None: ...

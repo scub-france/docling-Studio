@@ -86,10 +86,18 @@ async def add_document(
     doc_id: str, analysis_id: str, filename: str, document: DoclingDocument
 ) -> None:
     """One document with one completed analysis of `document`, its current one."""
-    pages, _ = extract_pages_detail(document)
     await SqliteDocumentRepository().insert(
         Document(id=doc_id, filename=filename, storage_path=f"/tmp/{filename}", page_count=2)
     )
+    await add_analysis(doc_id, analysis_id, filename, document)
+
+
+async def add_analysis(
+    doc_id: str, analysis_id: str, filename: str, document: DoclingDocument
+) -> None:
+    """A completed analysis of `document`, which becomes the current one of
+    the document `doc_id`."""
+    pages, _ = extract_pages_detail(document)
     job = AnalysisJob(
         id=analysis_id,
         document_id=doc_id,
@@ -143,6 +151,16 @@ async def build_cards() -> int:
     return await cards.backfill()
 
 
+def build_loader() -> AskDocumentLoader:
+    """What loads an analysis with its saved edits, as Ask and Chat share it."""
+    return AskDocumentLoader(
+        analysis_repo=SqliteAnalysisRepository(),
+        document_repo=SqliteDocumentRepository(),
+        results=build_edits(),
+        tree_reader=DoclingTreeReader(),
+    )
+
+
 def build_pipeline(
     *,
     ranker: Any = LEXICAL,
@@ -159,12 +177,7 @@ def build_pipeline(
     model that writes the answers: without one, a turn stops at what it read;
     `page_text` reads the characters of a page, to place a quote on it;
     `relates` is the `RelatesCheck` of the proof, off without one."""
-    loader = AskDocumentLoader(
-        analysis_repo=SqliteAnalysisRepository(),
-        document_repo=SqliteDocumentRepository(),
-        results=build_edits(),
-        tree_reader=DoclingTreeReader(),
-    )
+    loader = build_loader()
     ranker = LexicalRanker() if ranker == LEXICAL else ranker
     selection = selection or SelectionConfig()
     cards = PrefilteredRanker(ranker, LexicalRanker(), limit=selection.card_prefilter)
