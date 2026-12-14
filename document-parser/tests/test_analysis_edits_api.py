@@ -111,7 +111,7 @@ def _replace(element_id: str, text: str) -> dict:
 # --- Happy paths: one per route ---------------------------------------------
 
 
-def test_load_returns_the_active_analysis_with_its_editor_model(client):
+def test_load_returns_the_current_analysis_with_its_editor_model(client):
     response = client.get(f"{BASE}/analysis-editor")
 
     assert response.status_code == 200

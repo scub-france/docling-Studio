@@ -60,6 +60,6 @@ async def list_versions(
 async def restore_version(
     doc_id: str, version_id: str, service: deps.VersionServiceDep
 ) -> DocumentVersionResponse:
-    """Restore a frozen chunk snapshot and its active analysis selection."""
+    """Restore a frozen chunk snapshot and its current analysis."""
     version = await service.restore(doc_id, version_id)
     return _to_response(version)

@@ -92,7 +92,7 @@ def service(repos):
     return ChunkService(
         chunk_repo=repos["chunks"],
         document_repo=repos["documents"],
-        active_result_service=UneditedResultReader(repos["current"], repos["analyses"]),
+        current_result_service=UneditedResultReader(repos["current"], repos["analyses"]),
         chunker=None,
     )
 
@@ -112,7 +112,7 @@ def tree_service(repos):
         document_repo=repos["documents"],
         analysis_repo=repos["analyses"],
         tree_reader=_TREE_READER,
-        active_result_service=UneditedResultReader(repos["current"], repos["analyses"]),
+        current_result_service=UneditedResultReader(repos["current"], repos["analyses"]),
     )
 
 
@@ -461,7 +461,7 @@ class TestRechunkDocument:
         assert [d.self_ref for d in chunks[0].doc_items] == ["#/texts/0", "#/texts/1"]
 
     async def _complete_two_analyses(self, repos, doc) -> None:
-        """`older` then `newer` complete; `newer` becomes the active one."""
+        """`older` then `newer` complete; `newer` becomes the current one."""
         for analysis_id in ("older", "newer"):
             job = AnalysisJob(id=analysis_id, document_id=doc.id)
             await repos["analyses"].insert(job)
@@ -476,7 +476,7 @@ class TestRechunkDocument:
             )
             await repos["analyses"].complete_and_select(job)
 
-    async def test_rechunk_reads_the_active_analysis_not_the_latest(self, service, repos, doc):
+    async def test_rechunk_reads_the_current_analysis_not_the_latest(self, service, repos, doc):
         """02-2.3.1: two completed analyses, the user restored the older one."""
         await self._complete_two_analyses(repos, doc)
         await set_selection(doc.id, "older")
@@ -488,10 +488,10 @@ class TestRechunkDocument:
 
         assert json.loads(chunker.chunk.await_args.args[0]) == {"v": "older"}
         state = await repos["analysis_state"].find_state(doc.id)
-        assert state.active_analysis_id == "older"
+        assert state.current_analysis_id == "older"
         assert state.chunk_source.analysis_id == "older"
 
-    async def test_rechunk_409_when_the_active_analysis_was_cleared(self, service, repos, doc):
+    async def test_rechunk_409_when_the_current_analysis_was_cleared(self, service, repos, doc):
         """A cleared selection is a choice: no fallback to the latest analysis."""
         await self._complete_two_analyses(repos, doc)
         await set_selection(doc.id, None)
@@ -519,7 +519,7 @@ class TestRechunkDocument:
         await service.rechunk_document(doc.id)
 
         state = await repos["analysis_state"].find_state(doc.id)
-        assert state.active_analysis_id == job.id
+        assert state.current_analysis_id == job.id
         assert state.chunk_source.analysis_id == job.id
         assert await repos["current"].find_current_analysis_id(doc.id) == job.id
 

@@ -44,11 +44,11 @@ async def test_selection_requires_analysis_owned_by_document_and_chunk_source_su
         await set_selection("doc-b", "analysis-a")
     await set_selection("doc-a", "analysis-a")
     await set_chunk_source("doc-a", "analysis-a", "a" * 64)
-    assert (await state.find_state("doc-a")).active_analysis_id == "analysis-a"
+    assert (await state.find_state("doc-a")).current_analysis_id == "analysis-a"
     assert (await state.find_state("doc-a")).chunk_source.result_hash == "a" * 64
 
     await analyses.delete("analysis-a")
-    assert (await state.find_state("doc-a")).active_analysis_id is None
+    assert (await state.find_state("doc-a")).current_analysis_id is None
     assert (await state.find_state("doc-a")).chunk_source.result_hash == "a" * 64
 
 
@@ -73,7 +73,7 @@ async def test_completion_and_selection_roll_back_together(tmp_path, monkeypatch
     assert (await analyses.find_by_id("analysis-a")).status == AnalysisStatus.COMPLETED
     assert (
         await SqliteDocumentAnalysisRepository().find_state("doc-a")
-    ).active_analysis_id == "analysis-a"
+    ).current_analysis_id == "analysis-a"
 
 
 @pytest.mark.asyncio
@@ -91,7 +91,7 @@ async def test_completion_keeps_the_chunk_source(tmp_path, monkeypatch):
     await analyses.complete_and_select(job)
 
     state = await states.find_state("doc-a")
-    assert state.active_analysis_id == "analysis-a"
+    assert state.current_analysis_id == "analysis-a"
     assert state.chunk_source == DocumentChunkSource("doc-a", "older", "a" * 64)
 
 
@@ -109,12 +109,12 @@ async def test_clearing_either_state_keeps_the_other(tmp_path, monkeypatch):
     await set_chunk_source("doc-a", "analysis-a", "a" * 64)
     await set_selection("doc-a", "analysis-a")
     await set_selection("doc-a", None)
-    assert (await state.find_state("doc-a")).active_analysis_id is None
+    assert (await state.find_state("doc-a")).current_analysis_id is None
     assert (await state.find_state("doc-a")).chunk_source == source
 
     await set_selection("doc-a", "analysis-a")
     await set_chunk_source("doc-a", None)
-    assert (await state.find_state("doc-a")).active_analysis_id == "analysis-a"
+    assert (await state.find_state("doc-a")).current_analysis_id == "analysis-a"
     assert (await state.find_state("doc-a")).chunk_source is None
 
 
@@ -141,19 +141,19 @@ async def test_a_rechunk_keeps_a_selection_made_meanwhile(tmp_path, monkeypatch)
             [Chunk(document_id="doc-a", sequence=0, text="t")],
             at=get_utc_now(),
             chunk_source=DocumentChunkSource("doc-a", "analysis-a", "a" * 64),
-            active_analysis_id="analysis-a",
+            current_analysis_id="analysis-a",
         )
     )
 
     state = await states.find_state("doc-a")
-    assert state.active_analysis_id == "analysis-b"
+    assert state.current_analysis_id == "analysis-b"
     assert state.chunk_source == DocumentChunkSource("doc-a", "analysis-a", "a" * 64)
 
 
 @pytest.mark.asyncio
 async def test_a_rechunk_keeps_a_cleared_selection_cleared(tmp_path, monkeypatch):
     """A state row whose selection was cleared is an existing selection too:
-    the chunked analysis does not become active."""
+    the chunked analysis does not become current."""
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "cleared.db"))
     await database.init_db()
     await SqliteDocumentRepository().insert(Document(id="doc-a", storage_path="/tmp/a.pdf"))
@@ -170,12 +170,12 @@ async def test_a_rechunk_keeps_a_cleared_selection_cleared(tmp_path, monkeypatch
             [Chunk(document_id="doc-a", sequence=0, text="t")],
             at=get_utc_now(),
             chunk_source=DocumentChunkSource("doc-a", "analysis-a", "a" * 64),
-            active_analysis_id="analysis-a",
+            current_analysis_id="analysis-a",
         )
     )
 
     state = await SqliteDocumentAnalysisRepository().find_state("doc-a")
-    assert state.active_analysis_id is None
+    assert state.current_analysis_id is None
     assert state.chunk_source == DocumentChunkSource("doc-a", "analysis-a", "a" * 64)
 
 
@@ -194,7 +194,7 @@ async def test_a_restore_selecting_a_deleted_analysis_writes_nothing(tmp_path, m
                 [Chunk(document_id="doc-a", sequence=0, text="restored")],
                 at=get_utc_now(),
                 chunk_source=None,
-                active_analysis_id="deleted-analysis",
+                current_analysis_id="deleted-analysis",
             )
         )
 
@@ -235,8 +235,8 @@ async def test_find_states_reads_many_documents_at_once(tmp_path, monkeypatch):
     found = await states.find_states(["doc-a", "doc-b", "doc-c"])
 
     assert set(found) == {"doc-a", "doc-b"}
-    assert found["doc-a"].active_analysis_id == "analysis-a"
-    assert found["doc-b"].active_analysis_id is None
+    assert found["doc-a"].current_analysis_id == "analysis-a"
+    assert found["doc-b"].current_analysis_id is None
     assert await states.find_states([]) == {}
 
 

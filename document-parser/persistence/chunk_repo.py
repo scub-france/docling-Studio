@@ -140,7 +140,7 @@ class SqliteChunkRepository:
     async def replace_keeping_selection(self, replacement: ChunkReplacement) -> int:
         """Replace a document's live chunks, keeping its selection, atomically (rechunk).
 
-        `replacement.active_analysis_id` is only adopted by a state row this write creates.
+        `replacement.current_analysis_id` is only adopted by a state row this write creates.
         """
         return await self._replace(replacement, adopt_selection)
 
@@ -168,10 +168,10 @@ class SqliteChunkRepository:
             if replacement.chunks:
                 await db.executemany(_INSERT_SQL, [_chunk_to_params(c) for c in replacement.chunks])
             try:
-                await write_state_selection(db, document_id, replacement.active_analysis_id)
+                await write_state_selection(db, document_id, replacement.current_analysis_id)
             except sqlite3.IntegrityError as exc:
                 raise AnalysisNotSelectableError(
-                    f"Analysis {replacement.active_analysis_id} is no longer available"
+                    f"Analysis {replacement.current_analysis_id} is no longer available"
                 ) from exc
             await write_chunk_source(db, document_id, chunk_source)
             await db.commit()

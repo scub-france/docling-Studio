@@ -411,7 +411,7 @@ def _build_analysis_services(
     chunk_service = ChunkService(
         chunk_repo=repos.chunk_repo,
         document_repo=repos.document_repo,
-        active_result_service=analysis_edit_service,
+        current_result_service=analysis_edit_service,
         chunker=build_chunker(),
     )
     version_service = _build_version_service(repos, current_analysis)
@@ -468,7 +468,7 @@ class _FileServices:
 
 
 def _build_file_services(
-    repos: Repositories, active_result_service: AnalysisEditService
+    repos: Repositories, current_result_service: AnalysisEditService
 ) -> _FileServices:
     # One file store for every service that touches an uploaded file.
     file_store = build_document_file_store()
@@ -484,7 +484,7 @@ def _build_file_services(
         export_service=ExportService(
             document_repo=repos.document_repo,
             analysis_repo=repos.analysis_repo,
-            active_result_service=active_result_service,
+            current_result_service=current_result_service,
             file_store=file_store,
             doclang_serializer=DoclingDocLangSerializer(),
         ),
@@ -530,14 +530,14 @@ class _StructureServices:
 
 
 def _build_structure_services(
-    repos: Repositories, active_result_service: AnalysisEditService, graph_reader
+    repos: Repositories, current_result_service: AnalysisEditService, graph_reader
 ) -> _StructureServices:
     return _StructureServices(
         document_tree_service=DocumentTreeService(
             document_repo=repos.document_repo,
             analysis_repo=repos.analysis_repo,
             tree_reader=DoclingTreeReader(),
-            active_result_service=active_result_service,
+            current_result_service=current_result_service,
         ),
         # 0.6.1 (#audit-01) — GraphService serves /graph so api/graph.py
         # stops reaching into infra. Reader is None without Neo4j (503).

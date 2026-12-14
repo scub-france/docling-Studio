@@ -56,7 +56,7 @@ class ExportService:
         self,
         document_repo: DocumentRepository,
         analysis_repo: AnalysisRepository,
-        active_result_service: CurrentAnalysisResultReader,
+        current_result_service: CurrentAnalysisResultReader,
         *,
         file_store: DocumentFileStore,
         doclang_serializer: DocLangSerializer | None = None,
@@ -65,7 +65,7 @@ class ExportService:
         self._doclang_serializer = doclang_serializer
         self._analysis_repo = analysis_repo
         self._file_store = file_store
-        self._active_result_service = active_result_service
+        self._current_result_service = current_result_service
 
     async def export(
         self,
@@ -174,14 +174,14 @@ class ExportService:
 
     async def _load_current_edited(self, doc_id: str) -> AnalysisJob:
         with _unavailable_as_not_found():
-            return (await self._active_result_service.load_current_edited(doc_id)).job
+            return (await self._current_result_service.load_current_edited(doc_id)).job
 
     async def _load_edited_analysis(self, doc_id: str, analysis_id: str | None) -> AnalysisJob:
         if not analysis_id:
             raise ExportNotFoundError("Edited analysis export is unavailable")
         await self._load_requested_analysis(doc_id, analysis_id)
         with _unavailable_as_not_found():
-            return (await self._active_result_service.load_editor(doc_id, analysis_id)).job
+            return (await self._current_result_service.load_editor(doc_id, analysis_id)).job
 
 
 class ExportNotFoundError(ServiceError):

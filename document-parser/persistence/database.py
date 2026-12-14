@@ -75,6 +75,27 @@ CREATE TABLE IF NOT EXISTS {table} (
 """
 
 
+# The current analysis of a document must be one of its own analyses. Kept
+# apart from the schema so `_rename_active_analysis_column` can recreate them.
+_ANALYSIS_STATE_TRIGGERS = {
+    name: f"""
+CREATE TRIGGER IF NOT EXISTS {name}
+BEFORE {event} ON document_analysis_state
+WHEN NEW.current_analysis_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM analysis_jobs
+    WHERE id = NEW.current_analysis_id AND document_id = NEW.document_id
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Current analysis must belong to the document');
+END;
+"""
+    for name, event in (
+        ("document_analysis_state_validate_insert", "INSERT"),
+        ("document_analysis_state_validate_update", "UPDATE OF current_analysis_id"),
+    )
+}
+
+
 _SCHEMA = (
     """
 -- Documents — aggregate root. Lifecycle state machine (#202) lives
@@ -134,36 +155,20 @@ CREATE INDEX IF NOT EXISTS idx_analysis_jobs_created_at ON analysis_jobs(created
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_doc_status ON analysis_jobs(document_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_analysis_jobs_doc_id ON analysis_jobs(document_id, id);
 
--- One document-level connection for the active analysis and the result that
+-- One document-level connection for the current analysis and the result that
 -- produced the live chunks. The chunk source is soft so deleting an analysis
--- does not erase stale provenance; the active FK clears on analysis deletion.
+-- does not erase stale provenance; deleting the current analysis clears its FK.
+-- Its triggers are `_ANALYSIS_STATE_TRIGGERS`.
 CREATE TABLE IF NOT EXISTS document_analysis_state (
     document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
-    active_analysis_id TEXT REFERENCES analysis_jobs(id) ON DELETE SET NULL,
+    current_analysis_id TEXT REFERENCES analysis_jobs(id) ON DELETE SET NULL,
     chunks_source_analysis_id TEXT,
     chunks_source_result_hash TEXT,
     CHECK ((chunks_source_analysis_id IS NULL) = (chunks_source_result_hash IS NULL))
 );
-
-CREATE TRIGGER IF NOT EXISTS document_analysis_state_validate_insert
-BEFORE INSERT ON document_analysis_state
-WHEN NEW.active_analysis_id IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM analysis_jobs
-    WHERE id = NEW.active_analysis_id AND document_id = NEW.document_id
-)
-BEGIN
-    SELECT RAISE(ABORT, 'Active analysis must belong to the document');
-END;
-
-CREATE TRIGGER IF NOT EXISTS document_analysis_state_validate_update
-BEFORE UPDATE OF active_analysis_id ON document_analysis_state
-WHEN NEW.active_analysis_id IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM analysis_jobs
-    WHERE id = NEW.active_analysis_id AND document_id = NEW.document_id
-)
-BEGIN
-    SELECT RAISE(ABORT, 'Active analysis must belong to the document');
-END;
+"""
+    + "\n".join(_ANALYSIS_STATE_TRIGGERS.values())
+    + """
 
 -- Stores — logical ingestion destinations (#203). Connection fields
 -- (#279) are introduced here in 0.6.1: URI, username, and an
@@ -365,6 +370,7 @@ async def init_db() -> None:
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
     async with aiosqlite.connect(DB_PATH) as db:
         await db.executescript(_SCHEMA)
+        await _rename_active_analysis_column(db)
         await _upgrade_from_0_7_3(db)
         await _add_missing_columns(db, _ADDED_COLUMNS_0_7_5)
         await _add_missing_columns(db, _ADDED_COLUMNS_ASK)
@@ -399,11 +405,11 @@ _ADDED_COLUMNS_ASK: tuple[tuple[str, str, str], ...] = (
     ("ask_messages", "unreadable_sections", "INTEGER NOT NULL DEFAULT 0"),
 )
 
-# One active analysis per document that has none yet: the latest COMPLETED
+# One current analysis per document that has none yet: the latest COMPLETED
 # analysis, preferring one that kept its Docling document (the editor, chunks
 # and JSON export need it), as 0.7.3 picked it for chunking.
-_BACKFILL_ACTIVE_ANALYSIS = """
-INSERT INTO document_analysis_state (document_id, active_analysis_id)
+_BACKFILL_CURRENT_ANALYSIS = """
+INSERT INTO document_analysis_state (document_id, current_analysis_id)
 SELECT d.id,
        (SELECT aj.id FROM analysis_jobs aj
         WHERE aj.document_id = d.id AND aj.status = 'COMPLETED'
@@ -416,17 +422,45 @@ WHERE NOT EXISTS (SELECT 1 FROM document_analysis_state s WHERE s.document_id = 
 """
 
 
+async def _rename_active_analysis_column(db: aiosqlite.Connection) -> None:
+    """Rename 0.7.4's `document_analysis_state.active_analysis_id` to
+    `current_analysis_id`, the word the API and the domain use (02-2.3.1).
+
+    Idempotent: a database that has no `active_analysis_id` (created by 0.7.5,
+    upgraded already, or by 0.7.3, whose table `_SCHEMA` has just created) is
+    left alone. Runs before `_upgrade_from_0_7_3`, whose backfill names the
+    new column. The two triggers that name the column are dropped and
+    recreated around the rename, so the upgraded table matches a new one,
+    message included. One savepoint: a failure leaves the old column and its
+    triggers. `RENAME COLUMN` needs SQLite 3.25 (Python 3.12 bundles later).
+    """
+    cursor = await db.execute("PRAGMA table_info(document_analysis_state)")
+    if "active_analysis_id" not in {row[1] for row in await cursor.fetchall()}:
+        return
+    await db.execute("SAVEPOINT rename_current_analysis")
+    for trigger in _ANALYSIS_STATE_TRIGGERS:
+        await db.execute(f"DROP TRIGGER IF EXISTS {trigger}")
+    await db.execute(
+        "ALTER TABLE document_analysis_state "
+        "RENAME COLUMN active_analysis_id TO current_analysis_id"
+    )
+    for ddl in _ANALYSIS_STATE_TRIGGERS.values():
+        await db.execute(ddl)
+    await db.execute("RELEASE rename_current_analysis")
+    logger.info("Upgraded database: renamed document_analysis_state.active_analysis_id")
+
+
 async def _upgrade_from_0_7_3(db: aiosqlite.Connection) -> None:
     """Bring a 0.7.3 database to the 0.7.4 shape (#391). Idempotent.
 
     A document that already has a state row is left alone, even when its
-    active analysis is NULL: that is a choice the user made, not a gap.
+    current analysis is NULL: that is a choice the user made, not a gap.
     """
     await _add_missing_columns(db, _ADDED_COLUMNS)
-    cursor = await db.execute(_BACKFILL_ACTIVE_ANALYSIS)
+    cursor = await db.execute(_BACKFILL_CURRENT_ANALYSIS)
     if cursor.rowcount > 0:
         logger.info(
-            "Upgraded database: selected an active analysis for %d documents", cursor.rowcount
+            "Upgraded database: selected a current analysis for %d documents", cursor.rowcount
         )
 
 

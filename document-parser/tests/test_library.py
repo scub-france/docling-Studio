@@ -1,5 +1,5 @@
 """The library (#460): the analyses of each document summed up for the
-documents list, and the choice of the active one, on a real database."""
+documents list, and the choice of the current one, on a real database."""
 
 from __future__ import annotations
 
@@ -116,7 +116,7 @@ async def test_the_overview_follows_the_order_of_the_documents_list(library):
     assert [entry.document_id for entry in await library.read_overview()] == ["new", "old"]
 
 
-async def test_a_document_counts_its_analyses_and_names_the_active_and_the_latest(library):
+async def test_a_document_counts_its_analyses_and_names_the_current_and_the_latest(library):
     await _add_document("doc")
     await _add_analysis("first", "doc", minutes=1)
     await _add_analysis("second", "doc", minutes=2)
@@ -125,7 +125,7 @@ async def test_a_document_counts_its_analyses_and_names_the_active_and_the_lates
     [entry] = await library.read_overview()
 
     assert entry.analysis_count == 3
-    # The failed run is the latest; the last completed one stays active.
+    # The failed run is the latest; the last completed one stays current.
     assert entry.current_analysis_id == "second"
     assert entry.latest.id == "failed"
     assert entry.latest.status == AnalysisStatus.FAILED
@@ -136,7 +136,7 @@ async def test_a_document_counts_its_analyses_and_names_the_active_and_the_lates
     assert entry.latest.document_json is None
 
 
-async def test_a_running_analysis_shows_as_the_latest_of_a_document_with_no_active_one(library):
+async def test_a_running_analysis_shows_as_the_latest_of_a_document_with_no_current_one(library):
     await _add_document("doc")
     await _add_analysis("running", "doc", AnalysisStatus.RUNNING)
 
@@ -160,7 +160,7 @@ async def test_each_document_gets_its_own_figures(library):
     assert (overview["b"].analysis_count, overview["b"].latest.id) == (2, "b2")
 
 
-async def test_verified_pages_are_those_of_the_active_analysis_and_unchanged(library):
+async def test_verified_pages_are_those_of_the_current_analysis_and_unchanged(library):
     await _add_document("doc")
     await _add_analysis("first", "doc", minutes=1)
     await _add_analysis("second", "doc", minutes=2)
@@ -181,7 +181,7 @@ async def test_verified_pages_are_those_of_the_active_analysis_and_unchanged(lib
     assert entry.verified_page_count == 2
 
 
-async def test_selecting_makes_an_older_analysis_the_active_one(library):
+async def test_selecting_makes_an_older_analysis_the_current_one(library):
     await _add_document("doc")
     await _add_analysis("first", "doc", minutes=1)
     await _add_analysis("second", "doc", minutes=2)
@@ -194,7 +194,7 @@ async def test_selecting_makes_an_older_analysis_the_active_one(library):
     assert entry.latest.id == "second"
 
 
-async def test_selecting_the_active_analysis_again_changes_nothing(library):
+async def test_selecting_the_current_analysis_again_changes_nothing(library):
     await _add_document("doc")
     await _add_analysis("only", "doc")
 
@@ -203,7 +203,7 @@ async def test_selecting_the_active_analysis_again_changes_nothing(library):
 
 
 @pytest.mark.parametrize("status", [AnalysisStatus.FAILED, AnalysisStatus.RUNNING])
-async def test_an_analysis_that_did_not_complete_cannot_be_made_active(library, status):
+async def test_an_analysis_that_did_not_complete_cannot_be_made_current(library, status):
     await _add_document("doc")
     await _add_analysis("done", "doc", minutes=1)
     await _add_analysis("other", "doc", status, minutes=2)
@@ -322,7 +322,7 @@ def test_the_overview_route_is_not_taken_for_a_document_id(client):
     }
 
 
-def test_put_selects_the_active_analysis(client):
+def test_put_selects_the_current_analysis(client):
     response = client.put("/api/documents/doc/current-analysis", json={"analysisId": "first"})
 
     assert response.status_code == 200

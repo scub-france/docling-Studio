@@ -1,4 +1,4 @@
-"""Booting 0.7.4 on a database created by 0.7.3 (#391)."""
+"""Booting on a database created by 0.7.3 (#391) or by 0.7.4."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import sqlite3
 
 import pytest
 
+from domain.exceptions import AnalysisNotSelectableError
 from domain.models import (
     AnalysisJob,
     AnalysisOutput,
@@ -99,10 +100,10 @@ def _columns(path: str, table: str) -> list[str]:
         return [row[1] for row in db.execute(f"PRAGMA table_info({table})")]
 
 
-def _active(path: str) -> dict[str, str | None]:
+def _current(path: str) -> dict[str, str | None]:
     with sqlite3.connect(path) as db:
         return dict(
-            db.execute("SELECT document_id, active_analysis_id FROM document_analysis_state")
+            db.execute("SELECT document_id, current_analysis_id FROM document_analysis_state")
         )
 
 
@@ -173,14 +174,14 @@ async def test_upgrade_adds_the_sample_marker_and_no_old_document_is_a_sample(db
 async def test_upgrade_selects_the_latest_completed_analysis_with_a_docling_document(db_path):
     await database.init_db()
 
-    assert _active(db_path) == {
+    assert _current(db_path) == {
         "doc-json": "json-new",
         # The newer batched run kept no Docling document; 0.7.3 chunked the older one.
         "doc-batched": "batched-with-json",
     }
     state = await SqliteDocumentAnalysisRepository().find_state("doc-json")
     assert state is not None
-    assert state.active_analysis_id == "json-new"
+    assert state.current_analysis_id == "json-new"
 
 
 @pytest.mark.asyncio
@@ -190,7 +191,7 @@ async def test_upgrade_falls_back_to_a_completed_analysis_without_docling_docume
 
     await database.init_db()
 
-    assert _active(db_path)["doc-batched"] == "batched-without-json"
+    assert _current(db_path)["doc-batched"] == "batched-without-json"
 
 
 @pytest.mark.asyncio
@@ -200,7 +201,7 @@ async def test_upgrade_is_idempotent_and_keeps_user_choices(db_path):
 
     await database.init_db()
 
-    assert _active(db_path) == {"doc-json": None, "doc-batched": "batched-with-json"}
+    assert _current(db_path) == {"doc-json": None, "doc-batched": "batched-with-json"}
     assert _columns(db_path, "document_versions").count("chunks_source_analysis_id") == 1
 
 
@@ -212,4 +213,117 @@ async def test_fresh_database_needs_no_upgrade(tmp_path, monkeypatch):
     await database.init_db()
     await database.init_db()
 
-    assert _active(path) == {}
+    assert _current(path) == {}
+    assert "current_analysis_id" in _columns(path, "document_analysis_state")
+    assert "active_analysis_id" not in _columns(path, "document_analysis_state")
+
+
+# The analysis state of 0.7.4, copied from its schema: the current analysis was
+# then named `active_analysis_id`, in the column and in both triggers.
+_STATE_0_7_4 = """
+CREATE TABLE document_analysis_state (
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    active_analysis_id TEXT REFERENCES analysis_jobs(id) ON DELETE SET NULL,
+    chunks_source_analysis_id TEXT,
+    chunks_source_result_hash TEXT,
+    CHECK ((chunks_source_analysis_id IS NULL) = (chunks_source_result_hash IS NULL))
+);
+CREATE TRIGGER document_analysis_state_validate_insert
+BEFORE INSERT ON document_analysis_state
+WHEN NEW.active_analysis_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM analysis_jobs
+    WHERE id = NEW.active_analysis_id AND document_id = NEW.document_id
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Active analysis must belong to the document');
+END;
+CREATE TRIGGER document_analysis_state_validate_update
+BEFORE UPDATE OF active_analysis_id ON document_analysis_state
+WHEN NEW.active_analysis_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM analysis_jobs
+    WHERE id = NEW.active_analysis_id AND document_id = NEW.document_id
+)
+BEGIN
+    SELECT RAISE(ABORT, 'Active analysis must belong to the document');
+END;
+INSERT INTO document_analysis_state
+    (document_id, active_analysis_id, chunks_source_analysis_id, chunks_source_result_hash)
+VALUES
+    ('doc-json', 'json-old', 'json-old', '{hash}'),
+    ('doc-batched', NULL, NULL, NULL);
+""".replace("{hash}", "a" * 64)
+
+
+@pytest.fixture
+def db_0_7_4(db_path) -> str:
+    """A 0.7.4 database: the 0.7.3 tables and the analysis state with its old
+    column. `doc-json` keeps an older analysis than the backfill would pick,
+    `doc-batched` a cleared selection: both are choices the upgrade keeps."""
+    with sqlite3.connect(db_path) as db:
+        db.executescript(_STATE_0_7_4)
+    return db_path
+
+
+def _state_triggers(path: str) -> dict[str, str]:
+    with sqlite3.connect(path) as db:
+        return dict(
+            db.execute(
+                "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' "
+                "AND tbl_name = 'document_analysis_state'"
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_upgrade_from_0_7_4_renames_the_column_and_keeps_the_selections(db_0_7_4):
+    await database.init_db()
+
+    columns = _columns(db_0_7_4, "document_analysis_state")
+    assert "current_analysis_id" in columns
+    assert "active_analysis_id" not in columns
+    assert _current(db_0_7_4) == {"doc-json": "json-old", "doc-batched": None}
+    states = SqliteDocumentAnalysisRepository()
+    state = await states.find_state("doc-json")
+    assert state.current_analysis_id == "json-old"
+    assert state.chunk_source.result_hash == "a" * 64
+    assert (await states.find_state("doc-batched")).current_analysis_id is None
+
+
+@pytest.mark.asyncio
+async def test_upgrade_from_0_7_4_keeps_the_rules_of_the_column(db_0_7_4, tmp_path, monkeypatch):
+    await database.init_db()
+
+    # The triggers name the new column, exactly as on a new database.
+    upgraded_triggers = _state_triggers(db_0_7_4)
+    fresh = str(tmp_path / "fresh.db")
+    monkeypatch.setattr(database, "DB_PATH", fresh)
+    await database.init_db()
+    assert upgraded_triggers == _state_triggers(fresh)
+    assert all("active" not in sql.lower() for sql in upgraded_triggers.values())
+    monkeypatch.setattr(database, "DB_PATH", db_0_7_4)
+
+    analyses = SqliteAnalysisRepository()
+    await analyses.select_as_current("doc-batched", "batched-without-json")
+    assert _current(db_0_7_4)["doc-batched"] == "batched-without-json"
+    with pytest.raises(AnalysisNotSelectableError):
+        await analyses.select_as_current("doc-batched", "json-new")
+
+    # The foreign key still clears the column when its analysis goes.
+    with sqlite3.connect(db_0_7_4) as db:
+        keys = {
+            (row[2], row[3], row[6])
+            for row in db.execute("PRAGMA foreign_key_list(document_analysis_state)")
+        }
+    assert ("analysis_jobs", "current_analysis_id", "SET NULL") in keys
+
+
+@pytest.mark.asyncio
+async def test_upgrade_from_0_7_4_twice_is_harmless(db_0_7_4):
+    await database.init_db()
+    triggers = _state_triggers(db_0_7_4)
+
+    await database.init_db()
+
+    assert _columns(db_0_7_4, "document_analysis_state").count("current_analysis_id") == 1
+    assert _current(db_0_7_4) == {"doc-json": "json-old", "doc-batched": None}
+    assert _state_triggers(db_0_7_4) == triggers

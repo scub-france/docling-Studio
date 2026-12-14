@@ -133,8 +133,8 @@ class DocumentResponse(_CamelModel):
     # the listing payload light (callers that need it can drill in).
     store_links: list[DocStoreLinkResponse] | None = None
     # 0.7.4 (02-2.3.1) — the analysis the document workspace, the editor,
-    # chunking, exports, Ask and the MCP tools read by default (its active
-    # selection). Only on `GET /api/documents/{id}`; None when it has none.
+    # chunking, exports, Ask and the MCP tools read by default (the one its
+    # state selects). Only on `GET /api/documents/{id}`; None when it has none.
     current_analysis_id: str | None = None
     # The sample document shipped with the application (#458).
     is_sample: bool = False

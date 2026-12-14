@@ -319,7 +319,7 @@ class ChunkRepository(Protocol):
         were soft-deleted. Used by a restore.
 
         `replacement.chunk_source` is recorded as given (None forgets it).
-        `replacement.active_analysis_id` becomes the current analysis (None
+        `replacement.current_analysis_id` becomes the current analysis (None
         clears an existing selection).
 
         Raises:
@@ -337,7 +337,7 @@ class ChunkRepository(Protocol):
         `replacement.chunk_source` is recorded as given (None forgets it). A
         rechunk never changes an existing selection: an analysis that became
         current while the chunker ran stays current, and the new chunks report
-        stale against it. `replacement.active_analysis_id`, the chunked
+        stale against it. `replacement.current_analysis_id`, the chunked
         analysis, only goes into a state row this write creates, so a document
         without one keeps the analysis the fallback rule gave it.
 

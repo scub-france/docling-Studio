@@ -93,7 +93,7 @@ async def _live_state(document_id: str) -> tuple[list[str], str | None]:
     live = await SqliteChunkRepository().find_for_document(document_id)
     state = await SqliteDocumentAnalysisRepository().find_state(document_id)
     texts = [chunk.text for chunk in sorted(live, key=lambda chunk: chunk.sequence)]
-    return texts, state.active_analysis_id if state else None
+    return texts, state.current_analysis_id if state else None
 
 
 @pytest.fixture

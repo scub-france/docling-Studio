@@ -59,7 +59,7 @@ async def _seed(storage_path: str, upload_dir: str) -> ExportService:
     return ExportService(
         document_repo=documents,
         analysis_repo=analyses,
-        active_result_service=UneditedResultReader(
+        current_result_service=UneditedResultReader(
             CurrentAnalysisResolver(
                 state_repo=SqliteDocumentAnalysisRepository(), analysis_repo=analyses
             ),

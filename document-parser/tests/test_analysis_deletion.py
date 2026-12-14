@@ -56,14 +56,14 @@ async def db(tmp_path, monkeypatch):
         await documents.insert(Document(id=document_id, filename="a.pdf", storage_path="/tmp/a"))
 
 
-async def _active(document_id: str = "doc-1") -> str | None:
+async def _current(document_id: str = "doc-1") -> str | None:
     state = await SqliteDocumentAnalysisRepository().find_state(document_id)
-    return state.active_analysis_id if state else None
+    return state.current_analysis_id if state else None
 
 
 @pytest.mark.usefixtures("db")
 class TestRepositoryDelete:
-    async def test_deleting_the_active_analysis_selects_the_latest_parsed_one(self):
+    async def test_deleting_the_current_analysis_selects_the_latest_parsed_one(self):
         await _seed_analysis("oldest", minutes=1)
         await _seed_analysis("older", minutes=2)
         # Newer than `older`, but neither can be current with a parse.
@@ -75,7 +75,7 @@ class TestRepositoryDelete:
 
         assert await SqliteAnalysisRepository().delete("active")
 
-        assert await _active() == "older"
+        assert await _current() == "older"
 
     async def test_deleting_the_last_usable_analysis_leaves_no_selection(self):
         await _seed_analysis("no-parse", minutes=1, parsed=False)
@@ -86,7 +86,7 @@ class TestRepositoryDelete:
 
         state = await SqliteDocumentAnalysisRepository().find_state("doc-1")
         assert state is not None
-        assert state.active_analysis_id is None
+        assert state.current_analysis_id is None
 
     async def test_deleting_another_analysis_keeps_the_selection(self):
         await _seed_analysis("older", minutes=1)
@@ -95,7 +95,7 @@ class TestRepositoryDelete:
 
         await SqliteAnalysisRepository().delete("newer")
 
-        assert await _active() == "older"
+        assert await _current() == "older"
 
     async def test_a_cleared_selection_stays_cleared(self):
         await _seed_analysis("kept", minutes=1)
@@ -105,7 +105,7 @@ class TestRepositoryDelete:
 
         await SqliteAnalysisRepository().delete("deleted")
 
-        assert await _active() is None
+        assert await _current() is None
 
     async def test_the_chunk_source_is_kept(self):
         await _seed_analysis("older", minutes=1)
@@ -116,7 +116,7 @@ class TestRepositoryDelete:
         await SqliteAnalysisRepository().delete("active")
 
         state = await SqliteDocumentAnalysisRepository().find_state("doc-1")
-        assert state.active_analysis_id == "older"
+        assert state.current_analysis_id == "older"
         assert state.chunk_source.analysis_id == "active"
 
     async def test_deleting_an_unknown_analysis_changes_nothing(self):
@@ -125,7 +125,7 @@ class TestRepositoryDelete:
 
         assert not await SqliteAnalysisRepository().delete("missing")
 
-        assert await _active() == "active"
+        assert await _current() == "active"
 
 
 def test_the_successor_rule_lives_on_the_aggregate():
@@ -177,7 +177,7 @@ def client(tmp_path, monkeypatch):
         yield test_client
 
 
-def test_deleting_the_active_analysis_through_the_api_hands_over_the_selection(client):
+def test_deleting_the_current_analysis_through_the_api_hands_over_the_selection(client):
     assert client.get("/api/documents/doc-1").json()["currentAnalysisId"] == "active"
 
     response = client.delete("/api/analyses/active")
