@@ -143,6 +143,7 @@ class ChatConversationService:
 
     async def read(self, conversation_id: str) -> ConversationDetail:
         conversation = await self._require(conversation_id)
+        await self._release_running(conversation.id)
         stored = await self._turns.list_for_conversation(conversation.id)
         turns = tuple(self._peek(turn) for turn in stored)
         described = await self._describe(conversation)
@@ -174,6 +175,8 @@ class ChatConversationService:
         turn = await self._turns.find(turn_id)
         if turn is None:
             raise TurnNotFoundError(f"Turn not found: {turn_id}")
+        if not turn.is_over and await self._runner.release(turn.id):
+            turn = await self._turns.find(turn_id) or turn
         if not turn.is_over:
             raise TurnRunningError(turn.id)
         return await self._anchors.recheck(turn)
@@ -188,7 +191,7 @@ class ChatConversationService:
         if title is not None:
             conversation.rename(title, at)
         if perimeter is not None:
-            running = await self._turns.find_running_id(conversation.id)
+            running = await self._release_running(conversation.id)
             conversation.set_perimeter(perimeter, at, running_turn_id=running)
         await self._conversations.save(conversation)
         return await self._describe(conversation)
@@ -217,6 +220,7 @@ class ChatConversationService:
         asked = self._runner.peek(turn_id) or await self._turns.find(turn_id)
         if asked is not None and asked.conversation_id == conversation.id:
             return Admission(asked, created=False)
+        await self._release_running(conversation.id)
         scope = await self._perimeters.resolve(conversation.perimeter)
         plan = await self._plan(conversation, question, scope)
         at = self._now()
@@ -250,6 +254,14 @@ class ChatConversationService:
     async def search_perimeters(self, text: str) -> PerimeterMenu:
         """What a conversation can be asked over, for the text typed."""
         return await self._perimeters.search(text)
+
+    async def _release_running(self, conversation_id: str) -> str | None:
+        """The turn of the conversation that runs, once one that is over,
+        or that nothing runs any more, no longer holds it (#487)."""
+        running = await self._turns.find_running_id(conversation_id)
+        if running is not None and await self._runner.release(running):
+            return None
+        return running
 
     async def _require(self, conversation_id: str) -> Conversation:
         conversation = await self._conversations.find(conversation_id)

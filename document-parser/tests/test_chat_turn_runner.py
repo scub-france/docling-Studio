@@ -23,7 +23,7 @@ from domain.perimeter import Perimeter
 from persistence import database
 from persistence.chat_conversation_repo import SqliteConversationRepository
 from persistence.chat_turn_repo import SqliteChatTurnRepository
-from services.chat_turn_runner import INTERNAL_FAILURE, ChatTurnRunner
+from services.chat_turn_runner import INTERNAL_FAILURE, STORE_ATTEMPTS, ChatTurnRunner
 from tests.chat_samples import (
     COMPLETED,
     DELTA,
@@ -411,8 +411,19 @@ class _FailsToStore(SqliteChatTurnRepository):
         return await super().finish(turn)
 
 
+async def test_an_end_the_database_refuses_once_is_stored_as_it_went(turns):
+    runner = ChatTurnRunner(turns=_FailsToStore(1), now=TickingClock(), store_retry=0)
+    await _start(runner, Script(*PROGRESS, COMPLETED))
+
+    records = await _read(runner)
+
+    assert _kinds(records)[-1] == "TurnCompleted"
+    assert _row() == ("completed", 1, 1)
+    await runner.shutdown()
+
+
 async def test_an_end_that_cannot_be_stored_is_announced_and_stored_as_a_failure(turns):
-    runner = ChatTurnRunner(turns=_FailsToStore(1), now=TickingClock())
+    runner = ChatTurnRunner(turns=_FailsToStore(STORE_ATTEMPTS), now=TickingClock(), store_retry=0)
     await _start(runner, Script(*PROGRESS, COMPLETED))
 
     records = await _read(runner)
@@ -432,7 +443,9 @@ async def test_an_end_that_cannot_be_stored_is_announced_and_stored_as_a_failure
 
 
 async def test_a_turn_no_end_of_which_can_be_stored_is_still_ended_for_who_watches(turns):
-    runner = ChatTurnRunner(turns=_FailsToStore(2), now=TickingClock())
+    runner = ChatTurnRunner(
+        turns=_FailsToStore(2 * STORE_ATTEMPTS), now=TickingClock(), store_retry=0
+    )
     await _start(runner, Script(*PROGRESS, COMPLETED))
 
     records = await _read(runner)
@@ -440,6 +453,71 @@ async def test_a_turn_no_end_of_which_can_be_stored_is_still_ended_for_who_watch
     assert _kinds(records)[-1] == "TurnFailed"
     assert runner.peek("turn-1").status == "failed"
     assert _row() == ("running", 0, 0)
+    await runner.shutdown()
+
+
+async def test_an_end_refused_every_time_is_stored_once_the_database_takes_it(turns):
+    """Its log is not dropped while its end is not stored: it is offered
+    again each time it would be, and dropped once it is taken."""
+    runner = ChatTurnRunner(
+        turns=_FailsToStore(3 * STORE_ATTEMPTS), now=TickingClock(), log_retention=0, store_retry=0
+    )
+    await _start(runner, Script(*PROGRESS, COMPLETED))
+    await runner.settle("turn-1")
+    assert _row() == ("running", 0, 0)
+
+    while runner.peek("turn-1") is not None:
+        await asyncio.sleep(0)
+
+    stored = await turns.find("turn-1")
+    assert (stored.status, stored.failure.code) == ("failed", "internal")
+    await runner.shutdown()
+
+
+async def test_a_turn_over_here_but_running_in_the_database_is_released_at_once(turns):
+    """No waiting for its log to drop: whoever needs the conversation
+    stores its end, and a second turn is admitted."""
+    failing = _FailsToStore(2 * STORE_ATTEMPTS)
+    runner = ChatTurnRunner(turns=failing, now=TickingClock(), store_retry=0)
+    await _start(runner, Script(*PROGRESS, COMPLETED))
+    await runner.settle("turn-1")
+    assert _row() == ("running", 0, 0)
+    with pytest.raises(TurnRunningError):
+        await _start(runner, Script(COMPLETED), "turn-2")
+
+    assert await runner.release("turn-1") is True
+
+    assert _row() == ("failed", 1, 1)
+    assert (await _start(runner, Script(COMPLETED), "turn-2")).created
+    await runner.shutdown()
+
+
+async def test_a_turn_running_in_the_database_that_nothing_runs_is_released(runner, turns):
+    """Lost by this process, or run by one that is gone: interrupted, as a
+    restart would, and cancelling it says so."""
+    await turns.start(make_turn("turn-1"), await _conversation())
+
+    assert await runner.cancel("turn-1") == "interrupted"
+    assert _row()[0] == "interrupted"
+    assert (await _start(runner, Script(COMPLETED), "turn-2")).created
+
+
+async def test_a_turn_that_runs_or_is_being_admitted_is_never_released(turns):
+    gate, seen = asyncio.Event(), {}
+
+    class Watching(SqliteChatTurnRepository):
+        async def start(self, turn, conversation):
+            admission = await super().start(turn, conversation)
+            seen["while admitting"] = await runner.release(turn.id)
+            return admission
+
+    runner = ChatTurnRunner(turns=Watching(), now=TickingClock())
+    await _start(runner, Script(gate, COMPLETED))
+
+    assert (seen["while admitting"], await runner.release("turn-1")) == (False, False)
+    assert _row()[0] == "running"
+    gate.set()
+    await runner.settle("turn-1")
     await runner.shutdown()
 
 

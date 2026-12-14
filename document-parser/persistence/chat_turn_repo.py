@@ -260,6 +260,15 @@ class SqliteChatTurnRepository:
             await db.commit()
             return cursor.rowcount
 
+    async def interrupt(self, turn_id: str, at: datetime) -> None:
+        async with get_connection() as db:
+            await db.execute(
+                """UPDATE chat_turns SET status = 'interrupted', finished_at = ?
+                    WHERE id = ? AND status = 'running'""",
+                (write_time(at), turn_id),
+            )
+            await db.commit()
+
     async def save_recheck(self, turn_id: str, rechecks: Mapping[int, Rechecked]) -> None:
         async with get_connection() as db:
             await db.execute(

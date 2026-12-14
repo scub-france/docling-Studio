@@ -25,7 +25,7 @@ from persistence.document_repo import SqliteDocumentRepository
 from persistence.tag_repo import SqliteTagRepository
 from tests.chat_helpers import IN_MANUAL, TURN_1, TURN_2, ChatRig, build_chat, read_events
 from tests.chat_library import BLANK, FILTER_QUESTION, MANUAL, GatedRanker, seed_library
-from tests.chat_samples import T0
+from tests.chat_samples import T0, make_turn
 
 FIRST = "00000000-0000-0000-0000-000000000001"
 STEP = timedelta(milliseconds=250)
@@ -342,6 +342,21 @@ async def test_a_second_question_while_a_turn_runs_is_refused_with_the_id_of_tha
     gate.set()
     await rig.runner.settle(TURN_1)
     assert (await rig.service.ask(conversation_id, TURN_2, "And the fins?")).turn.position == 2
+
+
+async def test_a_turn_left_running_in_the_database_does_not_hold_its_conversation(rig):
+    """Its end was never stored and nothing runs it any more: the next
+    question, a reload and a re-check all go through, without a restart."""
+    conversation_id = await _open(rig)
+    conversation = await rig.conversations.find(conversation_id)
+    await rig.turns.start(make_turn(TURN_1, conversation_id), conversation)
+
+    detail = await rig.service.read(conversation_id)
+    assert (detail.running_turn_id, detail.turns[0].status) == (None, "interrupted")
+
+    admission = await _ask_and_wait(rig, conversation_id, TURN_2, question="And the fins?")
+    assert (admission.created, admission.turn.position) == (True, 2)
+    assert (await rig.service.recheck(TURN_1)).turn.status == "interrupted"
 
 
 async def test_two_questions_arriving_together_start_one_turn_and_refuse_the_other(held):

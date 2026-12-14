@@ -165,6 +165,11 @@ class ChatTurnRepository(Protocol):
         """Mark every running turn interrupted: how many there were."""
         ...
 
+    async def interrupt(self, turn_id: str, at: datetime) -> None:
+        """Mark the turn interrupted if it is running; any other is left
+        as it is, and one that is gone is not an error."""
+        ...
+
     async def save_recheck(self, turn_id: str, rechecks: Mapping[int, Rechecked]) -> None:
         """Store what looking for the passages of a turn again found, by the
         number of the citation, in place of what was stored before. Nothing
