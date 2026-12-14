@@ -42,7 +42,7 @@ Features are in `src/test/resources/`, one folder per area:
 - `documents/`: upload, delete, upload errors, and the document workspace.
 - `analyses/`: running an analysis, batch progress, rechunking, pipeline options, the saved analysis page.
 - `navigation/`: sidebar, language switch, Ask flags.
-- `chat/`: the Chat tab. Tagged `@regression`. Most scenarios need a backend started with `CHAT_MODE=visible`, `ASK_RANKER=lexical` and `CHAT_DOCUMENTS_PER_TURN=2`, and run only with `-Dkarate.env=chat`; two more need `ASK_CHAT_MODEL=stub` as well and run with `-Dkarate.env=chat-stub`; the last checks that Chat has no door by default, in the usual suite.
+- `chat/`: the Chat tab. Tagged `@regression`. Most scenarios need a backend started with `CHAT_MODE=visible`, `ASK_RANKER=lexical` and `CHAT_DOCUMENTS_PER_TURN=2`, and run only with `-Dkarate.env=chat`; four more need `ASK_CHAT_MODEL=stub` as well and run with `-Dkarate.env=chat-stub` (an uncertain citation, the margin and the unfolded page, a turn stopped, a citation whose document was edited since and its re-check); the last checks that Chat has no door by default, in the usual suite.
 - `workflows/`: one full journey in the browser.
 - `common/helpers/`: API helpers (upload, analyze, cleanup) and browser helpers (prefix `ui-`).
 - `common/data/generated/`: the test PDFs (not in git).

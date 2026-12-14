@@ -92,6 +92,12 @@ Feature: Chat — conversations, turns that run on the server, a stream that can
     Then status 503
     And match response.code == 'chat_off'
 
+    Given path '/api/chat/turns', 'any', 'recheck'
+    And request ''
+    When method POST
+    Then status 503
+    And match response.code == 'chat_off'
+
   # ------------------------------------------------------------- conversations
 
   @env=chat
@@ -366,6 +372,12 @@ Feature: Chat — conversations, turns that run on the server, a stream that can
     And match response == { detail: '#string', code: 'turn_not_found' }
 
     Given path '/api/chat/turns', newId(), 'cancel'
+    And request ''
+    When method POST
+    Then status 404
+    And match response == { detail: '#string', code: 'turn_not_found' }
+
+    Given path '/api/chat/turns', newId(), 'recheck'
     And request ''
     When method POST
     Then status 404

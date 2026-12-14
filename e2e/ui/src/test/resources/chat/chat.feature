@@ -413,3 +413,79 @@ Feature: UI - Chat: a question over the library, and the rail shows what was rea
     Then status 200
     And match response.turns[0].status == 'cancelled'
     And match response.runningTurnId == '#null'
+
+  # ------------- a document edited since: said, then re-checked (scenario 9)
+
+  @env=chat-stub
+  Scenario: A cited passage is corrected in the editor: the citation says edited since, and a re-check says changed
+    * def library = karate.call('@library')
+    * def conversationId = null
+    * configure afterScenario = function(){ karate.call('@forget', { library: library, conversationId: karate.get('conversationId') }) }
+
+    # One document, so one citation: the sentence of the manual about the filter.
+    * driver uiBaseUrl + '/chat'
+    * waitFor('[data-e2e=chat-page]')
+    * click('[data-e2e=chat-perimeter-menu]')
+    * waitFor('[data-e2e=chat-perimeter-search]')
+    * input('[data-e2e=chat-perimeter-search]', 'medium')
+    * waitFor("[data-e2e=chat-perimeter-doc][data-doc='" + library.manual.docId + "']")
+    * click("[data-e2e=chat-perimeter-doc][data-doc='" + library.manual.docId + "']")
+    * waitFor("[data-e2e=chat-perimeter-menu][data-kind=document]")
+    * askQuestion('How often should the water filter be replaced?')
+    * waitUntil(lastTurnOver)
+    * def conversationId = conversationOnScreen()
+    * match lastTurnData('status') == 'completed'
+    * waitFor('[data-e2e=chat-cite][data-certainty=solid]')
+    * match count('[data-e2e=chat-cite]') == 1
+    * click('[data-e2e=chat-margin-mode][data-mode=all]')
+    * waitFor('[data-e2e=chat-clip]')
+    * def quote = text('[data-e2e=chat-clip-quote]')
+    * match quote contains 'every six months'
+    * match count('[data-e2e=chat-anchor]') == 0
+
+    # The passage is corrected in the editor: what the editor saves, saved through the API.
+    * call read('classpath:common/helpers/edit-text.feature') { docId: '#(library.manual.docId)', analysisId: '#(library.manual.analysisId)', holding: 'water filter', text: 'Replace the water filter every twelve months. Clean the evaporator fins with a soft brush.', sequence: 0 }
+
+    # Back in the conversation: the citation says its document was edited
+    # since. It is not to check yet: nobody looked at the passage again.
+    * refresh()
+    * waitFor('[data-e2e=chat-turn]')
+    * waitFor('[data-e2e=chat-cite][data-certainty=solid]')
+    * match attribute('[data-e2e=chat-summary]', 'data-uncertain') == '0'
+    * click('[data-e2e=chat-margin-mode][data-mode=all]')
+    * waitFor('[data-e2e=chat-clip] [data-e2e=chat-anchor][data-state=edited]')
+    * match attribute('[data-e2e=chat-anchor]', 'data-status') == 'edited'
+    * match attribute('[data-e2e=chat-clip]', 'data-certainty') == 'solid'
+
+    # Looked for again on demand: the document no longer holds these words.
+    * click('[data-e2e=chat-recheck]')
+    * waitFor('[data-e2e=chat-anchor][data-status=changed]')
+    * match attribute('[data-e2e=chat-anchor]', 'data-state') == 'edited'
+    * match count('[data-e2e=chat-recheck]') == 0
+    # Asking did not unfold the page of the clipping.
+    * match count('[data-e2e=chat-page-unfolded]') == 0
+    # The citation is now to check, wherever it shows, and says why.
+    * waitFor('[data-e2e=chat-clip][data-certainty=uncertain]')
+    * waitFor('[data-e2e=chat-cite][data-certainty=uncertain]')
+    * match text('[data-e2e=chat-cite]') contains '?'
+    * waitFor('[data-e2e=chat-staff-cite][data-certainty=uncertain]')
+    * match attribute('[data-e2e=chat-summary]', 'data-uncertain') == '1'
+    * match attribute('[data-e2e=chat-summary]', 'data-solid') == '0'
+    * match scriptAll('[data-e2e=chat-clip] [data-e2e=chat-reason]', '_.dataset.reason') == ['changed_since']
+    * match scriptAll('[data-e2e=chat-key-reason]', '_.dataset.reason') == ['changed_since']
+    # It still shows the sentence its turn read, not the corrected one.
+    * match text('[data-e2e=chat-clip-quote]') == quote
+
+    # A reload: the server kept what the re-check found, and offers nothing more to look for.
+    * refresh()
+    * waitFor('[data-e2e=chat-cite][data-certainty=uncertain]')
+    * click('[data-e2e=chat-margin-mode][data-mode=all]')
+    * waitFor('[data-e2e=chat-anchor][data-status=changed]')
+    * match count('[data-e2e=chat-recheck]') == 0
+    * match text('[data-e2e=chat-clip-quote]') == quote
+    Given path '/api/chat/conversations', conversationId
+    When method GET
+    Then status 200
+    And match response.turns[0].citations[0].anchorState contains { state: 'edited' }
+    And match response.turns[0].citations[0].anchorState.recheck contains { result: 'changed' }
+    And match response.turns[0].citations[0].certainty == { level: 'uncertain', reasons: ['changed_since'] }
