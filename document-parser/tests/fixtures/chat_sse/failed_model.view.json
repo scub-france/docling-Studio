@@ -214,6 +214,10 @@
    "certainty": {
     "level": "solid",
     "reasons": []
+   },
+   "anchorState": {
+    "state": "current",
+    "recheck": null
    }
   }
  ],

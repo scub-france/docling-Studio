@@ -222,6 +222,10 @@
      "words_not_in_document",
      "fragile_extraction"
     ]
+   },
+   "anchorState": {
+    "state": "current",
+    "recheck": null
    }
   },
   {
@@ -283,6 +287,10 @@
      "figure_mismatch",
      "fragile_extraction"
     ]
+   },
+   "anchorState": {
+    "state": "current",
+    "recheck": null
    }
   }
  ],

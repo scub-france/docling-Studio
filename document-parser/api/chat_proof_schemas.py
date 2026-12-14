@@ -2,6 +2,7 @@
 
     proof: { passage, extraction, figures, missingFigures, relates }
     certainty: { level, reasons }
+    anchorState: { state, recheck }
 
 `passage` and `extraction` are known when a citation is sent. `passage`
 says how the text shown was obtained, and where in it the words the model
@@ -14,17 +15,27 @@ way round. Every reason of `certainty` names the link that raised it.
 from __future__ import annotations
 
 from dataclasses import asdict
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from api.schemas import _CamelModel
 from domain.evidence import Anchoring
 from domain.extraction import Extraction
 from domain.figures import FiguresCheck
-from domain.proof import CertaintyLevel, Reason, Relates, RelatesMethod
+from domain.proof import (
+    JUST_READ,
+    AnchorState,
+    CertaintyLevel,
+    Reason,
+    Recheck,
+    Relates,
+    RelatesMethod,
+)
 
 if TYPE_CHECKING:
     from domain.chat_events import ProofUpdated
     from domain.chat_view import ChatCitation
+    from domain.proof import AnchorCheck
 
 
 class PassageProofResponse(_CamelModel):
@@ -91,6 +102,48 @@ class CitationProofResponse(_CamelModel):
 class CertaintyResponse(_CamelModel):
     level: CertaintyLevel
     reasons: list[Reason]
+
+
+class RecheckResponse(_CamelModel):
+    """What looking for the passage again found (#493), in the document as
+    it is now."""
+
+    result: Recheck
+    # The analysis it was looked for in: the document's current one.
+    analysis_id: str
+    # Where the passage is now, when it moved.
+    ref: str | None
+    page: int | None
+    checked_at: datetime
+
+
+class AnchorStateResponse(_CamelModel):
+    """Where a citation stands against its document as it is now (#493).
+
+    `state` costs nothing to know and is said with every stored turn:
+    `current`, `edited` (an edit was saved since), `superseded` (another
+    analysis is current), `gone` (the document is deleted). `recheck` is the
+    last time the passage was looked for again, null when it never was or
+    when the document has moved since."""
+
+    state: AnchorState
+    recheck: RecheckResponse | None
+
+    @classmethod
+    def from_check(cls, anchor: AnchorCheck = JUST_READ) -> AnchorStateResponse:
+        found = anchor.recheck
+        return cls(
+            state=anchor.state,
+            recheck=RecheckResponse(
+                result=found.result,
+                analysis_id=found.against.analysis_id,
+                ref=found.ref,
+                page=found.page,
+                checked_at=found.checked_at,
+            )
+            if found
+            else None,
+        )
 
 
 class ClaimResponse(_CamelModel):

@@ -3,6 +3,7 @@
     POST /api/chat/conversations/{id}/turns   ask: 201 started, 200 already asked
     GET  /api/chat/turns/{turnId}/events      the events of the turn, as they come
     POST /api/chat/turns/{turnId}/cancel      stop it: 202 asked, 200 already over
+    POST /api/chat/turns/{turnId}/recheck     look for its passages again (#493)
 
 Asking does not answer: it stores the turn and returns. The turn then runs
 on the server whoever listens. Its events are read with `GET …/events`,
@@ -27,6 +28,7 @@ from api.chat_event_schemas import encode_record
 from api.chat_schemas import (
     AskTurnRequest,
     TurnAdmissionResponse,
+    TurnRecheckResponse,
     TurnResponse,
     TurnStatusResponse,
 )
@@ -100,3 +102,15 @@ async def cancel_turn(
     if status != "running":
         response.status_code = 200
     return TurnStatusResponse(status=status)
+
+
+@router.post("/turns/{turn_id}/recheck", response_model=TurnRecheckResponse)
+async def recheck_turn(turn_id: str, service: deps.ChatServiceDep) -> TurnRecheckResponse:
+    """Look for the passage of each citation of a turn again, in its
+    document as it is now: `unchanged`, `moved` (with where), or `changed`,
+    which makes the citation uncertain. The quote a citation shows stays the
+    one its turn read. What is found is kept: reading the conversation shows
+    it until the document moves again, and asking twice costs nothing.
+
+    404 `turn_not_found`; 409 `turn_running` while the turn runs."""
+    return TurnRecheckResponse.from_turn(await service.recheck(turn_id))

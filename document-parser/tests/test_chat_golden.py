@@ -22,7 +22,9 @@ sentence that cites nothing.
 
 Three things are held equal to the files: what the pipeline sends, what
 applying those events one by one to a new turn gives, and what is read back
-from the database once the turn is over.
+from the database once the turn is over. Every citation says where it stands
+against its document (`anchorState`, #493): `current` in an event, and in a
+conversation read while nothing has moved, which is the case of these files.
 """
 
 from __future__ import annotations
@@ -198,8 +200,8 @@ def _write_with(scenario: str) -> StubChatModel | HeldChat | None:
     return StubChatModel() if scenario in ANSWERED else None
 
 
-def _view_json(turn: ChatTurn) -> str:
-    return TurnResponse.from_turn(turn).model_dump_json(by_alias=True, indent=1) + "\n"
+def _view_json(turn: ChatTurn, anchors=None) -> str:
+    return TurnResponse.from_turn(turn, anchors).model_dump_json(by_alias=True, indent=1) + "\n"
 
 
 def _replay(records: list) -> ChatTurn:
@@ -248,7 +250,8 @@ async def test_a_turn_sends_and_stores_what_its_golden_files_say(library, scenar
         stream = await rig.runner.subscribe(TURN_1)
         records = await asyncio.wait_for(_drain(stream), 10)
         await rig.runner.settle(TURN_1)
-        (stored,) = (await rig.service.read(conversation_id)).turns
+        read = await rig.service.read(conversation_id)
+        (stored,) = read.turns
         (from_the_row,) = await rig.turns.list_for_conversation(conversation_id)
     finally:
         ranker.gate.set()
@@ -259,8 +262,11 @@ async def test_a_turn_sends_and_stores_what_its_golden_files_say(library, scenar
     # What those events add up to, for who applies them one by one…
     _check(f"{scenario}.view.json", _view_json(_replay(records)))
     # …and it is what the conversation returns, while the turn is still held
-    # and from the row alone.
-    assert _view_json(stored) == (FIXTURES / f"{scenario}.view.json").read_text()
+    # and from the row alone: nothing moved, every citation stands as it was read.
+    assert (
+        _view_json(stored, read.anchors[stored.id])
+        == (FIXTURES / f"{scenario}.view.json").read_text()
+    )
     assert _view_json(from_the_row) == (FIXTURES / f"{scenario}.view.json").read_text()
 
 

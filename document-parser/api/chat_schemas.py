@@ -14,17 +14,26 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from api.chat_citation_schemas import CitationResponse, SentResponse
-from api.chat_proof_schemas import ClaimResponse, TurnSummaryResponse
+from api.chat_proof_schemas import (
+    AnchorStateResponse,
+    CertaintyResponse,
+    ClaimResponse,
+    TurnSummaryResponse,
+)
 from api.schemas import _CamelModel
 from domain.chat import TurnLevel, TurnStatus
 from domain.chat_failures import FailureCode
 from domain.chat_view import KeptReason, SelectionConfidence, SkippedReason
 from domain.perimeter import Perimeter, PerimeterKind
-from domain.proof import RelatesMethod
+from domain.proof import JUST_READ, RelatesMethod
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from domain.chat import ChatTurn, Conversation
     from domain.chat_failures import TurnFailure
+    from domain.chat_standing import StandingTurn
+    from domain.proof import AnchorCheck
     from services.chat_conversation_service import (
         ConversationDetail,
         ConversationPage,
@@ -200,9 +209,17 @@ class TurnResponse(_CamelModel):
     finished_at: datetime | None
 
     @classmethod
-    def from_turn(cls, turn: ChatTurn) -> TurnResponse:
+    def from_turn(
+        cls, turn: ChatTurn, anchors: Mapping[int, AnchorCheck] | None = None
+    ) -> TurnResponse:
+        """`anchors`: where each citation stands now, by its number; one
+        that is not there was read just now."""
+        standing = anchors or {}
         shown = asdict(turn.view) | {
-            "citations": [CitationResponse.from_citation(c) for c in turn.view.citations]
+            "citations": [
+                CitationResponse.from_citation(c, standing.get(c.n, JUST_READ))
+                for c in turn.view.citations
+            ]
         }
         return cls(
             id=turn.id,
@@ -217,6 +234,39 @@ class TurnResponse(_CamelModel):
             failure=TurnFailureResponse.from_failure(turn.failure) if turn.failure else None,
             finished_at=turn.finished_at,
             **shown,
+        )
+
+
+class RecheckedCitationResponse(_CamelModel):
+    n: int
+    anchor_state: AnchorStateResponse
+    # What the citation adds up to with it: uncertain, for `changed_since`,
+    # when the document no longer holds the passage.
+    certainty: CertaintyResponse
+
+
+class TurnRecheckResponse(_CamelModel):
+    """The citations of a turn once their passages were looked for again."""
+
+    citations: list[RecheckedCitationResponse]
+    # The counts of the turn with them; null for a turn that did not complete.
+    summary: TurnSummaryResponse | None
+
+    @classmethod
+    def from_turn(cls, read: StandingTurn) -> TurnRecheckResponse:
+        view = read.turn.view
+        return cls(
+            citations=[
+                RecheckedCitationResponse(
+                    n=citation.n,
+                    anchor_state=AnchorStateResponse.from_check(
+                        read.anchors.get(citation.n, JUST_READ)
+                    ),
+                    certainty=asdict(citation.certainty),
+                )
+                for citation in view.citations
+            ],
+            summary=asdict(view.summary) if view.summary else None,
         )
 
 
@@ -289,5 +339,7 @@ class ConversationDetailResponse(ConversationResponse):
         return cls(
             **cls.describe(detail.conversation, detail.perimeter_label),
             running_turn_id=detail.running_turn_id,
-            turns=[TurnResponse.from_turn(turn) for turn in detail.turns],
+            turns=[
+                TurnResponse.from_turn(turn, detail.anchors.get(turn.id)) for turn in detail.turns
+            ],
         )

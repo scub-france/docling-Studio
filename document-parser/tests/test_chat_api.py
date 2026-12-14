@@ -17,11 +17,20 @@ from api.chat_turns import router as turns_router
 from api.errors import CHAT_ERRORS, install_error_handlers
 from api.sse import HEARTBEAT, get_heartbeat_seconds
 from api.state import AppState, get_app_state
+from domain.analysis_editing import EditCommand
 from domain.chat import ChatError
 from infra.llm.stub_chat import MISQUOTED, StubChatModel
 from persistence import database
 from tests.chat_helpers import TURN_1, TURN_2, ChatRig, build_chat
-from tests.chat_library import BLANK, FILTER_QUESTION, MANUAL, GatedRanker, seed_library
+from tests.chat_library import (
+    BLANK,
+    FILTER_QUESTION,
+    MANUAL,
+    MANUAL_ANALYSIS,
+    GatedRanker,
+    build_edits,
+    seed_library,
+)
 
 CONVERSATIONS = "/api/chat/conversations"
 IN_MANUAL = {"kind": "document", "documentId": MANUAL}
@@ -465,6 +474,7 @@ async def test_a_turn_whose_events_are_dropped_answers_410(tmp_path, monkeypatch
         ),
         ("get", f"/api/chat/turns/{TURN_2}/events", None, 404, "turn_not_found"),
         ("post", f"/api/chat/turns/{TURN_2}/cancel", None, 404, "turn_not_found"),
+        ("post", f"/api/chat/turns/{TURN_2}/recheck", None, 404, "turn_not_found"),
         ("post", CONVERSATIONS, {"perimeter": {"kind": "tag"}}, 422, "perimeter_invalid"),
         ("post", CONVERSATIONS, {"perimeter": {"kind": "shelf"}}, 422, "perimeter_invalid"),
         (
@@ -615,6 +625,7 @@ CITATION_KEYS = {
     "anchor",
     "proof",
     "certainty",
+    "anchorState",
 }
 
 
@@ -667,6 +678,8 @@ async def test_an_answered_turn_streams_its_answer_and_each_citation_after_its_m
         "relates": None,
     }
     assert cited["certainty"] == {"level": "solid", "reasons": []}
+    # Read just now: it stands on the document as it is.
+    assert cited["anchorState"] == {"state": "current", "recheck": None}
     assert frames[-2][2] == {
         "claims": [{"index": 0, "start": 0, "end": len(completed["answer"]), "cites": [1]}],
         "citations": [
@@ -724,3 +737,89 @@ async def test_an_answered_turn_is_read_back_as_its_events_built_it(answering):
     # What the model gave as the document's words is in neither.
     assert MISQUOTED not in read.text
     assert "claimed" not in read.text
+
+
+# --- Stale citations (#493) ----------------------------------------------------------
+
+REWORDED = "Replace the water filter every twelve months."
+
+
+async def _reword_the_cited_passage() -> None:
+    """Save, in the editor, an edit of the element the answer cites."""
+    edit = EditCommand(
+        "replaceText", {"elementId": f"{MANUAL_ANALYSIS}:#/texts/5", "text": REWORDED}
+    )
+    await build_edits().save(MANUAL, [edit], 0)
+
+
+async def _read_citation(served: Served, conversation_id: str) -> tuple[dict, dict]:
+    read = await served.client.get(f"{CONVERSATIONS}/{conversation_id}")
+    (turn,) = read.json()["turns"]
+    (citation,) = turn["citations"]
+    return citation, turn
+
+
+async def test_a_conversation_says_of_each_citation_where_it_stands_and_recheck_says_more(
+    answering,
+):
+    conversation_id = await answering.open()
+    await answering.ask(conversation_id)
+    await answering.events()
+    as_read, _ = await _read_citation(answering, conversation_id)
+    await _reword_the_cited_passage()
+
+    edited, _ = await _read_citation(answering, conversation_id)
+    rechecked = await answering.client.post(f"/api/chat/turns/{TURN_1}/recheck")
+    after, turn = await _read_citation(answering, conversation_id)
+
+    assert as_read["anchorState"] == {"state": "current", "recheck": None}
+    # Edited since: said, and nothing else of the citation moves.
+    assert edited == {**as_read, "anchorState": {"state": "edited", "recheck": None}}
+    assert rechecked.status_code == 200
+    body = rechecked.json()
+    (found,) = body["citations"]
+    assert set(found) == {"n", "anchorState", "certainty"}
+    assert found["n"] == 1
+    assert found["certainty"] == {"level": "uncertain", "reasons": ["changed_since"]}
+    recheck = found["anchorState"]["recheck"]
+    assert found["anchorState"]["state"] == "edited"
+    assert set(recheck) == {"result", "analysisId", "ref", "page", "checkedAt"}
+    assert (recheck["result"], recheck["analysisId"], recheck["ref"], recheck["page"]) == (
+        "changed",
+        MANUAL_ANALYSIS,
+        None,
+        None,
+    )
+    assert body["summary"]["citations"] == {"total": 1, "solid": 0, "uncertain": 1}
+    # The conversation then says the same, and still shows what the turn read.
+    assert (after["anchorState"], after["certainty"]) == (found["anchorState"], found["certainty"])
+    assert (after["quote"], after["proof"], after["anchor"]) == (
+        as_read["quote"],
+        as_read["proof"],
+        as_read["anchor"],
+    )
+    assert turn["summary"]["citations"] == body["summary"]["citations"]
+    assert REWORDED not in json.dumps(after)
+
+
+async def test_rechecking_a_turn_that_runs_answers_409_with_its_id(held):
+    served, _ = held
+    conversation_id = await served.open()
+    await served.ask(conversation_id)
+
+    response = await served.client.post(f"/api/chat/turns/{TURN_1}/recheck")
+
+    assert response.status_code == 409
+    assert (response.json()["code"], response.json()["runningTurnId"]) == ("turn_running", TURN_1)
+
+
+async def test_rechecking_a_turn_that_cites_nothing_answers_no_citation(served):
+    conversation_id = await served.open()
+    await served.ask(conversation_id)
+    await served.events()
+
+    response = await served.client.post(f"/api/chat/turns/{TURN_1}/recheck")
+
+    assert response.status_code == 200
+    assert response.json()["citations"] == []
+    assert response.json()["summary"]["citations"] == {"total": 0, "solid": 0, "uncertain": 0}

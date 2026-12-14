@@ -72,7 +72,7 @@ data: {"text":"⟦1⟧"}
 
 id: 19
 event: citation.added
-data: {"n":1,"label":"D1","documentId":"doc-contract","analysisId":"analysis-contract","documentTitle":"Service contract","ref":"#/texts/4","elementLabel":"text","sectionRef":"#/texts/3","sectionTitle":"Termination","sectionPosition":1,"page":1,"bbox":[50.0,240.0,550.0,270.0],"quote":"Either party ends the contract with a notice of sixty days.","marks":[],"anchor":{"appliedSequence":0,"passageHash":"sha256:02f50bfea23c0a6abce2292a1b078448b5de39c8f066f7ac17add0342e2490b9"},"proof":{"passage":{"anchoring":"exact","onPage":false,"pointed":[0,58]},"extraction":{"status":"unmeasured","reasons":["not_in_text_layer"],"ocr":false,"scores":{},"block":null},"figures":null,"missingFigures":[],"relates":null},"certainty":{"level":"solid","reasons":[]}}
+data: {"n":1,"label":"D1","documentId":"doc-contract","analysisId":"analysis-contract","documentTitle":"Service contract","ref":"#/texts/4","elementLabel":"text","sectionRef":"#/texts/3","sectionTitle":"Termination","sectionPosition":1,"page":1,"bbox":[50.0,240.0,550.0,270.0],"quote":"Either party ends the contract with a notice of sixty days.","marks":[],"anchor":{"appliedSequence":0,"passageHash":"sha256:02f50bfea23c0a6abce2292a1b078448b5de39c8f066f7ac17add0342e2490b9"},"proof":{"passage":{"anchoring":"exact","onPage":false,"pointed":[0,58]},"extraction":{"status":"unmeasured","reasons":["not_in_text_layer"],"ocr":false,"scores":{},"block":null},"figures":null,"missingFigures":[],"relates":null},"certainty":{"level":"solid","reasons":[]},"anchorState":{"state":"current","recheck":null}}
 
 id: 20
 event: answer.delta

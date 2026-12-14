@@ -7,6 +7,9 @@ so (`proof.passage.anchoring: "mismatch"`) and shows the passage pointed at.
 
 `anchor` is what binds the citation to the text the turn read: with
 `analysisId` and `ref`, the saved-edit sequence and the hash of the passage.
+`anchorState` says where that text stands now (#493): in an event, where it
+was read just now, it is always `current`; in a stored turn it is judged
+each time the conversation is read.
 """
 
 from __future__ import annotations
@@ -14,11 +17,17 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
-from api.chat_proof_schemas import CertaintyResponse, CitationProofResponse
+from api.chat_proof_schemas import (
+    AnchorStateResponse,
+    CertaintyResponse,
+    CitationProofResponse,
+)
 from api.schemas import _CamelModel
+from domain.proof import JUST_READ
 
 if TYPE_CHECKING:
     from domain.chat_view import ChatCitation
+    from domain.proof import AnchorCheck
 
 
 class MarkResponse(_CamelModel):
@@ -51,9 +60,14 @@ class CitationResponse(_CamelModel):
     anchor: CitationAnchorResponse
     proof: CitationProofResponse
     certainty: CertaintyResponse
+    # Where it stands against its document now. A citation of a turn that
+    # runs was read just now: `current`, never re-checked.
+    anchor_state: AnchorStateResponse
 
     @classmethod
-    def from_citation(cls, citation: ChatCitation) -> CitationResponse:
+    def from_citation(
+        cls, citation: ChatCitation, anchor: AnchorCheck = JUST_READ
+    ) -> CitationResponse:
         passage = citation.proof.passage
         return cls(
             n=citation.n,
@@ -75,6 +89,7 @@ class CitationResponse(_CamelModel):
             ),
             proof=CitationProofResponse.from_citation(citation),
             certainty=asdict(citation.certainty),
+            anchor_state=AnchorStateResponse.from_check(anchor),
         )
 
 
