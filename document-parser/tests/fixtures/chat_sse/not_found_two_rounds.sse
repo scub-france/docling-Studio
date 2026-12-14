@@ -72,5 +72,5 @@ data: {"totals":{"sectionsRead":5,"sectionsTotal":5,"tokensRead":815,"tokensTota
 
 id: 19
 event: turn.completed
-data: {"found":false,"answer":"The sections read do not answer this question.","summary":{"documentsRead":1,"sectionsRead":5,"sectionsTotal":5,"droppedMarkers":0},"sent":{"provider":null,"sections":5,"documents":1},"durationsMs":{"selection":250,"ranking":250,"reading":1250,"answering":2500,"total":4250},"finishedAt":"2026-12-14T09:00:04.750000Z"}
+data: {"found":false,"answer":"The sections read do not answer this question.","summary":{"documentsRead":1,"sectionsRead":5,"sectionsTotal":5,"citations":{"total":0,"solid":0,"uncertain":0},"claims":{"total":0,"unsourced":0},"droppedMarkers":0},"sent":{"provider":null,"sections":5,"documents":1},"durationsMs":{"selection":250,"ranking":250,"reading":1250,"answering":2500,"proving":0,"total":4250},"finishedAt":"2026-12-14T09:00:04.750000Z"}
 

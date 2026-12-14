@@ -165,6 +165,8 @@
  ],
  "answer": "",
  "citations": [],
+ "claims": [],
+ "relatesMethod": null,
  "sources": {
   "totals": {
    "sectionsRead": 3,
@@ -198,6 +200,15 @@
   "documentsRead": 1,
   "sectionsRead": 3,
   "sectionsTotal": 5,
+  "citations": {
+   "total": 0,
+   "solid": 0,
+   "uncertain": 0
+  },
+  "claims": {
+   "total": 0,
+   "unsourced": 0
+  },
   "droppedMarkers": 0
  },
  "sent": {

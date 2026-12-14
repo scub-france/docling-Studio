@@ -1,4 +1,4 @@
-"""Chat (#487, #488, #489): the golden event streams, the contract the client is
+"""Chat (#487 to #490): the golden event streams, the contract the client is
 built against (docs/design/chat-tab.md §12.2).
 
 `fixtures/chat_sse/<scenario>.sse` is the body of `GET …/events` for one
@@ -14,7 +14,10 @@ The scenarios a model answers are written by the stub chat model
 `answer_two_documents` cites the contract word for word and the warranty by
 its handle alone; `not_found_two_rounds` says twice that the excerpts do not
 answer, and asks in between for the section the second round opens first;
-`failed_model` loses its model after the first sentence.
+`failed_model` loses its model after the first sentence;
+`mismatch_and_figures` is an answer to doubt three ways, on a page Docling
+scored low: words the passage does not hold, a figure it does not hold, a
+sentence that cites nothing.
 
 Three things are held equal to the files: what the pipeline sends, what
 applying those events one by one to a new turn gives, and what is read back
@@ -37,9 +40,16 @@ from domain.chat_events import TurnCancelled, TurnCompleted, TurnFailed
 from domain.perimeter import Perimeter
 from infra.llm.stub_chat import StubChatModel
 from persistence import database
+from persistence.database import get_connection
 from services.chat_documents import SelectionConfig
 from tests.chat_helpers import IN_MANUAL, TURN_1, ChatRig, build_chat
-from tests.chat_library import BLANK, FILTER_QUESTION, GatedRanker, seed_library
+from tests.chat_library import (
+    BLANK,
+    FILTER_QUESTION,
+    MANUAL_ANALYSIS,
+    GatedRanker,
+    seed_library,
+)
 from tests.chat_shelf import CONTRACT, CONTRATS, WARRANTY, fill_shelf, tag
 from tests.test_chat_api import CONVERSATIONS, Served
 
@@ -56,6 +66,15 @@ TWO_DOCUMENTS_QUESTION = "Is frost damage excluded, and which notice ends the co
 # The stub says the excerpts do not answer, and asks for the second section
 # it is offered: "4 Safety", which ranks last.
 NOT_FOUND_QUESTION = "Is a heat exchanger named nowhere? Try S2."
+# The stub gives words no passage holds, states a figure of its own, and
+# ends on a sentence that cites nothing.
+DOUBTFUL_QUESTION = "How often should the water filter be replaced? doubtful"
+# What Docling thought of the first page of the manual: its OCR is under "good".
+LOW_OCR = {
+    "pages": [
+        {"page_number": 1, "parse": 0.95, "layout": 0.9, "ocr": 0.62, "table": None, "blocks": []}
+    ]
+}
 # The stub fails after its first sentence.
 FAILED_QUESTION = "How often should the water filter be replaced, unplugged?"
 
@@ -120,6 +139,19 @@ async def _play_failed_model(rig: ChatRig) -> str:
     return await _ask(rig, IN_MANUAL, FAILED_QUESTION)
 
 
+async def _play_mismatch_and_figures(rig: ChatRig) -> str:
+    """An answer whose two citations are uncertain, each for its own reason
+    and both for the reading of their page, and whose last sentence nothing
+    backs."""
+    async with get_connection() as db:
+        await db.execute(
+            "UPDATE analysis_jobs SET confidence_json = ? WHERE id = ?",
+            (json.dumps(LOW_OCR), MANUAL_ANALYSIS),
+        )
+        await db.commit()
+    return await _ask(rig, IN_MANUAL, DOUBTFUL_QUESTION)
+
+
 SCENARIOS = {
     "one_document": _play_one_document,
     "find_library": _play_find_library,
@@ -128,9 +160,15 @@ SCENARIOS = {
     "answer_two_documents": _play_answer_two_documents,
     "not_found_two_rounds": _play_not_found_two_rounds,
     "failed_model": _play_failed_model,
+    "mismatch_and_figures": _play_mismatch_and_figures,
 }
 # Those a model answers; the others stop at the sections read.
-ANSWERED = {"answer_two_documents", "not_found_two_rounds", "failed_model"}
+ANSWERED = {
+    "answer_two_documents",
+    "not_found_two_rounds",
+    "failed_model",
+    "mismatch_and_figures",
+}
 
 
 def _view_json(turn: ChatTurn) -> str:
@@ -231,6 +269,7 @@ def test_the_golden_files_cover_the_three_ways_a_turn_ends():
         "failed_model": "event: turn.failed",
         "find_library": "event: turn.completed",
         "find_nothing_readable": "event: turn.failed",
+        "mismatch_and_figures": "event: turn.completed",
         "not_found_two_rounds": "event: turn.completed",
         "one_document": "event: turn.completed",
     }

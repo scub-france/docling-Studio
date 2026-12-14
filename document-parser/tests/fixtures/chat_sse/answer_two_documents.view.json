@@ -3,7 +3,7 @@
  "conversationId": "00000000-0000-0000-0000-000000000001",
  "position": 1,
  "status": "completed",
- "lastEventId": 31,
+ "lastEventId": 32,
  "level": "answer",
  "modelId": "stub",
  "question": "Is frost damage excluded, and which notice ends the contract?",
@@ -192,7 +192,26 @@
     "passage": {
      "anchoring": "exact",
      "onPage": false
+    },
+    "extraction": {
+     "status": "unmeasured",
+     "reasons": [
+      "not_in_text_layer"
+     ],
+     "ocr": false,
+     "scores": {},
+     "block": null
+    },
+    "figures": "none",
+    "missingFigures": [],
+    "relates": {
+     "status": "unmeasured",
+     "closer": null
     }
+   },
+   "certainty": {
+    "level": "solid",
+    "reasons": []
    }
   },
   {
@@ -223,10 +242,48 @@
     "passage": {
      "anchoring": "selected",
      "onPage": false
+    },
+    "extraction": {
+     "status": "unmeasured",
+     "reasons": [
+      "not_in_text_layer"
+     ],
+     "ocr": false,
+     "scores": {},
+     "block": null
+    },
+    "figures": "none",
+    "missingFigures": [],
+    "relates": {
+     "status": "unmeasured",
+     "closer": null
     }
+   },
+   "certainty": {
+    "level": "solid",
+    "reasons": []
    }
   }
  ],
+ "claims": [
+  {
+   "index": 0,
+   "start": 0,
+   "end": 63,
+   "cites": [
+    1
+   ]
+  },
+  {
+   "index": 1,
+   "start": 64,
+   "end": 108,
+   "cites": [
+    2
+   ]
+  }
+ ],
+ "relatesMethod": "off",
  "sources": {
   "totals": {
    "sectionsRead": 3,
@@ -275,6 +332,15 @@
   "documentsRead": 2,
   "sectionsRead": 3,
   "sectionsTotal": 4,
+  "citations": {
+   "total": 2,
+   "solid": 2,
+   "uncertain": 0
+  },
+  "claims": {
+   "total": 2,
+   "unsourced": 0
+  },
   "droppedMarkers": 0
  },
  "sent": {
@@ -283,5 +349,5 @@
   "documents": 2
  },
  "failure": null,
- "finishedAt": "2026-12-14T09:00:07.750000Z"
+ "finishedAt": "2026-12-14T09:00:08Z"
 }

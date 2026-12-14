@@ -193,10 +193,28 @@
     "passage": {
      "anchoring": "exact",
      "onPage": false
-    }
+    },
+    "extraction": {
+     "status": "unmeasured",
+     "reasons": [
+      "not_in_text_layer"
+     ],
+     "ocr": false,
+     "scores": {},
+     "block": null
+    },
+    "figures": null,
+    "missingFigures": [],
+    "relates": null
+   },
+   "certainty": {
+    "level": "solid",
+    "reasons": []
    }
   }
  ],
+ "claims": [],
+ "relatesMethod": null,
  "sources": null,
  "found": null,
  "summary": null,

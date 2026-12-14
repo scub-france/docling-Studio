@@ -28,5 +28,5 @@ data: {"totals":{"sectionsRead":3,"sectionsTotal":5,"tokensRead":523,"tokensTota
 
 id: 8
 event: turn.completed
-data: {"found":true,"answer":null,"summary":{"documentsRead":1,"sectionsRead":3,"sectionsTotal":5,"droppedMarkers":0},"sent":{"provider":null,"sections":0,"documents":0},"durationsMs":{"selection":250,"ranking":250,"reading":1000,"answering":0,"total":1500},"finishedAt":"2026-12-14T09:00:02Z"}
+data: {"found":true,"answer":null,"summary":{"documentsRead":1,"sectionsRead":3,"sectionsTotal":5,"citations":{"total":0,"solid":0,"uncertain":0},"claims":{"total":0,"unsourced":0},"droppedMarkers":0},"sent":{"provider":null,"sections":0,"documents":0},"durationsMs":{"selection":250,"ranking":250,"reading":1000,"answering":0,"proving":0,"total":1500},"finishedAt":"2026-12-14T09:00:02Z"}
 

@@ -72,7 +72,7 @@ data: {"text":"⟦1⟧"}
 
 id: 19
 event: citation.added
-data: {"n":1,"label":"D1","documentId":"doc-contract","analysisId":"analysis-contract","documentTitle":"Service contract","ref":"#/texts/4","elementLabel":"text","sectionRef":"#/texts/3","sectionTitle":"Termination","sectionPosition":1,"page":1,"bbox":[50.0,240.0,550.0,270.0],"quote":"Either party ends the contract with a notice of sixty days.","marks":[],"anchor":{"appliedSequence":0,"passageHash":"sha256:02f50bfea23c0a6abce2292a1b078448b5de39c8f066f7ac17add0342e2490b9"},"proof":{"passage":{"anchoring":"exact","onPage":false}}}
+data: {"n":1,"label":"D1","documentId":"doc-contract","analysisId":"analysis-contract","documentTitle":"Service contract","ref":"#/texts/4","elementLabel":"text","sectionRef":"#/texts/3","sectionTitle":"Termination","sectionPosition":1,"page":1,"bbox":[50.0,240.0,550.0,270.0],"quote":"Either party ends the contract with a notice of sixty days.","marks":[],"anchor":{"appliedSequence":0,"passageHash":"sha256:02f50bfea23c0a6abce2292a1b078448b5de39c8f066f7ac17add0342e2490b9"},"proof":{"passage":{"anchoring":"exact","onPage":false},"extraction":{"status":"unmeasured","reasons":["not_in_text_layer"],"ocr":false,"scores":{},"block":null},"figures":null,"missingFigures":[],"relates":null},"certainty":{"level":"solid","reasons":[]}}
 
 id: 20
 event: answer.delta
@@ -112,13 +112,17 @@ data: {"text":"⟦2⟧"}
 
 id: 29
 event: citation.added
-data: {"n":2,"label":"D2","documentId":"doc-warranty","analysisId":"analysis-warranty","documentTitle":"Warranty terms 2024","ref":"#/texts/2","elementLabel":"text","sectionRef":"#/texts/1","sectionTitle":"Exclusions","sectionPosition":0,"page":1,"bbox":[50.0,160.0,550.0,190.0],"quote":"Frost damage is excluded from the cover.","marks":[],"anchor":{"appliedSequence":0,"passageHash":"sha256:aec37148253feb2affc90c812098fe457c7cc3c38351bb64e8e5559e8fcf706b"},"proof":{"passage":{"anchoring":"selected","onPage":false}}}
+data: {"n":2,"label":"D2","documentId":"doc-warranty","analysisId":"analysis-warranty","documentTitle":"Warranty terms 2024","ref":"#/texts/2","elementLabel":"text","sectionRef":"#/texts/1","sectionTitle":"Exclusions","sectionPosition":0,"page":1,"bbox":[50.0,160.0,550.0,190.0],"quote":"Frost damage is excluded from the cover.","marks":[],"anchor":{"appliedSequence":0,"passageHash":"sha256:aec37148253feb2affc90c812098fe457c7cc3c38351bb64e8e5559e8fcf706b"},"proof":{"passage":{"anchoring":"selected","onPage":false},"extraction":{"status":"unmeasured","reasons":["not_in_text_layer"],"ocr":false,"scores":{},"block":null},"figures":null,"missingFigures":[],"relates":null},"certainty":{"level":"solid","reasons":[]}}
 
 id: 30
 event: sources.summarised
 data: {"totals":{"sectionsRead":3,"sectionsTotal":4,"tokensRead":412,"tokensTotal":677,"percent":61},"byDocument":[{"sectionsRead":2,"sectionsTotal":2,"tokensRead":271,"tokensTotal":335,"percent":81,"label":"D1","documentId":"doc-contract","analysisId":"analysis-contract","unreadableSections":0,"cited":[1],"readUncited":["#/texts/1"]},{"sectionsRead":1,"sectionsTotal":2,"tokensRead":141,"tokensTotal":342,"percent":41,"label":"D2","documentId":"doc-warranty","analysisId":"analysis-warranty","unreadableSections":0,"cited":[2],"readUncited":[]}]}
 
 id: 31
+event: proof.updated
+data: {"claims":[{"index":0,"start":0,"end":63,"cites":[1]},{"index":1,"start":64,"end":108,"cites":[2]}],"citations":[{"n":1,"figures":"none","missingFigures":[],"relates":{"status":"unmeasured","closer":null},"certainty":{"level":"solid","reasons":[]}},{"n":2,"figures":"none","missingFigures":[],"relates":{"status":"unmeasured","closer":null},"certainty":{"level":"solid","reasons":[]}}],"relatesMethod":"off"}
+
+id: 32
 event: turn.completed
-data: {"found":true,"answer":"Either party ends the contract with a notice of sixty days. ⟦1⟧ Frost damage is excluded from the cover. ⟦2⟧","summary":{"documentsRead":2,"sectionsRead":3,"sectionsTotal":4,"droppedMarkers":0},"sent":{"provider":null,"sections":3,"documents":2},"durationsMs":{"selection":250,"ranking":250,"reading":750,"answering":6000,"total":7250},"finishedAt":"2026-12-14T09:00:07.750000Z"}
+data: {"found":true,"answer":"Either party ends the contract with a notice of sixty days. ⟦1⟧ Frost damage is excluded from the cover. ⟦2⟧","summary":{"documentsRead":2,"sectionsRead":3,"sectionsTotal":4,"citations":{"total":2,"solid":2,"uncertain":0},"claims":{"total":2,"unsourced":0},"droppedMarkers":0},"sent":{"provider":null,"sections":3,"documents":2},"durationsMs":{"selection":250,"ranking":250,"reading":750,"answering":6000,"proving":250,"total":7500},"finishedAt":"2026-12-14T09:00:08Z"}
 
