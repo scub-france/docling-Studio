@@ -11,6 +11,8 @@ from domain.chat_events import (
     AnswerDelta,
     CitationAdded,
     DocumentsSelected,
+    ProofUpdated,
+    ProvedCitation,
     QuestionRewritten,
     RoundStarted,
     SectionOpened,
@@ -34,8 +36,11 @@ from domain.chat_view import (
     SkippedDocument,
     TurnSummary,
 )
+from domain.claims import Claim
 from domain.evidence import PassageProof
+from domain.extraction import ExtractionProof
 from domain.perimeter import PerimeterSnapshot
+from domain.proof import Certainty, CitationProof, RelatesProof, judge_certainty
 
 T0 = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 ASKED_AT = T0
@@ -103,6 +108,10 @@ def make_read(order: int = 1) -> SectionRead:
 
 def make_citation(n: int = 1, *, anchoring: str = "exact", claimed: str = "") -> ChatCitation:
     """A citation of the first section read of D1."""
+    passage = PassageProof(
+        anchoring=anchoring, passage_hash="sha256:feed", on_page=True, claimed=claimed
+    )
+    proof = CitationProof(passage=passage, extraction=ExtractionProof("unmeasured"))
     return ChatCitation(
         n=n,
         label="D1",
@@ -119,9 +128,8 @@ def make_citation(n: int = 1, *, anchoring: str = "exact", claimed: str = "") ->
         bbox=(50.0, 80.0, 550.0, 110.0),
         quote="Replace the water filter every six months.",
         marks=(AskMark(page=1, rect=(0.1, 0.1, 0.9, 0.14)),),
-        passage=PassageProof(
-            anchoring=anchoring, passage_hash="sha256:feed", on_page=True, claimed=claimed
-        ),
+        proof=proof,
+        certainty=judge_certainty(proof),
     )
 
 
@@ -145,7 +153,7 @@ SOURCES = ChatSources(
     ),
 )
 SUMMARY = TurnSummary(documents_read=1, sections_read=2, sections_total=5)
-DURATIONS = TurnDurations(selection=10, ranking=20, reading=30, answering=0, total=60)
+DURATIONS = TurnDurations(selection=10, ranking=20, reading=30, answering=0, proving=0, total=60)
 # What a turn no model answered sent to one: nothing.
 NOTHING_SENT = Sent(provider=None, sections=0, documents=0)
 FAILURE = TurnFailure("ranker_failed", "The sections could not be ranked. Ask again.")
@@ -200,6 +208,20 @@ PROGRESS = (SELECTED, RANKED, OPENED, SectionOpened(make_read(2)), SUMMARISED)
 # A whole turn a model answered, after its first event: a follow-up, whose
 # first round did not answer.
 ANSWER = "Every six months.\u27e61\u27e7"
+# The answer proved: one sentence, whose figure its passage does not hold.
+PROVED = ProofUpdated(
+    claims=(Claim(index=0, text="Every six months.", start=0, end=len(ANSWER), cites=(1,)),),
+    citations=(
+        ProvedCitation(
+            n=1,
+            figures="mismatch",
+            missing_figures=("6",),
+            relates=RelatesProof(),
+            certainty=Certainty("uncertain", ("figure_mismatch",)),
+        ),
+    ),
+    relates_method="off",
+)
 ANSWERED = (
     REWRITTEN,
     SELECTED,
@@ -211,6 +233,7 @@ ANSWERED = (
     MARK,
     CITED,
     SUMMARISED,
+    PROVED,
 )
 SENT = Sent(provider="anthropic", sections=2, documents=1)
 ANSWER_COMPLETED = TurnCompleted(

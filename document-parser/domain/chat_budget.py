@@ -28,7 +28,7 @@ from domain.chat_failures import TurnAbortedError, TurnFailure
 if TYPE_CHECKING:
     from datetime import datetime
 
-Stage = Literal["selection", "ranking", "reading", "answering"]
+Stage = Literal["selection", "ranking", "reading", "answering", "proving"]
 DEADLINE_EXCEEDED = "The answer took too long and was stopped. Ask again."
 
 
@@ -41,6 +41,10 @@ class ChatBudget:
     # How long the model may take to make a follow-up stand alone; past it
     # the question is ranked as typed.
     rewrite_timeout: float = 15.0
+    # How long the ranker may take to look at the relation of each sentence
+    # to its passages, once the answer is written; past it, what was not
+    # looked at reads "unmeasured". It never holds the answer.
+    proof_seconds: float = 4.0
     # The hard deadline of a turn, in seconds (CHAT_TURN_DEADLINE_SECONDS).
     deadline_seconds: float = 180.0
     # The share of it past which no new round is started.
@@ -92,6 +96,7 @@ class TurnWatch:
             ranking=self._spent.get("ranking", 0),
             reading=self._spent.get("reading", 0),
             answering=self._spent.get("answering", 0),
+            proving=self._spent.get("proving", 0),
             total=int(self._elapsed_seconds * 1000),
         )
 

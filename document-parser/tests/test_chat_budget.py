@@ -23,6 +23,7 @@ def test_the_bounds_of_a_turn_are_those_the_design_fixed():
             shortlist_lines=24,
             max_citations=16,
             rewrite_timeout=15.0,
+            proof_seconds=4.0,
             deadline_seconds=180.0,
             soft_share=0.6,
         )
@@ -41,13 +42,13 @@ def test_each_mark_gives_the_time_since_the_last_to_its_stage():
     watch.mark("answering", _after(6.0))
 
     assert watch.read() == TurnDurations(
-        selection=400, ranking=600, reading=250, answering=4750, total=6000
+        selection=400, ranking=600, reading=250, answering=4750, proving=0, total=6000
     )
     assert watch.marked_at == _after(6.0)
 
 
 def test_a_watch_that_was_never_marked_has_spent_nothing():
-    assert DEFAULT_BUDGET.start_watch(T0).read() == TurnDurations(0, 0, 0, 0, 0)
+    assert DEFAULT_BUDGET.start_watch(T0).read() == TurnDurations(0, 0, 0, 0, 0, 0)
 
 
 @pytest.mark.parametrize(("seconds", "closing"), [(107.9, False), (108.0, False), (108.1, True)])

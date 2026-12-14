@@ -22,6 +22,7 @@ from tests.chat_samples import (
     NEXT_ROUND,
     OPENED,
     PROGRESS,
+    PROVED,
     RANKED,
     REWRITTEN,
     SELECTED,
@@ -45,6 +46,7 @@ ONE_OF_EACH = (
     DELTA,
     CITED,
     SUMMARISED,
+    PROVED,
     COMPLETED,
     FAILED,
     CANCELLED,
@@ -101,12 +103,37 @@ def test_a_completed_turn_says_whether_it_found_and_sums_up():
 
 
 def test_the_answer_is_its_pieces_in_the_order_sent_and_a_citation_follows_its_mark():
-    view = _reduce([STARTED, *ANSWERED])
+    view = _reduce([STARTED, *ANSWERED[:-1]])
 
     assert view.answer == ANSWER
     assert view.citations == (CITED.citation,)
     assert view.standalone == REWRITTEN.standalone
     assert [(read.order, read.round) for read in view.reads] == [(1, 1), (2, 1)]
+
+
+def test_the_proof_gives_each_citation_its_second_link_and_the_answer_its_sentences():
+    before = _reduce([STARTED, *ANSWERED[:-1]])
+
+    view = _reduce([STARTED, *ANSWERED])
+
+    (born,), (citation,) = before.citations, view.citations
+    assert (born.proof.figures, born.proof.relates, born.certainty.level) == (None, None, "solid")
+    assert (citation.proof.figures, citation.proof.missing_figures) == ("mismatch", ("6",))
+    assert citation.proof.relates == PROVED.citations[0].relates
+    assert citation.certainty == PROVED.citations[0].certainty
+    # What it was born with is as it was.
+    assert (citation.proof.passage, citation.proof.extraction) == (
+        born.proof.passage,
+        born.proof.extraction,
+    )
+    assert (view.claims, view.relates_method) == (PROVED.claims, "off")
+
+
+def test_a_proof_that_names_no_citation_of_the_view_changes_none():
+    shown = _reduce([STARTED, SELECTED, RANKED, OPENED, DELTA, MARK, CITED])
+    stray = replace(PROVED, citations=(replace(PROVED.citations[0], n=7),))
+
+    assert reduce_turn(shown, EventRecord(8, stray)).citations == shown.citations
 
 
 def test_a_new_round_changes_nothing_of_what_is_shown():

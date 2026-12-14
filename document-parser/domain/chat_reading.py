@@ -18,12 +18,15 @@ from domain.chat_view import (
     MAX_SECTION_CANDIDATES,
     ChatCitation,
     ChatSources,
+    CitationCounts,
+    ClaimCounts,
     Coverage,
     DocumentCoverage,
     SectionCandidate,
     SectionRead,
     TurnSummary,
 )
+from domain.proof import judge_certainty
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -31,7 +34,8 @@ if TYPE_CHECKING:
     from domain.ask import AskCitation, AskRead
     from domain.ask_ranking import Standing
     from domain.ask_sections import AskSection
-    from domain.evidence import PassageProof
+    from domain.claims import Claim
+    from domain.proof import CitationProof
 
 
 @dataclass(frozen=True)
@@ -125,10 +129,11 @@ def describe_read(opened: OpenedSection, order: int) -> SectionRead:
 
 
 def describe_citation(
-    document: ReadableDocument, citation: AskCitation, passage: PassageProof
+    document: ReadableDocument, citation: AskCitation, proof: CitationProof
 ) -> ChatCitation:
     """A citation of the reading core as the reader is shown it: in its
-    document, pinned to the text the turn read."""
+    document, pinned to the text the turn read, with what is known of its
+    proof so far."""
     refs = [section.ref for section in document.sections]
     return ChatCitation(
         n=citation.n,
@@ -146,7 +151,8 @@ def describe_citation(
         bbox=citation.bbox,
         quote=citation.quote,
         marks=citation.marks,
-        passage=passage,
+        proof=proof,
+        certainty=judge_certainty(proof),
     )
 
 
@@ -193,10 +199,21 @@ def _cover(
     )
 
 
-def summarise_turn(sources: ChatSources, *, dropped_markers: int = 0) -> TurnSummary:
+def summarise_turn(
+    sources: ChatSources,
+    citations: Sequence[ChatCitation] = (),
+    claims: Sequence[Claim] = (),
+    *,
+    dropped_markers: int = 0,
+) -> TurnSummary:
+    """The line under a turn: how much it read, what its citations are
+    worth, and how many of its sentences nothing backs."""
+    uncertain = sum(1 for citation in citations if citation.certainty.level == "uncertain")
     return TurnSummary(
         documents_read=sum(1 for document in sources.by_document if document.sections_read),
         sections_read=sources.totals.sections_read,
         sections_total=sources.totals.sections_total,
+        citations=CitationCounts(len(citations), len(citations) - uncertain, uncertain),
+        claims=ClaimCounts(len(claims), sum(1 for claim in claims if not claim.cites)),
         dropped_markers=dropped_markers,
     )

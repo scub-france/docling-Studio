@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from domain.ask import AskMark
-    from domain.evidence import PassageProof
+    from domain.claims import Claim
+    from domain.proof import Certainty, CitationProof, RelatesMethod
 
 # "low": the ranker itself doubts any document answers. Shown, never acted on.
 SelectionConfidence = Literal["ok", "low"]
@@ -113,8 +114,10 @@ class ChatCitation:
 
     `quote` is the document's own characters, never the model's
     (`domain.evidence`). `analysis_id`, `applied_sequence`, `ref` and the
-    hash of `passage` are its anchor: enough to find the passage again, or
-    to know the document has changed since.
+    hash of its passage are its anchor: enough to find the passage again, or
+    to know the document has changed since. `proof` is what it can be
+    trusted on, link by link, and `certainty` what that adds up to
+    (`domain.proof`).
     """
 
     # Its number in the answer: the mark it is shown under.
@@ -136,8 +139,10 @@ class ChatCitation:
     bbox: tuple[float, float, float, float] | None
     quote: str
     marks: tuple[AskMark, ...]
-    # Link 1 of its proof: how the passage was obtained.
-    passage: PassageProof
+    proof: CitationProof
+    # Solid or uncertain, as far as its proof is known: it may turn
+    # uncertain once the answer is whole, never the other way round.
+    certainty: Certainty
 
 
 @dataclass(frozen=True)
@@ -190,12 +195,29 @@ class ChatSources:
 
 
 @dataclass(frozen=True)
+class CitationCounts:
+    total: int = 0
+    solid: int = 0
+    uncertain: int = 0
+
+
+@dataclass(frozen=True)
+class ClaimCounts:
+    """The sentences of an answer, and those nothing backs."""
+
+    total: int = 0
+    unsourced: int = 0
+
+
+@dataclass(frozen=True)
 class TurnSummary:
     """The line under a finished turn."""
 
     documents_read: int
     sections_read: int
     sections_total: int
+    citations: CitationCounts = CitationCounts()
+    claims: ClaimCounts = ClaimCounts()
     # Markers of the model that named no element read, and cite nothing.
     dropped_markers: int = 0
 
@@ -221,6 +243,10 @@ class TurnView:
     # The answer as sent so far, with its marks, and what it cites.
     answer: str = ""
     citations: tuple[ChatCitation, ...] = ()
+    # The sentences of the answer, once it is whole and was proved.
+    claims: tuple[Claim, ...] = ()
+    # How the relation of each sentence to its passages was looked at.
+    relates_method: RelatesMethod | None = None
     sources: ChatSources | None = None
     # Said by a turn that completed.
     found: bool | None = None

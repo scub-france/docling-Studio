@@ -15,11 +15,13 @@ Order, by construction of the pipeline (`services/chat_turn_service.py`):
 
     turn.started  question.rewritten?  documents.selected  sections.ranked
     ( section.read+  ( answer.delta | citation.added )*  round.started? )+
-    sources.summarised  turn.completed
+    sources.summarised  proof.updated?  turn.completed
 
 `citation.added` for the number n follows the `answer.delta` that carries
 its mark, and comes before any later delta. A round whose reply said the
 excerpts do not answer, while sections were left, sends no delta.
+`proof.updated` comes once, for an answer that found: it may turn a citation
+from solid to uncertain, never the other way round.
 
 `turn.failed` or `turn.cancelled` may take the place of anything after
 `turn.started`.
@@ -31,6 +33,7 @@ from dataclasses import dataclass, fields, replace
 from typing import TYPE_CHECKING, Any, assert_never
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from datetime import datetime
 
     from domain.chat import TurnLevel
@@ -47,7 +50,10 @@ if TYPE_CHECKING:
         TurnSummary,
         TurnView,
     )
+    from domain.claims import Claim
+    from domain.figures import FiguresCheck
     from domain.perimeter import PerimeterSnapshot
+    from domain.proof import Certainty, RelatesMethod, RelatesProof
 
 # Raised when a client written for the events below could no longer read them.
 PROTOCOL = 1
@@ -132,6 +138,27 @@ class SourcesSummarised:
 
 
 @dataclass(frozen=True)
+class ProvedCitation:
+    """Link 2 of the proof of a citation, and the certainty with it."""
+
+    n: int
+    figures: FiguresCheck
+    missing_figures: tuple[str, ...]
+    relates: RelatesProof
+    certainty: Certainty
+
+
+@dataclass(frozen=True)
+class ProofUpdated:
+    """The answer is whole: its sentences, and what each citation is worth
+    now that the sentence it backs can be read against its passage."""
+
+    claims: tuple[Claim, ...]
+    citations: tuple[ProvedCitation, ...]
+    relates_method: RelatesMethod
+
+
+@dataclass(frozen=True)
 class TurnDurations:
     """Where the time of a completed turn went, in milliseconds."""
 
@@ -139,6 +166,7 @@ class TurnDurations:
     ranking: int
     reading: int
     answering: int
+    proving: int
     total: int
 
 
@@ -173,6 +201,7 @@ ProgressEvent = (
     | AnswerDelta
     | CitationAdded
     | SourcesSummarised
+    | ProofUpdated
 )
 TerminalEvent = TurnCompleted | TurnFailed | TurnCancelled
 ChatEvent = TurnStarted | ProgressEvent | TerminalEvent
@@ -188,6 +217,37 @@ class EventRecord:
 
 def _read_fields(event: DocumentsSelected | SectionsRanked) -> dict[str, Any]:
     return {field.name: getattr(event, field.name) for field in fields(event)}
+
+
+def apply_proof(
+    citations: Sequence[ChatCitation], proved: Sequence[ProvedCitation]
+) -> tuple[ChatCitation, ...]:
+    """The citations with the second link of their proof, each that was
+    given one."""
+    links = {link.n: link for link in proved}
+    return tuple(
+        _prove(citation, links[citation.n]) if citation.n in links else citation
+        for citation in citations
+    )
+
+
+def _prove(citation: ChatCitation, link: ProvedCitation) -> ChatCitation:
+    proof = replace(
+        citation.proof,
+        figures=link.figures,
+        missing_figures=link.missing_figures,
+        relates=link.relates,
+    )
+    return replace(citation, proof=proof, certainty=link.certainty)
+
+
+def _count_proof(view: TurnView, event: ProofUpdated) -> TurnView:
+    return replace(
+        view,
+        claims=event.claims,
+        relates_method=event.relates_method,
+        citations=apply_proof(view.citations, event.citations),
+    )
 
 
 def reduce_turn(view: TurnView, record: EventRecord) -> TurnView:
@@ -215,6 +275,8 @@ def reduce_turn(view: TurnView, record: EventRecord) -> TurnView:
             return replace(counted, citations=(*counted.citations, event.citation))
         case SourcesSummarised():
             return replace(counted, sources=event.sources)
+        case ProofUpdated():
+            return _count_proof(counted, event)
         case TurnCompleted():
             return replace(counted, found=event.found, summary=event.summary, sent=event.sent)
         case TurnStarted() | RoundStarted() | TurnFailed() | TurnCancelled():
