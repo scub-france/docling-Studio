@@ -729,7 +729,10 @@ describe('ChatPage, a citation whose document was edited since', () => {
     expect(wrapper.get(hook('chat-summary')).attributes('data-uncertain')).toBe('0')
     await allClips().trigger('click')
     expect(anchor().attributes('data-state')).toBe('edited')
-    expect(wrapper.find(hook('chat-recheck')).exists()).toBe(true)
+    // It looks again for every citation of the answer, as the server does, and says so.
+    const control = wrapper.get(hook('chat-recheck'))
+    expect(control.text()).toMatch(/réponse/)
+    expect(control.attributes('title')).toMatch(/toutes les citations de cette réponse/)
     expect(recheckTurn).not.toHaveBeenCalled()
   })
 
