@@ -173,8 +173,8 @@ Never `waitFor()` an element that might not appear, such as a spinner that shows
 | `@env=sample-off` | API and UI scenarios that need a backend started with `SAMPLE_DOCUMENT_ENABLED=false` | No CI job. Karate skips them unless you pass `-Dkarate.env=sample-off`. Run them against that backend, naming the feature in `-Dkarate.options`. |
 | `@demo` | `demo/ask-demo.feature`, a video script of the Ask of 0.7 (its hooks are gone since #462: to be rewritten before the next take) | `DemoRunner` only |
 | `@env=ask-find`, `@env=ask-stub` | `analyses/ask.feature`: Ask without a model, and with the test model (`ASK_CHAT_MODEL=stub`) | Run by hand with `-Dkarate.env=ask-find` or `-Dkarate.env=ask-stub`, against a backend started that way, with `ASK_MODE=visible` and `ASK_RANKER=lexical` |
-| `@env=chat` | `chat/chat.feature` and `chat/chat-perimeter.feature`: Chat where it runs. The `@envnot=chat` scenario of `chat.feature` checks that Chat is off by default, in the usual suite | Run by hand with `-Dkarate.env=chat`, against a backend started with `CHAT_MODE=visible` and `ASK_RANKER=lexical`, and no model that answers |
-| `@env=chat-stub` | `chat/chat-answer.feature`: Chat answering, with the test model: the answer, its citations and how each passage was found | Run by hand with `-Dkarate.env=chat-stub`, against a backend started with `CHAT_MODE=visible`, `ASK_RANKER=lexical` and `ASK_CHAT_MODEL=stub` |
+| `@env=chat` | API `chat/chat.feature` and `chat/chat-perimeter.feature`, UI `chat/chat.feature`: Chat where it runs. The `@envnot=chat` scenario of `chat.feature` checks that Chat is off by default, in the usual suite | Run by hand with `-Dkarate.env=chat`, against a backend started with `CHAT_MODE=visible` and `ASK_RANKER=lexical`, and no model that answers (the UI feature also wants `CHAT_DOCUMENTS_PER_TURN=2`) |
+| `@env=chat-stub` | API `chat/chat-answer.feature` and UI `chat/chat.feature`: Chat answering, with the test model: the answer, its citations, how each passage was found, an uncertain citation, a turn stopped while it writes | Run by hand with `-Dkarate.env=chat-stub`, against a backend started with `CHAT_MODE=visible`, `ASK_RANKER=lexical` and `ASK_CHAT_MODEL=stub` |
 | `@ignore` | Helpers | Never on their own: Karate skips them, and features call them. |
 
 Tag every UI feature `@ui`. Add `@critical` only to a core journey, since it runs on every pull request to `main` and every push to `main` or `release/*`. A feature can carry it on one scenario only, as `analyses/analysis-editor.feature` does.
@@ -212,7 +212,7 @@ Commands are in [api/README.md](api/README.md) and [ui/README.md](ui/README.md).
 
 - Maven runs every class whose name ends in `Runner`, and every method in it. Pick one with `-Dtest`, for example `-Dtest='UIRunner#testCritical'`.
 - `--tags` in `-Dkarate.options` replaces the tags of every runner method. The folders each method scans stay the same.
-- Runners scan fixed folders. `E2ERunner` scans `health/`, `documents/`, `sample/`, `analyses/`, `chat/` and `workflows/`. `UIRunner` scans `documents/`, `analyses/`, `navigation/` and `workflows/`. A feature in any other folder runs only if you pass its folder in `-Dkarate.options`.
+- Runners scan fixed folders. `E2ERunner` scans `health/`, `documents/`, `sample/`, `analyses/`, `chat/` and `workflows/`. `UIRunner` scans `documents/`, `analyses/`, `navigation/`, `workflows/` and `chat/`. A feature in any other folder runs only if you pass its folder in `-Dkarate.options`.
 - Keep anything that is not a test out of those folders, as `demo/` does.
 
 ## Common pitfalls
