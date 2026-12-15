@@ -18,7 +18,12 @@
           <circle cx="11" cy="11" r="6" />
           <path d="m16 16 4 4" />
         </svg>
-        <input v-model="searchInput" type="search" :placeholder="t('docs.filterSearch')" />
+        <input
+          v-model="searchInput"
+          type="search"
+          :placeholder="t('docs.filterSearch')"
+          data-e2e="docs-search"
+        />
       </label>
       <ImportButton :label="t('docs.import')" primary icon hook="docs-import" message-align="end" />
     </header>
@@ -147,6 +152,7 @@
                       >
                         {{ t('sample.chip') }}
                       </span>
+                      <TagChips :labels="doc.tags ?? []" />
                       <span v-if="doc.pageCount" class="ui-mono doc-pages">
                         {{ t('library.pages', { n: doc.pageCount }) }}
                       </span>
@@ -293,46 +299,18 @@
       </div>
     </div>
 
-    <!-- Batch analysis (#354) and deletion: floats over the list while rows are selected. -->
-    <Transition name="bulk">
-      <div
-        v-if="selected.size"
-        class="bulk-bar ui-glass"
-        role="region"
-        :aria-label="t('docs.selectedCount', { n: selected.size })"
-        data-e2e="docs-bulk-bar"
-      >
-        <span class="bulk-count">{{ t('docs.selectedCount', { n: selected.size }) }}</span>
-        <span class="ui-glass__sep" aria-hidden="true" />
-        <button
-          type="button"
-          class="ui-glass__btn"
-          :disabled="launching || deleting"
-          data-e2e="docs-clear-selection"
-          @click="clearSelection"
-        >
-          {{ t('docs.clearSelection') }}
-        </button>
-        <button
-          type="button"
-          class="ui-glass__btn bulk-delete"
-          :disabled="launching || deleting"
-          data-e2e="docs-delete-selected"
-          @click="deleteSelected"
-        >
-          {{ deleting ? t('docs.deleting') : t('docs.deleteSelected') }}
-        </button>
-        <button
-          type="button"
-          class="ui-glass__btn bulk-go"
-          :disabled="launching || deleting"
-          data-e2e="docs-analyze-selected"
-          @click="analyzeSelected"
-        >
-          {{ launching ? t('docs.analyzeStarting') : t('docs.analyzeSelected') }}
-        </button>
-      </div>
-    </Transition>
+    <LibraryBulkBar
+      :count="selected.size"
+      :launching="launching"
+      :deleting="deleting"
+      :tags="library.tags"
+      :carried="carriedLabels"
+      @tag="(label) => retagSelected(library.tagDocuments, label)"
+      @untag="(label) => retagSelected(library.untagDocuments, label)"
+      @clear="clearSelection"
+      @delete="deleteSelected"
+      @analyze="analyzeSelected"
+    />
   </div>
 </template>
 
@@ -342,7 +320,6 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-rout
 
 import {
   ImportButton,
-  matchesFilename,
   SampleDocumentCard,
   useDocumentStore,
   useSampleOffer,
@@ -355,12 +332,21 @@ import {
   DocumentVersions,
   getOpenTarget,
   getVerifiedProgress,
+  LibraryBulkBar,
+  listCarriedLabels,
+  TagChips,
   useLibraryStore,
   type VerifiedProgress,
 } from '../features/library'
 import { useAnalysisStore } from '../features/analysis/store'
 import type { BatchLaunch } from '../features/analysis/store'
-import { keepListed, getSelectionState, toggleListed, toggleOne } from './DocsLibraryPage.logic'
+import {
+  getSelectionState,
+  keepListed,
+  matchesSearch,
+  toggleListed,
+  toggleOne,
+} from './DocsLibraryPage.logic'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import type { AnalysisSummary, Document, OpenedSample } from '../shared/types'
@@ -411,7 +397,7 @@ function clearFilters(): void {
 // Filtered documents
 // ---------------------------------------------------------------------------
 const filteredDocs = computed(() =>
-  docStore.documents.filter((doc) => matchesFilename(doc, debouncedSearch.value)),
+  docStore.documents.filter((doc) => matchesSearch(doc, debouncedSearch.value)),
 )
 
 // ---------------------------------------------------------------------------
@@ -460,6 +446,26 @@ async function analyzeSelected(): Promise<void> {
     library.follow()
   } finally {
     launching.value = false
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tags (#485): put on the selected documents, or taken off them
+// ---------------------------------------------------------------------------
+const carriedLabels = computed(() =>
+  listCarriedLabels(filteredDocs.value.filter((doc) => selected.value.has(doc.id))),
+)
+
+async function retagSelected(
+  change: (documentIds: string[], label: string) => Promise<void>,
+  label: string,
+): Promise<void> {
+  try {
+    await change([...selected.value], label)
+    await docStore.refresh()
+  } catch (error) {
+    console.error('Failed to change the tag of the selected documents', error)
+    window.alert(t('tags.failed'))
   }
 }
 
@@ -605,7 +611,7 @@ async function deleteSelected(): Promise<void> {
 // Lifecycle
 // ---------------------------------------------------------------------------
 onMounted(async () => {
-  await Promise.all([docStore.load(), library.load()])
+  await Promise.all([docStore.load(), library.load(), library.loadTags()])
   // An analysis left running, here or from another page, is followed to its end.
   library.follow()
 })
@@ -760,7 +766,9 @@ onBeforeUnmount(() => library.stopFollowing())
   stroke: var(--text-muted);
 }
 
+/* A tagged row keeps a readable part of its name beside the chips. */
 .doc-filename {
+  min-width: 60px;
   overflow: hidden;
   border-radius: 4px;
   color: var(--text);
@@ -936,69 +944,9 @@ onBeforeUnmount(() => library.stopFollowing())
   height: 19px;
 }
 
-/* Batch analysis (#354): the floating bar and its one bright action. */
-.bulk-bar {
-  position: absolute;
-  bottom: 22px;
-  left: 50%;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 5px 5px 14px;
-  border-radius: var(--radius-lg);
-  transform: translateX(-50%);
-}
-
-.bulk-count {
-  color: var(--glass-text);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.bulk-go,
-.bulk-go:hover:not(:disabled) {
-  background: var(--glass-on);
-  color: var(--glass-on-text);
-  font-weight: 600;
-}
-
-.bulk-go:hover:not(:disabled) {
-  opacity: 0.9;
-}
-
-.bulk-delete:hover:not(:disabled),
-.bulk-delete:focus-visible {
-  background: var(--error);
-  color: var(--on-accent);
-}
-
-.bulk-go:disabled {
-  background: var(--glass-hover);
-  color: var(--glass-text);
-}
-
-.bulk-enter-active,
-.bulk-leave-active {
-  transition:
-    opacity 200ms var(--ease-out),
-    transform 200ms var(--ease-out);
-}
-
-.bulk-enter-from,
-.bulk-leave-to {
-  opacity: 0;
-  transform: translate(-50%, 10px);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .doc-row,
   .versions-toggle svg {
-    transition: none;
-  }
-  .bulk-enter-active,
-  .bulk-leave-active {
     transition: none;
   }
 }

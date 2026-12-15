@@ -1,0 +1,215 @@
+: turn 1
+
+event: selection
+data: {"messageId":"00000000000000000000000000000002","level":"answer","confidence":"ok","sectionCount":8,"scope":null,"candidates":[{"rank":1,"ref":"#/texts/4","title":"2 Maintenance","breadcrumb":"2 Maintenance","pageStart":1,"pageEnd":1,"estTokens":223,"score":1.0,"read":true,"snippet":"Replace the water filter every six months. Clean the fins with a brush. Task Interval Water filter 6 months Fins 12 months"},{"rank":2,"ref":"#/texts/6","title":"3 Warranty","breadcrumb":"3 Warranty","pageStart":2,"pageEnd":2,"estTokens":140,"score":0.6667,"read":true,"snippet":"The compressor is covered for five years. Other parts for two years."},{"rank":3,"ref":"#/texts/2","title":"1 Installation","breadcrumb":"1 Installation","pageStart":1,"pageEnd":1,"estTokens":143,"score":0.3333,"read":true,"snippet":"Fix the unit on a level base. Tighten the four bolts with a torque wrench."},{"rank":4,"ref":"#/texts/0..#/texts/1","title":"Heat pump manual","breadcrumb":"Heat pump manual","pageStart":1,"pageEnd":1,"estTokens":144,"score":0.0,"read":false,"snippet":"This manual covers the installation, the upkeep and the guarantee of the unit."},{"rank":5,"ref":"#/texts/8","title":"4 Safety","breadcrumb":"4 Safety","pageStart":2,"pageEnd":2,"estTokens":136,"score":0.0,"read":false,"snippet":"Disconnect the power supply before opening the casing."},{"rank":6,"ref":"#/texts/10","title":"5 Disposal","breadcrumb":"5 Disposal","pageStart":2,"pageEnd":2,"estTokens":135,"score":0.0,"read":false,"snippet":"Hand the unit to an approved recycling centre."},{"rank":7,"ref":"#/texts/12","title":"6 Spare parts","breadcrumb":"6 Spare parts","pageStart":2,"pageEnd":2,"estTokens":138,"score":0.0,"read":false,"snippet":"Order spare parts with the serial number of the unit."},{"rank":8,"ref":"#/texts/14","title":"7 Contact","breadcrumb":"7 Contact","pageStart":2,"pageEnd":2,"estTokens":134,"score":0.0,"read":false,"snippet":"Write to the service desk for anything else."}],"unreadableSections":0}
+
+event: read
+data: {"ref":"#/texts/4","title":"2 Maintenance","pageStart":1,"pageEnd":1,"tokens":223,"elementRefs":["#/texts/4","#/texts/5","#/tables/0"]}
+
+event: read
+data: {"ref":"#/texts/6","title":"3 Warranty","pageStart":2,"pageEnd":2,"tokens":140,"elementRefs":["#/texts/6","#/texts/7"]}
+
+event: read
+data: {"ref":"#/texts/2","title":"1 Installation","pageStart":1,"pageEnd":1,"tokens":143,"elementRefs":["#/texts/2","#/texts/3"]}
+
+event: round
+data: {"round":2}
+
+event: read
+data: {"ref":"#/texts/10","title":"5 Disposal","pageStart":2,"pageEnd":2,"tokens":135,"elementRefs":["#/texts/10","#/texts/11"]}
+
+event: read
+data: {"ref":"#/texts/8","title":"4 Safety","pageStart":2,"pageEnd":2,"tokens":136,"elementRefs":["#/texts/8","#/texts/9"]}
+
+event: delta
+data: {"text":"B"}
+
+event: delta
+data: {"text":"efore o"}
+
+event: delta
+data: {"text":"pening "}
+
+event: delta
+data: {"text":"it "}
+
+event: delta
+data: {"text":"⟦1⟧"}
+
+event: citation
+data: {"n":1,"ref":"#/texts/9","label":"text","sectionRef":"#/texts/8","sectionTitle":"4 Safety","page":2,"bbox":[50.0,160.0,550.0,190.0],"quote":"Disconnect the power supply","verified":true,"marks":[{"page":2,"rect":[0.08333,0.2,0.5,0.2375]}]}
+
+event: delta
+data: {"text":". Ev"}
+
+event: delta
+data: {"text":"ery six"}
+
+event: delta
+data: {"text":" months"}
+
+event: delta
+data: {"text":" "}
+
+event: delta
+data: {"text":"⟦2⟧"}
+
+event: citation
+data: {"n":2,"ref":"#/texts/5","label":"text","sectionRef":"#/texts/4","sectionTitle":"2 Maintenance","page":1,"bbox":[50.0,240.0,550.0,270.0],"quote":"Replace the water filter every six months.","verified":true,"marks":[{"page":1,"rect":[0.08333,0.3,0.56455,0.3375]}]}
+
+event: delta
+data: {"text":", as "}
+
+event: delta
+data: {"text":"the tab"}
+
+event: delta
+data: {"text":"le says"}
+
+event: delta
+data: {"text":" "}
+
+event: delta
+data: {"text":"⟦3⟧"}
+
+event: citation
+data: {"n":3,"ref":"#/tables/0","label":"table","sectionRef":"#/texts/4","sectionTitle":"2 Maintenance","page":1,"bbox":[50.0,280.0,550.0,310.0],"quote":"Water filter | 6 months","verified":true,"marks":[]}
+
+event: delta
+data: {"text":". I"}
+
+event: delta
+data: {"text":"t goes "}
+
+event: delta
+data: {"text":"to a re"}
+
+event: delta
+data: {"text":"cycling"}
+
+event: delta
+data: {"text":" centre"}
+
+event: delta
+data: {"text":" "}
+
+event: delta
+data: {"text":"⟦4⟧"}
+
+event: citation
+data: {"n":4,"ref":"#/texts/11","label":"text","sectionRef":"#/texts/10","sectionTitle":"5 Disposal","page":2,"bbox":[50.0,240.0,550.0,270.0],"quote":"Hand the unit to an approved recycling centre.","verified":true,"marks":[{"page":2,"rect":[0.08333,0.3,0.89855,0.3375]}]}
+
+event: delta
+data: {"text":". "}
+
+event: delta
+data: {"text":"Again "}
+
+event: delta
+data: {"text":"⟦1⟧"}
+
+event: delta
+data: {"text":","}
+
+event: delta
+data: {"text":" the po"}
+
+event: delta
+data: {"text":"wer "}
+
+event: delta
+data: {"text":"⟦5⟧"}
+
+event: citation
+data: {"n":5,"ref":"#/texts/9","label":"text","sectionRef":"#/texts/8","sectionTitle":"4 Safety","page":2,"bbox":[50.0,160.0,550.0,190.0],"quote":"power","verified":true,"marks":[{"page":2,"rect":[0.31481,0.2,0.39198,0.2375]}]}
+
+event: delta
+data: {"text":". It"}
+
+event: delta
+data: {"text":" costs "}
+
+event: delta
+data: {"text":"little "}
+
+event: delta
+data: {"text":"⟦6⟧"}
+
+event: citation
+data: {"n":6,"ref":"#/texts/11","label":"text","sectionRef":"#/texts/10","sectionTitle":"5 Disposal","page":2,"bbox":[50.0,240.0,550.0,270.0],"quote":"The unit costs nine hundred euros.","verified":false,"marks":[]}
+
+event: delta
+data: {"text":". The u"}
+
+event: delta
+data: {"text":"nit is "}
+
+event: delta
+data: {"text":"handed "}
+
+event: delta
+data: {"text":"over so"}
+
+event: delta
+data: {"text":"mewhere"}
+
+event: delta
+data: {"text":" "}
+
+event: delta
+data: {"text":". Nothi"}
+
+event: delta
+data: {"text":"ng else"}
+
+event: delta
+data: {"text":" "}
+
+event: delta
+data: {"text":"."}
+
+event: sources
+data: {"sectionsRead":5,"sectionsTotal":8,"tokensRead":777,"tokensTotal":1193,"percent":65}
+
+event: done
+data: {"messageId":"00000000000000000000000000000002","found":true,"answer":"Before opening it ⟦1⟧. Every six months ⟦2⟧, as the table says ⟦3⟧. It goes to a recycling centre ⟦4⟧. Again ⟦1⟧, the power ⟦5⟧. It costs little ⟦6⟧. The unit is handed over somewhere . Nothing else .","modelId":"scripted","durationMs":0}
+
+: turn 2
+
+event: selection
+data: {"messageId":"00000000000000000000000000000005","level":"answer","confidence":"ok","sectionCount":8,"scope":null,"candidates":[{"rank":1,"ref":"#/texts/4","title":"2 Maintenance","breadcrumb":"2 Maintenance","pageStart":1,"pageEnd":1,"estTokens":223,"score":1.0,"read":true,"snippet":"Replace the water filter every six months. Clean the fins with a brush. Task Interval Water filter 6 months Fins 12 months"},{"rank":2,"ref":"#/texts/6","title":"3 Warranty","breadcrumb":"3 Warranty","pageStart":2,"pageEnd":2,"estTokens":140,"score":0.6667,"read":true,"snippet":"The compressor is covered for five years. Other parts for two years."},{"rank":3,"ref":"#/texts/2","title":"1 Installation","breadcrumb":"1 Installation","pageStart":1,"pageEnd":1,"estTokens":143,"score":0.3333,"read":true,"snippet":"Fix the unit on a level base. Tighten the four bolts with a torque wrench."},{"rank":4,"ref":"#/texts/0..#/texts/1","title":"Heat pump manual","breadcrumb":"Heat pump manual","pageStart":1,"pageEnd":1,"estTokens":144,"score":0.0,"read":false,"snippet":"This manual covers the installation, the upkeep and the guarantee of the unit."},{"rank":5,"ref":"#/texts/8","title":"4 Safety","breadcrumb":"4 Safety","pageStart":2,"pageEnd":2,"estTokens":136,"score":0.0,"read":false,"snippet":"Disconnect the power supply before opening the casing."},{"rank":6,"ref":"#/texts/10","title":"5 Disposal","breadcrumb":"5 Disposal","pageStart":2,"pageEnd":2,"estTokens":135,"score":0.0,"read":false,"snippet":"Hand the unit to an approved recycling centre."},{"rank":7,"ref":"#/texts/12","title":"6 Spare parts","breadcrumb":"6 Spare parts","pageStart":2,"pageEnd":2,"estTokens":138,"score":0.0,"read":false,"snippet":"Order spare parts with the serial number of the unit."},{"rank":8,"ref":"#/texts/14","title":"7 Contact","breadcrumb":"7 Contact","pageStart":2,"pageEnd":2,"estTokens":134,"score":0.0,"read":false,"snippet":"Write to the service desk for anything else."}],"unreadableSections":0}
+
+event: read
+data: {"ref":"#/texts/4","title":"2 Maintenance","pageStart":1,"pageEnd":1,"tokens":223,"elementRefs":["#/texts/4","#/texts/5","#/tables/0"]}
+
+event: read
+data: {"ref":"#/texts/6","title":"3 Warranty","pageStart":2,"pageEnd":2,"tokens":140,"elementRefs":["#/texts/6","#/texts/7"]}
+
+event: read
+data: {"ref":"#/texts/2","title":"1 Installation","pageStart":1,"pageEnd":1,"tokens":143,"elementRefs":["#/texts/2","#/texts/3"]}
+
+event: delta
+data: {"text":"W"}
+
+event: delta
+data: {"text":"ith a b"}
+
+event: delta
+data: {"text":"rush "}
+
+event: delta
+data: {"text":"⟦1⟧"}
+
+event: citation
+data: {"n":1,"ref":"#/texts/5","label":"text","sectionRef":"#/texts/4","sectionTitle":"2 Maintenance","page":1,"bbox":[50.0,240.0,550.0,270.0],"quote":"Clean the fins with a brush.","verified":true,"marks":[{"page":1,"rect":[0.58803,0.3,0.90493,0.3375]}]}
+
+event: delta
+data: {"text":"."}
+
+event: sources
+data: {"sectionsRead":3,"sectionsTotal":8,"tokensRead":506,"tokensTotal":1193,"percent":42}
+
+event: done
+data: {"messageId":"00000000000000000000000000000005","found":true,"answer":"With a brush ⟦1⟧.","modelId":"scripted","durationMs":0}
+
+: end

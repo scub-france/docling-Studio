@@ -1,0 +1,7 @@
+# What a run writes, and the libraries it copies: never committed.
+runs/
+*.db
+*.db-wal
+*.db-shm
+inputs/*.todo.jsonl
+inputs/figures_candidates.jsonl

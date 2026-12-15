@@ -71,11 +71,11 @@ class AnalysisEditService:
         self._graph_writer = graph_writer
         self._chunks = chunk_repo
         self._unedited_projection: tuple[str, str, ProjectedAnalysis] | None = None
-        self._result_listener: AnalysisResultListener | None = None
+        self._result_listeners: list[AnalysisResultListener] = []
 
-    def set_result_listener(self, listener: AnalysisResultListener) -> None:
-        """Who to tell when a saved edit changes an analysis result."""
-        self._result_listener = listener
+    def add_result_listener(self, listener: AnalysisResultListener) -> None:
+        """One more to tell when a saved edit changes an analysis result."""
+        self._result_listeners.append(listener)
 
     async def load_editor(self, document_id: str, analysis_id: str | None = None) -> EditorSnapshot:
         document = await self._require_document(document_id)
@@ -258,13 +258,13 @@ class AnalysisEditService:
             logger.exception("Graph refresh failed after analysis edit for %s", document_id)
 
     async def _notify_result_saved(self, analysis_id: str, pages_json: str) -> None:
-        if self._result_listener is None:
-            return
-        try:
-            await self._result_listener.on_result_saved(analysis_id, pages_json)
-        except Exception:
-            # The saved edit stands; the listener catches up on its next read.
-            logger.exception("Result listener failed after analysis edit for %s", analysis_id)
+        for listener in self._result_listeners:
+            try:
+                await listener.on_result_saved(analysis_id, pages_json)
+            except Exception:
+                # The saved edit stands, and the listeners after this one are
+                # still told; this one catches up on its next read.
+                logger.exception("Result listener failed after analysis edit for %s", analysis_id)
 
     async def _require_document(self, document_id: str):
         document = await self._documents.find_by_id(document_id)

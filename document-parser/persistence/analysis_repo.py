@@ -115,6 +115,14 @@ class SqliteAnalysisRepository:
             rows = await cursor.fetchall()
             return [_row_to_job(r) for r in rows]
 
+    async def find_confidence_json(self, analysis_id: str) -> str | None:
+        async with get_connection() as db:
+            cursor = await db.execute(
+                "SELECT confidence_json FROM analysis_jobs WHERE id = ?", (analysis_id,)
+            )
+            row = await cursor.fetchone()
+            return row["confidence_json"] if row else None
+
     async def find_by_id(self, analysis_id: str) -> AnalysisJob | None:
         """Find an analysis job by ID (with document filename), or return None."""
         async with get_connection() as db:

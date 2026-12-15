@@ -32,6 +32,16 @@ export const useDocumentStore = defineStore('document', () => {
     }
   }
 
+  /** Read the list again behind what is shown: no loading state, and the
+   * list stays as it was when the read fails. */
+  async function refresh(): Promise<void> {
+    try {
+      documents.value = await api.fetchDocuments()
+    } catch (e) {
+      console.error('Failed to refresh documents', e)
+    }
+  }
+
   async function upload(file: File): Promise<Document> {
     const maxMb = appMaxFileSizeMb.value
     if (maxMb > 0 && file.size > maxMb * 1024 * 1024) {
@@ -78,6 +88,7 @@ export const useDocumentStore = defineStore('document', () => {
     error,
     clearError,
     load,
+    refresh,
     upload,
     remove,
     select,

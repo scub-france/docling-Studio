@@ -23,6 +23,15 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from api.state import AppState
+from bootstrap.chat_wiring import (
+    ChatParts,
+    ChatReaders,
+    ChatWriting,
+    DocumentCardParts,
+    build_chat_backbone,
+    wire_chat_conversations,
+    wire_document_cards,
+)
 from bootstrap.factories import (
     Repositories,
     build_analysis_service,
@@ -40,10 +49,12 @@ from bootstrap.factories import (
     check_store_secret_key,
     describe_section_ranker,
     init_neo4j,
+    ranks_by_meaning,
     warn_if_settings_exposed,
 )
 from bootstrap.mcp_mount import describe_mcp_server
 from domain.app_config import AskModelConfig, AskModelDiagnostics
+from domain.chat_budget import ChatBudget
 from infra.docling_analysis_engine import DoclingAnalysisEngine
 from infra.docling_doclang import DoclingDocLangSerializer
 from infra.docling_tree import DoclingTreeReader
@@ -72,10 +83,14 @@ from persistence.document_store_link_repo import SqliteDocumentStoreLinkReposito
 from persistence.document_version_repo import SqliteDocumentVersionRepository
 from persistence.page_review_repo import SqlitePageReviewRepository
 from persistence.store_repo import SqliteStoreRepository
+from persistence.tag_repo import SqliteTagRepository
 from services.analysis_edit_service import AnalysisEditService
 from services.app_config_service import AppConfigService
 from services.ask_document import AskDocumentLoader
-from services.ask_service import AskConfig, AskService
+from services.ask_service import AskService
+from services.ask_turn import AskConfig
+from services.chat_documents import SelectionConfig
+from services.chat_proof_service import RelatesCheck
 from services.chunk_push_service import ChunkPushService
 from services.chunk_service import ChunkService
 from services.current_analysis import CurrentAnalysisResolver
@@ -89,15 +104,18 @@ from services.page_review_service import PageReviewService
 from services.preview_service import PreviewService
 from services.sample_document_service import SampleDocumentService
 from services.store_service import StoreService
+from services.tag_service import TagService
 from services.version_service import VersionService
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from bootstrap.chat_wiring import ChatBackbone
     from bootstrap.mcp_mount import MountedMcpServer
     from domain.mcp_config import McpRuntimeConfig, McpServerStatus
     from domain.ports import ChatModel, PageTextReader, SectionRanker
     from services.analysis_service import AnalysisService
+    from services.document_card_service import DocumentCardService
     from services.document_service import DocumentService
     from services.ingestion_service import IngestionService
 
@@ -125,6 +143,7 @@ class AppStateBuilder:
             sample_document_enabled=settings.sample_document_enabled,
             admin_token=settings.admin_token or None,
             read_only=settings.read_only,
+            chat_visible=settings.chat_mode == "visible",
         )
         warn_if_settings_exposed(
             settings.admin_token,
@@ -133,6 +152,8 @@ class AppStateBuilder:
         )
         # What Ask is rebuilt from; set by `_wire_ask`.
         self._ask: _AskParts | None = None
+        # What Chat is served from; set by `_wire_chat`.
+        self._chat: ChatBackbone | None = None
 
     @property
     def state(self) -> AppState:
@@ -154,6 +175,16 @@ class AppStateBuilder:
         backend_resolver = build_backend_resolver(repos.store_repo)
         current_analysis = _build_current_analysis(repos)
         core = _build_analysis_services(repos, current_analysis, graph_writer)
+        # Cards (#486) follow every completed analysis and every saved edit.
+        cards = wire_document_cards(
+            DocumentCardParts(
+                document_repo=repos.document_repo,
+                analysis_repo=repos.analysis_repo,
+                current_analysis=current_analysis,
+                analysis_service=core.analysis_service,
+                analysis_edit_service=core.analysis_edit_service,
+            )
+        )
         files = _build_file_services(repos, core.analysis_edit_service)
         stores = _build_store_services(repos, backend_resolver, ingestion_service)
         structure = _build_structure_services(repos, core.analysis_edit_service, graph_reader)
@@ -165,6 +196,9 @@ class AppStateBuilder:
             analysis_edit_service=core.analysis_edit_service,
             page_review_service=core.page_review_service,
             library_service=core.library_service,
+            tag_service=TagService(
+                tag_repo=SqliteTagRepository(), document_repo=repos.document_repo
+            ),
             export_service=files.export_service,
             sample_document_service=SampleDocumentService(
                 source=BundledSampleDocument(),
@@ -180,7 +214,9 @@ class AppStateBuilder:
             version_service=core.version_service,
             ingestion_service=ingestion_service,
         )
-        await self._wire_ask(repos, core.analysis_edit_service)
+        self._ask = _build_ask_parts(repos, core.analysis_edit_service)
+        await self._wire_chat(repos, current_analysis, cards)
+        await self._wire_ask()
         await self._wire_mcp(repos.document_repo, repos.analysis_repo, current_analysis)
         logger.info("Docling Studio backend ready (engine=%s)", settings.conversion_engine)
         return self._state
@@ -201,7 +237,37 @@ class AppStateBuilder:
         logger.info("Neo4j ready (uri=%s)", settings.neo4j_uri)
         return Neo4jGraphWriter(driver), Neo4jGraphReader(driver)
 
-    async def _wire_ask(self, repos: Repositories, edit_service: AnalysisEditService) -> None:
+    async def _wire_chat(
+        self,
+        repos: Repositories,
+        current_analysis: CurrentAnalysisResolver,
+        cards: DocumentCardService,
+    ) -> None:
+        """Chat (#487): what its conversations are served from, built once
+        around Ask's ranker and document loader and the cards of the
+        library. The service itself is published with Ask's, by
+        `_publish_ask`. A turn the last process left running is marked
+        interrupted here, before any request."""
+        ask = self._ask
+        self._chat = build_chat_backbone(
+            ChatParts(
+                document_repo=repos.document_repo,
+                current_analysis=current_analysis,
+                readers=ChatReaders(ask.documents, ask.ranker, ask.rank_executor),
+                cards=cards,
+                selection=SelectionConfig(
+                    documents_per_turn=settings.chat_documents_per_turn,
+                    card_prefilter=settings.chat_card_prefilter,
+                ),
+                budget=ChatBudget(deadline_seconds=settings.chat_turn_deadline_seconds),
+                analysis_repo=repos.analysis_repo,
+                relates=_build_relates_check(ask),
+            )
+        )
+        await self._chat.runner.recover()
+        self._update(chat_turn_runner=self._chat.runner)
+
+    async def _wire_ask(self) -> None:
         """Ask (#462), and the runtime config of the model that writes its
         answers (#317).
 
@@ -212,7 +278,6 @@ class AppStateBuilder:
         infra, so the infra bindings (chat model, Ollama probe, diagnostics)
         are injected from here.
         """
-        self._ask = _build_ask_parts(repos, edit_service)
         self._update(app_config_service=self._build_app_config_service())
         # Applies persisted overrides on top of the env defaults — this is what
         # actually builds the chat model and the first AskService.
@@ -243,8 +308,14 @@ class AppStateBuilder:
         )
 
     def _publish_ask(self) -> None:
-        """A new AskService from the parts as they are now: one rebind."""
+        """A new AskService from the parts as they are now, and Chat reading
+        within the same bounds: one rebind."""
         parts = self._ask
+        config = AskConfig(
+            sections_per_round=settings.ask_sections_per_round,
+            max_reads=parts.budgets.max_rounds,
+            read_tokens=min(parts.budgets.default_read_tokens, parts.budgets.max_read_tokens),
+        )
         self._update(
             ask_service=AskService(
                 documents=parts.documents,
@@ -253,14 +324,11 @@ class AppStateBuilder:
                 chat=parts.chat,
                 page_text=parts.page_text,
                 rank_executor=parts.rank_executor,
-                config=AskConfig(
-                    sections_per_round=settings.ask_sections_per_round,
-                    max_reads=parts.budgets.max_rounds,
-                    read_tokens=min(
-                        parts.budgets.default_read_tokens, parts.budgets.max_read_tokens
-                    ),
-                ),
-            )
+                config=config,
+            ),
+            chat_service=wire_chat_conversations(
+                self._chat, ChatWriting(config.reading, parts.chat, parts.page_text)
+            ),
         )
 
     def _read_ask_diagnostics(self) -> AskModelDiagnostics:
@@ -331,6 +399,19 @@ class _AskParts:
     budgets: NavigationConfig = field(default_factory=NavigationConfig)
 
 
+def _build_relates_check(ask: _AskParts) -> RelatesCheck | None:
+    """The second signal of the relation of a sentence to its passage: Ask's
+    ranker, on its thread, where CHAT_PROOF_RELATES turns it on."""
+    if settings.chat_proof_relates != "on" or ask.ranker is None:
+        return None
+    ranker = ask.ranker
+    return RelatesCheck(
+        ranker=ranker,
+        scores_meaning=lambda: ranks_by_meaning(ranker),
+        executor=ask.rank_executor,
+    )
+
+
 def _build_ask_parts(repos: Repositories, edit_service: AnalysisEditService) -> _AskParts:
     """The parts of Ask built once, which every rebuild keeps."""
     return _AskParts(
@@ -398,7 +479,7 @@ def _build_analysis_services(
         review_repo=review_repo,
         results=analysis_edit_service,
     )
-    analysis_edit_service.set_result_listener(page_review_service)
+    analysis_edit_service.add_result_listener(page_review_service)
     library_service = LibraryService(
         document_repo=repos.document_repo,
         analysis_repo=repos.analysis_repo,

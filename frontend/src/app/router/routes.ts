@@ -97,6 +97,21 @@ export const routes: RouteRecordRaw[] = [
   },
 
   // ---------------------------------------------------------------------------
+  // Chat (#483): `/chat` starts a conversation, `/chat/:conversationId` reopens
+  // one. One record for both, so the page stays mounted when a first question
+  // gives the conversation its address. The guard sends both away while Chat
+  // is hidden.
+  // ---------------------------------------------------------------------------
+  {
+    path: '/chat/:conversationId?',
+    name: ROUTES.CHAT,
+    component: () => import('../../features/chat').then((chat) => chat.ChatPage),
+    props: (route: RouteLocationNormalized) => ({
+      conversationId: route.params.conversationId ? String(route.params.conversationId) : undefined,
+    }),
+  },
+
+  // ---------------------------------------------------------------------------
   // 404 — must come last.
   // ---------------------------------------------------------------------------
   {

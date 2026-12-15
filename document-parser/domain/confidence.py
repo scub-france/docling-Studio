@@ -31,7 +31,7 @@ CRITERIA: tuple[str, ...] = ("parse", "layout", "ocr", "table")
 
 # Docling's own thresholds (`PageConfidenceScores._score_to_grade`).
 _FAIR_FROM = 0.5
-_GOOD_FROM = 0.8
+GOOD_FROM = 0.8
 _EXCELLENT_FROM = 0.9
 
 
@@ -90,7 +90,7 @@ def grade_of(score: float | None) -> Grade | None:
         return None
     if score < _FAIR_FROM:
         return "poor"
-    if score < _GOOD_FROM:
+    if score < GOOD_FROM:
         return "fair"
     if score < _EXCELLENT_FROM:
         return "good"
@@ -118,6 +118,27 @@ def build_page_confidence(
         **{name: clean_score(scores.get(f"{name}_score")) for name in CRITERIA},
         blocks=blocks or [],
     )
+
+
+def parse_confidence(payload: Mapping[str, object]) -> dict[int, PageConfidence]:
+    """The pages of a report as `serialize_confidence` stored it, by page
+    number. A page that cannot be read is left out."""
+    pages = payload.get("pages")
+    read: dict[int, PageConfidence] = {}
+    for page in pages if isinstance(pages, list) else []:
+        if not isinstance(page, dict) or not isinstance(page.get("page_number"), int):
+            continue
+        blocks = [
+            BlockConfidence(bbox=list(block["bbox"]), score=float(block["score"]))
+            for block in page.get("blocks") or []
+            if isinstance(block, dict) and len(block.get("bbox") or []) == 4 and "score" in block
+        ]
+        read[page["page_number"]] = PageConfidence(
+            page_number=page["page_number"],
+            **{name: clean_score(page.get(name)) for name in CRITERIA},
+            blocks=blocks,
+        )
+    return read
 
 
 def merge_confidence(parts: list[DocumentConfidence | None]) -> DocumentConfidence | None:

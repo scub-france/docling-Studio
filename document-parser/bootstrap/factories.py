@@ -144,6 +144,14 @@ def build_section_ranker() -> SectionRanker | None:
     return ranker if kind == "cross-encoder" else FallbackRanker(ranker, LexicalRanker())
 
 
+def ranks_by_meaning(ranker: SectionRanker | None) -> bool:
+    """Whether the sections are ranked by a model right now, not by shared
+    words: only then does a rank say something of what a passage means."""
+    if ranker is None or isinstance(ranker, LexicalRanker):
+        return False
+    return not (isinstance(ranker, FallbackRanker) and ranker.is_degraded)
+
+
 def describe_section_ranker(ranker: SectionRanker | None) -> str:
     """One line for the admin panel: what ranks the sections right now."""
     if ranker is None:

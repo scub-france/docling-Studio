@@ -19,6 +19,9 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(process.env.VITE_APP_VERSION || pkg.version),
   },
   server: {
+    // Under Vitest only: the Chat tests read the golden event streams the
+    // backend asserts (document-parser/tests/fixtures/chat_sse), outside this root.
+    ...(process.env.VITEST ? { fs: { allow: ['..'] } } : {}),
     // host + allowedHosts : rend le dev server joignable depuis le container karate-agent (via host.docker.internal)
     host: true,
     port: 3000,

@@ -1,0 +1,188 @@
+{
+ "schema_name": "DoclingDocument",
+ "version": "1.10.0",
+ "name": "warranty",
+ "furniture": {
+  "self_ref": "#/furniture",
+  "children": [],
+  "content_layer": "furniture",
+  "name": "_root_",
+  "label": "unspecified"
+ },
+ "body": {
+  "self_ref": "#/body",
+  "children": [
+   {
+    "$ref": "#/texts/0"
+   },
+   {
+    "$ref": "#/texts/1"
+   },
+   {
+    "$ref": "#/texts/2"
+   },
+   {
+    "$ref": "#/texts/3"
+   },
+   {
+    "$ref": "#/texts/4"
+   }
+  ],
+  "content_layer": "body",
+  "name": "_root_",
+  "label": "unspecified"
+ },
+ "groups": [],
+ "texts": [
+  {
+   "self_ref": "#/texts/0",
+   "parent": {
+    "$ref": "#/body"
+   },
+   "children": [],
+   "content_layer": "body",
+   "label": "title",
+   "prov": [
+    {
+     "page_no": 1,
+     "bbox": {
+      "l": 50.0,
+      "t": 80.0,
+      "r": 550.0,
+      "b": 110.0,
+      "coord_origin": "TOPLEFT"
+     },
+     "charspan": [
+      0,
+      1
+     ]
+    }
+   ],
+   "orig": "Warranty terms 2024",
+   "text": "Warranty terms 2024"
+  },
+  {
+   "self_ref": "#/texts/1",
+   "parent": {
+    "$ref": "#/body"
+   },
+   "children": [],
+   "content_layer": "body",
+   "label": "section_header",
+   "prov": [
+    {
+     "page_no": 1,
+     "bbox": {
+      "l": 50.0,
+      "t": 120.0,
+      "r": 550.0,
+      "b": 150.0,
+      "coord_origin": "TOPLEFT"
+     },
+     "charspan": [
+      0,
+      1
+     ]
+    }
+   ],
+   "orig": "Exclusions",
+   "text": "Exclusions",
+   "level": 1
+  },
+  {
+   "self_ref": "#/texts/2",
+   "parent": {
+    "$ref": "#/body"
+   },
+   "children": [],
+   "content_layer": "body",
+   "label": "text",
+   "prov": [
+    {
+     "page_no": 1,
+     "bbox": {
+      "l": 50.0,
+      "t": 160.0,
+      "r": 550.0,
+      "b": 190.0,
+      "coord_origin": "TOPLEFT"
+     },
+     "charspan": [
+      0,
+      1
+     ]
+    }
+   ],
+   "orig": "Frost damage is excluded from the cover. A power surge is excluded too.",
+   "text": "Frost damage is excluded from the cover. A power surge is excluded too."
+  },
+  {
+   "self_ref": "#/texts/3",
+   "parent": {
+    "$ref": "#/body"
+   },
+   "children": [],
+   "content_layer": "body",
+   "label": "section_header",
+   "prov": [
+    {
+     "page_no": 1,
+     "bbox": {
+      "l": 50.0,
+      "t": 200.0,
+      "r": 550.0,
+      "b": 230.0,
+      "coord_origin": "TOPLEFT"
+     },
+     "charspan": [
+      0,
+      1
+     ]
+    }
+   ],
+   "orig": "Claims",
+   "text": "Claims",
+   "level": 1
+  },
+  {
+   "self_ref": "#/texts/4",
+   "parent": {
+    "$ref": "#/body"
+   },
+   "children": [],
+   "content_layer": "body",
+   "label": "text",
+   "prov": [
+    {
+     "page_no": 1,
+     "bbox": {
+      "l": 50.0,
+      "t": 240.0,
+      "r": 550.0,
+      "b": 270.0,
+      "coord_origin": "TOPLEFT"
+     },
+     "charspan": [
+      0,
+      1
+     ]
+    }
+   ],
+   "orig": "A claim is sent within thirty days, with the invoice.",
+   "text": "A claim is sent within thirty days, with the invoice."
+  }
+ ],
+ "pictures": [],
+ "tables": [],
+ "key_value_items": [],
+ "form_items": [],
+ "pages": {
+  "1": {
+   "size": {
+    "width": 600.0,
+    "height": 800.0
+   },
+   "page_no": 1
+  }
+ }
+}

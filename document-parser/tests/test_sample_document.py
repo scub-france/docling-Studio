@@ -25,10 +25,12 @@ from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
 from persistence.document_repo import SqliteDocumentRepository
 from persistence.document_store_link_repo import SqliteDocumentStoreLinkRepository
 from persistence.store_repo import SqliteStoreRepository
+from persistence.tag_repo import SqliteTagRepository
 from services.analysis_service import AnalysisService
 from services.current_analysis import CurrentAnalysisResolver
 from services.document_service import DocumentConfig, DocumentService, UploadRefusedError
 from services.sample_document_service import SampleDocumentService, SampleUnavailableError
+from services.tag_service import TagService
 
 
 class _NoConversion:
@@ -241,6 +243,9 @@ def client(wired):
     state = AppState(
         sample_document_service=wired["build"](),
         document_service=wired["documents"],
+        tag_service=TagService(
+            tag_repo=SqliteTagRepository(), document_repo=SqliteDocumentRepository()
+        ),
     )
     app.dependency_overrides[get_app_state] = lambda: state
     with TestClient(app) as test_client:

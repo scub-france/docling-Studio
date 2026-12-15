@@ -1,10 +1,18 @@
 /**
- * Pure helpers for the selection of the docs library (#354).
+ * Pure helpers for the search and the selection of the docs library (#354).
  *
  * Only listed documents stay selected, so the count and **Analyze** always
  * match the rows the user sees. Extracted from `DocsLibraryPage.vue` to be
- * unit-tested without a DOM; every helper returns a new set.
+ * unit-tested without a DOM; every selection helper returns a new set.
  */
+import { matchesFilename } from '../features/document/files'
+import { matchesTag } from '../features/library/tags'
+import type { Document } from '../shared/types'
+
+/** The search of the library: part of the file name, or of a tag the document carries (#485). */
+export function matchesSearch(doc: Pick<Document, 'filename' | 'tags'>, query: string): boolean {
+  return matchesFilename(doc, query) || matchesTag(doc.tags ?? [], query)
+}
 
 export type SelectionState = 'none' | 'some' | 'all'
 

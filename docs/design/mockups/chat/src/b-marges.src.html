@@ -1,0 +1,363 @@
+<!--css-->
+/* ---- B · Les marges : the conversation is the document, the evidence comes into its margin ---- */
+.b-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+/* Left: the library and the path through it. */
+.b-rail { display: flex; flex: none; width: clamp(268px, 23vw, 290px); flex-direction: column; border-right: 1px solid var(--border); background: var(--bg-surface); }
+.rail-head { display: flex; height: 48px; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--border); }
+.rail-head .ui-segmented > button { padding: 0 9px; }
+.rail-list { position: relative; flex: 1; min-height: 0; padding: 8px; overflow-y: auto; list-style: none; }
+.doc { position: relative; }
+.doc-row { position: relative; display: flex; width: 100%; align-items: flex-start; gap: 10px; padding: 8px 8px 8px 7px; border: 0; border-radius: var(--radius); background: transparent; cursor: pointer; text-align: left; transition: background-color var(--transition), opacity var(--transition); }
+.doc-row:hover { background: var(--bg-elevated); }
+.doc-row:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.doc-mark { position: relative; z-index: 1; display: flex; width: 22px; height: 22px; flex: none; align-items: center; justify-content: center; border: 1.5px solid var(--border-light); border-radius: 6px; background: var(--bg-surface); color: transparent; font: 600 11px/1 var(--font-mono), monospace; transition: background-color var(--transition), border-color var(--transition); }
+.doc-mark svg { width: 12px; height: 12px; stroke-width: 3.2; }
+.doc-mark b { display: none; font-weight: 600; }
+.doc.on .doc-mark { border-color: var(--chunk-highlight); background: var(--chunk-highlight); color: var(--on-bright); }
+/* Once ranked, the mark carries the rank; a chosen document keeps the amber fill. */
+.b-rail.ranked .doc-mark { border-radius: 50%; color: var(--text-muted); }
+.b-rail.ranked .doc-mark svg { display: none; }
+.b-rail.ranked .doc-mark b { display: inline; }
+.b-rail.ranked .doc.on .doc-mark { color: var(--on-bright); }
+.b-rail.ranked .doc:not(.on) .doc-row { opacity: 0.66; }
+.b-rail.ranked .doc:not(.on) .doc-row:hover { opacity: 1; }
+.b-rail.auto:not(.ranked) .doc-mark { visibility: hidden; width: 0; margin-right: -10px; }
+.doc-body { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
+.doc-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; font-weight: 600; line-height: 1.35; }
+.doc-meta { color: var(--text-muted); font-size: 11px; }
+.doc-why { display: none; overflow: hidden; color: var(--text-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.doc .score { display: none; margin-top: 4px; }
+.doc .score-bar { width: 56px; }
+.b-rail.ranked .doc-why { display: block; }
+.b-rail.ranked .doc .score { display: inline-flex; }
+.b-rail.ranked .doc-meta { display: none; }
+.rail-sep { display: none; margin: 8px 8px 4px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 12px; line-height: 1.4; animation: rise 300ms var(--ease-out); }
+.b-rail.ranked .rail-sep { display: block; }
+/* The sections read in a document: stations of the line, in reading order. */
+.reads { list-style: none; }
+.read-row { display: flex; width: 100%; align-items: center; gap: 10px; padding: 5px 8px 7px 7px; border: 0; border-radius: var(--radius); background: transparent; cursor: pointer; text-align: left; animation: rise 320ms var(--ease-out) backwards; }
+.read-row:hover { background: var(--bg-elevated); }
+.read-row:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.read-dot { position: relative; z-index: 1; display: flex; width: 22px; flex: none; justify-content: center; }
+.read-dot i { width: 10px; height: 10px; border: 2px solid var(--chunk-highlight); border-radius: 50%; background: var(--bg-surface); box-shadow: 0 0 0 3px var(--highlight-ring); }
+.read-title { min-width: 0; flex: 1; overflow: hidden; color: var(--text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.read-page { flex: none; color: var(--text-muted); font-size: 11px; }
+.spine { position: absolute; left: 25px; z-index: 0; width: 2.5px; height: 0; border-radius: 2px; background: var(--chunk-highlight); transition: height 700ms cubic-bezier(0.4, 0, 0.2, 1); pointer-events: none; }
+.rail-foot { flex: none; padding: 10px 16px 12px; border-top: 1px solid var(--border); }
+.key i.dot { width: 9px; height: 9px; border: 2px solid var(--chunk-highlight); border-radius: 50%; background: transparent; }
+.key i.line { width: 14px; height: 4px; border-radius: 99px; background: var(--ask-read); }
+/* Centre: the note. */
+.b-note { display: flex; flex: 1; min-width: 0; flex-direction: column; background: radial-gradient(90% 240px at 70% -80px, rgba(255, 225, 77, 0.22), rgba(255, 158, 196, 0.1) 45%, transparent 75%), var(--bg-surface); }
+.note-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.note-in { display: flex; min-height: 100%; max-width: 880px; flex-direction: column; margin: 0 auto; padding: 26px 34px 20px; }
+.invitation { max-width: 520px; margin: auto 0; animation: rise 420ms var(--ease-out) both; }
+.turn { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 268px; column-gap: 40px; align-items: start; }
+.turn-main { display: flex; min-width: 0; flex-direction: column; gap: 14px; }
+.turn-q { display: flex; justify-content: flex-end; }
+/* The margin: for each citation, the piece of the page it comes from. */
+.clips { position: relative; }
+.clips-title { position: absolute; top: 0; left: 0; }
+.clip { position: absolute; right: 0; left: 0; display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface); box-shadow: var(--shadow-md); cursor: pointer; text-align: left; transition: top 300ms var(--ease-out), border-color var(--transition), box-shadow var(--transition), transform 160ms var(--ease-out); animation: clip-in 460ms var(--ease-out) backwards; }
+.clip:hover { border-color: var(--pen-line); transform: translateX(-3px); }
+.clip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.clip-head { display: flex; align-items: center; gap: 7px; padding: 7px 10px; }
+.clip-where { min-width: 0; flex: 1; overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.clip .check { font-size: 11px; }
+/* A piece cut out of the page: the page's own type, on its white. */
+.clip-paper { position: relative; height: 66px; padding: 0 12px; overflow: hidden; border-top: 1px solid rgba(24, 24, 27, 0.08); background: var(--page-bg); color: #26262b; font: 400 10.5px/1.52 'Helvetica Neue', Arial, sans-serif; text-align: justify; hyphens: auto;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); }
+.clip-paper p { padding: 22px 0; }
+.clip-paper .q { border-radius: 4px 2px 3px 2px; }
+.clip-paper .pg-sub { font-weight: 700; }
+.clip.unverified .clip-paper p { outline: 1.5px dashed #a1a1aa; outline-offset: -16px; }
+.clip-foot { padding: 6px 10px 7px; overflow: hidden; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.leaders { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.leaders path { stroke-dasharray: 1; stroke-dashoffset: 0; }
+.leaders path.draw { animation: draw 620ms var(--ease-out) backwards; }
+.leaders path.unverified { stroke: var(--text-faint); stroke-dasharray: 0.012 0.012; animation: none; }
+.leaders circle { stroke: none; }
+.note-composer { flex: none; width: 100%; max-width: 880px; margin: 0 auto; padding: 0 18px; }
+/* Right: a clipping unfolds into its page. The margin folds while the page is open. */
+.b-page { display: flex; flex: none; width: clamp(400px, 41vw, 560px); margin-right: calc(-1 * clamp(400px, 41vw, 560px)); flex-direction: column; border-left: 1px solid var(--border); background: var(--bg-surface); transition: margin-right 320ms var(--ease-out); }
+.b-body.page-open .b-page { margin-right: 0; }
+.b-body.page-open .turn { grid-template-columns: minmax(0, 1fr); }
+.b-body.page-open .clips, .b-body.page-open .leaders { display: none; }
+.b-body.page-open .note-in { padding-inline: 24px; }
+.page-head { display: flex; height: 48px; flex: none; align-items: center; gap: 8px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border); }
+.page-title { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.page-head .check { margin-right: auto; }
+.page-count { color: var(--text-muted); }
+.page-sub { display: flex; flex: none; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 12px; }
+.page-sub span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-view { flex: 1; min-height: 0; padding: 22px 26px 26px 40px; overflow-y: auto; }
+@keyframes clip-in { from { opacity: 0; transform: translateX(26px) rotate(1.2deg); } }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+<!--/css-->
+
+<!--main-->
+<header class="ui-page-header">
+  <div class="ui-page-header__main">
+    <div class="ui-eyebrow"><span>Discuter</span><span aria-hidden="true">·</span><span>8 documents analysés</span></div>
+    <h1 class="ui-title" id="title">Nouvelle conversation</h1>
+  </div>
+  <span class="model"><i></i>qwen3:4b</span>
+  <button type="button" class="ui-btn ui-btn--ghost ui-btn--icon" id="clear" aria-label="Effacer la conversation" title="Effacer la conversation">
+    <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>
+  </button>
+</header>
+<div class="b-body" id="body">
+  <aside class="b-rail auto" id="rail" aria-label="Portée">
+    <div class="rail-head">
+      <span class="ui-section-title">Portée</span>
+      <div class="ui-segmented" id="mode">
+        <button type="button" data-mode="auto" aria-pressed="true">Automatique</button>
+        <button type="button" data-mode="manual" aria-pressed="false">À la main</button>
+      </div>
+    </div>
+    <ol class="rail-list" id="docs"><span class="spine" id="spine"></span></ol>
+    <div class="rail-foot key" id="key" hidden><span><i class="line"></i>score du classement</span><span><i class="dot"></i>section lue, dans l’ordre</span></div>
+  </aside>
+  <section class="b-note">
+    <div class="note-scroll" id="scroll"><div class="note-in" id="note"></div></div>
+    <form class="composer note-composer" id="composer">
+      <div class="composer-pill">
+        <input class="composer-input" id="input" placeholder="Poser une question…" aria-label="Poser une question…" autocomplete="off">
+        <button type="submit" class="composer-send" id="send" aria-label="Envoyer la question" title="Envoyer la question"><svg class="ui-icon ui-icon--bold" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      </div>
+      <div class="composer-scope"><span class="scope-chip" id="scope"></span></div>
+    </form>
+  </section>
+  <aside class="b-page" id="page" aria-label="Passage">
+    <div class="page-head">
+      <span class="source-n" id="page-n"></span><span class="page-title" id="page-title"></span><span id="page-check"></span>
+      <button type="button" class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm" id="prev" aria-label="Citation précédente" title="Citation précédente"><svg class="ui-icon ui-icon--15" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+      <span class="page-count ui-mono" id="page-count"></span>
+      <button type="button" class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm" id="next" aria-label="Citation suivante" title="Citation suivante"><svg class="ui-icon ui-icon--15" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+      <button type="button" class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm" id="close" aria-label="Replier la page" title="Replier la page"><svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="page-sub"><svg class="ui-icon ui-icon--12" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg><span id="page-sec"></span></div>
+    <div class="page-view ui-canvas" id="view"></div>
+  </aside>
+</div>
+<!--/main-->
+
+<!--js-->
+const body = $('#body'), rail = $('#rail'), list = $('#docs'), note = $('#note'), spine = $('#spine'), view = $('#view')
+const LIBRARY = ['ae', 'sla', 'ccag', 'ccap', 'cctp', 'copil', 'mt', 'rc'] // as the library lists them
+let mode = 'auto', picked = new Set(), asked = false, shown = [], current = 0, readsShown = 0
+const sheets = {}
+
+/* ---- the rail ---- */
+LIBRARY.forEach((id) => {
+  const d = docOf(id)
+  const li = h(`<li class="doc" data-doc="${id}"><button type="button" class="doc-row" title="${d.title}">
+    <span class="doc-mark"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><b>${DOCS.indexOf(d) + 1}</b></span>
+    <span class="doc-body"><span class="doc-title">${d.title}</span><span class="doc-meta ui-mono">${d.pages} p. · ${d.sections} sections</span><span class="doc-why">${d.why}</span>
+    <span class="score"><span class="score-bar"><i></i></span>${d.score.toFixed(2).replace('.', ',')}</span></span></button><ol class="reads"></ol></li>`)
+  $('.doc-row', li).addEventListener('click', () => toggleDoc(id))
+  list.appendChild(li)
+})
+const sep = h('<li class="rail-sep">Écartés par le classement. Cliquez un document pour le faire lire aussi.</li>')
+$('#mode').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode) })
+function setMode(next) {
+  mode = next
+  if (!asked && mode === 'auto') picked = new Set()
+  paintScope()
+}
+function paintScope() {
+  $$('#mode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)))
+  rail.classList.toggle('auto', mode === 'auto')
+  $$('.doc', list).forEach((li) => li.classList.toggle('on', picked.has(li.dataset.doc)))
+  const n = picked.size, chip = $('#scope')
+  chip.classList.toggle('manual', mode === 'manual')
+  chip.textContent = mode === 'auto' ? 'Toute la bibliothèque · choix automatique' : n ? `${n} document${n > 1 ? 's' : ''} choisi${n > 1 ? 's' : ''} à la main` : 'Aucun document choisi'
+  growSpine()
+}
+function toggleDoc(id) {
+  mode = 'manual'
+  picked.has(id) ? picked.delete(id) : picked.add(id)
+  paintScope()
+}
+/* The rows move to their rank: first, last, invert, play. */
+function rankRail(animate = true) {
+  const rows = $$('.doc', list), before = new Map(rows.map((r) => [r, r.getBoundingClientRect().top]))
+  DOCS.forEach((d, i) => { const li = $(`.doc[data-doc="${d.id}"]`, list); list.appendChild(li); if (i === 2) list.appendChild(sep) })
+  rail.classList.add('ranked'); $('#key').hidden = false
+  if (animate) rows.forEach((r) => {
+    const delta = before.get(r) - r.getBoundingClientRect().top
+    r.style.transition = 'none'; r.style.transform = `translateY(${delta}px)`; void r.offsetWidth
+    r.style.transition = 'transform 700ms var(--ease-out)'; r.style.transform = ''
+  })
+  DOCS.forEach((d) => $(`.doc[data-doc="${d.id}"] .score-bar i`, list).style.setProperty('--v', d.score))
+}
+function addRead(read, animate) {
+  const ol = $(`.doc[data-doc="${read.doc}"] .reads`, list)
+  const row = h(`<li><button type="button" class="read-row" ${animate ? '' : 'style="animation:none"'}><span class="read-dot"><i></i></span><span class="read-title">${read.title}</span><span class="read-page ui-mono">p. ${read.page}</span></button></li>`)
+  $('button', row).addEventListener('click', () => { const n = +Object.keys(CITES).find((k) => CITES[k].sec === read.sec && shown.includes(+k)); if (n) openPage(n) })
+  ol.appendChild(row)
+  growSpine()
+}
+/* The line runs from the first document read to the last section read. */
+function growSpine() {
+  const dots = $$('.read-dot i', list)
+  if (!dots.length) { spine.style.height = '0px'; return }
+  // Offsets, not rectangles: the rows may still be moving to their rank.
+  const topIn = (el) => { let y = 0; for (let e = el; e && e !== list; e = e.offsetParent) y += e.offsetTop; return y }
+  const first = topIn(dots[0].closest('.doc').querySelector('.doc-mark')) + 11, last = topIn(dots[dots.length - 1]) + 5
+  spine.style.top = `${first}px`
+  spine.style.height = `${Math.max(0, last - first)}px`
+}
+
+/* ---- the note ---- */
+function invitation() {
+  note.innerHTML = ''
+  const inv = h(`<div class="invitation"><span class="inv-tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.9 5.6a3 3 0 0 0 1.9 1.9l5.7 2-5.7 1.9a3 3 0 0 0-1.9 1.9L12 21.5l-1.9-5.7a3 3 0 0 0-1.9-1.9L2.5 12l5.7-2a3 3 0 0 0 1.9-1.9z"/></svg></span>
+    <h3 class="inv-title">Posez une question.<br>Les preuves viennent <mark class="inv-pen">en marge</mark>.</h3>
+    <p class="inv-text">La réponse s’écrit comme une note. À côté de chaque phrase, le morceau de page dont elle vient, surligné et vérifié : vous relisez sans quitter le texte, et un clic déplie la page entière.</p>
+    <p class="inv-label">Pour commencer</p></div>`)
+  STARTERS.forEach((q) => { const b = h(`<button type="button" class="starter"><span>${q}</span><svg class="ui-icon ui-icon--14" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>`); b.addEventListener('click', () => go('run')); inv.appendChild(b) })
+  note.appendChild(inv)
+}
+function turnShell() {
+  note.innerHTML = ''
+  note.appendChild(h(`<article class="turn" id="turn"><div class="turn-main"><div class="turn-q"><p class="bubble">${QUESTION}</p></div><p class="status" id="status" role="status"></p><p class="answer" id="answer"></p></div>
+    <div class="clips" id="clips"><span class="ui-section-title clips-title" id="clips-title" hidden>Passages cités</span></div><svg class="leaders" id="leaders" aria-hidden="true"></svg></article>`))
+  $('#title').textContent = QUESTION
+}
+const status = (html, live) => { const s = $('#status'); s.innerHTML = html; s.classList.toggle('shimmer', !!live) }
+/* The paragraph a citation comes from, as the page prints it. */
+function fragment(n) {
+  const c = CITES[n]
+  sheets[c.doc] ??= sheet(c.doc)
+  const p = $(`[data-block="${n}"]`, sheets[c.doc]).cloneNode(true)
+  p.removeAttribute('class'); $$('.q', p).forEach((q) => { if (+q.dataset.n !== n) q.replaceWith(...q.childNodes); else q.classList.remove('on', 'land') })
+  return p
+}
+function addClip(n, animate) {
+  const c = CITES[n], d = docOf(c.doc)
+  shown.push(n)
+  $('#clips-title').hidden = false
+  const clip = h(`<button type="button" class="clip ${c.verified ? '' : 'unverified'}" data-n="${n}" style="${penStyle(n)};--pen-line:color-mix(in srgb, ${PENS[(n - 1) % 4][0]} 55%, ${PENS[(n - 1) % 4][1]})${animate ? '' : ';animation:none'}">
+    <span class="clip-head"><span class="source-n" ${c.verified ? '' : 'style="border:1px dashed var(--text-muted);background:transparent;color:var(--text-muted)"'}>${n}</span><span class="clip-where" title="${c.section}">${d.short} · page ${c.page}</span>${c.verified ? checkHtml(c) : '<span class="check ko" title="Introuvable dans le texte">Introuvable</span>'}</span>
+    <span class="clip-paper"></span></button>`)
+  const paper = $('.clip-paper', clip)
+  paper.appendChild(fragment(n))
+  $('#clips').appendChild(clip)
+  // Bring the quoted words to the middle of the cut.
+  const q = $('.q', paper)
+  if (q) { paper.scrollTop = q.offsetTop + q.offsetHeight / 2 - paper.clientHeight / 2; setTimeout(() => q.classList.add('on'), animate ? 380 : 0) }
+  layoutMargin(animate ? n : 0)
+}
+/* Each clipping sits beside the sentence that cites it; a thin line ties the two,
+   run under the line of text, never through the words. */
+function layoutMargin(drawN = 0) {
+  const turn = $('#turn'); if (!turn || body.classList.contains('page-open')) return
+  const box = turn.getBoundingClientRect(), main = $('.turn-main', turn).getBoundingClientRect(), clips = $('#clips'), cbox = clips.getBoundingClientRect()
+  const svg = $('#leaders'); svg.innerHTML = ''
+  let floor = 26, lane = 0
+  for (const n of shown) {
+    const clip = $(`.clip[data-n="${n}"]`, clips), cite = $(`.cite[data-n="${n}"]`, turn)
+    if (!clip || !cite) continue
+    const r = cite.getBoundingClientRect()
+    const top = Math.max(floor, r.top - cbox.top - 16)
+    clip.style.top = `${top}px`
+    floor = top + clip.offsetHeight + 10
+    const x0 = r.left + r.width / 2 - box.left, yUnder = r.bottom + 5 - box.top, gutter = main.right + 10 + 5 * lane++ - box.left, y1 = top + 17 + cbox.top - box.top, x1 = cbox.left - box.left
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    path.setAttribute('d', rounded([[x0, r.bottom + 1 - box.top], [x0, yUnder], [gutter, yUnder], [gutter, y1], [x1, y1]], 6)); path.setAttribute('pathLength', '1')
+    const line = `color-mix(in srgb, ${PENS[(n - 1) % 4][0]} 55%, ${PENS[(n - 1) % 4][1]})`
+    path.style.stroke = line
+    if (!CITES[n].verified) path.classList.add('unverified'); else if (n === drawN) path.classList.add('draw')
+    svg.appendChild(path)
+  }
+  turn.style.minHeight = `${floor + 8}px`
+}
+function rounded(points, r) {
+  let d = `M${points[0][0]} ${points[0][1]}`
+  for (let i = 1; i < points.length - 1; i++) {
+    const [px, py] = points[i - 1], [x, y] = points[i], [nx, ny] = points[i + 1]
+    const a = Math.min(r, Math.hypot(x - px, y - py) / 2), b = Math.min(r, Math.hypot(nx - x, ny - y) / 2)
+    d += ` L${x - Math.sign(x - px) * a} ${y - Math.sign(y - py) * a} Q${x} ${y} ${x + Math.sign(nx - x) * b} ${y + Math.sign(ny - y) * b}`
+  }
+  const last = points[points.length - 1]
+  return `${d} L${last[0]} ${last[1]}`
+}
+addEventListener('resize', () => { layoutMargin(); growSpine() })
+
+/* ---- the page ---- */
+function openPage(n) {
+  const c = CITES[n], d = docOf(c.doc)
+  current = n
+  body.classList.add('page-open')
+  $('#page-n').textContent = n; $('#page-n').setAttribute('style', c.verified ? penStyle(n) : 'border:1px dashed var(--text-muted);background:transparent;color:var(--text-muted)')
+  $('#page-title').textContent = `${d.short} · page ${c.page} / ${d.pages}`
+  $('#page-check').innerHTML = checkHtml(c)
+  $('#page-sec').textContent = `${d.title} › ${c.section}`
+  $('#page-count').textContent = `${shown.indexOf(n) + 1} / ${shown.length}`
+  $$('.cite', note).forEach((s) => s.classList.toggle('cite--focus', +s.dataset.n === n))
+  view.innerHTML = ''
+  const s = sheet(c.doc); view.appendChild(s)
+  let target
+  for (const k of shown) if (CITES[k].doc === c.doc) { const t = lightQuote(s, k, k === n); if (k === n) target = t }
+  if (target) { const r = target.getBoundingClientRect(), v = view.getBoundingClientRect(); view.scrollTop += r.top - v.top - v.height / 2 + r.height / 2 }
+}
+function closePage() { body.classList.remove('page-open'); current = 0; $$('.cite--focus', note).forEach((s) => s.classList.remove('cite--focus')); setTimeout(() => layoutMargin(), 0) }
+$('#close').addEventListener('click', () => { closePage(); markState('done') })
+const step = (by) => { const i = shown.indexOf(current); openPage(shown[(i + by + shown.length) % shown.length]) }
+$('#prev').addEventListener('click', () => step(-1)); $('#next').addEventListener('click', () => step(1))
+note.addEventListener('click', (e) => { const el = e.target.closest('.cite, .clip'); if (el) { markState('cite'); openPage(+el.dataset.n) } })
+
+/* ---- states ---- */
+function reset() {
+  run++; asked = false; picked = new Set(); mode = 'auto'; shown = []; current = 0
+  body.classList.remove('page-open'); rail.classList.remove('ranked'); $('#key').hidden = true
+  sep.remove(); LIBRARY.forEach((id) => { const li = $(`.doc[data-doc="${id}"]`, list); li.style.transform = ''; list.appendChild(li); $('.reads', li).innerHTML = ''; $('.score-bar i', li).style.removeProperty('--v') })
+  $('#title').textContent = 'Nouvelle conversation'; $('#send').classList.remove('stop')
+  invitation(); paintScope()
+}
+function finished() {
+  asked = true
+  if (!picked.size) picked = new Set(DOCS.filter((d) => d.chosen).map((d) => d.id))
+  rankRail(false); paintScope(); turnShell()
+  READS.forEach((r) => addRead(r, false))
+  status('<strong>3 sections lues</strong> dans 3 documents · 5 citations, 4 vérifiées')
+  writeAnswer($('#answer'), null)
+  Object.keys(CITES).forEach((n) => addClip(+n, false))
+  layoutMargin()
+}
+async function play(id) {
+  const manual = mode === 'manual' && picked.size > 0
+  asked = true; turnShell(); $('#send').classList.add('stop')
+  status(manual ? 'Ouverture des documents choisis…' : 'Classement des 8 documents…', true)
+  await sleep(500, id)
+  rankRail()
+  await sleep(1000, id)
+  if (!manual) picked = new Set(DOCS.filter((d) => d.chosen).map((d) => d.id))
+  paintScope()
+  if (!manual) status('3 documents retenus sur 8…', true)
+  await sleep(1000, id)
+  for (const read of READS) {
+    if (!picked.has(read.doc)) continue
+    status(`Lecture de ${read.title}…`, true)
+    addRead(read, true)
+    await sleep(1050, id)
+  }
+  status('Rédaction de la réponse…', true)
+  await writeAnswer($('#answer'), id, (n) => { addClip(n, true); $('#scroll').scrollTo({ top: $('#scroll').scrollHeight, behavior: 'smooth' }) })
+  layoutMargin()
+  status('<strong>3 sections lues</strong> dans 3 documents · 5 citations, 4 vérifiées')
+  $('#send').classList.remove('stop'); markState('done')
+}
+function go(state) {
+  markState(state)
+  if (state === 'empty') return reset()
+  if (state === 'manual') { reset(); mode = 'manual'; picked = new Set(['ccap', 'mt', 'cctp']); return paintScope() }
+  if (state === 'run') { const keep = !asked && mode === 'manual' ? new Set(picked) : null; reset(); if (keep) { mode = 'manual'; picked = keep; paintScope() } markState('run'); return quiet(play(run)) }
+  reset(); finished()
+  if (state === 'cite') openPage(1)
+}
+$('#composer').addEventListener('submit', (e) => { e.preventDefault(); $('#input').value = ''; go($('#send').classList.contains('stop') ? 'done' : 'run') })
+$('#clear').addEventListener('click', () => go('empty'))
+initShell([['empty', 'Vide'], ['manual', 'Portée à la main'], ['run', 'Tour en cours'], ['done', 'Réponse'], ['cite', 'Citation → passage']])
+go(['manual', 'run', 'done', 'cite'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'empty')
+<!--/js-->

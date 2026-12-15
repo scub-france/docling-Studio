@@ -3,6 +3,7 @@ import { createRouter, createWebHistory, type RouteLocationNormalized } from 'vu
 import { useFeatureFlagStore } from '../../features/feature-flags/store'
 import { isDocMode, type DocMode } from '../../shared/routing/modes'
 import { ROUTES } from '../../shared/routing/names'
+import { resolveChat } from '../../shared/routing/resolveChat'
 import { resolveMode } from '../../shared/routing/resolveMode'
 import { resolveSurface } from '../../shared/routing/resolveSurface'
 import { routes } from './routes'
@@ -71,6 +72,10 @@ router.beforeEach(async (to) => {
     rag: flagStore.ragPipelineEnabled,
   })
   if (surfaceRedirect !== null) return { name: surfaceRedirect }
+
+  // Chat (#483) has routes only where it shows and runs.
+  const chatRedirect = resolveChat(name, flagStore.isEnabled('chat'))
+  if (chatRedirect !== null) return { name: chatRedirect }
 
   if (to.name !== ROUTES.DOC_WORKSPACE) return true
 

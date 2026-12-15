@@ -24,6 +24,8 @@ ASK_RANKERS = ("auto", "cross-encoder", "lexical")
 # "stub", the model of the test suites.
 ASK_START_PROVIDERS = (*_ASK_PROVIDERS, "stub")
 ASK_SECTIONS_PER_ROUND_MAX = 10
+# Chat shows 8 documents for a question: it cannot keep more than it shows.
+CHAT_DOCUMENTS_PER_TURN_MAX = 8
 # The deployment mode of the Hugging Face Space: a public demo, so its
 # runtime settings are read-only and its MCP server is off by default.
 HUGGINGFACE_DEPLOYMENT = "huggingface"
@@ -78,6 +80,20 @@ class Settings:
     # Whether the UI shows Ask: "hidden" (default) or "visible". It hides, it
     # does not turn off: the Ask routes answer either way.
     ask_mode: str = "hidden"
+    # Whether Chat runs and the UI shows it (#483): "hidden" (default) or
+    # "visible". Hidden, its routes answer 503.
+    chat_mode: str = "hidden"
+    # Documents Chat keeps for a question asked over the library or a tag.
+    chat_documents_per_turn: int = 4
+    # Document cards the section ranker scores for a question; past it, BM25
+    # narrows them first.
+    chat_card_prefilter: int = 100
+    # The hard deadline of a chat turn, in seconds: past it the turn fails,
+    # keeping what it had shown. Past 60 % of it no new round is started.
+    chat_turn_deadline_seconds: float = 180.0
+    # Whether the ranker looks at the relation of each sentence of an answer
+    # to the passage it cites: "off" (default, until it is measured) or "on".
+    chat_proof_relates: str = "off"
     # What ranks the sections for a question (#462): "auto" (the cross-encoder
     # when torch is installed and the model loads, lexical otherwise),
     # "cross-encoder" or "lexical" (BM25, no dependency).
@@ -256,7 +272,33 @@ class Settings:
             )
         if self.ask_mode not in ("hidden", "visible"):
             errors.append(f"ask_mode must be 'hidden' or 'visible' (got '{self.ask_mode}')")
+        if self.chat_mode not in ("hidden", "visible"):
+            errors.append(f"chat_mode must be 'hidden' or 'visible' (got '{self.chat_mode}')")
+        errors.extend(self._check_chat())
         errors.extend(self._check_ask())
+        return errors
+
+    def _check_chat(self) -> list[str]:
+        errors: list[str] = []
+        if not (1 <= self.chat_documents_per_turn <= CHAT_DOCUMENTS_PER_TURN_MAX):
+            errors.append(
+                f"chat_documents_per_turn must be between 1 and {CHAT_DOCUMENTS_PER_TURN_MAX} "
+                f"(got {self.chat_documents_per_turn})"
+            )
+        if self.chat_card_prefilter < self.chat_documents_per_turn:
+            errors.append(
+                "chat_card_prefilter must be at least chat_documents_per_turn "
+                f"(got {self.chat_card_prefilter})"
+            )
+        if self.chat_proof_relates not in ("off", "on"):
+            errors.append(
+                f"chat_proof_relates must be 'off' or 'on' (got '{self.chat_proof_relates}')"
+            )
+        if self.chat_turn_deadline_seconds <= 0:
+            errors.append(
+                "chat_turn_deadline_seconds must be positive "
+                f"(got {self.chat_turn_deadline_seconds})"
+            )
         return errors
 
     def _check_ask(self) -> list[str]:
@@ -439,6 +481,17 @@ def _read_ask_env() -> dict[str, Any]:
         "tetra_model": _text("TETRA_MODEL", "tetra_model"),
         # Empty counts as unset: compose passes `${ASK_MODE:-hidden}` through.
         "ask_mode": _word("ASK_MODE", "ask_mode"),
+        "chat_mode": _word("CHAT_MODE", "chat_mode"),
+        "chat_documents_per_turn": int(
+            os.environ.get("CHAT_DOCUMENTS_PER_TURN") or _default("chat_documents_per_turn")
+        ),
+        "chat_card_prefilter": int(
+            os.environ.get("CHAT_CARD_PREFILTER") or _default("chat_card_prefilter")
+        ),
+        "chat_proof_relates": _word("CHAT_PROOF_RELATES", "chat_proof_relates"),
+        "chat_turn_deadline_seconds": float(
+            os.environ.get("CHAT_TURN_DEADLINE_SECONDS") or _default("chat_turn_deadline_seconds")
+        ),
         "ask_ranker": _word("ASK_RANKER", "ask_ranker"),
         "ask_ranker_model": _text("ASK_RANKER_MODEL", "ask_ranker_model"),
         "ask_sections_per_round": int(

@@ -4,7 +4,8 @@ A turn is a fixed pipeline, not an agent: the sections of the document are
 ranked against the question, the best ones are read, and, when a model is
 configured, it writes an answer whose quotes the server checks in the
 document. These are the value objects of that turn: what was offered, what
-was read, what is cited, and the events a turn sends as it goes.
+was read, what is cited. The events a turn sends as it goes are in
+`ask_events`, and are imported from here as they always were.
 
 The rules live beside them: `ask_sections` (candidates and reads),
 `ask_ranking` (order, rounds, what is shown) and `ask_markers` (the model's
@@ -15,6 +16,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
+
+from domain.ask_events import AskEvent as AskEvent
+from domain.ask_events import CitationEvent as CitationEvent
+from domain.ask_events import DeltaEvent as DeltaEvent
+from domain.ask_events import DoneEvent as DoneEvent
+from domain.ask_events import ErrorEvent as ErrorEvent
+from domain.ask_events import ReadEvent as ReadEvent
+from domain.ask_events import RoundEvent as RoundEvent
+from domain.ask_events import SelectionEvent as SelectionEvent
+from domain.ask_events import SourcesEvent as SourcesEvent
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -174,73 +185,6 @@ class AskSources:
     tokens_read: int
     tokens_total: int
     percent: int
-
-
-# --- The events of a turn, in the order a turn sends them --------------------
-
-
-@dataclass(frozen=True)
-class SelectionEvent:
-    message_id: str
-    level: AskLevel
-    confidence: AskConfidence
-    section_count: int
-    scope: AskScope | None
-    candidates: tuple[AskCandidate, ...]
-    # Sections of the whole document left out because their text layer
-    # cannot be read.
-    unreadable_sections: int = 0
-
-
-@dataclass(frozen=True)
-class ReadEvent:
-    read: AskRead
-
-
-@dataclass(frozen=True)
-class RoundEvent:
-    round: int
-
-
-@dataclass(frozen=True)
-class DeltaEvent:
-    text: str
-
-
-@dataclass(frozen=True)
-class CitationEvent:
-    citation: AskCitation
-
-
-@dataclass(frozen=True)
-class SourcesEvent:
-    sources: AskSources
-
-
-@dataclass(frozen=True)
-class DoneEvent:
-    message_id: str
-    found: bool
-    answer: str | None
-    model_id: str | None
-    duration_ms: int
-
-
-@dataclass(frozen=True)
-class ErrorEvent:
-    message: str
-
-
-AskEvent = (
-    SelectionEvent
-    | ReadEvent
-    | RoundEvent
-    | DeltaEvent
-    | CitationEvent
-    | SourcesEvent
-    | DoneEvent
-    | ErrorEvent
-)
 
 
 # --- The stored conversation ---------------------------------------------------

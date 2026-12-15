@@ -15,6 +15,7 @@ export type FeatureFlag =
   | 'ingestion'
   | 'ask'
   | 'askPanel'
+  | 'chat'
   | 'studioMode'
   | 'ragPipeline'
   | 'inspectMode'
@@ -33,6 +34,8 @@ interface FeatureFlagContext {
   ingestionAvailable: boolean
   askVisible: boolean
   askLevel: AskAvailability
+  chatVisible: boolean
+  chatLevel: AskAvailability
   studioModeEnabled: boolean
   ragPipelineEnabled: boolean
   inspectModeEnabled: boolean
@@ -66,6 +69,13 @@ const featureRegistry: Record<FeatureFlag, FeatureFlagDef> = {
     // or `answer`). `off` hides the button instead of leading to a 503.
     description: 'Ask panel of an analysis (ASK_MODE visible, askLevel not off)',
     isEnabled: (ctx) => ctx.askVisible && ctx.askLevel !== 'off',
+  },
+  chat: {
+    // The Chat tab (#483): its door in the sidebar and its routes. Shown when
+    // CHAT_MODE shows it and the backend can run a turn; `off` (no ranker, a
+    // read-only deployment) hides the door instead of leading to a 503.
+    description: 'Chat tab (CHAT_MODE visible, chatLevel not off)',
+    isEnabled: (ctx) => ctx.chatVisible && ctx.chatLevel !== 'off',
   },
   // 0.6.1 — Surface master flags (#257). Select which UI surface(s) are
   // exposed; at least one must be on (validated server-side too).
@@ -110,6 +120,9 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
   const askLevel = ref<AskAvailability>('off')
   // Who the answers are written by, when it is outside the machine (#464).
   const askRemote = ref<string | null>(null)
+  // Chat (#483) is hidden until health says it shows, and off until it says it runs.
+  const chatVisible = ref(false)
+  const chatLevel = ref<AskAvailability>('off')
   // Settings need the admin token to change (#466).
   const settingsProtected = ref(false)
   // 0.6.1 — Surface master flags (#257). Defaults match production target:
@@ -135,6 +148,8 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     ingestionAvailable: ingestionAvailable.value,
     askVisible: askVisible.value,
     askLevel: askLevel.value,
+    chatVisible: chatVisible.value,
+    chatLevel: chatLevel.value,
     studioModeEnabled: studioModeEnabled.value,
     ragPipelineEnabled: ragPipelineEnabled.value,
     inspectModeEnabled: inspectModeEnabled.value,
@@ -164,6 +179,8 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     askVisible.value = (data.askMode ?? 'visible') === 'visible'
     askLevel.value = data.askLevel ?? 'off'
     askRemote.value = data.askRemote ?? null
+    chatVisible.value = data.chatMode === 'visible'
+    chatLevel.value = data.chatLevel ?? 'off'
     settingsProtected.value = data.settingsProtected ?? false
     // 0.6.1 — surface flags. Backward compat: missing studio → false
     // (production target), missing rag pipeline → true (legacy behaviour).
@@ -240,6 +257,8 @@ export const useFeatureFlagStore = defineStore('feature-flags', () => {
     askVisible,
     askLevel,
     askRemote,
+    chatVisible,
+    chatLevel,
     settingsProtected,
     studioModeEnabled,
     ragPipelineEnabled,

@@ -31,9 +31,11 @@ from persistence.analysis_repo import SqliteAnalysisRepository
 from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
 from persistence.document_repo import SqliteDocumentRepository
 from persistence.document_store_link_repo import SqliteDocumentStoreLinkRepository
+from persistence.tag_repo import SqliteTagRepository
 from services.current_analysis import CurrentAnalysisResolver
 from services.document_service import DocumentConfig, DocumentService
 from services.export_service import ExportFormat, ExportService
+from services.tag_service import TagService
 from tests.analysis_state_helpers import set_selection
 from tests.current_result_fakes import UneditedResultReader
 
@@ -210,7 +212,9 @@ def _document_app(repos) -> TestClient:
     install_error_handlers(app)
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState(
-        document_service=service, current_analysis=repos["current"]
+        document_service=service,
+        current_analysis=repos["current"],
+        tag_service=TagService(tag_repo=SqliteTagRepository(), document_repo=repos["documents"]),
     )
     return TestClient(app)
 

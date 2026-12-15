@@ -4,7 +4,7 @@ class UIRunner {
 
     @Karate.Test
     Karate testAll() {
-        return Karate.run("classpath:documents", "classpath:analyses", "classpath:navigation", "classpath:workflows")
+        return Karate.run("classpath:documents", "classpath:analyses", "classpath:navigation", "classpath:workflows", "classpath:chat")
                 .relativeTo(getClass());
     }
 
@@ -17,7 +17,7 @@ class UIRunner {
 
     @Karate.Test
     Karate testLocal() {
-        return Karate.run("classpath:documents", "classpath:analyses", "classpath:navigation", "classpath:workflows")
+        return Karate.run("classpath:documents", "classpath:analyses", "classpath:navigation", "classpath:workflows", "classpath:chat")
                 .tags("@ui")
                 .relativeTo(getClass());
     }

@@ -60,6 +60,23 @@ server {
         client_max_body_size 64k;
     }
 
+    # Chat (#487): the events of a turn, as server-sent events. Unbuffered for
+    # the same reasons as Ask's stream. The turn itself does not depend on
+    # this connection: a reader cut off here reconnects and takes the stream
+    # up where it left it.
+    location ~ ^/api/chat/turns/[^/]+/events$ {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        gzip off;
+        proxy_read_timeout 900s;
+        proxy_send_timeout 900s;
+    }
+
     # MCP document server; on unless the backend runs with MCP_ENABLED=false
     # or Settings turned it off. `$http_host` keeps the port the client used, which the
     # backend's MCP_ALLOWED_HOSTS check matches; answers stream, unbuffered.

@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
-vi.mock('./api', () => ({ fetchAnalysisOverview: vi.fn(), selectCurrentAnalysis: vi.fn() }))
+vi.mock('./api', () => ({
+  fetchAnalysisOverview: vi.fn(),
+  selectCurrentAnalysis: vi.fn(),
+  fetchTags: vi.fn(),
+  tagDocuments: vi.fn(),
+  untagDocuments: vi.fn(),
+}))
 vi.mock('@/features/analysis', () => ({
   deleteAnalysis: vi.fn(),
   fetchDocumentAnalysisSummaries: vi.fn(),
@@ -192,5 +198,50 @@ describe('useLibraryStore', () => {
     expect(deleteAnalysis).toHaveBeenCalledWith('a2')
     expect(store.versions.get('d1')?.map((analysis) => analysis.id)).toEqual(['a1'])
     expect(store.overview.get('d1')?.currentAnalysisId).toBe('a1')
+  })
+
+  it('tags documents, then reads the tags again', async () => {
+    vi.mocked(api.tagDocuments).mockResolvedValue(null)
+    vi.mocked(api.fetchTags).mockResolvedValue([{ key: 'contrats', label: 'Contrats', count: 2 }])
+    const store = useLibraryStore()
+
+    await store.tagDocuments(['d1', 'd2'], 'contrats')
+
+    expect(api.tagDocuments).toHaveBeenCalledWith(['d1', 'd2'], 'contrats')
+    expect(store.tags).toEqual([{ key: 'contrats', label: 'Contrats', count: 2 }])
+  })
+
+  it('untags documents, and a tag left on none is gone from the list', async () => {
+    vi.mocked(api.fetchTags).mockResolvedValue([{ key: 'contrats', label: 'Contrats', count: 1 }])
+    const store = useLibraryStore()
+    await store.loadTags()
+    vi.mocked(api.untagDocuments).mockResolvedValue(null)
+    vi.mocked(api.fetchTags).mockResolvedValue([])
+
+    await store.untagDocuments(['d1'], 'Contrats')
+
+    expect(api.untagDocuments).toHaveBeenCalledWith(['d1'], 'Contrats')
+    expect(store.tags).toEqual([])
+  })
+
+  it('lets a refused tag reach the caller, the tags untouched', async () => {
+    vi.mocked(api.tagDocuments).mockRejectedValue(new Error('422'))
+    const store = useLibraryStore()
+
+    await expect(store.tagDocuments(['ghost'], 'Contrats')).rejects.toThrow('422')
+    expect(api.fetchTags).not.toHaveBeenCalled()
+  })
+
+  it('keeps the tags it had when they cannot be read', async () => {
+    vi.mocked(api.fetchTags).mockResolvedValueOnce([
+      { key: 'contrats', label: 'Contrats', count: 1 },
+    ])
+    const store = useLibraryStore()
+    await store.loadTags()
+    vi.mocked(api.fetchTags).mockRejectedValue(new Error('network'))
+
+    await store.loadTags()
+
+    expect(store.tags).toEqual([{ key: 'contrats', label: 'Contrats', count: 1 }])
   })
 })

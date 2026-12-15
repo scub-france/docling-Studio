@@ -25,7 +25,10 @@ from api.analyses import router as analyses_router
 from api.analysis_edits import router as analysis_edits_router
 from api.ask import retired_router as reasoning_retired_router
 from api.ask import router as ask_router
+from api.chat import router as chat_router
+from api.chat_turns import router as chat_turns_router
 from api.config import router as config_router
+from api.deps import read_chat_level
 from api.document_chunks import router as document_chunks_router
 from api.document_versions import router as document_versions_router
 from api.documents import router as documents_router
@@ -39,6 +42,7 @@ from api.sample_document import router as sample_document_router
 from api.schemas import HealthResponse
 from api.state import AppState
 from api.stores import router as stores_router
+from api.tags import router as tags_router
 from bootstrap import AppStateBuilder
 from bootstrap.mcp_mount import mount_mcp_server
 from infra.body_limit import BodySizeLimitMiddleware
@@ -90,6 +94,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
             await close_driver()
             await get_opensearch_pool().close_all()
+            # The chat turns still running stop with the process; the next
+            # one finds them stored as running and marks them interrupted.
+            if state.chat_turn_runner is not None:
+                await state.chat_turn_runner.shutdown()
 
 
 app = FastAPI(
@@ -130,6 +138,8 @@ log_host_check(settings.api_allowed_hosts)
 
 # Before the documents router: its `/{doc_id}` would take `/analysis-overview`.
 app.include_router(library_router)
+# Tags (#485): `/api/tags`, and fixed paths under `/api/documents`.
+app.include_router(tags_router)
 app.include_router(documents_router)
 app.include_router(sample_document_router)
 app.include_router(document_chunks_router)
@@ -144,6 +154,9 @@ app.include_router(graph_router)
 # Ask (#462): a question about an analysis, answered as a stream.
 app.include_router(ask_router)
 app.include_router(reasoning_retired_router)
+# Chat (#487): conversations over the library, and the turns asked in them.
+app.include_router(chat_router)
+app.include_router(chat_turns_router)
 # Runtime config (#317, #364) — admin panel read/write over the knobs of the
 # model that writes Ask's answers, and the MCP ones.
 app.include_router(config_router)
@@ -190,6 +203,8 @@ async def health() -> HealthResponse:
         ask_remote=_ask_remote_provider(state),
         settings_protected=bool(state.admin_token),
         ask_mode=settings.ask_mode,
+        chat_level=read_chat_level(state),
+        chat_mode=settings.chat_mode,
         # 0.6.1 — Surface flags (#257).
         studio_mode_enabled=settings.studio_mode_enabled,
         rag_pipeline_enabled=settings.rag_pipeline_enabled,

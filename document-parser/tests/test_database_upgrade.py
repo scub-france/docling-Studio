@@ -205,6 +205,101 @@ async def test_upgrade_is_idempotent_and_keeps_user_choices(db_path):
     assert _columns(db_path, "document_versions").count("chunks_source_analysis_id") == 1
 
 
+def _documents(path: str) -> list[tuple]:
+    with sqlite3.connect(path) as db:
+        return db.execute("SELECT * FROM documents ORDER BY id").fetchall()
+
+
+@pytest.mark.asyncio
+async def test_upgrade_adds_the_tags_table_and_leaves_the_documents_untagged(db_path):
+    await database.init_db()
+    documents = _documents(db_path)
+    assert _columns(db_path, "document_tags") == ["document_id", "tag_key", "label", "created_at"]
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM document_tags").fetchone() == (0,)
+        db.execute(
+            "INSERT INTO document_tags VALUES ('doc-json', 'contrats', 'Contrats', '2026-12-14')"
+        )
+
+    # A second boot keeps the tags put on since, and touches no document.
+    await database.init_db()
+
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT document_id, label FROM document_tags").fetchall() == [
+            ("doc-json", "Contrats")
+        ]
+    assert _documents(db_path) == documents
+
+
+@pytest.mark.asyncio
+async def test_upgrade_adds_the_cards_table_empty_and_touches_no_document(db_path):
+    """Cards (#486) are built later, in the background: the upgrade writes none."""
+    await database.init_db()
+    documents = _documents(db_path)
+    assert _columns(db_path, "document_cards") == [
+        "analysis_id",
+        "document_id",
+        "applied_sequence",
+        "builder_version",
+        "title",
+        "passage",
+        "page_count",
+        "section_count",
+        "est_tokens",
+        "unreadable_sections",
+        "built_at",
+    ]
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT COUNT(*) FROM document_cards").fetchone() == (0,)
+
+    await database.init_db()
+
+    assert _documents(db_path) == documents
+
+
+@pytest.mark.asyncio
+async def test_upgrade_adds_the_chat_tables_and_leaves_what_was_there(db_path):
+    await database.init_db()
+    documents = _documents(db_path)
+    assert _columns(db_path, "chat_conversations") == [
+        "id",
+        "title",
+        "perimeter_json",
+        "labels_json",
+        "created_at",
+        "updated_at",
+    ]
+    assert _columns(db_path, "chat_turns")[:6] == [
+        "id",
+        "conversation_id",
+        "position",
+        "status",
+        "level",
+        "question",
+    ]
+    with sqlite3.connect(db_path) as db:
+        db.execute(
+            "INSERT INTO chat_conversations VALUES ('c1', 'Upkeep', '{}', '{}', '2026', '2026')"
+        )
+        db.execute(
+            "INSERT INTO chat_turns (id, conversation_id, position, status, level, question, "
+            "perimeter_json, created_at) VALUES ('t1', 'c1', 1, 'completed', 'find', 'Why?', "
+            "'{}', '2026')"
+        )
+
+    # A second boot keeps the conversations held since, and touches no document.
+    await database.init_db()
+
+    with sqlite3.connect(db_path) as db:
+        assert db.execute("SELECT id, title FROM chat_conversations").fetchall() == [
+            ("c1", "Upkeep")
+        ]
+        assert db.execute("SELECT id, status, answer, contract FROM chat_turns").fetchall() == [
+            ("t1", "completed", "", 1)
+        ]
+    assert _documents(db_path) == documents
+
+
 @pytest.mark.asyncio
 async def test_fresh_database_needs_no_upgrade(tmp_path, monkeypatch):
     path = str(tmp_path / "fresh.db")

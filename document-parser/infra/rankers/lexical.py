@@ -24,6 +24,10 @@ _WORD = re.compile(r"\w+")
 class LexicalRanker:
     """BM25 implementation of the `SectionRanker` port."""
 
+    @property
+    def model_id(self) -> str:
+        return "bm25"
+
     def rank(self, question: str, passages: list[str]) -> Ranking:
         documents = [Counter(_tokenise(passage)) for passage in passages]
         lengths = [sum(counts.values()) for counts in documents]

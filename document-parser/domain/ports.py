@@ -9,6 +9,16 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, runtime_checkable
 
+# The ports of the Chat tab (#483) live in their own module and are
+# re-exported here: every port is reachable from `domain.ports`.
+from domain.chat_ports import AnalysisCompletionListener as AnalysisCompletionListener
+from domain.chat_ports import ChatTurnRepository as ChatTurnRepository
+from domain.chat_ports import ConversationRepository as ConversationRepository
+from domain.chat_ports import DocumentCardRepository as DocumentCardRepository
+from domain.chat_ports import DocumentStandingReader as DocumentStandingReader
+from domain.chat_ports import ExtractionSignalsReader as ExtractionSignalsReader
+from domain.chat_ports import TagRepository as TagRepository
+
 if TYPE_CHECKING:
     from datetime import datetime
 
@@ -432,6 +442,11 @@ class AnalysisRepository(Protocol):
 
     async def find_by_id(self, analysis_id: str) -> AnalysisJob | None: ...
 
+    async def find_confidence_json(self, analysis_id: str) -> str | None:
+        """Docling's confidence report of an analysis as stored, without
+        its content; None when it has none, or does not exist."""
+        ...
+
     async def find_summary_by_id(self, analysis_id: str) -> AnalysisJob | None:
         """Like `find_by_id`, without the content: to know an analysis is
         there, whose it is and how far it got."""
@@ -482,6 +497,11 @@ class AnalysisEditRepository(Protocol):
     async def find_last_sequence(self, analysis_id: str) -> int:
         """The sequence of the last stored command, 0 for an empty stream:
         `list_commands` without reading a command."""
+        ...
+
+    async def find_last_sequences(self, analysis_ids: list[str]) -> dict[str, int]:
+        """`find_last_sequence` for several analyses in one query; one
+        without a saved edit is absent."""
         ...
 
     async def find_cache(self, analysis_id: str) -> EditedAnalysisCache | None: ...

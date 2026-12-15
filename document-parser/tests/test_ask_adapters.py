@@ -18,8 +18,9 @@ from domain.app_config import AskModelConfig
 from domain.ask import ANSWER_MAX_TOKENS, ChatMessage, ChatModelError, RankerLoadError, Ranking
 from domain.ask_ranking import judge_confidence, order_by_score
 from domain.ports import ChatModel, SectionRanker
+from infra.llm import stub_chat
 from infra.llm.ollama_chat import OllamaChatModel
-from infra.llm.stub_chat import StubChatModel
+from infra.llm.stub_chat import MISQUOTED, StubChatModel
 from infra.rankers.cross_encoder import CrossEncoderRanker, has_cross_encoder_deps
 from infra.rankers.fallback import FallbackRanker
 from infra.rankers.lexical import LexicalRanker
@@ -292,6 +293,99 @@ async def test_nowhere_inside_another_word_or_inside_the_excerpts_does_not_count
     reply = await _say(StubChatModel(), ChatMessage("user", f"{excerpts}Question: Somenowhereish?"))
 
     assert "".join(reply).startswith("FOUND\n")
+
+
+_TWO_DOCUMENTS = (
+    "<document-content>\nDocument D1 \u203a Section: 2 Maintenance\n"
+    "[E1] Replace the water filter every six months. Clean the fins.\n\n"
+    "Document D1 \u203a Section: 3 Warranty\n[E2] Five years.\n\n"
+    "Document D2 \u203a Section: Exclusions\n[E3] Frost damage is excluded. So is a surge.\n"
+    "</document-content>\n\n"
+)
+
+
+async def _reply(question: str, excerpts: str = _EXCERPTS, rules: str = "Rules.") -> str:
+    messages = [
+        ChatMessage("system", rules),
+        ChatMessage("user", f"{excerpts}Question: {question}"),
+    ]
+    return "".join(await _say(StubChatModel(), *messages))
+
+
+async def test_the_stub_writes_a_sentence_for_each_document_it_is_given_excerpts_of():
+    """The first quoted word for word, the others pointed at by their handle."""
+    assert await _reply("And the frost?", _TWO_DOCUMENTS) == (
+        "FOUND\nReplace the water filter every six months. "
+        '[E1: "Replace the water filter every six months."] '
+        "Frost damage is excluded. [E3]"
+    )
+
+
+async def test_the_stub_points_without_words_when_the_question_holds_the_word_bare():
+    assert await _reply("The bare handle?") == (
+        "FOUND\nReplace the water filter every six months. [E1]"
+    )
+
+
+async def test_the_stub_gives_words_no_passage_holds_when_the_question_holds_misquote():
+    reply = await _reply("Please misquote it.", _TWO_DOCUMENTS)
+
+    assert reply == (
+        f'FOUND\nReplace the water filter every six months. [E1: "{MISQUOTED}"] '
+        f'Frost damage is excluded. [E3: "{MISQUOTED}"]'
+    )
+    assert MISQUOTED not in _TWO_DOCUMENTS
+
+
+async def test_the_stub_writes_an_answer_to_doubt_when_the_question_holds_doubtful():
+    """Words no passage holds, then a figure of its own under the same
+    handle, then a sentence that cites nothing."""
+    assert await _reply("Is it doubtful?", _TWO_DOCUMENTS) == (
+        f'FOUND\nReplace the water filter every six months. [E1: "{MISQUOTED}"] '
+        "It says so 30 times. [E1] Nothing else is said."
+    )
+
+
+async def test_the_stub_asks_for_the_section_the_question_names_while_it_may():
+    offered = "- After NOT FOUND, name up to three of them: READ S4, S12."
+
+    assert await _reply("Nowhere? Try S2.", rules=offered) == "NOT FOUND\nREAD S2"
+    # In the last round nothing is offered, and nothing is asked for.
+    assert await _reply("Nowhere? Try S2.") == (
+        "NOT FOUND\nThe sections read do not answer this question."
+    )
+
+
+async def test_the_stub_fails_after_its_first_sentence_when_the_question_holds_unplugged():
+    messages = [ChatMessage("user", f"{_TWO_DOCUMENTS}Question: Is it unplugged?")]
+    pieces: list[str] = []
+
+    with pytest.raises(ChatModelError, match="The model stub stopped answering"):
+        async for piece in StubChatModel().stream(messages):
+            pieces.append(piece)
+
+    assert "".join(pieces) == (
+        "FOUND\nReplace the water filter every six months. "
+        '[E1: "Replace the water filter every six months."]'
+    )
+
+
+async def test_the_stub_waits_before_each_piece_when_the_question_holds_slowly(monkeypatch):
+    waits: list[float] = []
+
+    async def wait(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(stub_chat.asyncio, "sleep", wait)
+    asked = ChatMessage("user", f"{_EXCERPTS}Question: How often, slowly?")
+
+    pieces = await _say(StubChatModel(), asked)
+    assert "".join(pieces).startswith("FOUND\nReplace the water filter")
+    assert waits == [stub_chat.SLOW_PIECE_SECONDS] * len(pieces)
+    # Asked to make the question stand alone, it does not keep the turn waiting.
+    waits.clear()
+    await _say(StubChatModel(), ChatMessage("user", "Question: How often, slowly?"))
+    assert waits == []
 
 
 async def test_the_stub_repeats_a_question_it_is_asked_to_make_stand_alone():

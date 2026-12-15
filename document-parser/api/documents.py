@@ -30,6 +30,7 @@ def _to_response(
     *,
     store_links: list[DocStoreLinkResponse] | None = None,
     current_analysis_id: str | None = None,
+    tags: tuple[str, ...] | None = None,
 ) -> DocumentResponse:
     return DocumentResponse(
         id=doc.id,
@@ -43,6 +44,7 @@ def _to_response(
         store_links=store_links,
         current_analysis_id=current_analysis_id,
         is_sample=doc.is_sample,
+        tags=tags,
     )
 
 
@@ -69,10 +71,13 @@ async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> Document
 
 
 @router.get("", response_model=list[DocumentResponse])
-async def list_documents(service: deps.DocumentServiceDep) -> list[DocumentResponse]:
-    """List all documents."""
+async def list_documents(
+    service: deps.DocumentServiceDep, tag_service: deps.TagServiceDep
+) -> list[DocumentResponse]:
+    """List all documents, each with the tags it carries."""
     docs = await service.find_all()
-    return [_to_response(d) for d in docs]
+    tags = await tag_service.list_labels([d.id for d in docs])
+    return [_to_response(d, tags=tags.get(d.id, ())) for d in docs]
 
 
 @router.get("/{doc_id}", response_model=DocumentResponse)

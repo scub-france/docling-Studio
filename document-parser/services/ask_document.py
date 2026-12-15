@@ -45,7 +45,7 @@ _CACHE_SIZE = 4
 # Headings taken as candidates. Far above the 200 an agent is shown through
 # the MCP outline: a ranker does not tire of a long list, and a section left
 # out of it could never be found.
-_MAX_OUTLINE_NODES = 1000
+MAX_OUTLINE_NODES = 1000
 
 
 @dataclass(frozen=True)
@@ -159,13 +159,13 @@ class AskDocumentLoader:
             logger.exception("Unreadable Docling document for analysis %s", analysis_id)
             raise AskUnavailableError("The document of this analysis cannot be read") from exc
         index = build_index(data, self._tree)
-        outline = list_sections(index, max_nodes=_MAX_OUTLINE_NODES)
+        outline = list_sections(index, max_nodes=MAX_OUTLINE_NODES)
         if outline.node_limited:
             # Once per build: the index is cached under its sequence.
             logger.warning(
                 "Analysis %s has more than %d headings: the sections past them cannot be "
                 "found by Ask",
                 analysis_id,
-                _MAX_OUTLINE_NODES,
+                MAX_OUTLINE_NODES,
             )
         return index, outline

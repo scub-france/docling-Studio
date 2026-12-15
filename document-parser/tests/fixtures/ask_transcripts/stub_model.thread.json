@@ -1,0 +1,649 @@
+{
+ "analysisId": "analysis-1",
+ "messages": [
+  {
+   "id": "00000000000000000000000000000003",
+   "role": "user",
+   "content": "How often should the water filter be replaced?",
+   "scope": null
+  },
+  {
+   "id": "00000000000000000000000000000002",
+   "role": "assistant",
+   "content": "Replace the water filter every six months. ⟦1⟧",
+   "level": "answer",
+   "found": true,
+   "confidence": "ok",
+   "sectionCount": 8,
+   "unreadableSections": 0,
+   "candidates": [
+    {
+     "rank": 1,
+     "ref": "#/texts/4",
+     "title": "2 Maintenance",
+     "breadcrumb": "2 Maintenance",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "estTokens": 223,
+     "score": 1.0,
+     "read": true,
+     "snippet": "Replace the water filter every six months. Clean the fins with a brush. Task Interval Water filter 6 months Fins 12 months"
+    },
+    {
+     "rank": 2,
+     "ref": "#/texts/0..#/texts/1",
+     "title": "Heat pump manual",
+     "breadcrumb": "Heat pump manual",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "estTokens": 144,
+     "score": 0.0104,
+     "read": true,
+     "snippet": "This manual covers the installation, the upkeep and the guarantee of the unit."
+    },
+    {
+     "rank": 3,
+     "ref": "#/texts/8",
+     "title": "4 Safety",
+     "breadcrumb": "4 Safety",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 136,
+     "score": 0.0078,
+     "read": true,
+     "snippet": "Disconnect the power supply before opening the casing."
+    },
+    {
+     "rank": 4,
+     "ref": "#/texts/12",
+     "title": "6 Spare parts",
+     "breadcrumb": "6 Spare parts",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 138,
+     "score": 0.0063,
+     "read": false,
+     "snippet": "Order spare parts with the serial number of the unit."
+    },
+    {
+     "rank": 5,
+     "ref": "#/texts/2",
+     "title": "1 Installation",
+     "breadcrumb": "1 Installation",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "estTokens": 143,
+     "score": 0.0046,
+     "read": false,
+     "snippet": "Fix the unit on a level base. Tighten the four bolts with a torque wrench."
+    },
+    {
+     "rank": 6,
+     "ref": "#/texts/10",
+     "title": "5 Disposal",
+     "breadcrumb": "5 Disposal",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 135,
+     "score": 0.002,
+     "read": false,
+     "snippet": "Hand the unit to an approved recycling centre."
+    },
+    {
+     "rank": 7,
+     "ref": "#/texts/14",
+     "title": "7 Contact",
+     "breadcrumb": "7 Contact",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 134,
+     "score": 0.002,
+     "read": false,
+     "snippet": "Write to the service desk for anything else."
+    },
+    {
+     "rank": 8,
+     "ref": "#/texts/6",
+     "title": "3 Warranty",
+     "breadcrumb": "3 Warranty",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 140,
+     "score": 0.0,
+     "read": false,
+     "snippet": "The compressor is covered for five years. Other parts for two years."
+    }
+   ],
+   "reads": [
+    {
+     "ref": "#/texts/4",
+     "title": "2 Maintenance",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "tokens": 223,
+     "elementRefs": [
+      "#/texts/4",
+      "#/texts/5",
+      "#/tables/0"
+     ]
+    },
+    {
+     "ref": "#/texts/0..#/texts/1",
+     "title": "Heat pump manual",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "tokens": 144,
+     "elementRefs": [
+      "#/texts/0",
+      "#/texts/1"
+     ]
+    },
+    {
+     "ref": "#/texts/8",
+     "title": "4 Safety",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "tokens": 136,
+     "elementRefs": [
+      "#/texts/8",
+      "#/texts/9"
+     ]
+    }
+   ],
+   "citations": [
+    {
+     "n": 1,
+     "ref": "#/texts/5",
+     "label": "text",
+     "sectionRef": "#/texts/4",
+     "sectionTitle": "2 Maintenance",
+     "page": 1,
+     "bbox": [
+      50.0,
+      240.0,
+      550.0,
+      270.0
+     ],
+     "quote": "Replace the water filter every six months.",
+     "verified": true,
+     "marks": [
+      {
+       "page": 1,
+       "rect": [
+        0.08333,
+        0.3,
+        0.56455,
+        0.3375
+       ]
+      }
+     ]
+    }
+   ],
+   "sources": {
+    "sectionsRead": 3,
+    "sectionsTotal": 8,
+    "tokensRead": 503,
+    "tokensTotal": 1193,
+    "percent": 42
+   },
+   "modelId": "stub",
+   "appliedSequence": 0,
+   "stale": false
+  },
+  {
+   "id": "00000000000000000000000000000006",
+   "role": "user",
+   "content": "And the compressor?",
+   "scope": null
+  },
+  {
+   "id": "00000000000000000000000000000005",
+   "role": "assistant",
+   "content": "The compressor is covered for five years. ⟦1⟧",
+   "level": "answer",
+   "found": true,
+   "confidence": "ok",
+   "sectionCount": 8,
+   "unreadableSections": 0,
+   "candidates": [
+    {
+     "rank": 1,
+     "ref": "#/texts/6",
+     "title": "3 Warranty",
+     "breadcrumb": "3 Warranty",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 140,
+     "score": 1.0,
+     "read": true,
+     "snippet": "The compressor is covered for five years. Other parts for two years."
+    },
+    {
+     "rank": 2,
+     "ref": "#/texts/0..#/texts/1",
+     "title": "Heat pump manual",
+     "breadcrumb": "Heat pump manual",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "estTokens": 144,
+     "score": 0.9642,
+     "read": true,
+     "snippet": "This manual covers the installation, the upkeep and the guarantee of the unit."
+    },
+    {
+     "rank": 3,
+     "ref": "#/texts/8",
+     "title": "4 Safety",
+     "breadcrumb": "4 Safety",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 136,
+     "score": 0.0135,
+     "read": true,
+     "snippet": "Disconnect the power supply before opening the casing."
+    },
+    {
+     "rank": 4,
+     "ref": "#/texts/12",
+     "title": "6 Spare parts",
+     "breadcrumb": "6 Spare parts",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 138,
+     "score": 0.01,
+     "read": false,
+     "snippet": "Order spare parts with the serial number of the unit."
+    },
+    {
+     "rank": 5,
+     "ref": "#/texts/2",
+     "title": "1 Installation",
+     "breadcrumb": "1 Installation",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "estTokens": 143,
+     "score": 0.006,
+     "read": false,
+     "snippet": "Fix the unit on a level base. Tighten the four bolts with a torque wrench."
+    },
+    {
+     "rank": 6,
+     "ref": "#/texts/4",
+     "title": "2 Maintenance",
+     "breadcrumb": "2 Maintenance",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "estTokens": 223,
+     "score": 0.0005,
+     "read": false,
+     "snippet": "Replace the water filter every six months. Clean the fins with a brush. Task Interval Water filter 6 months Fins 12 months"
+    },
+    {
+     "rank": 7,
+     "ref": "#/texts/10",
+     "title": "5 Disposal",
+     "breadcrumb": "5 Disposal",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 135,
+     "score": 0.0,
+     "read": false,
+     "snippet": "Hand the unit to an approved recycling centre."
+    },
+    {
+     "rank": 8,
+     "ref": "#/texts/14",
+     "title": "7 Contact",
+     "breadcrumb": "7 Contact",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 134,
+     "score": 0.0,
+     "read": false,
+     "snippet": "Write to the service desk for anything else."
+    }
+   ],
+   "reads": [
+    {
+     "ref": "#/texts/6",
+     "title": "3 Warranty",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "tokens": 140,
+     "elementRefs": [
+      "#/texts/6",
+      "#/texts/7"
+     ]
+    },
+    {
+     "ref": "#/texts/0..#/texts/1",
+     "title": "Heat pump manual",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "tokens": 144,
+     "elementRefs": [
+      "#/texts/0",
+      "#/texts/1"
+     ]
+    },
+    {
+     "ref": "#/texts/8",
+     "title": "4 Safety",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "tokens": 136,
+     "elementRefs": [
+      "#/texts/8",
+      "#/texts/9"
+     ]
+    }
+   ],
+   "citations": [
+    {
+     "n": 1,
+     "ref": "#/texts/7",
+     "label": "text",
+     "sectionRef": "#/texts/6",
+     "sectionTitle": "3 Warranty",
+     "page": 2,
+     "bbox": [
+      50.0,
+      80.0,
+      550.0,
+      110.0
+     ],
+     "quote": "The compressor is covered for five years.",
+     "verified": true,
+     "marks": [
+      {
+       "page": 2,
+       "rect": [
+        0.08333,
+        0.1,
+        0.57353,
+        0.1375
+       ]
+      }
+     ]
+    }
+   ],
+   "sources": {
+    "sectionsRead": 3,
+    "sectionsTotal": 8,
+    "tokensRead": 420,
+    "tokensTotal": 1193,
+    "percent": 35
+   },
+   "modelId": "stub",
+   "appliedSequence": 0,
+   "stale": false
+  },
+  {
+   "id": "00000000000000000000000000000009",
+   "role": "user",
+   "content": "Is the price of the unit said nowhere?",
+   "scope": null
+  },
+  {
+   "id": "00000000000000000000000000000008",
+   "role": "assistant",
+   "content": "The sections read do not answer this question.",
+   "level": "answer",
+   "found": false,
+   "confidence": "ok",
+   "sectionCount": 8,
+   "unreadableSections": 0,
+   "candidates": [
+    {
+     "rank": 1,
+     "ref": "#/texts/12",
+     "title": "6 Spare parts",
+     "breadcrumb": "6 Spare parts",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 138,
+     "score": 1.0,
+     "read": true,
+     "snippet": "Order spare parts with the serial number of the unit."
+    },
+    {
+     "rank": 2,
+     "ref": "#/texts/0..#/texts/1",
+     "title": "Heat pump manual",
+     "breadcrumb": "Heat pump manual",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "estTokens": 144,
+     "score": 0.9194,
+     "read": true,
+     "snippet": "This manual covers the installation, the upkeep and the guarantee of the unit."
+    },
+    {
+     "rank": 3,
+     "ref": "#/texts/6",
+     "title": "3 Warranty",
+     "breadcrumb": "3 Warranty",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 140,
+     "score": 0.8671,
+     "read": true,
+     "snippet": "The compressor is covered for five years. Other parts for two years."
+    },
+    {
+     "rank": 4,
+     "ref": "#/texts/10",
+     "title": "5 Disposal",
+     "breadcrumb": "5 Disposal",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 135,
+     "score": 0.3862,
+     "read": true,
+     "snippet": "Hand the unit to an approved recycling centre."
+    },
+    {
+     "rank": 5,
+     "ref": "#/texts/2",
+     "title": "1 Installation",
+     "breadcrumb": "1 Installation",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "estTokens": 143,
+     "score": 0.3129,
+     "read": true,
+     "snippet": "Fix the unit on a level base. Tighten the four bolts with a torque wrench."
+    },
+    {
+     "rank": 6,
+     "ref": "#/texts/8",
+     "title": "4 Safety",
+     "breadcrumb": "4 Safety",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 136,
+     "score": 0.0117,
+     "read": false,
+     "snippet": "Disconnect the power supply before opening the casing."
+    },
+    {
+     "rank": 7,
+     "ref": "#/texts/4",
+     "title": "2 Maintenance",
+     "breadcrumb": "2 Maintenance",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "estTokens": 223,
+     "score": 0.0004,
+     "read": false,
+     "snippet": "Replace the water filter every six months. Clean the fins with a brush. Task Interval Water filter 6 months Fins 12 months"
+    },
+    {
+     "rank": 8,
+     "ref": "#/texts/14",
+     "title": "7 Contact",
+     "breadcrumb": "7 Contact",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 134,
+     "score": 0.0,
+     "read": false,
+     "snippet": "Write to the service desk for anything else."
+    }
+   ],
+   "reads": [
+    {
+     "ref": "#/texts/12",
+     "title": "6 Spare parts",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "tokens": 138,
+     "elementRefs": [
+      "#/texts/12",
+      "#/texts/13"
+     ]
+    },
+    {
+     "ref": "#/texts/0..#/texts/1",
+     "title": "Heat pump manual",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "tokens": 144,
+     "elementRefs": [
+      "#/texts/0",
+      "#/texts/1"
+     ]
+    },
+    {
+     "ref": "#/texts/6",
+     "title": "3 Warranty",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "tokens": 140,
+     "elementRefs": [
+      "#/texts/6",
+      "#/texts/7"
+     ]
+    },
+    {
+     "ref": "#/texts/10",
+     "title": "5 Disposal",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "tokens": 135,
+     "elementRefs": [
+      "#/texts/10",
+      "#/texts/11"
+     ]
+    },
+    {
+     "ref": "#/texts/2",
+     "title": "1 Installation",
+     "pageStart": 1,
+     "pageEnd": 1,
+     "tokens": 143,
+     "elementRefs": [
+      "#/texts/2",
+      "#/texts/3"
+     ]
+    }
+   ],
+   "citations": [],
+   "sources": {
+    "sectionsRead": 5,
+    "sectionsTotal": 8,
+    "tokensRead": 700,
+    "tokensTotal": 1193,
+    "percent": 59
+   },
+   "modelId": "stub",
+   "appliedSequence": 0,
+   "stale": false
+  },
+  {
+   "id": "0000000000000000000000000000000c",
+   "role": "user",
+   "content": "How long is the compressor covered?",
+   "scope": {
+    "ref": "#/texts/6",
+    "title": "3 Warranty"
+   }
+  },
+  {
+   "id": "0000000000000000000000000000000b",
+   "role": "assistant",
+   "content": "The compressor is covered for five years. ⟦1⟧",
+   "level": "answer",
+   "found": true,
+   "confidence": "ok",
+   "sectionCount": 1,
+   "unreadableSections": 0,
+   "candidates": [
+    {
+     "rank": 1,
+     "ref": "#/texts/6",
+     "title": "3 Warranty",
+     "breadcrumb": "3 Warranty",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "estTokens": 140,
+     "score": 1.0,
+     "read": true,
+     "snippet": "The compressor is covered for five years. Other parts for two years."
+    }
+   ],
+   "reads": [
+    {
+     "ref": "#/texts/6",
+     "title": "3 Warranty",
+     "pageStart": 2,
+     "pageEnd": 2,
+     "tokens": 140,
+     "elementRefs": [
+      "#/texts/6",
+      "#/texts/7"
+     ]
+    }
+   ],
+   "citations": [
+    {
+     "n": 1,
+     "ref": "#/texts/7",
+     "label": "text",
+     "sectionRef": "#/texts/6",
+     "sectionTitle": "3 Warranty",
+     "page": 2,
+     "bbox": [
+      50.0,
+      80.0,
+      550.0,
+      110.0
+     ],
+     "quote": "The compressor is covered for five years.",
+     "verified": true,
+     "marks": [
+      {
+       "page": 2,
+       "rect": [
+        0.08333,
+        0.1,
+        0.57353,
+        0.1375
+       ]
+      }
+     ]
+    }
+   ],
+   "sources": {
+    "sectionsRead": 1,
+    "sectionsTotal": 8,
+    "tokensRead": 140,
+    "tokensTotal": 1193,
+    "percent": 12
+   },
+   "modelId": "stub",
+   "appliedSequence": 0,
+   "stale": false
+  }
+ ]
+}

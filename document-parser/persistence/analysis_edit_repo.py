@@ -179,6 +179,18 @@ class SqliteAnalysisEditRepository:
             sequence, _ = await _read_chain_tip(db, analysis_id)
             return sequence
 
+    async def find_last_sequences(self, analysis_ids: list[str]) -> dict[str, int]:
+        if not analysis_ids:
+            return {}
+        marks = ",".join("?" * len(analysis_ids))
+        async with get_connection() as db:
+            cursor = await db.execute(
+                f"""SELECT analysis_id, MAX(sequence) AS sequence FROM analysis_edit_commands
+                     WHERE analysis_id IN ({marks}) GROUP BY analysis_id""",
+                tuple(analysis_ids),
+            )
+            return {row["analysis_id"]: int(row["sequence"]) for row in await cursor.fetchall()}
+
     async def find_cache(self, analysis_id: str) -> EditedAnalysisCache | None:
         async with get_connection() as db:
             cursor = await db.execute(

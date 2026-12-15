@@ -59,6 +59,7 @@ def mock_document_service(client, tmp_path):
         document_service=mock_svc,
         preview_service=_preview_service(mock_svc, tmp_path),
         current_analysis=MagicMock(find_current_analysis_id=AsyncMock(return_value=None)),
+        tag_service=MagicMock(list_labels=AsyncMock(return_value={"d1": ("Contrats",)})),
     ):
         yield mock_svc
 
@@ -128,6 +129,28 @@ class TestHealthEndpoint:
         data = client.get("/api/health").json()
         assert data["askMode"] == "visible"
 
+    def test_health_says_chat_is_hidden_and_off_by_default(self, client):
+        data = client.get("/api/health").json()
+        assert (data["chatMode"], data["chatLevel"]) == ("hidden", "off")
+
+    def test_health_says_chat_is_visible_when_asked_for(self, client, monkeypatch):
+        import main
+
+        monkeypatch.setattr(main, "settings", replace(main.settings, chat_mode="visible"))
+        data = client.get("/api/health").json()
+        assert data["chatMode"] == "visible"
+
+    @pytest.mark.parametrize("level", ["off", "find"])
+    def test_health_says_how_far_chat_goes(self, client, level):
+        with state_override(app, chat_service=MagicMock(level=level)):
+            data = client.get("/api/health").json()
+        assert data["chatLevel"] == level
+
+    def test_health_says_chat_is_off_on_a_read_only_deployment(self, client):
+        with state_override(app, chat_service=MagicMock(level="find"), read_only=True):
+            data = client.get("/api/health").json()
+        assert data["chatLevel"] == "off"
+
     def test_health_says_ask_is_off_until_it_is_wired(self, client):
         with state_override(app, ask_service=None):
             data = client.get("/api/health").json()
@@ -187,6 +210,8 @@ class TestDocumentEndpoints:
         assert data[0]["filename"] == "a.pdf"
         # Verify camelCase
         assert "createdAt" in data[0]
+        # Each document comes with the tags it carries (#485).
+        assert [d["tags"] for d in data] == [["Contrats"], []]
 
     def test_get_document(self, client, mock_document_service):
         mock_document_service.find_with_store_links = AsyncMock(

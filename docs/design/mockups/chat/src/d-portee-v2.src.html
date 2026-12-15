@@ -1,0 +1,823 @@
+<!--css-->
+/* ---- D · La portée (v2) : the note at the centre, clippings on demand, the score as the result of a turn,
+        and one place to choose the working perimeter ---- */
+.d-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+.d-rail { display: flex; flex: none; width: clamp(304px, 27vw, 360px); flex-direction: column; border-right: 1px solid var(--border); background: var(--bg-surface); }
+/* Conversations: one folded row at the top of the rail. */
+.convs { flex: none; border-bottom: 1px solid var(--border); }
+.convs-head { display: flex; height: 44px; align-items: center; gap: 4px; padding: 0 8px; }
+.convs-toggle { display: flex; min-width: 0; height: 32px; flex: 1; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; text-align: left; transition: background-color var(--transition); }
+.convs-toggle:hover { background: var(--bg-elevated); }
+.convs-toggle:focus-visible, .conv:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.convs-toggle .count { color: var(--text-muted); font-weight: 500; }
+.convs-toggle .chev { margin-left: auto; color: var(--text-muted); transition: transform 180ms var(--ease-out); }
+.convs-toggle[aria-expanded='true'] .chev { transform: rotate(180deg); }
+.convs-list { padding: 0 8px 8px; list-style: none; animation: rise 200ms var(--ease-out); }
+.conv { display: flex; width: 100%; min-height: 34px; align-items: center; gap: 10px; padding: 5px 8px; border: 0; border-radius: var(--radius); background: transparent; cursor: pointer; text-align: left; transition: background-color var(--transition); }
+.conv:hover, .conv.current { background: var(--bg-elevated); }
+.conv-title { min-width: 0; flex: 1; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.conv.current .conv-title { font-weight: 600; }
+.conv-date { flex: none; color: var(--text-muted); font-size: 11px; }
+/* The perimeter, said again at the top of the rail: the whole row opens the picker. */
+.peri-echo { display: flex; flex: none; align-items: center; gap: 10px; margin: 8px 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-surface); cursor: pointer; text-align: left; transition: border-color var(--transition), background-color var(--transition); }
+.peri-echo:hover { border-color: var(--border-light); background: var(--bg-elevated); }
+.peri-echo:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.peri-echo-body { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.peri-echo-value { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.peri-echo svg { color: var(--text-muted); }
+.rail-hint { flex: none; padding: 10px 16px 6px; color: var(--text-muted); font-size: 12px; line-height: 1.4; }
+.rail-hint b { color: var(--text); font-weight: 600; }
+/* The score: the result of a turn. One staff per document read, one bar per section. */
+.staffs { position: relative; flex: 1; min-height: 0; padding: 0 8px 8px; overflow-y: auto; list-style: none; }
+.staff { position: relative; }
+.staff-row { display: flex; flex-direction: column; gap: 3px; padding: 6px 8px 8px; border-radius: var(--radius); transition: background-color var(--transition), opacity var(--transition); }
+.d-rail.ranked .staff-row { cursor: pointer; }
+.d-rail.ranked .staff-row:hover { background: var(--bg-elevated); }
+.staff-row:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.staff-top { display: flex; align-items: center; gap: 10px; }
+.doc-mark { position: relative; z-index: 2; display: flex; width: 20px; height: 20px; flex: none; align-items: center; justify-content: center; border: 1.5px solid var(--border-light); border-radius: 50%; background: var(--bg-surface); color: var(--text-muted); font: 600 11px/1 var(--font-mono), monospace; transition: background-color var(--transition), border-color var(--transition); }
+.d-rail:not(.ranked) .doc-mark { display: none; }
+.d-rail:not(.ranked) .bars { margin-left: 0; }
+.staff.on .doc-mark { border-color: var(--pen, var(--chunk-highlight)); background: var(--pen, var(--chunk-highlight)); color: var(--pen-ink, var(--on-bright)); }
+.staff.out .doc-mark { color: var(--text-faint); text-decoration: line-through; }
+.staff-title { min-width: 0; flex: 1; overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.staff-state { flex: none; color: var(--accent-text); font: 600 10px/1 var(--font-mono), monospace; letter-spacing: 0.06em; text-transform: uppercase; }
+.staff.out .staff-state { color: var(--text-muted); }
+.staff-score { flex: none; min-width: 30px; color: var(--text-muted); font-size: 11px; text-align: right; }
+.d-rail:not(.ranked) .staff-score { display: none; }
+.d-rail.ranked .staff:not(.on) .staff-row { opacity: 0.62; }
+.d-rail.ranked .staff:not(.on) .staff-row:hover { opacity: 1; }
+.bars { position: relative; display: flex; height: 14px; align-items: flex-end; gap: 1px; margin: 5px 0 0 30px; }
+.bar { flex: 0 1 calc((100% - 56px) / 57); min-width: 1px; border-radius: 1.5px; background: var(--border); transform-origin: bottom; transition: background-color 260ms ease; }
+html:not(.light) .bar { background: var(--border-light); }
+.bar.cand { background: var(--text-faint); }
+html:not(.light) .bar.cand { background: var(--text-muted); }
+.bar.read { background: color-mix(in srgb, var(--pen) 55%, var(--pen-ink)); cursor: pointer; animation: bar-pop 420ms var(--ease-out) backwards; }
+html:not(.light) .bar.read { background: var(--pen); }
+.bar.hot { outline: 2px solid var(--text); outline-offset: 1px; }
+.bars .cite { position: absolute; bottom: calc(100% - 5px); z-index: 3; min-width: 14px; height: 14px; margin: 0; box-shadow: 0 0 0 1.5px var(--bg-surface); transform: translateX(-50%); font-size: 9px; }
+.bars .cite:hover, .bars .cite.hot { transform: translateX(-50%) scale(1.3); }
+/* The rest of the perimeter, folded into one line. */
+.others { display: flex; width: calc(100% - 0px); min-height: 34px; align-items: center; gap: 8px; margin-top: 6px; padding: 0 8px; border: 0; border-top: 1px solid var(--border); border-radius: 0 0 var(--radius) var(--radius); background: transparent; color: var(--text-secondary); font-size: 12px; font-weight: 500; cursor: pointer; text-align: left; }
+.others:hover:not(:disabled) { background: var(--bg-elevated); color: var(--text); }
+.others:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.others:disabled { cursor: default; }
+.others .chev { margin-left: auto; transition: transform 180ms var(--ease-out); }
+.others[aria-expanded='true'] .chev { transform: rotate(180deg); }
+.others:disabled .chev { display: none; }
+.more-line { padding: 6px 8px 2px 38px; color: var(--text-muted); font-size: 12px; line-height: 1.4; }
+.reads { padding-top: 5px; list-style: none; }
+.read-row { display: flex; width: 100%; min-height: 24px; flex-direction: column; gap: 1px; padding: 3px 8px 4px 34px; border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; text-align: left; animation: rise 320ms var(--ease-out) backwards; transition: background-color var(--transition); }
+.read-row:hover, .read-row.hot { background: var(--bg-elevated); }
+.read-row:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.read-title { overflow: hidden; font-size: 12px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.read-meta { flex: none; color: var(--text-muted); font-size: 11px; white-space: nowrap; }
+.read-meta b { color: var(--warning); font-weight: 600; }
+.read-none { display: none; margin: 0 8px 4px 34px; padding: 6px 9px; border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--text-secondary); font-size: 12px; line-height: 1.4; animation: rise 220ms var(--ease-out); }
+.read-none.show { display: block; }
+.line { position: absolute; top: 0; left: 0; z-index: 1; width: 100%; overflow: visible; pointer-events: none; fill: none; stroke: var(--chunk-highlight); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.line path { stroke-dasharray: 1; stroke-dashoffset: 0; }
+.line path.draw { animation: draw 760ms cubic-bezier(0.4, 0, 0.2, 1) backwards; }
+.line circle { fill: var(--bg-surface); }
+.rail-foot { flex: none; padding: 9px 16px 10px; border-top: 1px solid var(--border); }
+.key i.read-key { background: linear-gradient(90deg, #d9b92e 0 33%, #e06a9c 33% 66%, #5fbf48 66%); }
+.key i.line-key { width: 14px; height: 2.5px; border-radius: 99px; background: var(--chunk-highlight); }
+.key .k-ok, .key .k-ko { display: inline-flex; height: 14px; min-width: 14px; align-items: center; justify-content: center; border-radius: 7px; font: 700 9px/1 var(--font-mono), monospace; }
+.key .k-ok { background: var(--text-muted); color: var(--bg-surface); }
+.key .k-ko { padding: 0 3px; border: 1px dashed var(--warning); color: var(--warning); }
+.key .k-wavy { color: var(--text); text-decoration: underline wavy var(--warning); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+/* Centre: the note. The margin opens only when a clipping is asked for. */
+.d-note { display: flex; flex: 1; min-width: 0; flex-direction: column; background: radial-gradient(90% 240px at 70% -80px, rgba(255, 225, 77, 0.22), rgba(255, 158, 196, 0.1) 45%, transparent 75%), var(--bg-surface); }
+.note-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.note-in { display: flex; min-height: 100%; max-width: 900px; flex-direction: column; margin: 0 auto; padding: 24px 28px 20px; }
+.invitation { max-width: 540px; margin: auto 0; animation: rise 420ms var(--ease-out) both; }
+.conv-stub { margin: auto 0; color: var(--text-muted); font-size: 13px; }
+.turn { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.turn-main { display: flex; min-width: 0; max-width: 680px; flex-direction: column; gap: 14px; }
+.turn.has-clips { grid-template-columns: minmax(0, 1fr) clamp(220px, 20vw, 262px); column-gap: 34px; }
+.turn:not(.has-clips) .clips, .turn:not(.has-clips) .leaders { display: none; }
+.turn-q { display: flex; justify-content: flex-end; }
+/* A citation whose words were not found: another shape, a question mark, and a wavy line under the words. */
+.cite--unverified { width: auto; min-width: 16px; padding: 0 4px; border: 1px dashed var(--warning); border-radius: 8px; background: var(--bg-surface); color: var(--warning); }
+.unsure { text-decoration: underline wavy var(--warning); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.cite.open { box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 3.5px var(--pen-line, var(--text-muted)); }
+/* The summary of the turn: what was cited, what is unsure, and the one switch for the clippings. */
+.summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border); animation: rise 320ms var(--ease-out); }
+.summary-text { color: var(--text-secondary); font-size: 13px; }
+.summary-text b { color: var(--text); font-weight: 600; }
+.unsure-btn { display: inline-flex; height: 24px; align-items: center; gap: 6px; padding: 0 9px 0 8px; border: 1px dashed var(--warning); border-radius: var(--radius-pill); background: var(--warning-muted); color: color-mix(in srgb, var(--warning) 82%, var(--text)); font-size: 12px; font-weight: 600; cursor: pointer; }
+.unsure-btn:hover { border-style: solid; }
+.unsure-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.summary-clips { display: flex; flex-basis: 100%; align-items: center; gap: 10px; }
+.summary .ui-section-title { letter-spacing: 0.08em; }
+.summary .ui-segmented > button { height: 26px; padding: 0 10px; font-size: 12px; }
+.summary .ui-segmented > button:disabled { color: var(--text-faint); cursor: default; }
+.summary .key { flex-basis: 100%; }
+/* A perimeter change, written in the thread. */
+.peri-mark { display: flex; align-items: center; gap: 12px; margin: 26px 0 8px; color: var(--text-muted); font-size: 12px; line-height: 1.45; animation: rise 380ms var(--ease-out); }
+.peri-mark::before, .peri-mark::after { height: 1px; flex: 1; min-width: 16px; background: var(--border-light); content: ''; }
+.peri-mark span { max-width: 62ch; text-align: center; }
+.peri-mark b { color: var(--text); font-weight: 600; }
+.clips { position: relative; }
+.clips-head { position: absolute; top: 0; right: 0; left: 0; display: flex; flex-direction: column; gap: 7px; }
+.doc-key { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--text-secondary); font-size: 11px; }
+.doc-key span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.doc-key i { width: 10px; height: 10px; border-radius: 3px; background: var(--pen); }
+.clip { position: absolute; right: 0; left: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface); box-shadow: var(--shadow-md); cursor: pointer; text-align: left; transition: top 300ms var(--ease-out), border-color var(--transition), transform 160ms var(--ease-out); animation: clip-in 460ms var(--ease-out) backwards; }
+.clip:hover, .clip.hot { border-color: var(--pen-line); transform: translateX(-3px); }
+.clip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.clip.unverified { border-style: dashed; border-color: var(--warning); }
+.clip-head { display: flex; align-items: center; gap: 7px; padding: 6px 10px; background: color-mix(in srgb, var(--pen) 34%, var(--bg-surface)); }
+.clip-where { min-width: 0; flex: 1; overflow: hidden; color: var(--text); font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.clip .check { font-size: 11px; }
+.clip-paper { position: relative; height: 66px; padding: 0 12px; overflow: hidden; background: var(--page-bg); color: #26262b; font: 400 10.5px/1.52 'Helvetica Neue', Arial, sans-serif; text-align: justify; hyphens: auto;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%); }
+.clip-paper p { padding: 22px 0; }
+.clip-paper .q { border-radius: 4px 2px 3px 2px; }
+.clip-paper .pg-sub { font-weight: 700; }
+.clip.unverified .clip-paper p { outline: 1.5px dashed #a1a1aa; outline-offset: -16px; }
+.leaders { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.leaders path { stroke-dasharray: 1; stroke-dashoffset: 0; }
+.leaders path.draw { animation: draw 520ms var(--ease-out) backwards; }
+.leaders path.unverified { stroke-dasharray: 0.012 0.012; animation: none; }
+.flash { animation: flash 1300ms ease-out; }
+.note-composer { flex: none; width: 100%; max-width: 900px; margin: 0 auto; padding: 0 14px; }
+/* The perimeter, where the question is asked: a sentence, and the whole of it opens the picker. */
+.scope-btn { max-width: 100%; height: 26px; border: 1px solid transparent; cursor: pointer; color: var(--text); transition: border-color var(--transition), background-color var(--transition); }
+.scope-btn:hover, .scope-btn[aria-expanded='true'] { border-color: var(--border-light); background: var(--bg-hover); }
+.scope-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.scope-btn .lab { color: var(--text-muted); font-weight: 500; }
+.scope-btn .val { overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
+.scope-btn svg { flex: none; color: var(--text-muted); }
+.scope-note { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+/* The picker: docked in the column of the note, above the composer. It never covers the rail or an unfolded page. */
+.picker { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 12px; padding: 18px 22px 0; container-type: inline-size; animation: rise 240ms var(--ease-out); }
+.pk-head { display: flex; align-items: flex-start; gap: 12px; }
+.pk-head h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.012em; }
+.pk-head p { max-width: 68ch; margin-top: 2px; color: var(--text-secondary); font-size: 13px; line-height: 1.45; }
+.pk-head p b { color: var(--text); font-weight: 600; }
+.pk-head .ui-btn { margin-left: auto; }
+.ui-search { display: flex; flex: none; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border: 1px solid var(--border-light); border-radius: var(--radius); background: var(--bg-surface); color: var(--text-muted); transition: border-color var(--transition), box-shadow var(--transition); }
+.ui-search:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.ui-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 14px; }
+.ui-search input::placeholder { color: var(--text-muted); }
+.pk-body { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(210px, 264px) minmax(0, 1fr); gap: 14px; }
+.pk-col { display: flex; min-height: 0; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface); }
+.pk-col-head { display: flex; min-height: 38px; flex: none; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--border); }
+.pk-col-head .ui-section-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-list { flex: 1; min-height: 0; padding: 4px; overflow-y: auto; list-style: none; }
+.pk-row { display: flex; width: 100%; min-height: 32px; align-items: center; gap: 10px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; text-align: left; transition: background-color 120ms ease; }
+.pk-row:hover { background: var(--bg-elevated); }
+.pk-row:focus-visible { outline: none; background: var(--bg-elevated); box-shadow: var(--focus-ring); }
+.pk-box { display: flex; width: 16px; height: 16px; flex: none; align-items: center; justify-content: center; border: 1.5px solid var(--border-light); border-radius: 4px; background: var(--bg-surface); color: transparent; transition: background-color 120ms ease, border-color 120ms ease; }
+.pk-box svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.pk-row[aria-pressed='true'] .pk-box { border-color: var(--accent); background: var(--accent); color: var(--on-primary); }
+.pk-row.radio .pk-box { border-radius: 50%; }
+.pk-name { min-width: 0; flex: 1; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.pk-tag .pk-name { font-family: var(--font-mono); font-size: 12px; font-weight: 500; }
+.pk-row[aria-pressed='true'] .pk-name { font-weight: 600; }
+.pk-count, .pk-pages { flex: none; color: var(--text-muted); font-size: 11px; }
+.pk-doc-tags { flex: none; max-width: 42%; overflow: hidden; color: var(--text-muted); font: 500 11px/1 var(--font-mono), monospace; text-overflow: ellipsis; white-space: nowrap; }
+.pk-sep { margin: 8px 8px 4px; color: var(--text-muted); font-size: 11px; line-height: 1.35; }
+.pk-empty { padding: 18px 12px; color: var(--text-muted); font-size: 13px; }
+.pk-new { animation: rise 320ms var(--ease-out); }
+.pk-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 12px 0 10px; border-top: 1px solid var(--border); }
+.pk-sum { min-width: 0; flex: 1 1 220px; color: var(--text-secondary); font-size: 13px; }
+.pk-sum b { color: var(--text); font-weight: 600; }
+.pk-save { display: flex; align-items: center; gap: 6px; }
+.pk-save input { width: 170px; height: 28px; padding: 0 9px; border: 1px solid var(--border-light); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text); font: 500 12px/1 var(--font-mono), monospace; }
+.pk-save input:focus { border-color: var(--accent); outline: none; box-shadow: var(--focus-ring); }
+.ui-btn--primary { padding: 0 16px; border-color: transparent; background: var(--accent); box-shadow: var(--shadow-primary); color: var(--on-primary); font-weight: 600; }
+.ui-btn--primary:hover:not(:disabled) { border-color: transparent; background: var(--accent-hover); }
+.pk-keys { flex-basis: 100%; color: var(--text-muted); font-size: 11px; }
+.pk-keys kbd { padding: 1px 5px; border: 1px solid var(--border-light); border-radius: 4px; background: var(--bg-surface); font: 500 10px/1.4 var(--font-mono), monospace; }
+@container (max-width: 560px) {
+  .pk-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(150px, 42%) minmax(0, 1fr); gap: 10px; }
+  .pk-doc-tags, .pk-keys { display: none; }
+}
+/* Right: a clipping unfolds into its page. */
+.d-page { display: flex; flex: none; width: clamp(380px, 36vw, 500px); margin-right: calc(-1 * clamp(380px, 36vw, 500px)); flex-direction: column; border-left: 1px solid var(--border); background: var(--bg-surface); transition: margin-right 320ms var(--ease-out); }
+.d-body.page-open .d-page { margin-right: 0; }
+.d-body.page-open .turn { grid-template-columns: minmax(0, 1fr); }
+.d-body.page-open .clips, .d-body.page-open .leaders { display: none; }
+.d-body.page-open .note-in, .d-body.page-open .picker { padding-inline: 18px; }
+.page-head { display: flex; height: 46px; flex: none; align-items: center; gap: 8px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--border); }
+.page-title { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.page-head .check { margin-right: auto; }
+.page-count { color: var(--text-muted); }
+.page-sub { display: flex; flex: none; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 12px; }
+.page-sub span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-view { flex: 1; min-height: 0; padding: 20px 22px 24px 38px; overflow-y: auto; }
+@keyframes clip-in { from { opacity: 0; transform: translateX(26px) rotate(1.2deg); } }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+@keyframes flash { 0%, 55% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 70%, transparent); } 100% { box-shadow: 0 0 0 3px transparent; } }
+<!--/css-->
+
+<!--main-->
+<header class="ui-page-header">
+  <div class="ui-page-header__main">
+    <div class="ui-eyebrow"><span>Discuter</span><span aria-hidden="true">·</span><span id="lib-count"></span></div>
+    <h1 class="ui-title" id="title">Nouvelle conversation</h1>
+  </div>
+  <span class="model"><i></i>qwen3:4b</span>
+</header>
+<div class="d-body" id="body">
+  <aside class="d-rail" id="rail" aria-label="Conversations et résultat du tour">
+    <div class="convs">
+      <div class="convs-head">
+        <button type="button" class="convs-toggle" id="convs-toggle" aria-expanded="false" aria-controls="convs-list">
+          <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg>
+          Conversations <span class="count ui-mono" id="convs-count">4</span>
+          <svg class="ui-icon ui-icon--13 chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <button type="button" class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm" id="new" aria-label="Nouvelle conversation" title="Nouvelle conversation"><svg class="ui-icon ui-icon--15" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      </div>
+      <ol class="convs-list" id="convs-list" hidden></ol>
+    </div>
+    <button type="button" class="peri-echo" id="echo" title="Changer le périmètre">
+      <span class="peri-echo-body"><span class="ui-section-title">Périmètre de travail</span><span class="peri-echo-value" id="echo-value"></span></span>
+      <svg class="ui-icon ui-icon--14" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+    </button>
+    <p class="rail-hint" id="hint"></p>
+    <ol class="staffs" id="staffs"><svg class="line" id="line" aria-hidden="true"></svg></ol>
+    <div class="rail-foot key"><span><i></i>section</span><span><i class="cand"></i>proposée</span><span><i class="read-key"></i>lue, couleur du document</span><span><i class="line-key"></i>ordre de lecture</span><span><b class="k-ok">1</b>citation vérifiée</span><span><b class="k-ko">2?</b>introuvable</span></div>
+  </aside>
+  <section class="d-note">
+    <div class="note-scroll" id="scroll"><div class="note-in" id="note"></div></div>
+    <div class="picker" id="picker" role="dialog" aria-label="Périmètre de travail" hidden>
+      <div class="pk-head">
+        <div><h2>Périmètre de travail</h2><p>Le périmètre dit <b>où Discuter peut chercher</b>. À chaque question, le classement y choisit les quelques documents <b>réellement lus</b> : ils s’affichent à gauche.</p></div>
+        <button type="button" class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm" id="pk-close" aria-label="Fermer sans changer" title="Fermer sans changer"><svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <label class="ui-search"><svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input id="pk-search" type="search" placeholder="Chercher un document ou un tag…" aria-label="Chercher un document ou un tag" autocomplete="off"></label>
+      <div class="pk-body">
+        <div class="pk-col"><div class="pk-col-head"><span class="ui-section-title">Tout, ou des tags</span></div><ol class="pk-list" id="pk-tags"></ol></div>
+        <div class="pk-col"><div class="pk-col-head"><span class="ui-section-title" id="pk-docs-title"></span><button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" id="pk-all"></button></div><ol class="pk-list" id="pk-docs"></ol></div>
+      </div>
+      <div class="pk-foot">
+        <span class="pk-sum" id="pk-sum"></span>
+        <span class="pk-save" id="pk-save" hidden><input id="pk-tagname" placeholder="#nom-du-tag" aria-label="Nom du tag" hidden><button type="button" class="ui-btn ui-btn--sm" id="pk-savebtn">Enregistrer comme tag…</button></span>
+        <button type="button" class="ui-btn" id="pk-cancel">Annuler</button>
+        <button type="button" class="ui-btn ui-btn--primary" id="pk-apply">Appliquer</button>
+        <span class="pk-keys"><kbd>↑</kbd> <kbd>↓</kbd> parcourir · <kbd>Espace</kbd> cocher · <kbd>Entrée</kbd> appliquer · <kbd>Échap</kbd> annuler</span>
+      </div>
+    </div>
+    <form class="composer note-composer" id="composer">
+      <div class="composer-pill">
+        <input class="composer-input" id="input" placeholder="Poser une question…" aria-label="Poser une question…" autocomplete="off">
+        <button type="submit" class="composer-send" id="send" aria-label="Envoyer la question" title="Envoyer la question"><svg class="ui-icon ui-icon--bold" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      </div>
+      <div class="composer-scope">
+        <button type="button" class="scope-chip scope-btn" id="scope" aria-expanded="false" aria-controls="picker"><span class="lab">Périmètre :</span><span class="val" id="scope-value"></span><svg class="ui-icon ui-icon--12" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <span class="scope-note" id="scope-note"></span>
+      </div>
+    </form>
+  </section>
+  <aside class="d-page" id="page" aria-label="Passage">
+    <div class="page-head">
+      <span class="source-n" id="page-n"></span><span class="page-title" id="page-title"></span><span id="page-check"></span>
+      <button type="button" class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm" id="prev" aria-label="Citation précédente" title="Citation précédente"><svg class="ui-icon ui-icon--15" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+      <span class="page-count ui-mono" id="page-count"></span>
+      <button type="button" class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm" id="next" aria-label="Citation suivante" title="Citation suivante"><svg class="ui-icon ui-icon--15" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+      <button type="button" class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm" id="close" aria-label="Replier la page" title="Replier la page"><svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="page-sub"><svg class="ui-icon ui-icon--12" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg><span id="page-sec"></span></div>
+    <div class="page-view ui-canvas" id="view"></div>
+  </aside>
+</div>
+<!--/main-->
+
+<!--js-->
+/* ---- the documents of the call for tenders: the twelve the scripted turn knows ---- */
+DOCS.splice(6, 0, { id: 'bpu', short: 'BPU', title: 'Bordereau des prix unitaires', pages: 4, sections: 6, score: 0.22, why: 'Prix n° 12 — Pénalités forfaitaires' },
+  { id: 'qr', short: 'Q-R n° 1', title: 'Questions-réponses n° 1', pages: 3, sections: 5, score: 0.18, why: 'Question 7 — Délai de mise en production' })
+DOCS.push({ id: 'sec', short: 'Annexe 1', title: 'Annexe 1 — Exigences de sécurité', pages: 18, sections: 21, score: 0.05, why: '2.3 Délais de correction' },
+  { id: 'aapc', short: 'AAPC', title: 'Avis d’appel public à la concurrence', pages: 2, sections: 4, score: 0.03, why: 'Durée du marché' })
+const ORDER = ['ae', 'sec', 'sla', 'aapc', 'bpu', 'ccag', 'ccap', 'cctp', 'copil', 'mt', 'qr', 'rc'] // as the library lists them
+const CAND = { ccap: [16, 15, 22], mt: [27, 30], cctp: [13, 40, 12], sla: [9], ae: [2], ccag: [14, 15], bpu: [3], qr: [3], rc: [11], copil: [4], sec: [8], aapc: [2] }
+const TRAIL = [
+  { doc: 'ccap', sec: 'ccap-14', title: 'Article 14 — Pénalités de retard', page: 17, at: 16 },
+  { doc: 'ccap', sec: 'ccap-13', title: 'Article 13 — Délais d’exécution', page: 16, at: 15 },
+  { doc: 'mt', sec: 'mt-52', title: '5.2 Planning de réalisation', page: 34, at: 27 },
+  { doc: 'cctp', sec: 'cctp-34', title: '3.4 Calendrier et jalons', page: 12, at: 13 },
+]
+const CONVS = [
+  { title: QUESTION, date: '16:42', current: true },
+  { title: 'Qui prononce la vérification d’aptitude, et sous quel délai ?', date: 'hier' },
+  { title: 'Les niveaux de service de l’annexe 2 sont-ils repris dans le mémoire ?', date: '11 déc.' },
+  { title: 'Quels livrables sont attendus au jalon J2 ?', date: '9 déc.' },
+]
+
+/* ---- the library: every analysed document, with its tags ---- */
+const AO = '#appel-offres-portail'
+const LIB = DOCS.map((d) => ({ id: d.id, title: d.title, pages: d.pages, tags: [AO] }))
+const libOf = (id) => LIB.find((d) => d.id === id)
+libOf('mt').tags.push('#mémoires-techniques'); libOf('copil').tags.push('#comptes-rendus'); libOf('sec').tags.push('#sécurité')
+;['ccap', 'mt', 'bpu'].forEach((id) => libOf(id).tags.push('#à-relire'))
+let seed = 11
+const add = (title, ...tags) => { seed = (seed * 73 + 29) % 211; LIB.push({ id: `x${LIB.length}`, title, pages: 2 + (seed % 58), tags }) }
+const PROJECTS = ['Maintenance du SI RH', 'Hébergement infogéré', 'Refonte de l’intranet', 'Téléphonie IP', 'Archivage électronique', 'Supervision réseau', 'GED courrier', 'Licences bureautiques', 'Vidéoprotection']
+const SUPPLIERS = ['Novaris', 'Altéa Systèmes', 'Kereon', 'Lumio', 'Sodatec', 'Brevia', 'Orkan', 'Telmar', 'Hexalis']
+PROJECTS.forEach((p, i) => { ['CCAP', 'CCTP', 'Règlement de la consultation', 'Acte d’engagement'].forEach((k) => add(`${k} — ${p}`, '#marchés-2026')); if (i < 8) add(`Mémoire technique — ${p}`, '#mémoires-techniques', '#marchés-2026') })
+SUPPLIERS.forEach((s) => ['Contrat de maintenance', 'Avenant n° 1', 'Conditions générales'].forEach((k) => add(`${k} — ${s}`, '#contrats-fournisseurs')))
+;['PSSI — Gouvernance', 'PSSI — Gestion des accès', 'PSSI — Postes de travail', 'PSSI — Réseau et télécoms', 'PSSI — Sauvegardes', 'PSSI — Développement', 'Rapport d’audit de sécurité 2025', 'Rapport d’audit de sécurité 2026', 'Plan de continuité d’activité', 'Plan de reprise d’activité', 'Procédure de gestion des incidents', 'Procédure de gestion des vulnérabilités', 'Charte informatique', 'Charte des administrateurs', 'Analyse de risques — Portail usagers', 'Analyse de risques — SI RH', 'Test d’intrusion — Portail usagers', 'Homologation RGS — Téléservices'].forEach((t) => add(t, '#sécurité'))
+;['État civil', 'Urbanisme', 'Petite enfance', 'Ressources humaines', 'Action sociale', 'Finances', 'Mobilités'].forEach((s) => { add(`Registre des traitements — ${s}`, '#rgpd'); add(`AIPD — ${s}`, '#rgpd', ...(s === 'Action sociale' ? ['#à-relire'] : [])) })
+for (let n = 1; n <= 12; n++) if (n !== 4) add(`Compte rendu — Copil n° ${n}`, '#comptes-rendus')
+for (let n = 1; n <= 19; n++) add(`Compte rendu — Comité technique n° ${n}`, '#comptes-rendus', ...(n > 16 ? ['#à-relire'] : []))
+SUPPLIERS.forEach((s) => ['janvier', 'mars', 'mai', 'juillet', 'septembre'].forEach((m) => add(`Facture ${s} — ${m} 2026`, '#factures-2026')))
+;['Organigramme de la DSI', 'Schéma directeur numérique 2025-2028', 'Budget prévisionnel 2027', 'Note de cadrage — Portail usagers', 'Feuille de route accessibilité', 'Rapport d’activité 2025', 'Cartographie applicative', 'Convention de mutualisation', 'Délibération n° 2026-041', 'Délibération n° 2026-077', 'Plan de formation 2026', 'Inventaire du parc', 'Bilan de la dématérialisation', 'Étude d’opportunité — Cloud souverain', 'Guide d’accueil des prestataires', 'Calendrier des mises en production'].forEach((t) => add(t))
+const tagCount = (t) => LIB.filter((d) => d.tags.includes(t)).length
+const allTags = () => [...new Set(LIB.flatMap((d) => d.tags))].sort((a, b) => (a === AO ? -1 : b === AO ? 1 : tagCount(b) - tagCount(a)))
+
+/* ---- the perimeter: everything, one or more tags, or a set picked by hand ---- */
+const everything = () => ({ kind: 'all', tags: [], ids: [] })
+function resolve(p) {
+  if (p.kind === 'tags') return new Set(LIB.filter((d) => d.tags.some((t) => p.tags.includes(t))).map((d) => d.id))
+  if (p.kind === 'docs') return new Set(p.ids)
+  return new Set(LIB.map((d) => d.id))
+}
+const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`
+const nameOf = (p) => (p.kind === 'tags' ? p.tags.join(' + ') : p.kind === 'docs' ? `${plural(p.ids.length, 'document')} choisi${p.ids.length > 1 ? 's' : ''} à la main` : 'Toute la bibliothèque')
+const sayOf = (p) => (p.kind === 'docs' ? nameOf(p) : `${nameOf(p)} · ${plural(resolve(p).size, 'document')}`)
+let perimeter = { kind: 'tags', tags: [AO], ids: [] }, perSet = resolve(perimeter)
+let turnPeri = null, turnSet = null // the perimeter the last turn searched in
+
+const body = $('#body'), rail = $('#rail'), staffs = $('#staffs'), line = $('#line'), note = $('#note'), view = $('#view'), picker = $('#picker')
+let ranked = false, asked = false, shown = [], current = 0, trail = [], expanded = false
+let force = {} // a correction of the automatic choice: 'pin' (read anyway), 'out' (not read)
+let pens = {} // one pen per document read, kept for the whole conversation
+let clipMode = 'none', opened = new Set() // which clippings are in the margin
+PEN_OF = (n) => pens[CITES[n].doc] ?? PENS[0]
+const docPen = (id) => (pens[id] ? `--pen:${pens[id][0]};--pen-ink:${pens[id][1]}` : '')
+const lineOf = (id) => (pens[id] ? `color-mix(in srgb, ${pens[id][0]} 55%, ${pens[id][1]})` : 'var(--text-muted)')
+const repaint = (root) => { $$('.q', root).forEach((q) => q.setAttribute('style', penStyle(+q.dataset.n))); return root }
+const viewSet = () => (ranked ? turnSet : perSet)
+const known = () => DOCS.filter((d) => viewSet().has(d.id))
+/* Read for the turn: the ranker's first documents of the perimeter (all of them when it holds three or fewer), corrected by hand. */
+const kept = (id) => ranked && viewSet().has(id) && force[id] !== 'out' && (force[id] === 'pin' || !!docOf(id).chosen || viewSet().size <= 3)
+$('#lib-count').textContent = `${LIB.length} documents analysés`
+
+/* ---- conversations ---- */
+function paintConvs(withCurrent) {
+  const list = $('#convs-list'); list.innerHTML = ''
+  const rows = CONVS.filter((c) => withCurrent || !c.current)
+  $('#convs-count').textContent = rows.length
+  rows.forEach((c) => {
+    const row = h(`<li><button type="button" class="conv ${c.current ? 'current' : ''}" title="${c.title}"><span class="conv-title">${c.title.length > 60 ? `${c.title.slice(0, 60)}…` : c.title}</span><span class="conv-date ui-mono">${c.date}</span></button></li>`)
+    $('button', row).addEventListener('click', () => (c.current ? go('done') : stub(c)))
+    list.appendChild(row)
+  })
+}
+$('#convs-toggle').addEventListener('click', (e) => { const b = e.currentTarget, open = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(open)); $('#convs-list').hidden = !open; setTimeout(drawLine, 0) })
+$('#new').addEventListener('click', () => go('empty'))
+function stub(c) {
+  reset(); markState('')
+  $('#title').textContent = c.title
+  note.innerHTML = ''; note.appendChild(h('<p class="conv-stub">Cette conversation enregistrée n’est pas scénarisée dans la maquette. Seule la première de la liste l’est.</p>'))
+  $$('.conv').forEach((b) => b.classList.toggle('current', b.title === c.title))
+}
+
+/* ---- the rail: the result of a turn ---- */
+ORDER.forEach((id) => {
+  const d = docOf(id)
+  const li = h(`<li class="staff" data-doc="${id}"><div class="staff-row" tabindex="-1">
+    <span class="staff-top"><span class="doc-mark"></span><span class="staff-title">${d.title}</span><span class="staff-state"></span><span class="staff-score ui-mono">${d.score.toFixed(2).replace('.', ',')}</span></span>
+    <span class="bars">${barHeights(d).map((v) => `<span class="bar" style="height:${Math.round(v * 100)}%"></span>`).join('')}</span></div><ol class="reads"></ol></li>`)
+  const row = $('.staff-row', li)
+  row.addEventListener('click', () => toggleDoc(id))
+  row.addEventListener('keydown', (e) => { if (e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleDoc(id) } })
+  staffs.appendChild(li)
+})
+const othersLi = h('<li><button type="button" class="others" id="others" aria-expanded="false"><span id="others-text"></span><svg class="ui-icon ui-icon--13 chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></li>')
+const moreLi = h('<li class="more-line" id="more"></li>')
+staffs.append(othersLi, moreLi)
+$('.others', othersLi).addEventListener('click', () => { expanded = !expanded; paintRail() })
+const staffOf = (id) => $(`.staff[data-doc="${id}"]`, staffs)
+const barOf = (id, at) => $$('.bar', staffOf(id))[at]
+/* Once a turn has run, a click on a staff corrects the automatic choice: exclude a document read, pin one that was not. */
+function toggleDoc(id) {
+  if (!ranked) return
+  force[id] = force[id] ? null : kept(id) ? 'out' : 'pin'
+  paintRail()
+}
+function paintRail() {
+  rail.classList.toggle('ranked', ranked)
+  const set = viewSet(), list = known()
+  DOCS.forEach((d) => { if (kept(d.id) && !pens[d.id]) pens[d.id] = PENS[Object.keys(pens).length % 4] })
+  const few = set.size <= 12
+  DOCS.forEach((d) => {
+    const li = staffOf(d.id), on = kept(d.id), f = force[d.id], row = $('.staff-row', li)
+    li.hidden = !set.has(d.id) || (ranked ? !(on || f || expanded || trail.some((r) => r.doc === d.id)) : !few)
+    li.classList.toggle('on', on); li.classList.toggle('out', f === 'out')
+    if (on && pens[d.id]) { li.style.setProperty('--pen', pens[d.id][0]); li.style.setProperty('--pen-ink', pens[d.id][1]) } else if (!trail.some((r) => r.doc === d.id)) { li.style.removeProperty('--pen'); li.style.removeProperty('--pen-ink') }
+    $('.doc-mark', li).textContent = ranked ? list.indexOf(d) + 1 : ''
+    $('.staff-state', li).textContent = f === 'pin' ? 'épinglé' : f === 'out' ? 'exclu' : ''
+    row.tabIndex = ranked ? 0 : -1; if (ranked) row.setAttribute('role', 'button'); else row.removeAttribute('role')
+    row.title = ranked ? `${d.title} · section proposée : ${d.why} · cliquer pour ${on ? 'l’exclure' : f === 'out' ? 'le remettre' : 'l’épingler'}` : `${d.title} · ${d.pages} p. · ${d.sections} sections`
+  })
+  const n = list.filter((d) => kept(d.id)).length, rest = set.size - n, foldable = list.some((d) => !kept(d.id))
+  const btn = $('#others'); othersLi.hidden = ranked ? rest <= 0 : few
+  btn.disabled = !ranked || !foldable; btn.setAttribute('aria-expanded', String(expanded && ranked))
+  $('#others-text').textContent = ranked ? `${plural(rest, 'autre')} dans le périmètre` : `${plural(set.size, 'document')} dans le périmètre`
+  const unlisted = set.size - list.length
+  moreLi.hidden = !(ranked && expanded && unlisted > 0)
+  moreLi.textContent = `… et ${unlisted} autre${unlisted > 1 ? 's' : ''} document${unlisted > 1 ? 's' : ''}, sous 0,03.`
+  $('#echo-value').textContent = sayOf(perimeter); $('#scope-value').textContent = sayOf(perimeter)
+  $('#scope-note').textContent = perimeter.kind === 'docs' && perimeter.ids.length <= 3 ? 'tous lus à chaque question' : 'le classement y choisit les documents lus'
+  const stale = ranked && turnPeri && sayOf(turnPeri) !== sayOf(perimeter)
+  $('#hint').innerHTML = !ranked ? (few ? 'Les documents du périmètre. Après une question, ceux qui ont été <b>lus</b> restent ici, avec leurs sections.' : 'Après une question, les documents <b>lus</b> s’affichent ici, avec leurs sections.')
+    : `<b>${plural(n, 'document')} lu${n > 1 ? 's' : ''}</b> sur ${set.size}${stale ? `, dans l’ancien périmètre (${nameOf(turnPeri)})` : ''}. Cliquez une ligne pour l’exclure ou l’épingler.`
+  paintKey(); setTimeout(() => { drawLine(); placeCites(); layoutMargin() }, 0)
+}
+/* The staffs move to their rank; the documents the ranker kept come first, the rest folds under one line. */
+function rank(animate) {
+  const rows = $$('.staff', staffs).filter((r) => !r.hidden), before = new Map(rows.map((r) => [r, r.offsetTop]))
+  const first = DOCS.filter((d) => d.chosen || turnSet.size <= 3), rest = DOCS.filter((d) => !first.includes(d))
+  first.forEach((d) => staffs.appendChild(staffOf(d.id))); staffs.appendChild(othersLi); rest.forEach((d) => staffs.appendChild(staffOf(d.id))); staffs.appendChild(moreLi)
+  if (animate) rows.forEach((r) => {
+    const delta = before.get(r) - r.offsetTop
+    r.style.transition = 'none'; r.style.transform = `translateY(${delta}px)`; void r.offsetWidth
+    r.style.transition = 'transform 760ms var(--ease-out)'; r.style.transform = ''
+  })
+  DOCS.forEach((d) => CAND[d.id].forEach((at) => barOf(d.id, at).classList.add('cand')))
+}
+const citesOf = (sec) => shown.filter((n) => CITES[n].sec === sec)
+function addRead(read, animate) {
+  trail.push(read)
+  const bar = barOf(read.doc, read.at)
+  bar.classList.add('read'); bar.dataset.sec = read.sec
+  bar.addEventListener('click', (e) => { e.stopPropagation(); showSection(read.sec) })
+  const row = h(`<li><button type="button" class="read-row" data-sec="${read.sec}" ${animate ? '' : 'style="animation:none"'}><span class="read-title">${read.title}</span><span class="read-meta ui-mono"></span></button>
+    <p class="read-none">Section lue pour cette question (page ${read.page}). La réponse n’en cite rien.</p></li>`)
+  $('button', row).addEventListener('click', () => showSection(read.sec))
+  $('.reads', staffOf(read.doc)).appendChild(row)
+  paintReads(); drawLine(animate ? trail.length - 1 : -1); placeCites()
+}
+function paintReads() {
+  const live = $('#send').classList.contains('stop')
+  $$('.read-row', staffs).forEach((row) => {
+    const read = TRAIL.find((r) => r.sec === row.dataset.sec), cites = citesOf(read.sec), bad = cites.filter((n) => !CITES[n].verified).length
+    $('.read-meta', row).innerHTML = `p. ${read.page} · ${cites.length ? plural(cites.length, 'citation') : live ? 'lue' : '0 citation'}${bad ? ` · <b>${bad} introuvable${bad > 1 ? 's' : ''}</b>` : ''}`
+  })
+}
+/* One line, in reading order: down the marks, then under a staff to the section read. */
+function drawLine(animateAt = -1) {
+  line.innerHTML = ''; line.style.height = `${staffs.scrollHeight}px`
+  const box = staffs.getBoundingClientRect(), dy = staffs.scrollTop - box.top
+  const stops = trail.filter((r) => !staffOf(r.doc).hidden).map((read) => {
+    const li = staffOf(read.doc), b = barOf(read.doc, read.at).getBoundingClientRect(), bars = $('.bars', li).getBoundingClientRect(), m = $('.doc-mark', li).getBoundingClientRect()
+    return { doc: read.doc, x: b.left + b.width / 2 - box.left, y: bars.bottom + 5 + dy, sx: m.left + m.width / 2 - box.left, my: m.top + m.height / 2 + dy }
+  })
+  stops.forEach((s, i) => {
+    const p = stops[i - 1]
+    const points = !p ? [[s.sx, s.my], [s.sx, s.y], [s.x, s.y]] : p.doc === s.doc ? [[p.x, p.y], [s.x, s.y]] : [[p.x, p.y], [p.sx, p.y], [s.sx, s.y], [s.x, s.y]]
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    path.setAttribute('d', rounded(points, 5)); path.setAttribute('pathLength', '1')
+    if (i === animateAt) path.classList.add('draw')
+    line.appendChild(path)
+  })
+  stops.forEach((s) => { const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); c.setAttribute('cx', s.x); c.setAttribute('cy', s.y); c.setAttribute('r', 3); line.appendChild(c) })
+}
+/* A citation lands on its section. One that was not found keeps its own shape there too. */
+function addCiteMark(n) {
+  const c = CITES[n], read = TRAIL.find((r) => r.sec === c.sec)
+  const b = h(citeBtn(n)); b.dataset.at = read.at; if (!c.verified) b.textContent = `${n}?`
+  b.addEventListener('click', (e) => { e.stopPropagation(); showCite(n) })
+  $('.bars', staffOf(c.doc)).appendChild(b); placeCites(); paintReads()
+}
+function placeCites() {
+  $$('.bars', staffs).forEach((bars) => {
+    let x = {}
+    $$('.cite', bars).forEach((m) => { const bar = $$('.bar', bars)[+m.dataset.at], at = m.dataset.at; x[at] ??= bar.offsetLeft + bar.offsetWidth / 2; m.setAttribute('style', `${penStyle(+m.dataset.n)};--pen-line:${lineOf(CITES[+m.dataset.n].doc)};left:${x[at]}px`); x[at] += 17 })
+  })
+}
+/* Both ways. A citation lights its section on the staff; a section read goes to the sentences that cite it. */
+function hot(n, on) {
+  const c = CITES[n], read = TRAIL.find((r) => r.sec === c.sec)
+  barOf(c.doc, read.at).classList.toggle('hot', on)
+  $$(`.bars .cite[data-n="${n}"], .clip[data-n="${n}"]`).forEach((e) => e.classList.toggle('hot', on))
+  $$(`.read-row[data-sec="${c.sec}"]`).forEach((e) => e.classList.toggle('hot', on))
+}
+document.addEventListener('mouseover', (e) => { const el = e.target.closest?.('.cite, .clip'); if (el && shown.includes(+el.dataset.n)) hot(+el.dataset.n, true) })
+document.addEventListener('mouseout', (e) => { const el = e.target.closest?.('.cite, .clip'); if (el && shown.includes(+el.dataset.n) && +el.dataset.n !== current) hot(+el.dataset.n, false) })
+function flash(cites) {
+  const first = $(`#answer .cite[data-n="${cites[0]}"]`), sc = $('#scroll')
+  if (!first) return
+  const r = first.getBoundingClientRect(), v = sc.getBoundingClientRect()
+  sc.scrollTo({ top: sc.scrollTop + r.top - v.top - v.height / 3, behavior: FAST ? 'auto' : 'smooth' })
+  cites.forEach((n) => {
+    const cite = $(`#answer .cite[data-n="${n}"]`); let words = cite.previousSibling
+    while (words && words.nodeType !== 1) words = words.previousSibling
+    for (const el of [cite, words, $(`.clip[data-n="${n}"]`)]) if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash') }
+  })
+}
+function showSection(sec) {
+  const cites = citesOf(sec)
+  $$('.read-none', staffs).forEach((p) => p.classList.toggle('show', !cites.length && p.previousElementSibling.dataset.sec === sec && !p.classList.contains('show')))
+  setTimeout(drawLine, 0)
+  if (cites.length) { closePicker(); flash(cites) }
+}
+
+/* ---- the note ---- */
+function invitation() {
+  note.innerHTML = ''
+  const inv = h(`<div class="invitation"><span class="inv-tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.9 5.6a3 3 0 0 0 1.9 1.9l5.7 2-5.7 1.9a3 3 0 0 0-1.9 1.9L12 21.5l-1.9-5.7a3 3 0 0 0-1.9-1.9L2.5 12l5.7-2a3 3 0 0 0 1.9-1.9z"/></svg></span>
+    <h3 class="inv-title">Posez une question.<br>Chaque phrase <mark class="inv-pen">se vérifie</mark>.</h3>
+    <p class="inv-text">Discuter cherche dans le périmètre indiqué sous le champ de question. La réponse cite ses mots exacts ; une citation introuvable dans le texte se voit tout de suite, et un clic montre le morceau de page dont elle vient.</p>
+    <p class="inv-label">Pour commencer</p></div>`)
+  STARTERS.forEach((q) => { const b = h(`<button type="button" class="starter"><span>${q}</span><svg class="ui-icon ui-icon--14" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>`); b.addEventListener('click', () => go('run')); inv.appendChild(b) })
+  note.appendChild(inv)
+}
+function turnShell() {
+  note.innerHTML = ''
+  note.appendChild(h(`<article class="turn" id="turn"><div class="turn-main"><div class="turn-q"><p class="bubble">${QUESTION}</p></div><p class="status" id="status" role="status"></p><p class="answer" id="answer"></p><div id="summary"></div></div>
+    <div class="clips" id="clips"><div class="clips-head"><span class="ui-section-title">Passages cités</span><div class="doc-key" id="doc-key"></div></div></div><svg class="leaders" id="leaders" aria-hidden="true"></svg></article>`))
+  $('#title').textContent = QUESTION
+}
+function paintKey() {
+  const key = $('#doc-key'); if (!key) return
+  key.innerHTML = DOCS.filter((d) => pens[d.id] && trail.some((r) => r.doc === d.id)).map((d) => `<span style="${docPen(d.id)}"><i></i>${d.short}</span>`).join('')
+}
+const status = (html, live) => { const s = $('#status'); s.innerHTML = html; s.classList.toggle('shimmer', !!live) }
+/* A citation goes out: it lands on the staff, and one that was not found is marked in the text itself. */
+function landCite(n) {
+  const c = CITES[n], cite = $(`#answer .cite[data-n="${n}"]`)
+  shown.push(n)
+  cite.style.setProperty('--pen-line', lineOf(c.doc))
+  if (!c.verified) {
+    cite.textContent = `${n} ?`; cite.title = 'Introuvable dans le texte : à vérifier'
+    let words = cite.previousSibling; while (words && words.nodeType !== 1) words = words.previousSibling
+    words?.classList.add('unsure')
+  }
+  addCiteMark(n)
+}
+/* The summary of the turn, under the answer: the unsure citations one click away, and the one switch for the clippings. */
+function paintSummary() {
+  const el = $('#summary'); if (!el || !shown.length) return
+  const bad = shown.filter((n) => !CITES[n].verified), ok = shown.length - bad.length
+  el.className = 'summary'
+  el.innerHTML = `<span class="summary-text"><b>${plural(shown.length, 'citation')}</b> · ${ok} vérifiée${ok > 1 ? 's' : ''}</span>
+    ${bad.length ? `<button type="button" class="unsure-btn" id="unsure-btn" title="Aller aux citations introuvables"><b>?</b> ${bad.length} introuvable${bad.length > 1 ? 's' : ''}<svg class="ui-icon ui-icon--12" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>` : ''}
+    <div class="summary-clips"><span class="ui-section-title">Découpes en marge</span>
+    <div class="ui-segmented" id="clipmode"><button type="button" data-mode="none">Masquées</button><button type="button" data-mode="uncertain" ${bad.length ? '' : 'disabled'}>Introuvables${bad.length ? ` ${bad.length}` : ''}</button><button type="button" data-mode="all">Toutes ${shown.length}</button></div></div>
+    <div class="key"><span><b class="k-ok">1</b>citation vérifiée : ses mots sont surlignés à la couleur du document</span><span><b class="k-ko">2?</b>introuvable dans le texte : <span class="k-wavy">mots soulignés</span>, à vérifier</span></div>`
+  $('#clipmode').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) setClips(b.dataset.mode) })
+  $('#unsure-btn')?.addEventListener('click', () => { markState('unsure'); setClips('uncertain'); flash(bad) })
+  paintSeg()
+}
+const paintSeg = () => $$('#clipmode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === clipMode)))
+
+/* ---- the margin: clippings, on demand ---- */
+const visible = (n) => clipMode === 'all' || opened.has(n) || (clipMode === 'uncertain' && !CITES[n].verified)
+function setClips(mode) { clipMode = mode; opened = new Set(); if (body.classList.contains('page-open')) closePage(); syncClips() }
+const sheets = {}
+function fragment(n) {
+  const c = CITES[n]
+  sheets[c.doc] ??= sheet(c.doc)
+  const p = $(`[data-block="${n}"]`, sheets[c.doc]).cloneNode(true)
+  p.removeAttribute('class'); $$('.q', p).forEach((q) => { if (+q.dataset.n !== n) q.replaceWith(...q.childNodes); else q.classList.remove('on', 'land') })
+  return repaint(p)
+}
+function syncClips() {
+  const turn = $('#turn'); if (!turn) return
+  const want = shown.filter(visible)
+  $$('.clip', turn).forEach((c) => { if (!want.includes(+c.dataset.n)) c.remove() })
+  turn.classList.toggle('has-clips', want.length > 0)
+  want.forEach((n) => { if (!$(`.clip[data-n="${n}"]`, turn)) makeClip(n) })
+  $$('#answer .cite').forEach((b) => b.classList.toggle('open', want.includes(+b.dataset.n)))
+  paintSeg(); paintKey(); layoutMargin()
+}
+function makeClip(n) {
+  const c = CITES[n], d = docOf(c.doc)
+  const clip = h(`<button type="button" class="clip ${c.verified ? '' : 'unverified'}" data-n="${n}" title="Déplier la page" style="${penStyle(n)};--pen-line:${lineOf(c.doc)}">
+    <span class="clip-head">${citeBtn(n).replace('<button type="button"', '<span').replace('</button>', '</span>').replace(`>${n}<`, `>${c.verified ? n : `${n} ?`}<`)}<span class="clip-where" title="${c.section}">${d.short} · page ${c.page}</span>${c.verified ? checkHtml(c) : '<span class="check ko" title="Introuvable dans le texte">Introuvable</span>'}</span>
+    <span class="clip-paper"></span></button>`)
+  const paper = $('.clip-paper', clip)
+  paper.appendChild(fragment(n))
+  $('#clips').appendChild(clip)
+  const q = $('.q', paper)
+  if (q) { paper.scrollTop = q.offsetTop + q.offsetHeight / 2 - paper.clientHeight / 2; setTimeout(() => q.classList.add('on'), FAST ? 0 : 380) }
+}
+/* Each clipping sits beside the sentence that cites it; a thin line ties the two, run under the line of text. */
+function layoutMargin() {
+  const turn = $('#turn'); if (!turn || !turn.classList.contains('has-clips') || body.classList.contains('page-open')) return
+  const box = turn.getBoundingClientRect(), main = $('.turn-main', turn).getBoundingClientRect(), clips = $('#clips'), cbox = clips.getBoundingClientRect()
+  const svg = $('#leaders'); svg.innerHTML = ''
+  let floor = $('.clips-head', clips).offsetHeight + 10, lane = 0
+  for (const n of shown) {
+    const clip = $(`.clip[data-n="${n}"]`, clips), cite = $(`#answer .cite[data-n="${n}"]`)
+    if (!clip || !cite) continue
+    const r = cite.getBoundingClientRect()
+    const top = Math.max(floor, r.top - cbox.top - 16)
+    clip.style.top = `${top}px`
+    floor = top + clip.offsetHeight + 10
+    const x0 = r.left + r.width / 2 - box.left, yUnder = r.bottom + 6 - box.top, gutter = cbox.left - 26 + 5 * lane++ - box.left, y1 = top + 15 + cbox.top - box.top, x1 = cbox.left - box.left
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    path.setAttribute('d', rounded([[x0, r.bottom + 1 - box.top], [x0, yUnder], [gutter, yUnder], [gutter, y1], [x1, y1]], 6)); path.setAttribute('pathLength', '1')
+    path.style.stroke = CITES[n].verified ? lineOf(CITES[n].doc) : 'var(--warning)'
+    path.classList.add(CITES[n].verified ? 'draw' : 'unverified')
+    svg.appendChild(path)
+  }
+  turn.style.minHeight = `${floor + 8}px`
+}
+function rounded(points, r) {
+  let d = `M${points[0][0]} ${points[0][1]}`
+  for (let i = 1; i < points.length - 1; i++) {
+    const [px, py] = points[i - 1], [x, y] = points[i], [nx, ny] = points[i + 1]
+    const a = Math.min(r, Math.hypot(x - px, y - py) / 2), b = Math.min(r, Math.hypot(nx - x, ny - y) / 2)
+    d += ` L${x - Math.sign(x - px) * a} ${y - Math.sign(y - py) * a} Q${x} ${y} ${x + Math.sign(nx - x) * b} ${y + Math.sign(ny - y) * b}`
+  }
+  const last = points[points.length - 1]
+  return `${d} L${last[0]} ${last[1]}`
+}
+addEventListener('resize', () => { layoutMargin(); drawLine(); placeCites() })
+/* A citation is opened: its clipping comes into the margin (and leaves on a second click). */
+function showCite(n) {
+  if (!shown.includes(n)) return
+  closePicker(); if (body.classList.contains('page-open')) return openPage(n)
+  if (visible(n) && opened.has(n)) opened.delete(n); else opened.add(n)
+  syncClips()
+  if (visible(n)) { const cite = $(`#answer .cite[data-n="${n}"]`), sc = $('#scroll'), r = cite.getBoundingClientRect(), v = sc.getBoundingClientRect(); if (r.top < v.top || r.bottom > v.bottom) sc.scrollTo({ top: sc.scrollTop + r.top - v.top - v.height / 3, behavior: FAST ? 'auto' : 'smooth' }) }
+}
+
+/* ---- the page, unfolded on demand ---- */
+function openPage(n) {
+  const c = CITES[n], d = docOf(c.doc)
+  if (current) hot(current, false)
+  current = n; opened.add(n)
+  body.classList.add('page-open')
+  const disc = $('#page-n'); disc.className = `source-n cite ${c.verified ? '' : 'cite--unverified'}`; disc.textContent = c.verified ? n : `${n} ?`; disc.setAttribute('style', `${penStyle(n)};cursor:default;animation:none;margin:0`)
+  $('#page-title').textContent = `${d.short} · page ${c.page} / ${d.pages}`
+  $('#page-check').innerHTML = checkHtml(c)
+  $('#page-sec').textContent = `${d.title} › ${c.section}`
+  $('#page-count').textContent = `${shown.indexOf(n) + 1} / ${shown.length}`
+  $$('.cite').forEach((s) => s.classList.toggle('cite--focus', +s.dataset.n === n && s !== disc))
+  view.innerHTML = ''
+  const s = repaint(sheet(c.doc)); view.appendChild(s)
+  let target
+  for (const k of shown) if (CITES[k].doc === c.doc) { const t = lightQuote(s, k, k === n); if (k === n) target = t }
+  if (target) { const r = target.getBoundingClientRect(), v = view.getBoundingClientRect(); view.scrollTop += r.top - v.top - v.height / 2 + r.height / 2 }
+  hot(n, true)
+}
+function closePage() { if (current) hot(current, false); body.classList.remove('page-open'); current = 0; $$('.cite--focus').forEach((s) => s.classList.remove('cite--focus')); setTimeout(syncClips, 0) }
+$('#close').addEventListener('click', () => { closePage(); markState('done') })
+const step = (by) => { const i = shown.indexOf(current); openPage(shown[(i + by + shown.length) % shown.length]) }
+$('#prev').addEventListener('click', () => step(-1)); $('#next').addEventListener('click', () => step(1))
+note.addEventListener('click', (e) => {
+  const clip = e.target.closest('.clip'); if (clip) { markState('cite'); return openPage(+clip.dataset.n) }
+  const cite = e.target.closest('#answer .cite'); if (cite) showCite(+cite.dataset.n)
+})
+
+/* ---- the picker of the perimeter ---- */
+let draft = everything(), query = ''
+const TICK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+function openPicker(focus = true) {
+  draft = { kind: perimeter.kind, tags: [...perimeter.tags], ids: [...perimeter.ids] }; query = ''; $('#pk-search').value = ''
+  picker.hidden = false; $('#scroll').hidden = true; $('#scope').setAttribute('aria-expanded', 'true')
+  $('#pk-tagname').hidden = true; paintPicker()
+  if (focus) $('#pk-search').focus()
+}
+function closePicker() {
+  if (picker.hidden) return
+  picker.hidden = true; $('#scroll').hidden = false; $('#scope').setAttribute('aria-expanded', 'false')
+  setTimeout(() => { layoutMargin(); drawLine() }, 0)
+}
+/* Ticking one document turns whatever was chosen into a set picked by hand, starting from what it held. */
+function byHand() { if (draft.kind !== 'docs') draft = { kind: 'docs', tags: [], ids: draft.kind === 'all' ? [] : [...resolve(draft)] } }
+function paintPicker(newTag) {
+  const q = norm(query.trim()), set = resolve(draft)
+  const focused = document.activeElement?.closest?.('.pk-row')?.querySelector('.pk-name')?.textContent
+  const tags = $('#pk-tags'); tags.innerHTML = ''
+  const all = h(`<li><button type="button" class="pk-row radio" aria-pressed="${draft.kind === 'all'}"><span class="pk-box">${TICK}</span><span class="pk-name">Toute la bibliothèque</span><span class="pk-count ui-mono">${LIB.length}</span></button></li>`)
+  $('button', all).addEventListener('click', () => { draft = everything(); paintPicker() })
+  tags.appendChild(all)
+  const list = allTags().filter((t) => !q || norm(t).includes(q))
+  tags.appendChild(h(`<li class="pk-sep">${list.length ? 'Tags : les documents qui portent au moins un des tags cochés.' : 'Aucun tag ne correspond.'}</li>`))
+  list.forEach((t) => {
+    const row = h(`<li class="${t === newTag ? 'pk-new' : ''}"><button type="button" class="pk-row pk-tag" aria-pressed="${draft.kind === 'tags' && draft.tags.includes(t)}"><span class="pk-box">${TICK}</span><span class="pk-name">${t}</span><span class="pk-count ui-mono">${tagCount(t)}</span></button></li>`)
+    $('button', row).addEventListener('click', () => {
+      const now = draft.kind === 'tags' ? draft.tags : []
+      const next = now.includes(t) ? now.filter((x) => x !== t) : [...now, t]
+      draft = next.length ? { kind: 'tags', tags: next, ids: [] } : everything(); paintPicker()
+    })
+    tags.appendChild(row)
+  })
+  if (draft.kind === 'docs') tags.appendChild(h(`<li class="pk-sep">Choix à la main en cours. Cocher un tag ou « Toute la bibliothèque » le remplace.</li>`))
+  // The documents: the results of the search, or else what the perimeter holds.
+  const rows = q ? LIB.filter((d) => norm(d.title).includes(q) || d.tags.some((t) => norm(t).includes(q))) : draft.kind === 'all' ? LIB : LIB.filter((d) => set.has(d.id))
+  $('#pk-docs-title').textContent = q ? `${plural(rows.length, 'résultat')} pour « ${query.trim()} »` : draft.kind === 'all' ? `Tous les documents · ${rows.length}` : draft.kind === 'docs' ? `Choisis à la main · ${rows.length}` : `Dans le périmètre · ${rows.length}`
+  const docs = $('#pk-docs'); docs.innerHTML = ''
+  if (!rows.length) docs.appendChild(h(`<li class="pk-empty">${q ? 'Aucun document ne correspond.' : 'Aucun document choisi. Cherchez un document pour l’ajouter.'}</li>`))
+  rows.forEach((d) => {
+    const row = h(`<li><button type="button" class="pk-row pk-doc" aria-pressed="${set.has(d.id)}" title="${d.title}"><span class="pk-box">${TICK}</span><span class="pk-name">${d.title}</span><span class="pk-doc-tags">${d.tags.join(' ')}</span><span class="pk-pages ui-mono">${d.pages} p.</span></button></li>`)
+    $('button', row).addEventListener('click', () => { byHand(); draft.ids = draft.ids.includes(d.id) ? draft.ids.filter((x) => x !== d.id) : [...draft.ids, d.id]; const at = docs.scrollTop; paintPicker(); $('#pk-docs').scrollTop = at })
+    docs.appendChild(row)
+  })
+  const allIn = rows.length > 0 && rows.every((d) => set.has(d.id)), allBtn = $('#pk-all')
+  allBtn.hidden = !rows.length || (draft.kind === 'all' && !q); allBtn.textContent = allIn ? `Tout décocher (${rows.length})` : `Tout cocher (${rows.length})`
+  allBtn.onclick = () => { byHand(); const ids = rows.map((d) => d.id); draft.ids = allIn ? draft.ids.filter((x) => !ids.includes(x)) : [...new Set([...draft.ids, ...ids])]; paintPicker() }
+  const n = resolve(draft).size
+  $('#pk-sum').innerHTML = n ? `Le périmètre contiendra <b>${plural(n, 'document')}</b> : ${draft.kind === 'all' ? 'toute la bibliothèque' : draft.kind === 'tags' ? draft.tags.join(' + ') : 'choisis à la main'}.` : 'Le périmètre est vide : cochez au moins un document.'
+  $('#pk-apply').disabled = !n
+  $('#pk-save').hidden = !(draft.kind === 'docs' && n > 1)
+  // The row that was ticked keeps the focus: the keyboard goes on from there.
+  if (focused) $$('.pk-row', picker).find((b) => $('.pk-name', b).textContent === focused)?.focus({ preventScroll: true })
+}
+$('#pk-search').addEventListener('input', (e) => { query = e.target.value; paintPicker() })
+$('#pk-savebtn').addEventListener('click', () => {
+  const input = $('#pk-tagname')
+  if (input.hidden) { input.hidden = false; input.value = ''; $('#pk-savebtn').textContent = 'Enregistrer'; return input.focus() }
+  const name = `#${norm(input.value).replace(/^#+/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`
+  if (name.length < 2) return input.focus()
+  draft.ids.forEach((id) => { const d = libOf(id); if (!d.tags.includes(name)) d.tags.push(name) })
+  draft = { kind: 'tags', tags: [name], ids: [] }; input.hidden = true; $('#pk-savebtn').textContent = 'Enregistrer comme tag…'; query = ''; $('#pk-search').value = ''
+  paintPicker(name)
+})
+function applyPerimeter(next) {
+  const before = perimeter
+  perimeter = next; perSet = resolve(next); closePicker()
+  // In the middle of a conversation, the change is written in the thread: what is above was searched elsewhere.
+  if (asked && sayOf(before) !== sayOf(next) && $('#turn')) {
+    $$('.peri-mark', note).forEach((m) => m.remove())
+    note.appendChild(h(`<div class="peri-mark"><span>Périmètre modifié : <b>${sayOf(turnPeri ?? before)}</b> → <b>${sayOf(next)}</b>. La réponse au-dessus a cherché dans l’ancien ; la prochaine question cherchera dans le nouveau.</span></div>`))
+    setTimeout(() => $('#scroll').scrollTo({ top: $('#scroll').scrollHeight, behavior: FAST ? 'auto' : 'smooth' }), 30)
+  }
+  paintRail(); $('#scope').focus()
+}
+$('#pk-apply').addEventListener('click', () => applyPerimeter(draft))
+$('#pk-cancel').addEventListener('click', () => { closePicker(); $('#scope').focus() }); $('#pk-close').addEventListener('click', () => { closePicker(); $('#scope').focus() })
+const togglePicker = () => (picker.hidden ? openPicker() : closePicker())
+$('#scope').addEventListener('click', togglePicker); $('#echo').addEventListener('click', togglePicker)
+/* Keyboard, end to end: arrows walk the rows, Space ticks, Enter applies, Escape cancels. */
+picker.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); closePicker(); return $('#scope').focus() }
+  if (e.key === 'Enter' && e.target.id === 'pk-tagname') { e.preventDefault(); return $('#pk-savebtn').click() }
+  if (e.key === 'Enter' && !e.target.closest('.pk-foot, #pk-close, #pk-all')) { e.preventDefault(); if (!$('#pk-apply').disabled) applyPerimeter(draft); return }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+  const stops = [$('#pk-search'), ...$$('.pk-row', picker)], at = stops.indexOf(document.activeElement)
+  if (at < 0) return
+  e.preventDefault(); stops[Math.max(0, Math.min(stops.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))].focus()
+})
+
+/* ---- states ---- */
+function reset() {
+  run++; asked = false; ranked = false; shown = []; current = 0; trail = []; force = {}; pens = {}; expanded = false; clipMode = 'none'; opened = new Set(); turnPeri = null; turnSet = null
+  perimeter = { kind: 'tags', tags: [AO], ids: [] }; perSet = resolve(perimeter)
+  body.classList.remove('page-open'); closePicker(); line.innerHTML = ''
+  ORDER.forEach((id) => { const li = staffOf(id); li.removeAttribute('style'); staffs.appendChild(li); $('.reads', li).innerHTML = '' }); staffs.append(othersLi, moreLi)
+  $$('.bar', staffs).forEach((b) => { b.className = 'bar'; b.replaceWith(b.cloneNode(true)) }); $$('.bars .cite', staffs).forEach((b) => b.remove())
+  $('#title').textContent = 'Nouvelle conversation'; $('#send').classList.remove('stop')
+  invitation(); paintConvs(false); paintRail()
+}
+const summaryLine = () => `<strong>${trail.length} section${trail.length > 1 ? 's' : ''} lue${trail.length > 1 ? 's' : ''}</strong> dans ${plural(new Set(trail.map((r) => r.doc)).size, 'document')} · périmètre : ${sayOf(turnPeri)}`
+function begin() { asked = true; turnPeri = perimeter; turnSet = perSet; turnShell(); paintConvs(true) }
+function finished() {
+  begin(); rank(false); ranked = true; paintRail()
+  TRAIL.filter((r) => kept(r.doc)).forEach((r) => addRead(r, false))
+  paintRail(); writeAnswer($('#answer'), null)
+  Object.keys(CITES).forEach((n) => { if (trail.some((r) => r.sec === CITES[n].sec)) landCite(+n); else $(`#answer .cite[data-n="${n}"]`)?.remove() })
+  status(summaryLine()); paintReads(); paintSummary(); drawLine()
+}
+async function play(id) {
+  begin(); $('#send').classList.add('stop')
+  const none = !DOCS.some((d) => turnSet.has(d.id) && (d.chosen || turnSet.size <= 3) && TRAIL.some((r) => r.doc === d.id))
+  status(`Classement des ${plural(turnSet.size, 'document')} du périmètre…`, true)
+  await sleep(500, id)
+  rank(true)
+  await sleep(1200, id)
+  if (none) { status('Aucune section du périmètre ne semble en parler.'); $('#send').classList.remove('stop'); return markState('') }
+  ranked = true; paintRail()
+  status(`${plural(known().filter((d) => kept(d.id)).length, 'document')} à lire sur ${turnSet.size}…`, true)
+  await sleep(1200, id)
+  for (const read of TRAIL) {
+    if (!kept(read.doc)) continue
+    status(`Lecture de ${read.title}…`, true)
+    addRead(read, true); paintRail()
+    await sleep(1000, id)
+  }
+  status('Rédaction de la réponse…', true)
+  await writeAnswer($('#answer'), id, (n) => { if (trail.some((r) => r.sec === CITES[n].sec)) landCite(n); $('#scroll').scrollTo({ top: $('#scroll').scrollHeight, behavior: 'smooth' }) })
+  $('#send').classList.remove('stop'); paintReads(); paintSummary()
+  status(summaryLine()); markState('done')
+}
+function go(state) {
+  markState(state)
+  if (state === 'empty') return reset()
+  if (state === 'run') { const keep = !asked ? perimeter : null; reset(); if (keep) { perimeter = keep; perSet = resolve(keep); paintRail() } markState('run'); return quiet(play(run)) }
+  if (state === 'tags' || state === 'search' || state === 'picked') {
+    if (picker.hidden) { if (!asked) reset(); markState(state); openPicker(false) }
+    if (state === 'tags') { draft = { kind: 'tags', tags: [AO, '#marchés-2026'], ids: [] }; query = '' }
+    if (state === 'search') { draft = { kind: 'tags', tags: [AO], ids: [] }; query = 'ccap' }
+    if (state === 'picked') { draft = { kind: 'docs', tags: [], ids: ['ccap', 'cctp', 'mt', 'sla', 'x12', 'x13'] }; query = '' }
+    $('#pk-search').value = query; return paintPicker()
+  }
+  reset(); finished()
+  if (state === 'unsure') { setClips('uncertain'); flash(shown.filter((n) => !CITES[n].verified)) }
+  if (state === 'cite') openPage(1)
+  if (state === 'changed') applyPerimeter(everything())
+}
+$('#composer').addEventListener('submit', (e) => { e.preventDefault(); $('#input').value = ''; go($('#send').classList.contains('stop') ? 'done' : 'run') })
+initShell([['empty', 'Vide'], ['tags', 'Périmètre : tags'], ['search', 'Périmètre : recherche'], ['picked', 'Périmètre : à la main'], ['run', 'Tour en cours'], ['done', 'Réponse'], ['unsure', 'Introuvables'], ['cite', 'Citation → page'], ['changed', 'Périmètre changé']])
+go(['tags', 'search', 'picked', 'run', 'done', 'unsure', 'cite', 'changed'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'empty')
+<!--/js-->

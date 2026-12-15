@@ -1,0 +1,375 @@
+<!--css-->
+/* ---- A · La table : the documents are the stage, the conversation is docked beside them ---- */
+.a-body { display: flex; flex: 1; min-height: 0; }
+.a-stage { position: relative; display: flex; flex: 1; min-width: 0; flex-direction: column; }
+/* The table: one column per document read, the one in focus wide, the others as thumbnails. */
+.a-table { position: relative; display: flex; flex: 1; min-height: 0; justify-content: center; gap: 6px; padding: 14px 14px 22px; container-type: size; }
+.col { display: flex; flex: 1 1 0; min-width: 0; max-width: calc((100cqh - 96px) * 0.7071 + 52px); flex-direction: column; gap: 18px; padding: 0 26px; transition: flex-grow 320ms var(--ease-out); animation: rise 420ms var(--ease-out) backwards; }
+.col.focus { flex-grow: 4.2; }
+.col-head { display: flex; flex: none; width: 100%; height: 34px; align-items: center; gap: 8px; padding: 0 10px 0 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-surface); box-shadow: var(--shadow-sm); cursor: pointer; text-align: left; transition: border-color var(--transition); }
+.col-head:hover { border-color: var(--border-light); }
+.col-head:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.col.focus .col-head { border-color: var(--chunk-highlight); }
+.col-name { min-width: 0; flex: 1; overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.col-page { flex: none; color: var(--text-muted); }
+.col:not(.focus) .col-page, .col:not(.focus) .score { display: none; }
+.col-view { position: relative; flex: 1; min-height: 0; }
+.col:not(.focus) .sheet { cursor: pointer; }
+.col-note { margin-top: 10px; color: var(--text-muted); font-size: 12px; line-height: 1.4; }
+/* The thread: one line through the documents, in the order the sections were read. */
+.thread { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke-linecap: round; stroke-linejoin: round; transition: opacity 160ms ease; }
+.thread path { stroke: var(--chunk-highlight); stroke-width: 2.5; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.thread path.jump { stroke-width: 2; }
+.thread path.drawn { stroke-dashoffset: 0; }
+.thread path.draw { stroke-dashoffset: 0; transition: stroke-dashoffset 900ms cubic-bezier(0.4, 0, 0.2, 1); }
+.stations { position: absolute; inset: 0; pointer-events: none; transition: opacity 160ms ease; }
+.station { position: absolute; display: flex; width: 22px; height: 22px; align-items: center; justify-content: center; border-radius: 50%; box-shadow: 0 0 0 3px var(--highlight-ring), 0 1px 2px rgba(24, 24, 27, 0.18); transform: translate(-50%, -50%); animation: cite-in 300ms var(--ease-out) backwards; }
+.station.on { background: var(--chunk-highlight); color: var(--on-bright); }
+.a-table.moving .thread, .a-table.moving .stations { opacity: 0; }
+/* The shelf: every document of the library. In the empty state it is the whole stage. */
+.a-shelf { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 10px 16px 12px; border-top: 1px solid var(--border); background: var(--bg-surface); }
+.shelf-head { display: flex; align-items: center; gap: 12px; min-height: 34px; }
+.shelf-hint { min-width: 0; flex: 1; overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.shelf-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.tab { position: relative; display: flex; min-width: 0; align-items: center; gap: 8px; padding: 5px 9px 5px 7px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-surface); cursor: pointer; text-align: left; transition: border-color var(--transition), background-color var(--transition), opacity var(--transition); }
+.tab:hover { border-color: var(--border-light); background: var(--bg-elevated); }
+.tab:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.tab-thumb { width: 18px; flex: none; }
+.tab-thumb .sheet { box-shadow: 0 0 0 1px rgba(24, 24, 27, 0.14); }
+.tab-body { display: flex; min-width: 0; flex: 1; align-items: center; gap: 8px; }
+.tab-name { min-width: 0; flex: 1; overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.tab-full, .tab-meta, .tab-why { display: none; }
+.tab .score-bar { display: none; }
+.tab .score { visibility: hidden; }
+.a-stage.ranked .tab .score { visibility: visible; }
+.tab .rank { display: none; }
+.tab-check { position: absolute; top: -5px; right: -5px; display: none; width: 16px; height: 16px; align-items: center; justify-content: center; border-radius: 50%; background: var(--chunk-highlight); color: var(--on-bright); }
+.tab-check svg { width: 10px; height: 10px; stroke-width: 3.4; }
+.tab.on { border-color: var(--chunk-highlight); background: var(--highlight-muted); }
+.tab.on .tab-check { display: flex; }
+.a-stage.ranked .tab:not(.on) { opacity: 0.72; }
+/* Empty state: the shelf fills the stage, each document a cover. */
+.a-stage.empty .a-table { display: none; }
+.a-stage.empty .a-shelf { flex: 1; min-height: 0; gap: 0; padding: 0; border: 0; background: transparent; }
+.a-stage.empty .shelf-head { padding: 10px 20px; border-bottom: 1px solid var(--border); background: var(--bg-surface); }
+.a-stage.empty .shelf-list { display: grid; flex: 1; min-height: 0; grid-template-columns: repeat(4, minmax(0, 200px)); justify-content: center; align-content: center; gap: 24px 26px; padding: 22px 28px; overflow: auto; }
+.a-stage.empty .tab { flex: none; flex-direction: column; align-items: stretch; gap: 9px; padding: 0; border: 0; background: transparent; animation: rise 420ms calc(var(--i) * 45ms) var(--ease-out) backwards; }
+.a-stage.empty .tab-thumb { width: 70%; margin: 0 auto; transition: transform 220ms var(--ease-out); }
+.a-stage.empty .tab:hover .tab-thumb { transform: translateY(-4px) rotate(-1deg); }
+.a-stage.empty .tab-thumb .sheet { box-shadow: var(--shadow-page); }
+.a-stage.empty .tab.on { background: transparent; }
+.a-stage.empty .tab.on .tab-thumb .sheet { box-shadow: 0 0 0 3px var(--chunk-highlight), var(--shadow-page); }
+.a-stage.empty .tab-check { top: -8px; right: calc(15% - 10px); width: 22px; height: 22px; }
+.a-stage.empty .tab-check svg { width: 13px; height: 13px; }
+.a-stage.empty .tab-name { display: none; }
+.a-stage.empty .tab-full { display: -webkit-box; min-height: 36px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; font-weight: 600; line-height: 1.35; }
+.a-stage.empty .tab-meta { display: block; color: var(--text-muted); }
+.a-stage.empty .tab-body { flex-direction: column; align-items: stretch; gap: 2px; text-align: center; }
+.a-stage.empty .tab .score { justify-content: center; margin-top: 4px; }
+.a-stage.empty .tab .score-bar { display: block; width: 64px; }
+.a-stage.empty.ranked .tab .rank { position: absolute; top: -9px; left: calc(15% - 11px); display: flex; width: 24px; height: 24px; border-radius: 50%; animation: cite-in 300ms var(--ease-out) backwards; }
+.a-stage.empty.ranked .tab-why { display: block; overflow: hidden; color: var(--text-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.a-stage.empty.ranked .tab:not(.on) .tab-thumb { transform: scale(0.9); }
+/* The conversation, docked on the right as Ask is. */
+.a-chat { display: flex; flex: none; width: clamp(330px, 34vw, 440px); flex-direction: column; border-left: 1px solid var(--border);
+  background: radial-gradient(120% 220px at 80% -60px, rgba(255, 225, 77, 0.3), rgba(255, 158, 196, 0.14) 45%, transparent 75%), var(--bg-surface); }
+.chat-head { display: flex; height: 50px; flex: none; align-items: center; gap: 10px; padding: 0 10px 0 18px; }
+.chat-head h2 { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.chat-head .model { margin-right: auto; }
+.chat-body { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 14px; padding: 10px 18px 12px; overflow-y: auto; }
+.chat-body > * { flex-shrink: 0; }
+.invitation { margin: auto 0; padding: 18px 6px 8px; animation: rise 420ms var(--ease-out) both; }
+.turn-q { display: flex; justify-content: flex-end; }
+/* The documents chosen for the question: the whole row shows the document on the table. */
+.picks { display: flex; flex-direction: column; gap: 2px; margin: 0 -6px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface); }
+.pick { display: flex; width: 100%; align-items: center; gap: 8px; padding: 7px 8px; border: 0; border-radius: var(--radius); background: transparent; cursor: pointer; text-align: left; animation: rise 300ms calc(var(--i) * 70ms) var(--ease-out) backwards; transition: background-color var(--transition); }
+.pick:hover { background: var(--bg-elevated); }
+.pick:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.pick-body { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.pick-title { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.pick-why { overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.pick-why b { color: var(--success); font-weight: 600; }
+.picks-rest { padding: 4px 8px 2px; color: var(--text-muted); font-size: 12px; }
+.sources { display: flex; flex-direction: column; gap: 6px; }
+<!--/css-->
+
+<!--main-->
+<header class="ui-page-header">
+  <div class="ui-page-header__main">
+    <div class="ui-eyebrow"><span>Discuter</span><span aria-hidden="true">·</span><span>8 documents analysés</span></div>
+    <h1 class="ui-title" id="title">Nouvelle conversation</h1>
+  </div>
+  <button type="button" class="ui-btn ui-btn--ghost ui-btn--icon" id="clear" aria-label="Effacer la conversation" title="Effacer la conversation">
+    <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>
+  </button>
+</header>
+<div class="a-body">
+  <section class="a-stage ui-canvas empty" id="stage">
+    <div class="a-table" id="table">
+      <svg class="thread" id="thread" aria-hidden="true"></svg>
+      <div class="stations" id="stations"></div>
+    </div>
+    <div class="a-shelf">
+      <div class="shelf-head">
+        <span class="ui-section-title">Portée</span>
+        <div class="ui-segmented" id="mode">
+          <button type="button" data-mode="auto" aria-pressed="true">Automatique</button>
+          <button type="button" data-mode="manual" aria-pressed="false">À la main</button>
+        </div>
+        <span class="shelf-hint" id="hint"></span>
+      </div>
+      <div class="shelf-list" id="shelf"></div>
+    </div>
+  </section>
+  <aside class="a-chat" aria-label="Discuter">
+    <header class="chat-head"><h2>Discuter</h2><span class="model"><i></i>qwen3:4b</span></header>
+    <div class="chat-body" id="chat"></div>
+    <form class="composer" id="composer">
+      <div class="composer-pill">
+        <input class="composer-input" id="input" placeholder="Poser une question…" aria-label="Poser une question…" autocomplete="off">
+        <button type="submit" class="composer-send" id="send" aria-label="Envoyer la question" title="Envoyer la question"><svg class="ui-icon ui-icon--bold" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      </div>
+      <div class="composer-scope"><span class="scope-chip" id="scope"></span></div>
+    </form>
+  </aside>
+</div>
+<!--/main-->
+
+<!--js-->
+const stage = $('#stage'), table = $('#table'), shelf = $('#shelf'), chat = $('#chat'), thread = $('#thread'), stations = $('#stations')
+let mode = 'auto', picked = new Set(), readsShown = 0, focusDoc = null, asked = false
+const lit = new Set() // the citations whose words are highlighted on the pages
+
+/* ---- the shelf ---- */
+DOCS.forEach((d, i) => {
+  const tab = h(`<button type="button" class="tab" data-doc="${d.id}" style="--i:${i}" title="${d.title}">
+    <span class="rank paper-chip"></span><span class="tab-check"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+    <span class="tab-thumb"></span>
+    <span class="tab-body"><span class="tab-name">${d.short}</span><span class="tab-full">${d.title}</span><span class="tab-meta ui-mono">${d.pages} pages</span>
+    <span class="tab-why">${d.why}</span><span class="score"><span class="score-bar"><i></i></span><span class="score-v"></span></span></span></button>`)
+  $('.tab-thumb', tab).appendChild(cover(d.id))
+  shelf.appendChild(tab)
+})
+shelf.addEventListener('click', (e) => { const tab = e.target.closest('.tab'); if (tab) toggleDoc(tab.dataset.doc) })
+$('#mode').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode) })
+
+function setMode(next) {
+  mode = next
+  $$('#mode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)))
+  if (!asked && mode === 'auto') picked = new Set()
+  paintScope()
+}
+function paintScope() {
+  $$('.tab').forEach((t) => t.classList.toggle('on', picked.has(t.dataset.doc)))
+  const n = picked.size, chip = $('#scope')
+  chip.classList.toggle('manual', mode === 'manual')
+  chip.textContent = mode === 'auto' ? 'Toute la bibliothèque · choix automatique' : n ? `${n} document${n > 1 ? 's' : ''} choisi${n > 1 ? 's' : ''} à la main` : 'Aucun document choisi'
+  $('#hint').textContent = mode === 'manual'
+    ? 'La question ne lit que les documents cochés. Cliquez un document pour le cocher ou le décocher.'
+    : asked ? `${n} retenus sur 8, classés par score. Cliquez un document pour corriger le choix.` : 'Les documents sont classés pour chaque question ; les mieux placés sont lus.'
+}
+function toggleDoc(id) {
+  if (!asked && mode === 'auto') setMode('manual')
+  if (asked) { mode = 'manual'; $$('#mode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode))) }
+  picked.has(id) ? picked.delete(id) : picked.add(id)
+  paintScope()
+  if (asked) { if (focusDoc === id && !picked.has(id)) focusDoc = null; buildTable(false); settle() }
+}
+
+/* ---- the table ---- */
+function buildTable(animate) {
+  $$('.col', table).forEach((c) => c.remove())
+  const ids = DOCS.filter((d) => picked.has(d.id)).map((d) => d.id)
+  if (!ids.includes(focusDoc)) focusDoc = ids[0] ?? null
+  ids.forEach((id, i) => {
+    const d = docOf(id), read = READS.find((r) => r.doc === id)
+    const col = h(`<div class="col ${id === focusDoc ? 'focus' : ''}" data-doc="${id}" style="animation-delay:${animate ? i * 90 : 0}ms${animate ? '' : ';animation:none'}">
+      <button type="button" class="col-head" title="${d.title}"><span class="rank paper-chip" style="border-radius:50%">${DOCS.indexOf(d) + 1}</span><span class="col-name">${d.short}</span><span class="col-page ui-mono">${read ? `p. ${read.page} / ${d.pages}` : `${d.pages} p.`}</span><span class="score"><span class="score-bar"><i style="--v:${d.score}"></i></span>${d.score.toFixed(2).replace('.', ',')}</span></button>
+      <div class="col-view"></div></div>`)
+    const view = $('.col-view', col)
+    view.appendChild(read ? sheet(id) : cover(id))
+    if (!read) view.appendChild(h('<p class="col-note">Ajouté à la main. Il sera lu à la prochaine question.</p>'))
+    col.addEventListener('click', () => focus(id))
+    table.insertBefore(col, thread)
+  })
+  for (const n of lit) { const s = $(`.col[data-doc="${CITES[n].doc}"] .sheet:not(.cover)`, table); if (s) lightQuote(s, n, false) }
+}
+function focus(id) {
+  if (focusDoc === id || !picked.has(id)) return
+  focusDoc = id
+  $$('.col', table).forEach((c) => c.classList.toggle('focus', c.dataset.doc === id))
+  settle()
+}
+/* The columns change width: the thread steps back, then is drawn again where the pages are. */
+let settleTimer = 0
+function settle() {
+  table.classList.add('moving')
+  clearTimeout(settleTimer)
+  settleTimer = setTimeout(() => { drawThread(-1); table.classList.remove('moving') }, FAST ? 0 : 360)
+}
+function rounded(points, r = 10) {
+  let d = `M${points[0][0]} ${points[0][1]}`
+  for (let i = 1; i < points.length - 1; i++) {
+    const [px, py] = points[i - 1], [x, y] = points[i], [nx, ny] = points[i + 1]
+    const a = Math.min(r, Math.hypot(x - px, y - py) / 2), b = Math.min(r, Math.hypot(nx - x, ny - y) / 2)
+    const ux = Math.sign(x - px), uy = Math.sign(y - py), vx = Math.sign(nx - x), vy = Math.sign(ny - y)
+    d += ` L${x - ux * a} ${y - uy * a} Q${x} ${y} ${x + vx * b} ${y + vy * b}`
+  }
+  const last = points[points.length - 1]
+  return `${d} L${last[0]} ${last[1]}`
+}
+/* One line through the pages, in reading order: down the gutter of a page to its
+   station, under it to the next page, up, over, down again. `animateAt`: the step drawn now. */
+function drawThread(animateAt) {
+  thread.innerHTML = ''; stations.innerHTML = ''
+  if (stage.classList.contains('empty')) return
+  const box = table.getBoundingClientRect()
+  const stops = READS.slice(0, readsShown).map((read, i) => {
+    const col = $(`.col[data-doc="${read.doc}"]`, table)
+    if (!col) return null
+    const s = $('.sheet', col).getBoundingClientRect(), v = $('.col-view', col).getBoundingClientRect()
+    const head = $(`.sec[data-sec="${read.sec}"] .pg-art`, col).getBoundingClientRect()
+    return { n: i + 1, x: s.right + 14 - box.left, y: head.top + head.height / 2 - box.top, top: v.top - 9 - box.top, bottom: s.bottom - box.top }
+  }).filter(Boolean)
+  if (!stops.length) return
+  const low = Math.min(box.height - 6, Math.max(...stops.map((s) => s.bottom)) + 11)
+  stops.forEach((stop, i) => {
+    let points
+    if (i === 0) points = [[stop.x, stop.top], [stop.x, stop.y]]
+    else {
+      const prev = stops[i - 1], under = i % 2 === 1
+      const via = under ? low : Math.min(prev.top, stop.top)
+      points = [[prev.x, prev.y], [prev.x, via], [stop.x, via], [stop.x, stop.y]]
+    }
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    path.setAttribute('d', rounded(points)); path.setAttribute('pathLength', '1')
+    if (i) path.classList.add('jump')
+    thread.appendChild(path)
+    if (stop.n - 1 === animateAt) { void path.getBoundingClientRect(); path.classList.add('draw') } else path.classList.add('drawn')
+    const st = h(`<span class="station paper-chip on" style="left:${stop.x}px;top:${stop.y}px;${stop.n - 1 === animateAt ? 'animation-delay:800ms' : 'animation:none'}">${stop.n}</span>`)
+    stations.appendChild(st)
+  })
+}
+addEventListener('resize', () => drawThread(-1))
+
+/* ---- the conversation ---- */
+function invitation() {
+  chat.innerHTML = ''
+  const inv = h(`<div class="invitation"><span class="inv-tile"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.9 5.6a3 3 0 0 0 1.9 1.9l5.7 2-5.7 1.9a3 3 0 0 0-1.9 1.9L12 21.5l-1.9-5.7a3 3 0 0 0-1.9-1.9L2.5 12l5.7-2a3 3 0 0 0 1.9-1.9z"/></svg></span>
+    <h3 class="inv-title">Posez une question.<br>La bibliothèque <mark class="inv-pen">répond</mark>.</h3>
+    <p class="inv-text">Les documents qui en parlent viennent se poser sur la table, ouverts à la bonne page. Chaque réponse cite ses mots exacts, surlignés dans les pages.</p>
+    <p class="inv-label">Pour commencer</p></div>`)
+  STARTERS.forEach((q) => { const b = h(`<button type="button" class="starter"><span>${q}</span><svg class="ui-icon ui-icon--14" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>`); b.addEventListener('click', () => go('run')); inv.appendChild(b) })
+  chat.appendChild(inv)
+}
+function turnShell() {
+  chat.innerHTML = ''
+  chat.appendChild(h(`<div class="turn-q"><p class="bubble">${QUESTION}</p></div>`))
+  chat.appendChild(h('<p class="status" id="status" role="status"></p>'))
+  chat.appendChild(h('<div class="picks" id="picks" hidden></div>'))
+  chat.appendChild(h('<p class="answer" id="answer"></p>'))
+  chat.appendChild(h('<div class="sources" id="sources"></div>'))
+  $('#title').textContent = QUESTION
+}
+const status = (html, live) => { const s = $('#status'); s.innerHTML = html; s.classList.toggle('shimmer', !!live) }
+function paintPicks() {
+  const el = $('#picks'); el.hidden = false; el.innerHTML = ''
+  DOCS.filter((d) => picked.has(d.id)).forEach((d, i) => {
+    const row = h(`<button type="button" class="pick" data-doc="${d.id}" style="--i:${i}"><span class="rank">${String(DOCS.indexOf(d) + 1).padStart(2, '0')}</span>
+      <span class="pick-body"><span class="pick-title">${d.title}</span><span class="pick-why">${d.why}</span></span>
+      <span class="score"><span class="score-bar"><i style="--v:${d.score}"></i></span>${d.score.toFixed(2).replace('.', ',')}</span></button>`)
+    row.addEventListener('click', () => focus(d.id))
+    el.appendChild(row)
+  })
+  el.appendChild(h(`<p class="picks-rest">${DOCS.length - picked.size} documents écartés · le choix se corrige sous la table, dans « Portée ».</p>`))
+}
+function markRead(read) {
+  const why = $(`.pick[data-doc="${read.doc}"] .pick-why`)
+  if (why) why.innerHTML = `<b>Lue</b> · ${read.title} · page ${read.page}`
+}
+function showCite(n, land = true) {
+  const c = CITES[n]
+  if (!picked.has(c.doc)) return
+  const wasFocus = focusDoc === c.doc
+  focus(c.doc)
+  $$('.source').forEach((s) => s.classList.toggle('focus', +s.dataset.n === n))
+  $$('.cite').forEach((s) => s.classList.toggle('cite--focus', +s.dataset.n === n))
+  lit.add(n)
+  const lay = () => lightQuote($(`.col[data-doc="${c.doc}"] .sheet`), n, land)
+  wasFocus ? lay() : setTimeout(lay, FAST ? 0 : 340)
+}
+chat.addEventListener('click', (e) => { const el = e.target.closest('.cite, .source'); if (el) { markState('cite'); showCite(+el.dataset.n) } })
+function paintSources() { const el = $('#sources'); el.innerHTML = ''; Object.keys(CITES).forEach((n, i) => el.appendChild(sourceCard(+n, i))) }
+function rankShelf() {
+  stage.classList.add('ranked')
+  DOCS.forEach((d, i) => {
+    const tab = $(`.tab[data-doc="${d.id}"]`)
+    $('.rank', tab).textContent = i + 1
+    $('.score-bar i', tab).style.setProperty('--v', d.score)
+    $('.score-v', tab).textContent = d.score.toFixed(2).replace('.', ',')
+  })
+}
+function reset() {
+  run++; asked = false; readsShown = 0; focusDoc = null; picked = new Set(); mode = 'auto'; lit.clear()
+  stage.className = 'a-stage ui-canvas empty'
+  $$('.col', table).forEach((c) => c.remove()); thread.innerHTML = ''; stations.innerHTML = ''
+  $$('.score-bar i', shelf).forEach((b) => b.style.removeProperty('--v'))
+  $('#title').textContent = 'Nouvelle conversation'
+  $$('#mode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === 'auto')))
+  $('#send').classList.remove('stop'); invitation(); paintScope()
+}
+/* Everything at once: the finished turn. */
+function finished() {
+  asked = true; readsShown = READS.length
+  if (!picked.size) picked = new Set(DOCS.filter((d) => d.chosen).map((d) => d.id))
+  rankShelf(); stage.classList.remove('empty'); turnShell(); paintScope(); paintPicks(); READS.forEach(markRead)
+  Object.keys(CITES).forEach((n) => lit.add(+n))
+  buildTable(false); drawThread(-1)
+  status('<strong>3 sections lues</strong> dans 3 documents · 4 % de la bibliothèque')
+  writeAnswer($('#answer'), null); paintSources()
+}
+async function play(id) {
+  const manual = mode === 'manual' && picked.size > 0
+  asked = true; turnShell(); $('#send').classList.add('stop')
+  if (!manual) {
+    status('Classement des 8 documents…', true)
+    await sleep(500, id)
+    rankShelf()
+    await sleep(900, id)
+    picked = new Set(DOCS.filter((d) => d.chosen).map((d) => d.id)); paintScope()
+    status('3 documents retenus sur 8…', true)
+    await sleep(1300, id)
+  } else { rankShelf(); status('Ouverture des documents choisis…', true); await sleep(600, id) }
+  paintPicks(); stage.classList.remove('empty'); paintScope(); buildTable(true)
+  await sleep(800, id)
+  for (const read of READS) {
+    if (!picked.has(read.doc)) continue
+    status(`Lecture de ${read.title}…`, true)
+    focus(read.doc)
+    await sleep(420, id)
+    readsShown = READS.indexOf(read) + 1
+    drawThread(readsShown - 1); table.classList.remove('moving'); clearTimeout(settleTimer)
+    $(`.sec[data-sec="${read.sec}"]`, table).classList.add('reading')
+    await sleep(1250, id)
+    markRead(read)
+  }
+  status('Rédaction de la réponse…', true)
+  await writeAnswer($('#answer'), id, (n) => showCite(n, false))
+  $$('.sec.reading').forEach((s) => s.classList.remove('reading'))
+  status('<strong>3 sections lues</strong> dans 3 documents · 4 % de la bibliothèque')
+  paintSources(); $('#send').classList.remove('stop'); markState('done')
+  chat.scrollTo({ top: chat.scrollHeight, behavior: 'smooth' })
+}
+function go(state) {
+  markState(state)
+  if (state === 'empty') return reset()
+  if (state === 'manual') { reset(); setMode('manual'); picked = new Set(['ccap', 'mt', 'cctp']); return paintScope() }
+  if (state === 'run') { const keep = !asked && mode === 'manual' ? new Set(picked) : null; reset(); if (keep) { mode = 'manual'; picked = keep; setMode('manual') } markState('run'); return quiet(play(run)) }
+  reset(); finished()
+  if (state === 'cite') showCite(3)
+}
+$('#composer').addEventListener('submit', (e) => { e.preventDefault(); $('#input').value = ''; go($('#send').classList.contains('stop') ? 'done' : 'run') })
+$('#clear').addEventListener('click', () => go('empty'))
+initShell([['empty', 'Vide'], ['manual', 'Portée à la main'], ['run', 'Tour en cours'], ['done', 'Réponse'], ['cite', 'Citation → passage']])
+go(['manual', 'run', 'done', 'cite'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'empty')
+<!--/js-->

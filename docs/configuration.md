@@ -95,6 +95,47 @@ A section is read up to 1,200 tokens, and never more than `MCP_MAX_READ_TOKENS`.
 
 The compose files pass the `ASK_` variables to the backend. Set the model in **Settings**, or add `REASONING_ENABLED`, `OLLAMA_HOST` and `REASONING_MODEL_ID` to the `environment` of the backend service.
 
+## Chat
+
+Chat is a conversation over the analysed documents: the whole library, the documents that carry a tag, or one document (see the [user guide](user-guide.md#chat)). It has no ranker and no model of its own: it ranks with Ask's ranker (`ASK_RANKER`, `ASK_RANKER_MODEL`), and the model chosen for Ask in **Settings → Ask** writes its answers. It reads sections as Ask does, `ASK_SECTIONS_PER_ROUND` a round and 1,200 tokens a section, but within a budget of its own: eight sections a question at most, whatever `MCP_MAX_ROUNDS` says.
+
+Chat is hidden by default. `CHAT_MODE=visible` shows **Chat** in the sidebar and opens its API (`/api/chat/…`). Hidden, there is no door, `/chat` leads back to the library, and every route of the API answers `503` with the code `chat_off`.
+
+`GET /api/health` reports `chatMode` (`hidden` or `visible`) and `chatLevel`, read as `askLevel` is: `find` (the documents and sections that speak of the question, no model), `answer` (a model writes the answer), or `off`. `chatLevel` is `off`, and the tab stays hidden whatever `CHAT_MODE` says, when no section ranker could be built, and on a read-only deployment (`DEPLOYMENT_MODE=huggingface`): without accounts, every visitor would read and write the same conversations.
+
+| Variable | Default | What it does |
+|----------|---------|--------------|
+| `CHAT_MODE` | `hidden` | `visible` shows Chat and opens its API; `hidden` hides it and its API answers `503`. Any other value stops the server at start. |
+| `CHAT_DOCUMENTS_PER_TURN` | `4` | Documents Chat keeps and reads for a question asked over the library or a tag, from 1 to 8. Up to two more are kept when the answer of the question before cited them and the perimeter still holds them. The others are ranked and set aside, not read. |
+| `CHAT_CARD_PREFILTER` | `100` | Document cards the section ranker scores for one question. Over a perimeter of more documents, BM25 keeps this many first and the ranker scores only those. At least `CHAT_DOCUMENTS_PER_TURN`. |
+| `CHAT_TURN_DEADLINE_SECONDS` | `180` | How long one question may take, in seconds, above 0. Past 60 % of it no new round of sections is opened: the turn ends with what it has read. Past all of it the turn ends **Failed**, code `deadline_exceeded`, and keeps the answer it had written. A local model that is still loading can use up the first question; the next one finds it loaded. |
+| `CHAT_PROOF_RELATES` | `off` | The second, statistical half of link 2 of the [proof of a citation](user-guide.md#the-proof-of-a-citation). `off`: only the figures of a sentence are checked against the passage it cites, which needs no model. `on`: once the answer is written, the section ranker is also given each cited sentence as a question over the passages read, and a citation whose passage stands in the lower half while another came first reads **distant passage**. It has 4 seconds; what is not looked at in time reads **not measured**, and so does everything with the lexical ranker. It stays `off` until it is measured: nothing shows yet that a relevance ranker can judge whether a passage backs a sentence. |
+
+A value outside these bounds stops the server at start, with the reason in the log. The compose files pass the five variables to the backend.
+
+The ranker Ask ships with is trained on English. On documents in another language it ranks both the documents and their sections less well, and Chat can keep the wrong documents: choose a tag or one document as the perimeter when you know where the answer is.
+
+### What Chat sends to a hosted model
+
+With a local model (Ollama, Tetra) nothing Chat reads leaves the server's machine. With a hosted provider chosen in **Settings → Ask** (see [Answering with a hosted model](#answering-with-a-hosted-model)), each question sends that provider:
+
+- the question, and the last three questions and answers of the conversation, each cut to 600 characters, also to make a follow-up stand on its own;
+- the title and file name of each document kept for the question, and the headings of the sections ranked best and not opened yet;
+- the text of the sections read, from every document kept.
+
+Over the whole library or a tag, the reader does not choose those documents: the ranking does. Nothing is sent before the question is asked, and the documents that were only ranked and set aside are not sent.
+
+Before any question, while a hosted model writes the answers, a notice above the question field names the provider and says what goes to it: "Answers are written by Anthropic: the passages read, the titles of the documents kept and the conversation are sent to it with every question."
+
+Under each question, a line then says what was sent: "Sent to Anthropic: 6 sections of 2 documents." It counts the sections opened for the model and the documents they come from; the question, the history and the headings go with them. The line is kept with the question, and shows on a question that failed or was stopped as well, since what it had read may already have gone. In the API, `turn.completed`, `turn.failed` and `turn.cancelled` carry `sent`, null on a stopped or failed turn that sent nothing.
+
+### Known limits of Chat
+
+- **No accounts.** Studio has none, so on any deployment that is not read-only, every visitor who reaches Studio can list, read, rename and delete every conversation, and stop any question that runs. Nothing caps how many conversations are created (each holds at most 100 questions). The read-only mode (`DEPLOYMENT_MODE=huggingface`) does not isolate visitors: it turns Chat off. Keep a Studio with Chat on your own machine, or behind a proxy that lets in only the people who may read every conversation (see [Opening Studio to other machines](#opening-studio-to-other-machines)).
+- **Document text reaches the model.** It goes in neutralised, inside `<document-content>`, and in Chat's prompt a passage can no longer forge a handle (`[E12] …`) or a line that reads like the heading of another excerpt. Ask's prompt does not have that second guard yet: a document can write a line that looks like a handle of its own in Ask. Either way the model can only write text: it cannot open what was not kept, and no quote it writes is shown as the document's.
+- **English ranker, figures check only.** The default ranker is trained on English. The relation between a sentence and its passage is judged by the figures alone unless `CHAT_PROOF_RELATES=on`.
+- **Unmeasured.** The bench meant to measure Chat (document selection, the citation contract, the relation signal, the figures check, latency) is written and preregistered in [`experiments/chat-bench/`](https://github.com/scub-france/Docling-Studio/tree/main/experiments/chat-bench), and has not been run. The defaults above (four documents, 100 cards, eight sections, 180 seconds, the relation signal off) are the design's estimates, not measurements.
+
 ## Feature switches
 
 | Variable | Default | What it does |
@@ -105,6 +146,7 @@ The compose files pass the `ASK_` variables to the backend. Set the model in **S
 | `SAMPLE_DOCUMENT_ENABLED` | `true` | The sample document: a paper shipped with its analysis, offered while the library is empty. Opening it runs no conversion. `false` hides the offer and the `/api/sample-document` routes answer `404`; a sample opened before stays in the library. |
 | `INSPECT_MODE_ENABLED` | `true` | The document page opened from **Documents** (`/docs/{id}`). `false` sends that page back to the **Documents** list. Only with `RAG_PIPELINE_ENABLED=true`. |
 | `LINKED_MODE_ENABLED` | `true` | `/api/health` reports it, but no screen reads it. |
+| `CHAT_MODE` | `hidden` | The **Chat** tab. See [Chat](#chat). |
 
 At least one of `RAG_PIPELINE_ENABLED` and `STUDIO_MODE_ENABLED` must be `true`.
 
@@ -169,13 +211,13 @@ These compose settings are for a laptop: OpenSearch runs without security and Ne
 
 | Variable | Default | What it does |
 |----------|---------|--------------|
-| `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes **Settings** and the stores read-only: changing them answers `403`. |
+| `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes **Settings** and the stores read-only: changing them answers `403`. It also turns [Chat](#chat) off, whatever `CHAT_MODE` says. |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Browser origins allowed to call the API, comma-separated. Only needed when the UI is served from another address. |
 | `ADMIN_TOKEN` | none | The token Settings and the stores need to change: Ask's model, the API keys saved there, the MCP server; creating, changing and deleting a store, removing a document from it, and its **Test connection**. Without it, whoever reaches Studio can change them. See [Opening Studio to other machines](#opening-studio-to-other-machines). |
 | `STUDIO_BIND_ADDRESS` | `127.0.0.1` | Compose files only: the address the port is published on. `0.0.0.0` opens Studio to the network. |
 | `API_ALLOWED_HOSTS` | loopback only (`*` when `DEPLOYMENT_MODE=huggingface`) | `Host` names `/api` answers, comma-separated. `*`: no check. See [Host check on the API](#host-check-on-the-api). |
 | `UPLOAD_DIR` | `/app/uploads` in the images, `./uploads` from source | Folder for uploaded PDFs. |
-| `DB_PATH` | `/app/data/docling_studio.db` in the images, `./data/docling_studio.db` from source | SQLite database: documents, analyses, edits, stores and settings saved in the app. |
+| `DB_PATH` | `/app/data/docling_studio.db` in the images, `./data/docling_studio.db` from source | SQLite database: documents, analyses, edits, tags, Chat's conversations, stores and settings saved in the app. |
 | `APP_VERSION` | `dev` | Version shown in the app. The release build sets it. |
 
 ### Host check on the API

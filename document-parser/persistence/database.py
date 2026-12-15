@@ -17,6 +17,8 @@ from contextlib import asynccontextmanager
 
 import aiosqlite
 
+from persistence.chat_schema import CHAT_SCHEMA
+
 logger = logging.getLogger(__name__)
 
 # Set at boot by `configure_database()` from `infra.settings`: persistence does
@@ -358,6 +360,7 @@ CREATE TABLE IF NOT EXISTS edited_analysis_cache (
     updated_at TEXT NOT NULL
 );
 """
+    + CHAT_SCHEMA
 )
 
 
@@ -558,8 +561,14 @@ async def _seed_default_store(db: aiosqlite.Connection) -> None:
 async def get_db() -> aiosqlite.Connection:
     """Open a new database connection with row factory and FK enforcement."""
     db = await aiosqlite.connect(DB_PATH)
-    db.row_factory = aiosqlite.Row
-    await db.execute("PRAGMA foreign_keys = ON")
+    try:
+        db.row_factory = aiosqlite.Row
+        await db.execute("PRAGMA foreign_keys = ON")
+    except BaseException:
+        # Not handed over, so closed here: a task cancelled while it opens a
+        # connection (a chat turn that is stopped) must not leave it open.
+        await db.close()
+        raise
     return db
 
 

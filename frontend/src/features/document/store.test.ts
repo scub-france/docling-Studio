@@ -47,6 +47,33 @@ describe('useDocumentStore', () => {
     spy.mockRestore()
   })
 
+  it('refresh() reads the list again without a loading state', async () => {
+    const store = useDocumentStore()
+    let resolve
+    api.fetchDocuments.mockReturnValue(new Promise((done) => (resolve = done)))
+
+    const refreshed = store.refresh()
+    expect(store.loading).toBe(false)
+    resolve([{ id: '1', filename: 'a.pdf', tags: ['Contrats'] }])
+    await refreshed
+
+    expect(store.documents).toEqual([{ id: '1', filename: 'a.pdf', tags: ['Contrats'] }])
+  })
+
+  it('refresh() keeps the list it had when the read fails', async () => {
+    api.fetchDocuments.mockResolvedValueOnce([{ id: '1', filename: 'a.pdf' }])
+    const store = useDocumentStore()
+    await store.load()
+    api.fetchDocuments.mockRejectedValue(new Error('network'))
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await store.refresh()
+
+    expect(store.documents).toEqual([{ id: '1', filename: 'a.pdf' }])
+    expect(store.error).toBeNull()
+    spy.mockRestore()
+  })
+
   it('upload() adds document to front of list and selects it', async () => {
     const newDoc = { id: 'new', filename: 'new.pdf' }
     api.uploadDocument.mockResolvedValue(newDoc)

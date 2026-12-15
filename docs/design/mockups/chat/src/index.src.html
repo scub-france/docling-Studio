@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="fr" class="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onglet Discuter — propositions</title>
+<style>
+/*__TOKENS__*/
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: var(--bg); color: var(--text); font: 14px/1.5 var(--font-sans); letter-spacing: -0.003em; -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 1480px; margin: 0 auto; padding: 28px 28px 48px; }
+header { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 24px; margin-bottom: 22px; }
+.eyebrow { color: var(--text-muted); font: 500 12px/1.4 var(--font-mono); }
+h1 { font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.25; }
+.lead { max-width: 76ch; margin-top: 8px; color: var(--text-secondary); }
+.theme { margin-left: auto; height: 34px; padding: 0 13px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-surface); box-shadow: var(--shadow-sm); color: var(--text); font: 500 13px/1 var(--font-sans); cursor: pointer; }
+.theme:hover { background: var(--bg-elevated); }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface); box-shadow: var(--shadow-sm); color: inherit; text-decoration: none; transition: border-color var(--transition), box-shadow var(--transition), transform 180ms var(--ease-out); }
+.card:hover { border-color: var(--border-light); box-shadow: var(--shadow-md); transform: translateY(-2px); }
+.card:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.shot { position: relative; aspect-ratio: 1440 / 900; overflow: hidden; border-bottom: 1px solid var(--border); background: var(--bg-canvas); }
+.shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.body { display: flex; flex: 1; flex-direction: column; gap: 12px; padding: 16px 18px 18px; }
+.letter { color: var(--text-muted); font: 600 11px/1 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }
+h2 { margin-top: 4px; font-size: 19px; font-weight: 650; letter-spacing: -0.015em; }
+.idea { color: var(--text); font: 400 16px/1.5 var(--font-serif); }
+.label { margin-bottom: 4px; color: var(--text-muted); font: 600 11px/1 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }
+.body p, .body li { color: var(--text-secondary); font-size: 13px; }
+.body ul { padding-left: 16px; }
+.body li { margin-bottom: 3px; }
+.open { display: inline-flex; align-items: center; gap: 7px; align-self: flex-start; height: 34px; margin-top: auto; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-surface); box-shadow: var(--shadow-sm); color: var(--text); font-size: 13px; font-weight: 500; }
+.card:hover .open { border-color: var(--accent); color: var(--accent-text); }
+h3 { margin: 34px 0 10px; color: var(--text-muted); font: 600 11px/1 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; }
+table { width: 100%; border: 1px solid var(--border); border-radius: var(--radius-lg); border-collapse: separate; border-spacing: 0; overflow: hidden; background: var(--bg-surface); font-size: 13px; }
+th, td { padding: 10px 14px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+th { color: var(--text-muted); font-size: 12px; font-weight: 600; }
+td:first-child { width: 17%; color: var(--text); font-weight: 600; }
+td { color: var(--text-secondary); }
+.note { max-width: 90ch; margin-top: 14px; color: var(--text-secondary); font-size: 13px; }
+.note code { font: 500 12px/1 var(--font-mono); }
+.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lead-card { flex-direction: row; }
+.lead-card .shot { flex: 0 0 58%; aspect-ratio: auto; border-right: 1px solid var(--border); border-bottom: 0; }
+.lead-card .shot img { height: 100%; }
+@media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .lead-card { flex-direction: column; } .lead-card .shot { flex: none; aspect-ratio: 1440 / 900; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <p class="eyebrow">Docling Studio · release 0.7.6 · maquettes</p>
+      <h1>Onglet « Discuter » : la proposition D et ses sources</h1>
+      <p class="lead">Demander répond sur un document. Discuter parle à toute la bibliothèque analysée. La proposition D réunit ce qui a été retenu de B (les découpes en marge de la réponse) et de C (la vue d’ensemble par sections), sans grande page de document. Toutes gardent le principe de Demander : sections lues visibles, mots cités surlignés dans la page, citation vérifiée ou non.</p>
+    </div>
+    <button type="button" class="theme" id="theme">Thème clair / sombre</button>
+  </header>
+
+  <a class="card lead-card" href="d-portee.html">
+    <div class="shot"><img src="__SHOT_D__" alt="Proposition D : la réponse terminée, découpes masquées, une citation introuvable signalée dans le texte"></div>
+    <div class="body">
+      <div><p class="letter">Proposition D · fusion de B et de C · troisième version</p><h2>La portée</h2></div>
+      <p class="idea">La réponse au centre, avec toute la place. À gauche, la portée montre le résultat du tour : les documents lus, leurs sections, leurs citations. Le périmètre de travail se choisit à un seul endroit, là où l’on pose la question.</p>
+      <div><p class="label">Découpes à la demande</p><p>Les découpes sont masquées par défaut. Une citation introuvable se lit sans rien ouvrir : pastille en pointillé avec un point d’interrogation et mots soulignés d’un trait ondulé dans le texte, « 1 introuvable » dans le résumé du tour (un clic y mène), même pastille sur la portée. Un seul réglage, sous la réponse : Masquées, Introuvables, Toutes. Cliquer une citation montre sa découpe ; cliquer la découpe déplie la page.</p></div>
+      <div><p class="label">Périmètre de travail</p><p>Un seul choix parmi trois : toute la bibliothèque, un tag, ou un document. Une phrase sous le champ de question, reprise en haut du rail (« Périmètre : #appel-offres-portail · 12 documents »), ouvre un petit menu : la bibliothèque, les tags avec leurs comptes, et les documents dès qu’on tape. Clic ou Entrée choisit, Échap ferme. Un changement en cours de conversation s’inscrit dans le fil.</p></div>
+      <div><p class="label">Tags</p><p>Un groupe de documents se constitue dans la page Documents : chaque ligne montre ses tags, et la barre de sélection gagne « Taguer ». Rien d’autre.</p></div>
+      <div><p class="label">À trancher</p><ul><li>Au-delà de quatre documents lus, les quatre stylos du produit se répètent.</li></ul></div>
+      <span class="open">Ouvrir la maquette →</span>
+    </div>
+  </a>
+
+  <h3>Les deux sources de D</h3>
+  <div class="grid">
+    <a class="card" href="b-marges.html">
+      <div class="shot"><img src="__SHOT_B__" alt="Proposition B"></div>
+      <div class="body">
+        <div><p class="letter">Proposition B</p><h2>Les marges</h2></div>
+        <p class="idea">La réponse s’écrit au centre comme une note, et la preuve vient à elle, en marge, sous forme de morceaux de page.</p>
+        <div><p class="label">Gardé dans D</p><p>Les découpes marquées « Vérifiée » ou « Introuvable », le trait de correcteur, la page dépliée au clic.</p></div>
+        <div><p class="label">Laissé</p><p>Le rail de documents en liste simple, remplacé par la portée ; une couleur par citation, remplacée par une couleur par document.</p></div>
+        <span class="open">Ouvrir la maquette →</span>
+      </div>
+    </a>
+    <a class="card" href="c-partition.html">
+      <div class="shot"><img src="__SHOT_C__" alt="Proposition C"></div>
+      <div class="body">
+        <div><p class="letter">Proposition C</p><h2>La partition</h2></div>
+        <p class="idea">Toute la bibliothèque sur une carte : une ligne par document, une barre par section ; la page s’ouvre dessous.</p>
+        <div><p class="label">Gardé dans D</p><p>Les lignes reclassées par score, les sections proposées et lues, la ligne de lecture, les citations posées sur leur section.</p></div>
+        <div><p class="label">Laissé</p><p>La page permanente sous la carte et la liste « Sections lues / Citations » à côté d’elle ; la carte en pleine largeur.</p></div>
+        <span class="open">Ouvrir la maquette →</span>
+      </div>
+    </a>
+  </div>
+
+  <h3>Côte à côte</h3>
+  <table>
+    <tr><th></th><th>D · La portée</th><th>B · Les marges</th><th>C · La partition</th></tr>
+    <tr><td>Où vit la conversation</td><td>Au centre, en pleine colonne</td><td>Au centre, en pleine colonne</td><td>Colonne à gauche de la carte</td></tr>
+    <tr><td>Comment la preuve est montrée</td><td>Marques dans le texte ; découpes en marge à la demande, à la couleur du document ; page dépliée à la demande</td><td>Découpes en marge ; page dépliée à la demande</td><td>Position sur la carte, puis page permanente sous la carte</td></tr>
+    <tr><td>Vue d’ensemble du tour</td><td>La portée dans le rail : rang, score, sections proposées, lues, citées</td><td>Liste classée, sections lues en sous-lignes</td><td>La carte en pleine largeur</td></tr>
+    <tr><td>Choix des documents</td><td>Périmètre : la bibliothèque, un tag ou un document, dans un menu ; le rail ne montre que le résultat</td><td>Sur les lignes du rail</td><td>Sur les lignes de la carte</td></tr>
+    <tr><td>Couleurs</td><td>Une par document</td><td>Une par citation (comme Demander)</td><td>Une par citation (comme Demander)</td></tr>
+    <tr><td>Conversations</td><td>Liste repliée en haut du rail</td><td>Absente</td><td>Absente</td></tr>
+  </table>
+  <p class="note">La proposition A (« La table ») a été écartée ; son fichier <code>a-table.html</code> reste dans le dossier. La première version de D (découpes toujours visibles, choix des documents sur les lignes) est gardée dans <code>d-portee-v1.html</code>. La deuxième (sélecteur de périmètre à tags combinables, épingler et exclure dans le rail) est gardée dans <code>d-portee-v2.html</code>. Chaque maquette est un fichier autonome (aucune requête réseau) ; les sources et le script d’assemblage sont dans <code>src/</code>. La bande noire en bas de chacune appartient à la maquette, pas au produit : elle donne accès aux états. Inter, IBM Plex Mono et Source Serif 4 ne sont pas embarquées (aucun fichier de police sur la machine, et pas de téléchargement) : les maquettes retombent sur les piles de repli du produit, soit les polices système.</p>
+</div>
+<script>
+document.getElementById('theme').addEventListener('click', () => document.documentElement.classList.toggle('light'))
+</script>
+</body>
+</html>

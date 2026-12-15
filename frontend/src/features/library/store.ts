@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { deleteAnalysis, fetchDocumentAnalysisSummaries } from '@/features/analysis'
 import type { AnalysisSummary, DocumentAnalysisOverview } from '@/shared/types'
 import * as api from './api'
+import type { TagCount } from './tags'
 
 /** How often the overview is read again while an analysis runs. */
 export const FOLLOW_INTERVAL = 3000
@@ -18,6 +19,9 @@ export function isRunning(analysis: Pick<AnalysisSummary, 'status'> | null | und
  * Two levels of detail: the overview, one light entry per document, read for
  * the whole list and followed while an analysis runs; and the versions of one
  * document, every analysis it has, read when its row is unfolded.
+ *
+ * And the tags of the library (#485): which exist, and how many documents
+ * carry each. The tags of a document come with the documents list.
  */
 export const useLibraryStore = defineStore('library', () => {
   const overview = ref<ReadonlyMap<string, DocumentAnalysisOverview>>(new Map())
@@ -26,6 +30,8 @@ export const useLibraryStore = defineStore('library', () => {
   /** Documents whose versions could not be read. */
   const versionsFailed = ref<ReadonlySet<string>>(new Set())
   const failed = ref(false)
+  /** Every tag a document carries. */
+  const tags = ref<TagCount[]>([])
   let following: ReturnType<typeof setInterval> | null = null
 
   async function load(): Promise<void> {
@@ -97,11 +103,32 @@ export const useLibraryStore = defineStore('library', () => {
     await Promise.all([load(), loadVersions(documentId)])
   }
 
+  async function loadTags(): Promise<void> {
+    try {
+      tags.value = await api.fetchTags()
+    } catch (error) {
+      console.error('Failed to load the tags', error)
+    }
+  }
+
+  /** Put a tag on several documents. The documents list is the caller's to read again. */
+  async function tagDocuments(documentIds: string[], label: string): Promise<void> {
+    await api.tagDocuments(documentIds, label)
+    await loadTags()
+  }
+
+  /** Take a tag off several documents; one left on no document is gone. */
+  async function untagDocuments(documentIds: string[], label: string): Promise<void> {
+    await api.untagDocuments(documentIds, label)
+    await loadTags()
+  }
+
   return {
     overview,
     versions,
     versionsFailed,
     failed,
+    tags,
     load,
     follow,
     stopFollowing,
@@ -109,6 +136,9 @@ export const useLibraryStore = defineStore('library', () => {
     forgetVersions,
     makeCurrent,
     removeVersion,
+    loadTags,
+    tagDocuments,
+    untagDocuments,
   }
 })
 

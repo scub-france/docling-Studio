@@ -397,4 +397,37 @@ describe('useFeatureFlagStore', () => {
     await store.load()
     expect(mockApiFetch).toHaveBeenCalledTimes(1)
   })
+  describe('chat (#483)', () => {
+    const health = (over: Record<string, unknown>) => ({ status: 'ok', engine: 'local', ...over })
+
+    it('is off on a backend that says nothing of Chat', async () => {
+      mockApiFetch.mockResolvedValue(health({}))
+      const store = useFeatureFlagStore()
+      await store.load()
+      expect(store.chatVisible).toBe(false)
+      expect(store.isEnabled('chat')).toBe(false)
+    })
+
+    it('is off while CHAT_MODE hides it, whatever it could do', async () => {
+      mockApiFetch.mockResolvedValue(health({ chatMode: 'hidden', chatLevel: 'answer' }))
+      const store = useFeatureFlagStore()
+      await store.load()
+      expect(store.isEnabled('chat')).toBe(false)
+    })
+
+    it('is off where no turn can run, even shown', async () => {
+      mockApiFetch.mockResolvedValue(health({ chatMode: 'visible', chatLevel: 'off' }))
+      const store = useFeatureFlagStore()
+      await store.load()
+      expect(store.isEnabled('chat')).toBe(false)
+    })
+
+    it.each(['find', 'answer'])('is on when shown at level %s', async (chatLevel) => {
+      mockApiFetch.mockResolvedValue(health({ chatMode: 'visible', chatLevel }))
+      const store = useFeatureFlagStore()
+      await store.load()
+      expect(store.isEnabled('chat')).toBe(true)
+      expect(store.chatLevel).toBe(chatLevel)
+    })
+  })
 })

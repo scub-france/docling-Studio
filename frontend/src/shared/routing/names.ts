@@ -23,6 +23,9 @@ export const ROUTES = {
   // 0.6.0 — Document-centric routes (#207).
   DOCS_LIBRARY: 'docs-library',
   DOC_WORKSPACE: 'doc-workspace',
+
+  // 0.7.6 — Chat (#483): `/chat`, and `/chat/:conversationId` for one reopened.
+  CHAT: 'chat',
 } as const
 
 export type RouteName = (typeof ROUTES)[keyof typeof ROUTES]

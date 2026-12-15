@@ -30,6 +30,7 @@ from domain.app_config import (
     name_model_setting,
 )
 from domain.ask import QUESTION_MAX_CHARS, AskConfidence, AskLevel, AskMessage, AskThread
+from domain.chat import ChatLevel
 from domain.table_grid import MAX_CELL_TEXT_LENGTH, MAX_TABLE_COLS, MAX_TABLE_ROWS
 
 if TYPE_CHECKING:
@@ -84,6 +85,10 @@ class HealthResponse(_CamelModel):
     # ASK_MODE: "hidden" or "visible". Whether the UI shows Ask at all, apart
     # from how far it goes (`ask_level`).
     ask_mode: str = "hidden"
+    # How far Chat goes (#487), as `ask_level` says it for Ask; "off" too on
+    # a read-only deployment. And CHAT_MODE: whether the UI shows Chat.
+    chat_level: ChatLevel = "off"
+    chat_mode: str = "hidden"
     # 0.6.1 — Surface flags (#257). Master flags select which surface(s)
     # the frontend exposes. Defaults match the production target (RAG only).
     studio_mode_enabled: bool = False
@@ -138,6 +143,9 @@ class DocumentResponse(_CamelModel):
     current_analysis_id: str | None = None
     # The sample document shipped with the application (#458).
     is_sample: bool = False
+    # The labels of the tags the document carries (#485). Only on
+    # `GET /api/documents`: the list is where tags are shown and searched.
+    tags: list[str] | None = None
 
 
 class SampleDocumentResponse(_CamelModel):

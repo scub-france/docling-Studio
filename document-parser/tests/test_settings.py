@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+import pytest
+
 from infra.settings import Settings
 
 
@@ -249,6 +251,74 @@ class TestAskMode:
             Settings(ask_mode="shown")
 
 
+class TestChatMode:
+    """CHAT_MODE — whether Chat runs and the UI shows it; hidden unless asked for."""
+
+    def test_hidden_by_default(self, monkeypatch):
+        assert Settings().chat_mode == "hidden"
+        monkeypatch.delenv("CHAT_MODE", raising=False)
+        assert Settings.from_env().chat_mode == "hidden"
+
+    def test_visible_from_env(self, monkeypatch):
+        monkeypatch.setenv("CHAT_MODE", " Visible ")
+        assert Settings.from_env().chat_mode == "visible"
+
+    def test_an_empty_value_keeps_it_hidden(self, monkeypatch):
+        monkeypatch.setenv("CHAT_MODE", "")
+        assert Settings.from_env().chat_mode == "hidden"
+
+    def test_an_unknown_value_is_rejected(self):
+        import pytest
+
+        with pytest.raises(ValueError, match="chat_mode must be 'hidden' or 'visible'"):
+            Settings(chat_mode="shown")
+
+
+class TestChatSelection:
+    """How many documents Chat keeps for a question, and how many cards the
+    ranker scores."""
+
+    def test_defaults(self, monkeypatch):
+        monkeypatch.delenv("CHAT_DOCUMENTS_PER_TURN", raising=False)
+        monkeypatch.delenv("CHAT_CARD_PREFILTER", raising=False)
+        loaded = Settings.from_env()
+        assert (loaded.chat_documents_per_turn, loaded.chat_card_prefilter) == (4, 100)
+
+    def test_from_env_and_an_empty_value_keeps_the_default(self, monkeypatch):
+        monkeypatch.setenv("CHAT_DOCUMENTS_PER_TURN", "2")
+        monkeypatch.setenv("CHAT_CARD_PREFILTER", "")
+        loaded = Settings.from_env()
+        assert (loaded.chat_documents_per_turn, loaded.chat_card_prefilter) == (2, 100)
+
+    @pytest.mark.parametrize("kept", [0, 9])
+    def test_a_turn_keeps_one_to_eight_documents(self, kept: int):
+        with pytest.raises(ValueError, match="chat_documents_per_turn must be between 1 and 8"):
+            Settings(chat_documents_per_turn=kept)
+
+    def test_the_prefilter_lets_through_at_least_what_a_turn_keeps(self):
+        with pytest.raises(ValueError, match="chat_card_prefilter must be at least"):
+            Settings(chat_documents_per_turn=4, chat_card_prefilter=3)
+
+
+class TestChatTurnDeadline:
+    """How long a chat turn may take before it is stopped."""
+
+    def test_default(self, monkeypatch):
+        monkeypatch.delenv("CHAT_TURN_DEADLINE_SECONDS", raising=False)
+        assert Settings.from_env().chat_turn_deadline_seconds == 180.0
+
+    def test_from_env_and_an_empty_value_keeps_the_default(self, monkeypatch):
+        monkeypatch.setenv("CHAT_TURN_DEADLINE_SECONDS", "45.5")
+        assert Settings.from_env().chat_turn_deadline_seconds == 45.5
+        monkeypatch.setenv("CHAT_TURN_DEADLINE_SECONDS", "")
+        assert Settings.from_env().chat_turn_deadline_seconds == 180.0
+
+    @pytest.mark.parametrize("seconds", [0, -5])
+    def test_a_turn_is_given_some_time(self, seconds: float):
+        with pytest.raises(ValueError, match="chat_turn_deadline_seconds must be positive"):
+            Settings(chat_turn_deadline_seconds=seconds)
+
+
 class TestAsk:
     """#462 — what ranks the sections, how many are read a round, and the
     model that writes the answer."""
@@ -459,3 +529,19 @@ class TestSettingsFromEnv:
         s = Settings.from_env()
         assert len(s.cors_origins) == 3
         assert s.cors_origins[2] == "http://c.com"
+
+
+class TestChatProofRelates:
+    """Whether the ranker looks at the relation of a sentence to its passage."""
+
+    def test_off_by_default_and_read_from_env(self, monkeypatch):
+        monkeypatch.delenv("CHAT_PROOF_RELATES", raising=False)
+        assert Settings.from_env().chat_proof_relates == "off"
+        monkeypatch.setenv("CHAT_PROOF_RELATES", "on")
+        assert Settings.from_env().chat_proof_relates == "on"
+        monkeypatch.setenv("CHAT_PROOF_RELATES", "")
+        assert Settings.from_env().chat_proof_relates == "off"
+
+    def test_an_unknown_value_is_rejected(self):
+        with pytest.raises(ValueError, match="chat_proof_relates must be 'off' or 'on'"):
+            Settings(chat_proof_relates="maybe")

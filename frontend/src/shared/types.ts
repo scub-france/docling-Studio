@@ -54,6 +54,8 @@ export interface Document {
   currentAnalysisId?: string | null
   /** The sample document shipped with the application (#458). */
   isSample?: boolean
+  /** The labels of the tags the document carries (#485). Only on `GET /api/documents`. */
+  tags?: string[]
 }
 
 /** The sample document as the empty library offers it (#458). */

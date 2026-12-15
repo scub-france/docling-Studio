@@ -5,6 +5,9 @@ handler per error family on the app, and the handler answers exactly what a
 router raising `to_http_error(error)` would — same status, same `detail`.
 A streaming route is only covered until its response starts: past that, a
 failure has to travel inside the stream.
+
+A refusal of Chat (#487) also says which one it is, for a client to act on:
+`{detail, code}`.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import JSONResponse
 
 from domain.analysis_editing import (
     AnalysisEditConflictError,
@@ -27,11 +31,25 @@ from domain.ask import (
     AskOffError,
     AskUnavailableError,
 )
+from domain.chat import (
+    ChatError,
+    ChatOffError,
+    ConversationFullError,
+    ConversationNotFoundError,
+    PerimeterEmptyError,
+    QuestionInvalidError,
+    TitleInvalidError,
+    TurnFinishedError,
+    TurnNotFoundError,
+    TurnRunningError,
+)
 from domain.page_review import (
     PageReviewError,
     PageReviewNotFoundError,
     PageReviewUnavailableError,
 )
+from domain.perimeter import PerimeterError
+from domain.tags import TagError
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
@@ -52,9 +70,10 @@ _DOMAIN_ERROR_STATUS: tuple[tuple[type[Exception], int], ...] = (
     (PageReviewNotFoundError, 404),
     (PageReviewUnavailableError, 409),
     (PageReviewError, 400),
+    (TagError, 422),
 )
 
-TranslatedError = ServiceError | AnalysisEditError | AskError | PageReviewError
+TranslatedError = ServiceError | AnalysisEditError | AskError | PageReviewError | TagError
 
 # The bases the app translates: a service error carries its own status, a
 # domain error gets the one above.
@@ -63,6 +82,7 @@ TRANSLATED_ERRORS: tuple[type[Exception], ...] = (
     AnalysisEditError,
     AskError,
     PageReviewError,
+    TagError,
 )
 
 
@@ -81,7 +101,34 @@ async def _handle_translated_error(request: Request, exc: TranslatedError) -> Re
     return await http_exception_handler(request, to_http_error(exc))
 
 
+# What Chat refuses: the status, and the code a client reads.
+CHAT_ERRORS: tuple[tuple[type[Exception], int, str], ...] = (
+    (ChatOffError, 503, "chat_off"),
+    (ConversationNotFoundError, 404, "conversation_not_found"),
+    (TurnNotFoundError, 404, "turn_not_found"),
+    (TurnFinishedError, 410, "turn_finished"),
+    (TurnRunningError, 409, "turn_running"),
+    (ConversationFullError, 409, "conversation_full"),
+    (PerimeterEmptyError, 409, "perimeter_empty"),
+    (QuestionInvalidError, 422, "question_invalid"),
+    (TitleInvalidError, 422, "title_invalid"),
+    (PerimeterError, 422, "perimeter_invalid"),
+)
+
+
+async def _handle_chat_error(request: Request, exc: ChatError | PerimeterError) -> Response:
+    status, code = next((s, c) for kind, s, c in CHAT_ERRORS if isinstance(exc, kind))
+    body = {"detail": str(exc), "code": code}
+    if isinstance(exc, TurnRunningError):
+        body["runningTurnId"] = exc.turn_id
+    if isinstance(exc, PerimeterEmptyError):
+        body["reason"] = exc.reason
+    return JSONResponse(body, status_code=status)
+
+
 def install_error_handlers(app: FastAPI) -> None:
     """Answer every translated error raised by a route of `app`."""
     for family in TRANSLATED_ERRORS:
         app.add_exception_handler(family, _handle_translated_error)
+    for family in (ChatError, PerimeterError):
+        app.add_exception_handler(family, _handle_chat_error)

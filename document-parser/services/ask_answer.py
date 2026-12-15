@@ -10,28 +10,25 @@ can still be opened: the reader sees the next ones being read, not a "no"
 that the turn is about to take back.
 
 The model is bounded on every side: its reply is no longer read past
-`ANSWER_MAX_CHARS`, an answer keeps `MAX_CITATIONS` citations, and its stream
-is closed as soon as the round has what it needs, or the reader has left.
+`ANSWER_MAX_CHARS`, an answer keeps as many citations as its use case allows
+(`CitationRules`), and its stream is closed as soon as the round has what it
+needs, or the reader has left.
+
+The writer is part of the reading core (#484): it knows the sections a round
+opened, each with its document, and nothing of who asks. The rules and the
+outline of a round are given to it, written by the use case's brief.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from domain.anchors import normalise_quote
-from domain.ask import ANSWER_MAX_CHARS, MAX_CITATIONS, CitationEvent, DeltaEvent
-from domain.ask_citations import (
-    LocatedQuote,
-    build_citation,
-    find_marks,
-    locate_cited,
-    open_passage,
-    quotes_itself,
-)
+from domain.ask import ANSWER_MAX_CHARS
+from domain.ask_events import CitationEvent, DeltaEvent
 from domain.ask_markers import (
     READ_WORD,
     WANTED_MAX_CHARS,
@@ -42,25 +39,18 @@ from domain.ask_markers import (
     read_wanted,
     strip_mark_characters,
 )
-from services.ask_prompt import (
-    OUTLINE_MAX_ENTRIES,
-    AnswerPrompt,
-    RoundKind,
-    assign_handles,
-    build_answer_messages,
-    build_outline,
-)
+from domain.untrusted import neutralise
+from services.ask_prompt import AnswerPrompt, RoundKind, assign_handles, build_answer_messages
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Callable
 
-    from domain.ask import AskCitation, AskEvent, AskHistoryEntry, AskMark, ChatMessage
-    from domain.ask_sections import AskSection, SectionReading
-    from domain.navigation import ResolvedElement
-    from domain.ports import ChatModel, PageTextReader
+    from domain.ask import AskCitation, AskHistoryEntry, ChatMessage
+    from domain.ask_events import AskEvent
+    from domain.ports import ChatModel
     from domain.quote_marks import Glyph
-    from services.ask_document import AskDocument
-    from services.ask_prompt import CitableElement
+    from services.ask_cite import CitationBuilder
+    from services.ask_prompt import CitableElement, OpenedSection
 
 logger = logging.getLogger(__name__)
 
@@ -76,26 +66,46 @@ class TurnAnswer:
     found: bool = False
     text: str = ""
     citations: list[AskCitation] = field(default_factory=list)
-    readings: list[SectionReading] = field(default_factory=list)
+    readings: list[OpenedSection] = field(default_factory=list)
     next_handle: int = 1
-    # The sections the model asked to open next, after a round that did not answer.
-    wanted: list[str] = field(default_factory=list)
-    # (element ref, quote) -> the mark it already has.
-    numbers: dict[tuple[str, str], int] = field(default_factory=dict)
-    # The characters of each page looked at, read once for the turn.
-    glyphs: dict[int, list[Glyph]] = field(default_factory=dict)
+    # Where the model asked to read next, after a round that did not answer:
+    # positions in the pool of the turn.
+    wanted: list[int] = field(default_factory=list)
+    # (analysis, element ref, quote) -> the mark it already has.
+    numbers: dict[tuple[str, str, str], int] = field(default_factory=dict)
+    # The characters of each page looked at, by stored file and page number,
+    # read once for the turn.
+    glyphs: dict[tuple[str, int], list[Glyph]] = field(default_factory=dict)
+    # Markers whose handle named no element read: they cite nothing.
+    dropped_markers: int = 0
+    # The verdict of the reply being read: None until its head tells.
+    verdict: bool | None = None
+
+
+@dataclass(frozen=True)
+class Outline:
+    """What a round shows of what can be read, besides the excerpts.
+
+    `numbered` says what the model names when it writes `READ S4`: the
+    position in the pool of the line numbered 4, or None when that line is
+    shown and is not open to this question."""
+
+    text: str
+    numbered: tuple[int | None, ...]
 
 
 @dataclass(frozen=True)
 class AnswerRound:
     """One round to answer: the question, asked of the sections just read.
-    `kind` says whether sections are left to open after it."""
+    `kind` says whether sections are left to open after it; `rules` and
+    `outline` are what the use case says around the excerpts."""
 
-    document: AskDocument
     question: str
     history: list[AskHistoryEntry]
-    readings: list[SectionReading]
+    readings: list[OpenedSection]
     kind: RoundKind
+    rules: str
+    outline: Outline
 
 
 @dataclass
@@ -103,11 +113,11 @@ class _RoundState:
     """What one round reads the model's reply with: the handles it may cite,
     the verdict and the markers as they come, and what it says aside."""
 
-    document: AskDocument
     handles: dict[int, CitableElement]
+    outline: Outline
     answer: TurnAnswer
+    parser: MarkerParser
     gate: VerdictGate = field(default_factory=VerdictGate)
-    parser: MarkerParser = field(default_factory=MarkerParser)
     # What follows a "not found" while sections are left: where the model
     # would look next.
     aside: str = ""
@@ -118,26 +128,40 @@ class AnswerWriter:
         self,
         *,
         chat: ChatModel,
-        page_text: PageTextReader | None,
+        citations: CitationBuilder,
         context_tokens: int | None = None,
+        drop_unclosed_markers: bool = False,
+        excerpt_text: Callable[[str], str] = neutralise,
     ) -> None:
         self._chat = chat
-        self._page_text = page_text
         self._context_tokens = context_tokens
+        self._citations = citations
+        # A marker the reply ends inside is dropped, not shown (Chat).
+        self._drop_unclosed = drop_unclosed_markers
+        # What makes the text of an element safe to show the model.
+        self._excerpt_text = excerpt_text
 
     async def write(self, request: AnswerRound, answer: TurnAnswer) -> AsyncIterator[AskEvent]:
         """Ask the model about the sections just read. `answer.found` says
         afterwards whether it answered; after the last round, a "not found"
         is the answer of the turn."""
-        excerpts, handles = assign_handles(request.readings, first=answer.next_handle)
+        answer.verdict = None
+        excerpts, handles = assign_handles(
+            request.readings, first=answer.next_handle, text_of=self._excerpt_text
+        )
         answer.next_handle += len(handles)
         answer.readings.extend(request.readings)
-        state = _RoundState(document=request.document, handles=handles, answer=answer)
+        state = _RoundState(
+            handles=handles,
+            outline=request.outline,
+            answer=answer,
+            parser=MarkerParser(drop_unclosed=self._drop_unclosed),
+        )
         prompt = AnswerPrompt(
             question=request.question,
-            outline=build_outline(request.document.outline.sections),
+            rules=request.rules,
+            outline=request.outline.text,
             excerpts=excerpts,
-            kind=request.kind,
         )
         messages = build_answer_messages(prompt, request.history)
         async with aclosing(self._read_reply(messages, state, request.kind)) as events:
@@ -162,6 +186,7 @@ class AnswerWriter:
                 piece = strip_mark_characters(piece)
                 received += len(piece)
                 text = state.gate.feed(piece)
+                state.answer.verdict = state.gate.found
                 if state.gate.found is False and kind is RoundKind.MORE_TO_READ:
                     state.aside += text
                     if _names_next_sections(state.aside):
@@ -182,21 +207,17 @@ class AnswerWriter:
         answer = state.answer
         held = state.gate.close()
         answer.found = bool(state.gate.found)
+        answer.verdict = answer.found
         if not answer.found and kind is RoundKind.MORE_TO_READ:
-            answer.wanted = self._read_wanted(state.document, state.aside + held)
+            answer.wanted = _read_wanted(state.outline, state.aside + held)
             return
         tail = [*state.parser.feed(held), *state.parser.close()]
+        answer.dropped_markers += state.parser.unclosed
         async for event in self._send(state, tail):
             yield event
         if not answer.found and not answer.text.strip():
             answer.text = NOT_FOUND_SENTENCE
             yield DeltaEvent(NOT_FOUND_SENTENCE)
-
-    @staticmethod
-    def _read_wanted(document: AskDocument, reply: str) -> list[str]:
-        """The refs of the sections a "not found" reply asks to open next."""
-        sections = document.outline.sections[:OUTLINE_MAX_ENTRIES]
-        return [sections[n - 1].ref for n in read_wanted(reply, sections=len(sections))]
 
     async def _send(
         self, state: _RoundState, pieces: list[str | Marker]
@@ -207,92 +228,37 @@ class AnswerWriter:
                 answer.text += piece
                 yield DeltaEvent(piece)
                 continue
-            cited = state.handles.get(piece.handle)
-            # A handle the model made up names nothing; and a reply that says
-            # the excerpts do not answer has nothing to cite.
-            if cited is None or state.gate.found is False:
+            # A reply that says the excerpts do not answer has nothing to cite.
+            if state.gate.found is False:
                 continue
-            key = (cited.element.ref, normalise_quote(piece.quote))
+            cited = state.handles.get(piece.handle)
+            if cited is None:
+                # A handle the model made up names nothing.
+                answer.dropped_markers += 1
+                continue
+            key = (cited.document.analysis_id, cited.element.ref, normalise_quote(piece.quote))
             number = answer.numbers.get(key)
-            citation = None
+            new = None
             if number is None:
-                citation = await self._cite_new(state, cited, piece.quote)
-                if citation is None:
+                new = await self._citations.cite(answer, cited, piece.quote)
+                if new is None:
                     continue
-                number = citation.n
+                number = new.citation.n
                 answer.numbers[key] = number
-                answer.citations.append(citation)
+                answer.citations.append(new.citation)
             mark = format_mark(number)
             answer.text += mark
             yield DeltaEvent(mark)
-            if citation is not None:
-                yield CitationEvent(citation)
+            if new is not None:
+                yield CitationEvent(new.citation, cited.document.analysis_id, new.passage)
 
-    async def _cite_new(
-        self, state: _RoundState, cited: CitableElement, quote: str
-    ) -> AskCitation | None:
-        """The next citation, or None when there is to be none."""
-        answer = state.answer
-        # An answer is a few sentences: past the cap a marker is a model that
-        # cites without end, and leaves no mark.
-        if len(answer.citations) >= MAX_CITATIONS:
-            return None
-        citation = await self._cite(state, len(answer.citations) + 1, cited, quote)
-        # Words the document does not hold and the answer does: the model
-        # quoted itself. Nothing is cited.
-        if not citation.verified and quotes_itself(answer.text, citation.quote):
-            return None
-        return citation
 
-    async def _cite(
-        self, state: _RoundState, number: int, cited: CitableElement, quote: str
-    ) -> AskCitation:
-        # A handle given without words cites the passage itself: its opening
-        # words stand for it, and they are in it by construction.
-        quote = quote.strip() or open_passage(cited.element.text)
-        own = cited.reading.section
-        others = [r.section for r in state.answer.readings if r.section is not own]
-        # Looking for the words in the document, then on the page, is CPU
-        # work and pdfium: one trip off the event loop for both.
-        located = await asyncio.to_thread(self._locate, state, cited.element, quote, [own, *others])
-        return build_citation(n=number, quote=quote.strip(), located=located)
-
-    def _locate(
-        self,
-        state: _RoundState,
-        cited: ResolvedElement,
-        quote: str,
-        sections: list[AskSection],
-    ) -> LocatedQuote:
-        """Where the document holds the quote, and its lines on the page: in
-        the section it was read in, the first of `sections`, else in another
-        one read. Blocking: run in a thread."""
-        document = state.document
-        element, elsewhere, verified = locate_cited(document.index, cited, quote, sections)
-        marks = self._find_marks(document, element, quote, state.answer) if verified else ()
-        return LocatedQuote(
-            element=element, section=elsewhere or sections[0], verified=verified, marks=marks
-        )
-
-    def _find_marks(
-        self, document: AskDocument, element: ResolvedElement, quote: str, answer: TurnAnswer
-    ) -> tuple[AskMark, ...]:
-        """Best effort: a page that cannot be read leaves the citation shown
-        by its block."""
-        reader, path = self._page_text, document.storage_path
-        if reader is None or not path:
-            return ()
-
-        def read_glyphs(page: int) -> list[Glyph]:
-            if page not in answer.glyphs:
-                try:
-                    answer.glyphs[page] = reader.read_glyphs(path, page=page)
-                except Exception:
-                    logger.warning("No text layer for page %s of %s", page, path)
-                    answer.glyphs[page] = []
-            return answer.glyphs[page]
-
-        return find_marks(document.index, element, quote, read_glyphs)
+def _read_wanted(outline: Outline, reply: str) -> list[int]:
+    """The pool positions of the sections a "not found" reply asks to open
+    next, by their number in the outline it was shown."""
+    numbers = read_wanted(reply, sections=len(outline.numbered))
+    named = (outline.numbered[number - 1] for number in numbers)
+    return [position for position in named if position is not None]
 
 
 def _names_next_sections(aside: str) -> bool:

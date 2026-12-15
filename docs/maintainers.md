@@ -83,7 +83,7 @@ Known gaps in the workflow today: the Python audit never reports anything as cri
 | Coding rules | [Coding standards](architecture/coding-standards.md) |
 | Architecture decisions | [ADR guide](architecture/adr-guide.md) |
 | Deploying, rolling back | [Deployment checklist](release/deployment-checklist.md), [Rollback playbook](release/rollback-playbook.md) |
-| Incidents, security, monitoring | [Incident response](operations/incident-response.md), [Security response](operations/security-response.md), [Monitoring](operations/monitoring-checklist.md) |
+| Incidents, security, monitoring | [Incident response](operations/incident-response.md), [Security response](operations/security-response.md), [Monitoring](operations/monitoring-checklist.md), [Running Chat](operations/chat.md) |
 | Triaging issues | [Issue triage](community/issue-triage-process.md) |
 | Quality audit | [Audit master](audit/master.md) and its 12 checklists |
 | Downloads from HuggingFace | [HuggingFace dependency map](architecture/huggingface-dependency-map.md) |
