@@ -10,21 +10,12 @@
       <span class="ui-chip__dot" :class="{ 'dot-active': running }" aria-hidden="true" />
       {{ label }}
     </span>
-    <span
-      v-if="percent !== null"
-      class="ui-progress status-progress"
-      role="progressbar"
-      aria-valuemin="0"
-      aria-valuemax="100"
-      :aria-valuenow="percent"
-      :style="{ '--value': percent }"
-    />
   </span>
 </template>
 
 <script setup lang="ts">
-/** The state of one analysis: a chip, and its share of pages done while a
- * batched run reports one. */
+/** The state of one analysis: a chip, with its share of pages done in the
+ * label while a batched run reports one. */
 import { computed } from 'vue'
 
 import { computeAnalysisProgress } from '@/features/analysis'
@@ -64,10 +55,6 @@ const label = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-
-.status-progress {
-  width: 48px;
 }
 
 .dot-active {
