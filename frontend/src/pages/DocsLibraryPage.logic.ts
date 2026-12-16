@@ -37,3 +37,21 @@ export function toggleOne(selected: ReadonlySet<string>, id: string): Set<string
 export function keepListed(selected: ReadonlySet<string>, listed: readonly string[]): Set<string> {
   return new Set(listed.filter((id) => selected.has(id)))
 }
+
+/**
+ * When a document last changed: its import, or the latest moment of its latest
+ * analysis (finished, started, or queued), whichever is later. The "Updated"
+ * column showed the import date alone, so a document analysed today read as
+ * untouched since its upload.
+ */
+export function lastActivityAt(
+  importedAt: string,
+  latest: { createdAt: string; startedAt: string | null; completedAt: string | null } | null,
+): string {
+  const moments = [importedAt, latest?.createdAt, latest?.startedAt, latest?.completedAt]
+  let last = importedAt
+  for (const moment of moments) {
+    if (moment && Date.parse(moment) > Date.parse(last)) last = moment
+  }
+  return last
+}

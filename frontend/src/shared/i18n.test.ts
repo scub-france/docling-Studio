@@ -46,21 +46,17 @@ describe('useI18n', () => {
     expect(t('results.pageOf', { current: 1, total: 5 })).toBe('Page 1 sur 5')
   })
 
-  it('has history tab keys in French', () => {
+  it('has the empty history message in French', () => {
     const { t } = useI18n()
-    expect(t('history.tabAnalyses')).toBe('Analyses')
-    expect(t('history.tabDocuments')).toBe('Documents')
     expect(t('history.emptyDocs')).toBe(
       'Aucun document. Importez un document depuis la bibliothèque.',
     )
   })
 
-  it('has history tab keys in English', () => {
+  it('has the empty history message in English', () => {
     appLocale.value = 'en'
 
     const { t } = useI18n()
-    expect(t('history.tabAnalyses')).toBe('Analyses')
-    expect(t('history.tabDocuments')).toBe('Documents')
     expect(t('history.emptyDocs')).toBe('No documents yet. Upload a document from the library.')
   })
 

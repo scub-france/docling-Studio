@@ -66,6 +66,32 @@ Feature: UI - The documents library: each document with its analyses (#460)
     * waitFor(rowOf(docId) + " [data-e2e=doc-verified][data-verified='2'][data-total='2']")
     * match attribute(rowOf(docId) + ' [data-e2e=doc-verified]', 'class') contains 'verified--complete'
 
+  Scenario: A later run does not take the place of the current analysis on the row
+    * def first = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
+    * match first.response.status == 'COMPLETED'
+    # A second run, not awaited: the row is read while it is still to come.
+    Given path '/api/analyses'
+    And request { documentId: '#(docId)' }
+    When method POST
+    Then status 200
+    * def secondId = response.id
+
+    * driver uiBaseUrl + '/docs'
+    # The document opens on its current analysis, so the row says where that one stands.
+    * waitFor(rowOf(docId) + ' [data-e2e=doc-analysis-status][data-status=COMPLETED]')
+    * waitFor(rowOf(docId) + ' [data-e2e=doc-analysis-chip][data-status=COMPLETED]')
+    # The new run is one unfold away.
+    * click(rowOf(docId) + ' [data-e2e=doc-versions-toggle]')
+    * waitFor(versionOf(secondId))
+    * waitFor(versionOf(first.jobId))
+
+    # Let it end before the cleanup deletes the document.
+    Given path '/api/analyses', secondId
+    And retry until response.status == 'COMPLETED' || response.status == 'FAILED'
+    When method GET
+    Then status 200
+    * waitFor(rowOf(docId) + ' [data-e2e=doc-analysis-status][data-status=COMPLETED]')
+
   Scenario: Unfold the versions, make an older one current, and open on it
     * def first = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
     * def second = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }

@@ -9,8 +9,9 @@
     </div>
     <div class="dock-facts">
       <AnalysisStatusChip
-        v-if="entry?.latestAnalysis"
-        :analysis="entry.latestAnalysis"
+        v-if="status.status !== 'NONE'"
+        :analysis="status.analysis"
+        :status="status.status"
         hook="home-dock-status"
       />
       <span v-if="entry?.analysisCount" class="dock-fact ui-mono">
@@ -46,7 +47,12 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
-import { AnalysisStatusChip, getOpenTarget, getVerifiedProgress } from '../features/library'
+import {
+  AnalysisStatusChip,
+  getDocumentStatus,
+  getOpenTarget,
+  getVerifiedProgress,
+} from '../features/library'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import type { Document, DocumentAnalysisOverview } from '../shared/types'
@@ -61,6 +67,8 @@ const { t } = useI18n()
 const { formatMonth, formatPages } = useStackWords()
 
 const verified = computed(() => getVerifiedProgress(props.doc.pageCount, props.entry))
+/** The state of the active analysis, as in the library row. */
+const status = computed(() => getDocumentStatus(props.entry))
 </script>
 
 <style scoped>

@@ -90,6 +90,9 @@ describe('AnalysisDetailPage', () => {
     ]) {
       vi.mocked(fetchAnalysis).mockResolvedValue(analysis as never)
       const wrapper = await render()
+      // Every state earns a translated chip, a completed one included.
+      const label = { COMPLETED: 'Analysé', RUNNING: 'En cours', FAILED: 'Échec' }[analysis.status]
+      expect(wrapper.find('[data-e2e="analysis-status"]').text()).toBe(label)
       expect(wrapper.findComponent({ name: 'AnalysisWorkspace' }).props('editing')).toBe(false)
       expect(wrapper.find('[data-e2e="analysis-editor-toolbar"]').exists()).toBe(false)
       wrapper.unmount()
@@ -116,7 +119,7 @@ describe('AnalysisDetailPage', () => {
     const wrapper = await render()
     const eyebrow = () => wrapper.get('.ui-eyebrow').text()
     expect(wrapper.get('h1').text()).toBe('fixture.pdf')
-    expect(eyebrow()).toBe('Documents/COMPLETED·3 blocs·Ouvrir le document')
+    expect(eyebrow()).toBe('Documents/Analysé·3 blocs·Ouvrir le document')
     // With nothing to save, the header is that of a viewer: no Save, no Discard,
     // no orange button; undo, redo and the history stay within reach.
     expect(wrapper.findAll('.ui-btn--primary')).toHaveLength(0)

@@ -154,20 +154,19 @@
                   </td>
                   <td class="col-analysis">
                     <div class="analysis-cell">
-                      <AnalysisStatusChip
-                        v-if="latestOf(doc.id)"
-                        :analysis="latestOf(doc.id)!"
-                        hook="doc-analysis-status"
-                      />
-                      <!-- Said only once known: a list whose analyses could not be
-                           read must not call every document "not analysed". -->
+                      <!-- The state stays on the cell for the tests. The document
+                           says it is analysed; its unfolded analyses do not. -->
                       <span
-                        v-else-if="library.overview.has(doc.id)"
-                        class="ui-chip ui-chip--label"
+                        v-if="library.overview.has(doc.id)"
+                        class="analysis-state"
                         data-e2e="doc-analysis-status"
-                        data-status="NONE"
+                        :data-status="statusOf(doc.id).status"
                       >
-                        {{ t('library.status.NONE') }}
+                        <AnalysisStatusChip
+                          :analysis="statusOf(doc.id).analysis"
+                          :status="statusOf(doc.id).status"
+                          hook="doc-analysis-chip"
+                        />
                       </span>
                       <span
                         v-if="countOf(doc.id) > 1"
@@ -245,6 +244,7 @@
                       :document-id="doc.id"
                       :analyses="library.versions.get(doc.id) ?? null"
                       :current-analysis-id="library.overview.get(doc.id)?.currentAnalysisId ?? null"
+                      :page-count="doc.pageCount"
                       :failed="library.versionsFailed.has(doc.id)"
                       :busy="changing"
                       @make-current="(analysisId) => makeCurrent(doc.id, analysisId)"
@@ -353,14 +353,22 @@ import { fetchDocumentAnalysisSummaries } from '../features/analysis/api'
 import {
   AnalysisStatusChip,
   DocumentVersions,
+  getDocumentStatus,
   getOpenTarget,
   getVerifiedProgress,
   useLibraryStore,
+  type DocumentStatus,
   type VerifiedProgress,
 } from '../features/library'
 import { useAnalysisStore } from '../features/analysis/store'
 import type { BatchLaunch } from '../features/analysis/store'
-import { keepListed, getSelectionState, toggleListed, toggleOne } from './DocsLibraryPage.logic'
+import {
+  keepListed,
+  getSelectionState,
+  lastActivityAt,
+  toggleListed,
+  toggleOne,
+} from './DocsLibraryPage.logic'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import type { AnalysisSummary, Document, OpenedSample } from '../shared/types'
@@ -467,7 +475,7 @@ async function analyzeSelected(): Promise<void> {
 // Table helpers
 // ---------------------------------------------------------------------------
 function formatUpdated(doc: Document): string {
-  return formatRelativeTime(doc.createdAt, appLocale.value)
+  return formatRelativeTime(lastActivityAt(doc.createdAt, latestOf(doc.id)), appLocale.value)
 }
 
 // ---------------------------------------------------------------------------
@@ -475,6 +483,10 @@ function formatUpdated(doc: Document): string {
 // ---------------------------------------------------------------------------
 function latestOf(documentId: string): AnalysisSummary | null {
   return library.overview.get(documentId)?.latestAnalysis ?? null
+}
+
+function statusOf(documentId: string): DocumentStatus {
+  return getDocumentStatus(library.overview.get(documentId))
 }
 
 function countOf(documentId: string): number {
@@ -826,6 +838,11 @@ onBeforeUnmount(() => library.stopFollowing())
   overflow: hidden;
   align-items: center;
   gap: 10px;
+}
+
+/* Carries the state, not a box: an empty one leaves no gap. */
+.analysis-state {
+  display: contents;
 }
 
 .analysis-count {
