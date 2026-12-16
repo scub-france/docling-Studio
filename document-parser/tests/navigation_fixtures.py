@@ -385,10 +385,10 @@ class FakeDocumentRepository:
     def __init__(self, documents) -> None:
         self._documents = documents
 
-    async def find_all(self, *, limit=200, offset=0, filename_like=None):
+    async def find_all(self, *, limit=None, offset=0, filename_like=None):
         needle = (filename_like or "").lower()
         matched = [d for d in self._documents if needle in (d.filename or "").lower()]
-        return matched[offset : offset + limit]
+        return matched[offset : offset + limit if limit is not None else None]
 
     async def find_by_id(self, doc_id):
         return next((d for d in self._documents if d.id == doc_id), None)

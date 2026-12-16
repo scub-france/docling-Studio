@@ -94,6 +94,8 @@ in that test until they are migrated:
 | `/api/health` | Status, engine, version, and the flags the frontend reads |
 | `/mcp` | The MCP server itself (streamable HTTP), outside `/api`. See [MCP server](mcp-server.md) |
 
+`GET /api/documents` returns all documents in one array, newest first. The `X-Total-Count` header gives the total number of documents.
+
 ### An analysis
 
 ```mermaid
