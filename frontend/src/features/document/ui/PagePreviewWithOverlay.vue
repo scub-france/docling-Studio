@@ -87,7 +87,7 @@
         <header class="preview-page-header">
           <span class="preview-page-label">Page {{ page.page_number }}</span>
           <span class="preview-page-meta"
-            >{{ Math.round(page.width) }} x {{ Math.round(page.height) }}</span
+            >{{ Math.round(page.width) }} × {{ Math.round(page.height) }}</span
           >
         </header>
         <div

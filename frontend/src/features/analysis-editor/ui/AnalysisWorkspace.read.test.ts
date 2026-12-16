@@ -532,7 +532,7 @@ describe('AnalysisWorkspace, reading', () => {
     [{ status: 'RUNNING' }, ['Analyse en cours...']],
     [{ status: 'PENDING' }, ['Analyse en cours...']],
     [{ status: 'FAILED', errorMessage: 'Out of memory' }, ["L'analyse a échoué", 'Out of memory']],
-    [{ pagesJson: null }, ["Aucune analyse — lancez d'abord un parse."]],
+    [{ pagesJson: null }, ["Aucune analyse — lancez d'abord une analyse."]],
   ])('says why there is nothing to show (%o)', async (change, messages) => {
     const wrapper = mountViewer({ analysis: { ...ANALYSIS, ...change } })
     await flushPromises()
