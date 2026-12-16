@@ -154,11 +154,20 @@
                   </td>
                   <td class="col-analysis">
                     <div class="analysis-cell">
-                      <AnalysisStatusChip
+                      <!-- The state stays on the cell for the tests; a completed
+                           analysis shows no chip, only what is still to come does. -->
+                      <span
                         v-if="latestOf(doc.id)"
-                        :analysis="latestOf(doc.id)!"
-                        hook="doc-analysis-status"
-                      />
+                        class="analysis-state"
+                        data-e2e="doc-analysis-status"
+                        :data-status="latestOf(doc.id)!.status"
+                      >
+                        <AnalysisStatusChip
+                          v-if="latestOf(doc.id)!.status !== 'COMPLETED'"
+                          :analysis="latestOf(doc.id)!"
+                          hook="doc-analysis-chip"
+                        />
+                      </span>
                       <!-- Said only once known: a list whose analyses could not be
                            read must not call every document "not analysed". -->
                       <span
@@ -826,6 +835,11 @@ onBeforeUnmount(() => library.stopFollowing())
   overflow: hidden;
   align-items: center;
   gap: 10px;
+}
+
+/* Carries the state, not a box: an empty one leaves no gap. */
+.analysis-state {
+  display: contents;
 }
 
 .analysis-count {

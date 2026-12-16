@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Changed
+
+- **The document list follows the active analysis**: a row shows the state of its active analysis, so a later run no longer turns "Analysed" into "Pending", and "Updated" counts the latest analysis. Among the unfolded analyses, a completed one shows no chip, the running chip loses its duplicate bar, **Active** sits where **Make active** does, and verification reads "3 / 4 pages verified".
+
+### Fixed
+
+- **Analysis header**: the status showed the raw value (`COMPLETED`…); it is now translated.
+- **French wording**: strings left in English or jargon are translated, and 21 unused translation keys are removed.
+
 ## [0.7.5] - 2026-12-14
 
 ### Added

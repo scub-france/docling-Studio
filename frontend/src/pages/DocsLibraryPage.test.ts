@@ -220,6 +220,11 @@ describe('DocsLibraryPage', () => {
     const verified = (id: string) => row(wrapper, id).find(hook('doc-verified'))
 
     expect(['done', 'part', 'failed'].map(status)).toEqual(['COMPLETED', 'COMPLETED', 'FAILED'])
+    // A completed analysis shows no chip; a failed one still does.
+    expect(row(wrapper, 'done').find(hook('doc-analysis-chip')).exists()).toBe(false)
+    expect(row(wrapper, 'failed').get(hook('doc-analysis-chip')).attributes('data-status')).toBe(
+      'FAILED',
+    )
     // The count shows once there is more than one analysis to choose from.
     expect(row(wrapper, 'done').get(hook('doc-analysis-count')).text()).toContain('3')
     expect(row(wrapper, 'part').find(hook('doc-analysis-count')).exists()).toBe(false)
@@ -373,6 +378,9 @@ describe('DocsLibraryPage', () => {
     const status = (id: string) =>
       row(wrapper, id).get(hook('doc-analysis-status')).attributes('data-status')
     expect([status('d1'), status('d2')]).toEqual(['RUNNING', 'PENDING'])
+    // The running one says how far it is in its label, with no second bar.
+    expect(row(wrapper, 'd1').get(hook('doc-analysis-chip')).exists()).toBe(true)
+    expect(row(wrapper, 'd1').find('[role="progressbar"]').exists()).toBe(false)
 
     vi.mocked(fetchAnalysisOverview).mockResolvedValue([
       entry('d1', {

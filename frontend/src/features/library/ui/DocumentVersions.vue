@@ -26,7 +26,12 @@
         >
           <time :datetime="analysis.createdAt">{{ formatDate(analysis.createdAt) }}</time>
         </RouterLink>
-        <AnalysisStatusChip :analysis="analysis" hook="doc-version-status" />
+        <!-- A completed analysis needs no chip: only what is still to come says so. -->
+        <AnalysisStatusChip
+          v-if="analysis.status !== 'COMPLETED'"
+          :analysis="analysis"
+          hook="doc-version-status"
+        />
         <span
           v-if="analysis.id === currentAnalysisId"
           class="ui-chip ui-chip--label ui-chip--accent"
