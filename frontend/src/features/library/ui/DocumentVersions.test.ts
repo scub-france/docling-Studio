@@ -63,7 +63,8 @@ describe('DocumentVersions', () => {
     const rows = wrapper.findAll(hook('doc-version'))
     expect(rows.map((row) => row.attributes('data-analysis-id'))).toEqual(['new', 'old'])
     expect(rows.map((row) => row.attributes('data-current'))).toEqual(['false', 'true'])
-    expect(rows[1].find(hook('doc-version-current')).exists()).toBe(true)
+    // The current one is marked where the others offer "Make active".
+    expect(rows[1].find(`.version-actions ${hook('doc-version-current')}`).exists()).toBe(true)
     expect(rows[0].find(hook('doc-version-current')).exists()).toBe(false)
     const links = wrapper.findAllComponents(RouterLinkStub)
     expect(links.map((link) => link.props('to').params.id)).toEqual(['new', 'old'])

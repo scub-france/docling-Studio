@@ -32,13 +32,6 @@
           :analysis="analysis"
           hook="doc-version-status"
         />
-        <span
-          v-if="analysis.id === currentAnalysisId"
-          class="ui-chip ui-chip--label ui-chip--accent"
-          data-e2e="doc-version-current"
-        >
-          {{ t('library.active') }}
-        </span>
         <span v-if="analysis.verifiedPageCount" class="ui-mono version-verified">
           {{ t('library.verifiedPages', { n: analysis.verifiedPageCount }) }}
         </span>
@@ -50,6 +43,16 @@
           {{ analysis.errorMessage }}
         </span>
         <span class="version-actions">
+          <!-- Where "Make active" sits on the others, in the accent of the
+               current one: a state shown in a button's shape, not a button. -->
+          <span
+            v-if="analysis.id === currentAnalysisId"
+            class="ui-btn ui-btn--sm version-current"
+            aria-current="true"
+            data-e2e="doc-version-current"
+          >
+            {{ t('library.active') }}
+          </span>
           <button
             v-if="analysis.status === 'COMPLETED' && analysis.id !== currentAnalysisId"
             type="button"
@@ -204,6 +207,20 @@ function formatDate(value: string): string {
   align-items: center;
   gap: 4px;
   margin-left: auto;
+}
+
+/* "Active" and "Make active" share one width, so they line up as a column. */
+.version-actions > .ui-btn--sm:not(.ui-btn--icon) {
+  min-width: 104px;
+}
+
+.version-current,
+.version-current:hover {
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: var(--accent-muted);
+  box-shadow: none;
+  color: var(--accent-text);
+  cursor: default;
 }
 
 @media (prefers-reduced-motion: reduce) {
