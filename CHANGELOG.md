@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Fixed
+
+- The Documents page now lists every document in libraries with more than 200 documents (#496).
+
 ## [0.7.4] - 2026-12-06
 
 ### Added
