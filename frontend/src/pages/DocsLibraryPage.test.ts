@@ -147,6 +147,11 @@ describe('DocsLibraryPage', () => {
     // The name is a real link to the same place.
     const link = row(wrapper, 'd1').getComponent(RouterLinkStub)
     expect(link.props('to')).toEqual({ name: ROUTES.ANALYSIS_DETAIL, params: { id: 'done' } })
+    // Its row says where that analysis stands, not the later run.
+    expect(row(wrapper, 'd1').get(hook('doc-analysis-status')).attributes('data-status')).toBe(
+      'COMPLETED',
+    )
+    expect(row(wrapper, 'd1').find(hook('doc-analysis-chip')).exists()).toBe(false)
   })
 
   it('opens a document with no current analysis on the run in progress', async () => {

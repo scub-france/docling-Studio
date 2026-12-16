@@ -157,26 +157,23 @@
                       <!-- The state stays on the cell for the tests; a completed
                            analysis shows no chip, only what is still to come does. -->
                       <span
-                        v-if="latestOf(doc.id)"
+                        v-if="library.overview.has(doc.id)"
                         class="analysis-state"
                         data-e2e="doc-analysis-status"
-                        :data-status="latestOf(doc.id)!.status"
+                        :data-status="statusOf(doc.id).status"
                       >
                         <AnalysisStatusChip
-                          v-if="latestOf(doc.id)!.status !== 'COMPLETED'"
-                          :analysis="latestOf(doc.id)!"
+                          v-if="
+                            statusOf(doc.id).analysis && statusOf(doc.id).status !== 'COMPLETED'
+                          "
+                          :analysis="statusOf(doc.id).analysis!"
                           hook="doc-analysis-chip"
                         />
-                      </span>
-                      <!-- Said only once known: a list whose analyses could not be
-                           read must not call every document "not analysed". -->
-                      <span
-                        v-else-if="library.overview.has(doc.id)"
-                        class="ui-chip ui-chip--label"
-                        data-e2e="doc-analysis-status"
-                        data-status="NONE"
-                      >
-                        {{ t('library.status.NONE') }}
+                        <span
+                          v-else-if="statusOf(doc.id).status === 'NONE'"
+                          class="ui-chip ui-chip--label"
+                          >{{ t('library.status.NONE') }}</span
+                        >
                       </span>
                       <span
                         v-if="countOf(doc.id) > 1"
@@ -362,9 +359,11 @@ import { fetchDocumentAnalysisSummaries } from '../features/analysis/api'
 import {
   AnalysisStatusChip,
   DocumentVersions,
+  getDocumentStatus,
   getOpenTarget,
   getVerifiedProgress,
   useLibraryStore,
+  type DocumentStatus,
   type VerifiedProgress,
 } from '../features/library'
 import { useAnalysisStore } from '../features/analysis/store'
@@ -490,6 +489,10 @@ function formatUpdated(doc: Document): string {
 // ---------------------------------------------------------------------------
 function latestOf(documentId: string): AnalysisSummary | null {
   return library.overview.get(documentId)?.latestAnalysis ?? null
+}
+
+function statusOf(documentId: string): DocumentStatus {
+  return getDocumentStatus(library.overview.get(documentId))
 }
 
 function countOf(documentId: string): number {
