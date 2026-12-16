@@ -42,7 +42,7 @@ export function getVerifiedProgress(
 
 export interface DocumentStatus {
   status: AnalysisStatus | 'NONE'
-  /** The analysis whose chip says that status, when one does. */
+  /** The analysis still to come or failed whose chip says that status, if any. */
   analysis: AnalysisSummary | null
 }
 
@@ -53,8 +53,8 @@ export interface DocumentStatus {
  */
 export function getDocumentStatus(entry: DocumentAnalysisOverview | undefined): DocumentStatus {
   const latest = entry?.latestAnalysis ?? null
-  if (entry?.currentAnalysisId) {
-    return { status: 'COMPLETED', analysis: latest?.status === 'COMPLETED' ? latest : null }
+  if (entry?.currentAnalysisId || latest?.status === 'COMPLETED') {
+    return { status: 'COMPLETED', analysis: null }
   }
   return latest ? { status: latest.status, analysis: latest } : { status: 'NONE', analysis: null }
 }

@@ -9,8 +9,9 @@
     </div>
     <div class="dock-facts">
       <AnalysisStatusChip
-        v-if="status.analysis"
+        v-if="status.status !== 'NONE'"
         :analysis="status.analysis"
+        :status="status.status"
         hook="home-dock-status"
       />
       <span v-if="entry?.analysisCount" class="dock-fact ui-mono">

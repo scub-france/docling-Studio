@@ -79,7 +79,7 @@ Feature: UI - The documents library: each document with its analyses (#460)
     * driver uiBaseUrl + '/docs'
     # The document opens on its current analysis, so the row says where that one stands.
     * waitFor(rowOf(docId) + ' [data-e2e=doc-analysis-status][data-status=COMPLETED]')
-    * match karate.sizeOf(locateAll(rowOf(docId) + ' [data-e2e=doc-analysis-chip]')) == 0
+    * waitFor(rowOf(docId) + ' [data-e2e=doc-analysis-chip][data-status=COMPLETED]')
     # The new run is one unfold away.
     * click(rowOf(docId) + ' [data-e2e=doc-versions-toggle]')
     * waitFor(versionOf(secondId))
