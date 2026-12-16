@@ -1,7 +1,7 @@
 import type { RouteLocationRaw } from 'vue-router'
 
 import { ROUTES } from '../../shared/routing/names'
-import type { DocumentAnalysisOverview } from '../../shared/types'
+import type { AnalysisStatus, AnalysisSummary, DocumentAnalysisOverview } from '../../shared/types'
 
 /**
  * Where a document opens: on its current analysis, or on the one that is
@@ -38,4 +38,23 @@ export function getVerifiedProgress(
     percent: Math.round((verified / pageCount) * 100),
     complete: verified === pageCount,
   }
+}
+
+export interface DocumentStatus {
+  status: AnalysisStatus | 'NONE'
+  /** The analysis whose chip says that status, when one does. */
+  analysis: AnalysisSummary | null
+}
+
+/**
+ * Where a document stands is where its active analysis stands, as it opens
+ * on it: a later run that is pending, running or failed does not take its
+ * place. Without an active analysis, the latest one speaks for it.
+ */
+export function getDocumentStatus(entry: DocumentAnalysisOverview | undefined): DocumentStatus {
+  const latest = entry?.latestAnalysis ?? null
+  if (entry?.currentAnalysisId) {
+    return { status: 'COMPLETED', analysis: latest?.status === 'COMPLETED' ? latest : null }
+  }
+  return latest ? { status: latest.status, analysis: latest } : { status: 'NONE', analysis: null }
 }
