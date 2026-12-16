@@ -201,7 +201,7 @@ const messages: Messages = {
     'docs.downloadUnexpectedError':
       'Une erreur est survenue lors du téléchargement du format {format}.',
     'docs.downloadJsonUnavailable':
-      'Le JSON Docling n’est pas disponible. Veuillez relancer le parsing du document.',
+      'Le JSON Docling n’est pas disponible. Veuillez relancer l’analyse du document.',
     'docs.delete': 'Supprimer',
     'docs.deleteAnalysisLookupFailed':
       'Impossible de vérifier les analyses associées. Suppression annulée.',
@@ -378,7 +378,7 @@ const messages: Messages = {
     'chunking.deleteConfirm':
       'Supprimer ce chunk ? Il sera marqué comme supprimé jusqu\u2019à la prochaine synchronisation.',
     'chunking.batchNotice':
-      'Le chunking n\u2019est pas disponible pour cette analyse. Les documents volumineux trait\u00e9s par batch ne g\u00e9n\u00e8rent pas la structure interne n\u00e9cessaire au d\u00e9coupage. Coming soon !',
+      'Le chunking n\u2019est pas disponible pour cette analyse. Les documents volumineux trait\u00e9s par batch ne g\u00e9n\u00e8rent pas la structure interne n\u00e9cessaire au d\u00e9coupage. Bient\u00f4t disponible.',
 
     // Search (legacy nav label moved to the top with the other legacy keys)
     'search.hint': 'Saisissez un terme pour rechercher dans les chunks ingérés.',
@@ -405,7 +405,7 @@ const messages: Messages = {
     'ingestion.search': 'Rechercher...',
     'ingestion.searchChunks': 'Rechercher dans les chunks…',
     'ingestion.noResults': 'Aucun résultat pour « {q} ».',
-    'ingestion.stepEmbedding': 'Embedding…',
+    'ingestion.stepEmbedding': 'Vectorisation…',
     'ingestion.stepIndexing': 'Ingestion…',
     'ingestion.stepDone': 'Terminé',
     'ingestion.opensearchConnected': 'OpenSearch connecté',
@@ -523,7 +523,7 @@ const messages: Messages = {
     'settings.askModel.diagnostics': 'Diagnostics',
     'settings.askModel.available': 'Modèle prêt : Demander rédige ses réponses',
     'settings.askModel.unavailable': 'Pas de modèle : Demander montre les sections, sans rédiger',
-    'settings.askModel.provider': 'Fournisseur',
+    'settings.askModel.provider': 'Fournisseur :',
     // #364 — MCP server (admin panel).
     'settings.mcp.title': 'Serveur MCP',
     'settings.mcp.readOnly':
@@ -808,7 +808,7 @@ const messages: Messages = {
     'workspace.previewMode.label': "Mode d'aperçu",
     'workspace.previewMode.page': 'Page',
     'workspace.previewMode.scroll': 'Défilement',
-    'parse.noAnalysis': "Aucune analyse \u2014 lancez d'abord un parse.",
+    'parse.noAnalysis': "Aucune analyse \u2014 lancez d'abord une analyse.",
 
     // Disclaimer
     'disclaimer.banner':
@@ -1309,7 +1309,7 @@ const messages: Messages = {
     'settings.askModel.diagnostics': 'Diagnostics',
     'settings.askModel.available': 'Model ready: Ask writes its answers',
     'settings.askModel.unavailable': 'No model: Ask shows the sections, and writes nothing',
-    'settings.askModel.provider': 'Provider',
+    'settings.askModel.provider': 'Provider:',
     // #364 — MCP server (admin panel).
     'settings.mcp.title': 'MCP server',
     'settings.mcp.readOnly':
