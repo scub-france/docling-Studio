@@ -369,7 +369,13 @@ import {
 } from '../features/library'
 import { useAnalysisStore } from '../features/analysis/store'
 import type { BatchLaunch } from '../features/analysis/store'
-import { keepListed, getSelectionState, toggleListed, toggleOne } from './DocsLibraryPage.logic'
+import {
+  keepListed,
+  getSelectionState,
+  lastActivityAt,
+  toggleListed,
+  toggleOne,
+} from './DocsLibraryPage.logic'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import type { AnalysisSummary, Document, OpenedSample } from '../shared/types'
@@ -476,7 +482,7 @@ async function analyzeSelected(): Promise<void> {
 // Table helpers
 // ---------------------------------------------------------------------------
 function formatUpdated(doc: Document): string {
-  return formatRelativeTime(doc.createdAt, appLocale.value)
+  return formatRelativeTime(lastActivityAt(doc.createdAt, latestOf(doc.id)), appLocale.value)
 }
 
 // ---------------------------------------------------------------------------
