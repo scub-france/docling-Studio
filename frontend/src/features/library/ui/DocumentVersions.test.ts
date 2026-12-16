@@ -146,4 +146,13 @@ describe('DocumentVersions', () => {
     expect(first.find('.version-verified').text()).toContain('7')
     expect(second.find('.version-verified').exists()).toBe(false)
   })
+
+  it('says how many of the document pages an analysis verified', () => {
+    const wrapper = mountVersions({
+      analyses: [analysis('a', 'COMPLETED', { verifiedPageCount: 3 })],
+      pageCount: 4,
+    })
+
+    expect(wrapper.get('.version-verified').text()).toBe('3 / 4 pages vérifiées')
+  })
 })
