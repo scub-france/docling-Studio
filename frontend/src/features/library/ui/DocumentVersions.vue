@@ -33,7 +33,11 @@
           hook="doc-version-status"
         />
         <span v-if="analysis.verifiedPageCount" class="ui-mono version-verified">
-          {{ t('library.verifiedPages', { n: analysis.verifiedPageCount }) }}
+          {{
+            pageCount
+              ? t('library.verifiedPagesOf', { n: analysis.verifiedPageCount, total: pageCount })
+              : t('library.verifiedPages', { n: analysis.verifiedPageCount })
+          }}
         </span>
         <span
           v-if="analysis.status === 'FAILED' && analysis.errorMessage"
@@ -100,6 +104,8 @@ defineProps<{
   /** Null while they load. */
   analyses: readonly AnalysisSummary[] | null
   currentAnalysisId: string | null
+  /** Pages of the document, to say how many of them each analysis verified. */
+  pageCount?: number | null
   failed?: boolean
   /** A change is being written: the buttons wait. */
   busy?: boolean

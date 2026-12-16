@@ -244,6 +244,7 @@
                       :document-id="doc.id"
                       :analyses="library.versions.get(doc.id) ?? null"
                       :current-analysis-id="library.overview.get(doc.id)?.currentAnalysisId ?? null"
+                      :page-count="doc.pageCount"
                       :failed="library.versionsFailed.has(doc.id)"
                       :busy="changing"
                       @make-current="(analysisId) => makeCurrent(doc.id, analysisId)"
