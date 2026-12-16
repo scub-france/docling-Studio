@@ -12,16 +12,23 @@
               {{ t('docs.title') }}
             </RouterLink>
             <span class="eyebrow-sep" aria-hidden="true">/</span>
-            <span class="ui-chip ui-chip--label" :class="STATUS_CHIP[analysis.status]">{{
-              analysis.status
-            }}</span>
-            <template v-if="previewPages.length">
+            <!-- A completed analysis says nothing: only what is still to come
+                 or what went wrong earns a chip, as in the library. -->
+            <template v-if="analysis.status !== 'COMPLETED'">
+              <span
+                class="ui-chip ui-chip--label"
+                :class="STATUS_CHIP[analysis.status]"
+                data-e2e="analysis-status"
+                >{{ t(`library.status.${analysis.status}`) }}</span
+              >
               <span class="eyebrow-sep" aria-hidden="true">·</span>
+            </template>
+            <template v-if="previewPages.length">
               <span>{{ blockCount }}</span>
+              <span class="eyebrow-sep" aria-hidden="true">·</span>
             </template>
             <!-- The way to the document is navigation: it sits with the trail,
                  the row of buttons keeps the actions on the analysis. -->
-            <span class="eyebrow-sep" aria-hidden="true">·</span>
             <RouterLink
               :to="{ name: ROUTES.DOC_WORKSPACE, params: { id: analysis.documentId } }"
               class="eyebrow-link"
