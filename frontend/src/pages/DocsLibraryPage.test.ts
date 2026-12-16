@@ -158,7 +158,9 @@ describe('DocsLibraryPage', () => {
     expect(row(wrapper, 'd1').get(hook('doc-analysis-status')).attributes('data-status')).toBe(
       'COMPLETED',
     )
-    expect(row(wrapper, 'd1').find(hook('doc-analysis-chip')).exists()).toBe(false)
+    expect(row(wrapper, 'd1').get(hook('doc-analysis-chip')).attributes('data-status')).toBe(
+      'COMPLETED',
+    )
   })
 
   it('opens a document with no current analysis on the run in progress', async () => {
@@ -234,8 +236,10 @@ describe('DocsLibraryPage', () => {
     const verified = (id: string) => row(wrapper, id).find(hook('doc-verified'))
 
     expect(['done', 'part', 'failed'].map(status)).toEqual(['COMPLETED', 'COMPLETED', 'FAILED'])
-    // A completed analysis shows no chip; a failed one still does.
-    expect(row(wrapper, 'done').find(hook('doc-analysis-chip')).exists()).toBe(false)
+    // The document says it is analysed; a failed one says so too.
+    expect(row(wrapper, 'done').get(hook('doc-analysis-chip')).attributes('data-status')).toBe(
+      'COMPLETED',
+    )
     expect(row(wrapper, 'failed').get(hook('doc-analysis-chip')).attributes('data-status')).toBe(
       'FAILED',
     )

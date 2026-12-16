@@ -156,8 +156,8 @@
                   </td>
                   <td class="col-analysis">
                     <div class="analysis-cell">
-                      <!-- The state stays on the cell for the tests; a completed
-                           analysis shows no chip, only what is still to come does. -->
+                      <!-- The state stays on the cell for the tests. The document
+                           says it is analysed; its unfolded analyses do not. -->
                       <span
                         v-if="library.overview.has(doc.id)"
                         class="analysis-state"
@@ -165,17 +165,10 @@
                         :data-status="statusOf(doc.id).status"
                       >
                         <AnalysisStatusChip
-                          v-if="
-                            statusOf(doc.id).analysis && statusOf(doc.id).status !== 'COMPLETED'
-                          "
-                          :analysis="statusOf(doc.id).analysis!"
+                          :analysis="statusOf(doc.id).analysis"
+                          :status="statusOf(doc.id).status"
                           hook="doc-analysis-chip"
                         />
-                        <span
-                          v-else-if="statusOf(doc.id).status === 'NONE'"
-                          class="ui-chip ui-chip--label"
-                          >{{ t('library.status.NONE') }}</span
-                        >
                       </span>
                       <span
                         v-if="countOf(doc.id) > 1"

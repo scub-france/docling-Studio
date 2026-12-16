@@ -38,11 +38,15 @@ describe('getDocumentStatus', () => {
     }
   })
 
-  it('lends the chip of a completed latest analysis to a document with an active one', () => {
+  it('says completed for a completed latest analysis, active or not', () => {
     const latest = summary('a2', 'COMPLETED')
     expect(getDocumentStatus(entry({ currentAnalysisId: 'a1', latestAnalysis: latest }))).toEqual({
       status: 'COMPLETED',
-      analysis: latest,
+      analysis: null,
+    })
+    expect(getDocumentStatus(entry({ latestAnalysis: latest }))).toEqual({
+      status: 'COMPLETED',
+      analysis: null,
     })
   })
 
