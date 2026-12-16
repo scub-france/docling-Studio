@@ -12,17 +12,14 @@
               {{ t('docs.title') }}
             </RouterLink>
             <span class="eyebrow-sep" aria-hidden="true">/</span>
-            <!-- A completed analysis says nothing: only what is still to come
-                 or what went wrong earns a chip, as in the library. -->
-            <template v-if="analysis.status !== 'COMPLETED'">
-              <span
-                class="ui-chip ui-chip--label"
-                :class="STATUS_CHIP[analysis.status]"
-                data-e2e="analysis-status"
-                >{{ t(`library.status.${analysis.status}`) }}</span
-              >
-              <span class="eyebrow-sep" aria-hidden="true">·</span>
-            </template>
+            <!-- The analysis says where it stands, "Analysed" included. -->
+            <span
+              class="ui-chip ui-chip--label"
+              :class="STATUS_CHIP[analysis.status]"
+              data-e2e="analysis-status"
+              >{{ t(`library.status.${analysis.status}`) }}</span
+            >
+            <span class="eyebrow-sep" aria-hidden="true">·</span>
             <template v-if="previewPages.length">
               <span>{{ blockCount }}</span>
               <span class="eyebrow-sep" aria-hidden="true">·</span>
