@@ -1,7 +1,7 @@
 <template>
   <button
     type="button"
-    class="conf-chip"
+    class="ui-btn conf-chip"
     :class="[`conf-chip--${tone}`, { 'conf-chip--open': open }]"
     :style="{ '--fill': `${fill}%` }"
     :aria-expanded="open"
@@ -28,7 +28,7 @@ const emit = defineEmits<{ toggle: [] }>()
 const { t } = useI18n()
 
 const value = computed(() => formatScore(props.confidence.mean, appLocale.value))
-/** The chip fills up to the score, as a gauge behind its own text. */
+/** The bar along the bottom of the button runs up to the score. */
 const fill = computed(() => Math.round(Math.min(1, Math.max(0, props.confidence.mean)) * 1000) / 10)
 const tone = computed(() => toneOf(props.confidence.grade))
 const label = computed(() =>
@@ -40,65 +40,37 @@ const label = computed(() =>
 </script>
 
 <style scoped>
+/* A button like the others; only a thin bar along its bottom edge runs up to
+ * the score, in the colour of its grade. */
 .conf-chip {
-  display: inline-flex;
-  height: 34px;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  /* A gauge: the tint runs up to the score, paper after it. The tint is the
-   * colour of the border, in either theme, pale enough for the text to read
-   * on both sides of the edge. */
-  --chip-paper: var(--bg-surface);
-  --chip-tint: var(--border);
-  background: linear-gradient(
-    to right,
-    var(--chip-tint) 0 var(--fill, 0%),
-    var(--chip-paper) var(--fill, 0%)
-  );
-  color: var(--text);
-  font:
-    12px/1 var(--font-mono),
-    monospace;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background var(--transition),
-    border-color var(--transition),
-    color var(--transition);
+  position: relative;
+  overflow: hidden;
+  --chip-bar: var(--success);
 }
-.conf-chip:hover {
-  border-color: var(--border-light);
-}
-.conf-chip:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
+.conf-chip::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--fill, 0%);
+  height: 3px;
+  background: var(--chip-bar);
+  transition: width var(--transition);
 }
 .conf-chip b {
+  font-family: var(--font-mono);
   font-weight: 600;
 }
-/* A fair score fills fainter, a poor one in the colour of errors. */
 .conf-chip--fair {
-  --chip-tint: color-mix(in srgb, var(--border) 55%, var(--chip-paper));
+  --chip-bar: var(--warning);
 }
 .conf-chip--poor {
-  --chip-tint: color-mix(in srgb, var(--error) 16%, var(--chip-paper));
+  --chip-bar: var(--error);
 }
-/* Open: the chip turns over, ink on paper becomes paper on ink. */
+/* Open, as Ask when its panel is shown. */
 .conf-chip--open {
-  --chip-paper: var(--text);
-  --chip-tint: color-mix(in srgb, var(--bg-surface) 24%, var(--chip-paper));
-  border-color: var(--chip-tint);
-  color: var(--bg-surface);
-}
-.conf-chip--open.conf-chip--fair {
-  --chip-tint: color-mix(in srgb, var(--bg-surface) 14%, var(--chip-paper));
-}
-.conf-chip--open.conf-chip--poor {
-  --chip-tint: color-mix(in srgb, var(--error) 45%, var(--chip-paper));
+  border-color: var(--border-light);
+  background: var(--bg-elevated);
 }
 /* Narrow headers keep the number and drop the word. */
 @media (max-width: 1100px) {
@@ -106,7 +78,12 @@ const label = computed(() =>
     font-size: 0;
   }
   .conf-chip-text b {
-    font-size: 12px;
+    font-size: 13px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conf-chip::after {
+    transition: none;
   }
 }
 </style>
