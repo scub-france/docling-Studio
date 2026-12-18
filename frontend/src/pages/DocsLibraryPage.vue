@@ -679,23 +679,29 @@ onBeforeUnmount(() => library.stopFollowing())
 
 /* Table (#211) */
 .table-card {
-  overflow-x: auto;
+  min-width: 800px;
 }
 
 /* Fixed columns: a long file name is cut in its own cell and never pushes
- * the other columns out of view. */
+ * the other columns out of view. The card holds the minimum width rather than
+ * scrolling on its own, so the page scrolls it and the header can stick. */
 .doc-table {
   width: 100%;
-  min-width: 800px;
   border-collapse: collapse;
   font-size: 14px;
   table-layout: fixed;
 }
 
+/* The header stays in view while the list scrolls. A sticky cell drops its
+ * collapsed border, so the line under it is a shadow. */
 .doc-table th {
+  position: sticky;
+  z-index: 1;
+  top: -24px;
   height: 38px;
   padding: 0 12px;
-  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+  box-shadow: inset 0 -1px 0 var(--border);
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -703,6 +709,14 @@ onBeforeUnmount(() => library.stopFollowing())
   letter-spacing: 0.1em;
   text-align: left;
   text-transform: uppercase;
+}
+
+.doc-table th:first-child {
+  border-top-left-radius: var(--radius-lg);
+}
+
+.doc-table th:last-child {
+  border-top-right-radius: var(--radius-lg);
 }
 
 .doc-table td {
