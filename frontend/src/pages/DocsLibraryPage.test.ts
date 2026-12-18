@@ -129,6 +129,13 @@ describe('DocsLibraryPage', () => {
     document.body.innerHTML = ''
   })
 
+  it('counts the documents beside the title', async () => {
+    const wrapper = await mountLibrary([doc('d1'), doc('d2')], [entry('d1'), entry('d2')])
+
+    expect(wrapper.get('h1').text()).toBe('Documents')
+    expect(wrapper.get(hook('library-count')).text()).toBe('2')
+  })
+
   it('opens a document on its current analysis, even when a later run failed', async () => {
     const wrapper = await mountLibrary(
       [doc('d1')],
@@ -452,5 +459,7 @@ describe('DocsLibraryPage', () => {
     expect(wrapper.find(hook('sample-card')).exists()).toBe(true)
     expect(wrapper.find(hook('docs-empty-import')).exists()).toBe(true)
     expect(wrapper.find(hook('docs-table')).exists()).toBe(false)
+    // No count while there is nothing to count.
+    expect(wrapper.find(hook('library-count')).exists()).toBe(false)
   })
 })

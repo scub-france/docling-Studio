@@ -2,14 +2,15 @@
   <div class="library-page">
     <header class="ui-page-header">
       <div class="ui-page-header__main">
-        <div class="ui-eyebrow">
-          <span>{{ t('library.eyebrow') }}</span>
-          <template v-if="docStore.documents.length">
-            <span class="eyebrow-sep" aria-hidden="true">·</span>
-            <span>{{ docStore.documents.length }}</span>
-          </template>
+        <div class="title-row">
+          <h1 class="ui-title">{{ t('docs.title') }}</h1>
+          <span
+            v-if="docStore.documents.length"
+            class="ui-chip ui-mono doc-count"
+            data-e2e="library-count"
+            >{{ docStore.documents.length }}</span
+          >
         </div>
-        <h1 class="ui-title">{{ t('docs.title') }}</h1>
       </div>
       <!-- Filter bar (#212) -->
       <label v-if="docStore.documents.length" class="ui-search filter-field">
@@ -621,8 +622,17 @@ onBeforeUnmount(() => library.stopFollowing())
   overflow: hidden;
 }
 
-.eyebrow-sep {
-  color: var(--text-faint);
+/* The title, and how many documents the library holds beside it. */
+.title-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.doc-count {
+  height: 20px;
+  padding: 0 7px;
+  font-size: 11px;
 }
 
 /* Filter bar (#212): a search field beside the call to action. */
