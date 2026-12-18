@@ -1,20 +1,5 @@
 <template>
   <div class="editor-toolbar" data-e2e="analysis-editor-toolbar">
-    <button
-      type="button"
-      class="ui-btn history-button"
-      data-e2e="analysis-editor-history"
-      :aria-expanded="historyOpen"
-      :title="t('analysisEditor.historyTitle')"
-      @click="emit('toggle-history')"
-    >
-      <svg class="ui-icon ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 7v5l3 2" />
-      </svg>
-      <span class="history-label">{{ t('analysisEditor.historyTitle') }}</span>
-      <span v-if="store.history.length" class="history-count">{{ store.history.length }}</span>
-    </button>
     <span class="toolbar-sep" aria-hidden="true" />
     <button
       type="button"
@@ -101,18 +86,16 @@
 
 <script setup lang="ts">
 /**
- * The editing actions in the analysis header: history first, beside the
- * other panels the header opens, then undo and redo and, only while there is
- * something to save, the status pill, Discard and Save, the one orange
- * button. With nothing pending the header reads as that of a viewer: no
+ * The editing actions in the analysis header: undo and redo and, only while
+ * there is something to save, the status pill, Discard and Save, the one
+ * orange button. The history opens from the analysis menu. With nothing pending the header reads as that of a viewer: no
  * "nothing to save" pill, no greyed-out Save.
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from '../../../shared/i18n'
 import { useAnalysisEditorStore } from '../store'
 
-defineProps<{ historyOpen: boolean }>()
-const emit = defineEmits<{ 'toggle-history': []; saved: []; discard: [] }>()
+const emit = defineEmits<{ saved: []; discard: [] }>()
 
 const store = useAnalysisEditorStore()
 const { t } = useI18n()
@@ -199,25 +182,6 @@ onBeforeUnmount(() => {
   height: 18px;
   margin: 0 6px;
   background: var(--border);
-}
-.history-button[aria-expanded='true'] {
-  border-color: var(--border-light);
-  background: var(--bg-elevated);
-}
-.history-count {
-  color: var(--text-muted);
-  font: 12px var(--font-mono);
-}
-/* Narrow headers keep the clock and the count, and drop the word. */
-@media (max-width: 1400px) {
-  .history-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .status-pill {

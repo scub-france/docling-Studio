@@ -149,6 +149,7 @@ Feature: UI - Verified pages: mark each page of an analysis as checked (#459)
     * waitFor(dockMark + '[data-review=modified]')
     * waitFor(count + "[data-verified='0'][data-total='2']")
 
+    * click('[data-e2e=analysis-actions-trigger]')
     * click('[data-e2e=analysis-editor-history]')
     * waitFor('[data-e2e=analysis-editor-history-toggle-1]')
     * click('[data-e2e=analysis-editor-history-toggle-1]')

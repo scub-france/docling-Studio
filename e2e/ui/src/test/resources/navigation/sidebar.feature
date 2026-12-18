@@ -47,7 +47,7 @@ Feature: UI — Sidebar navigation
     * driver uiBaseUrl + '/analyses/' + analysis.jobId
     * waitFor('[data-e2e=parse-tab]')
     * waitFor('[data-e2e=nav-docs].active')
-    * click('[data-e2e=analysis-back-to-library]')
+    * click('[data-e2e=nav-docs]')
     * waitForUrl('/docs')
     * waitFor("[data-doc-id='" + upload.docId + "']")
     * call read('classpath:common/helpers/cleanup.feature') { docId: '#(upload.docId)' }
