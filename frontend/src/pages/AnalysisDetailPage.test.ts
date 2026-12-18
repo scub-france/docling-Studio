@@ -92,11 +92,15 @@ describe('AnalysisDetailPage', () => {
       const wrapper = await render()
       expect(wrapper.findComponent({ name: 'AnalysisWorkspace' }).props('editing')).toBe(false)
       expect(wrapper.find('[data-e2e="analysis-editor-toolbar"]').exists()).toBe(false)
+      // Only an analysis that is not finished says its state beside the title.
+      const chip = wrapper.find('[data-e2e="analysis-detail-status"]')
+      expect(chip.exists()).toBe(analysis.status !== 'COMPLETED')
+      if (chip.exists()) expect(chip.attributes('data-status')).toBe(analysis.status)
       wrapper.unmount()
     }
   })
 
-  it('heads the page with the state, the block count, the way to the document and the title', async () => {
+  it('heads the page with the way to the document and the date of the analysis', async () => {
     const flags = useFeatureFlagStore()
     flags.loaded = true
     flags.analysisEditorEnabled = true
@@ -114,9 +118,15 @@ describe('AnalysisDetailPage', () => {
     } as never)
 
     const wrapper = await render()
-    const eyebrow = () => wrapper.get('.ui-eyebrow').text()
-    expect(wrapper.get('h1').text()).toBe('fixture.pdf')
-    expect(eyebrow()).toBe('Documents/COMPLETED·3 blocs·Ouvrir le document')
+    const date = new Intl.DateTimeFormat('fr', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date('2025-01-01T00:00:00Z'))
+    // The trail leads back to the document; the title names this analysis of it,
+    // and a finished analysis carries no status badge.
+    expect(wrapper.get('.ui-eyebrow').text()).toBe('Documents/fixture.pdf')
+    expect(wrapper.get('h1').text()).toBe(`Analyse du ${date}`)
+    expect(wrapper.find('[data-e2e="analysis-detail-status"]').exists()).toBe(false)
     // With nothing to save, the header is that of a viewer: no Save, no Discard,
     // no orange button; undo, redo and the history stay within reach.
     expect(wrapper.findAll('.ui-btn--primary')).toHaveLength(0)
