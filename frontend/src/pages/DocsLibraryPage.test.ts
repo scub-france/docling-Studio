@@ -193,6 +193,8 @@ describe('DocsLibraryPage', () => {
 
     expect(row(wrapper, 'd1').find(hook('doc-analysis-status')).exists()).toBe(false)
     expect(row(wrapper, 'd1').find(hook('doc-verified')).exists()).toBe(false)
+    // Its analyses may still be unfolded, and say themselves what they are.
+    expect(row(wrapper, 'd1').find(hook('doc-versions-toggle')).exists()).toBe(true)
     // The document itself still opens.
     await row(wrapper, 'd1').trigger('click')
     expect(push).toHaveBeenCalledWith({ name: ROUTES.DOC_WORKSPACE, params: { id: 'd1' } })
@@ -279,6 +281,16 @@ describe('DocsLibraryPage', () => {
 
     await toggle.trigger('click')
     expect(wrapper.find(hook('doc-versions')).exists()).toBe(false)
+  })
+
+  it('offers no analyses to unfold on a document never analysed', async () => {
+    const wrapper = await mountLibrary(
+      [doc('d1'), doc('d2')],
+      [entry('d1', { currentAnalysisId: 'a1', analysisCount: 1 }), entry('d2')],
+    )
+
+    expect(row(wrapper, 'd1').find(hook('doc-versions-toggle')).exists()).toBe(true)
+    expect(row(wrapper, 'd2').find(hook('doc-versions-toggle')).exists()).toBe(false)
   })
 
   it('makes an older analysis the current one from its version', async () => {

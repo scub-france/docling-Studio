@@ -6,9 +6,9 @@ Feature: UI - The documents library: each document with its analyses (#460)
   # NONE | PENDING | RUNNING | COMPLETED | FAILED), how many analyses it has
   # once there are several (doc-analysis-count) and how far the current one is
   # verified (doc-verified, data-verified and data-total). A click on the row
-  # opens the current analysis, or the PDF of a document never analysed. The
-  # chevron (doc-versions-toggle, aria-expanded) unfolds the analyses of the
-  # document, its versions (doc-version, with data-analysis-id and
+  # opens the current analysis, or the PDF of a document never analysed. Once
+  # the document has analyses, the chevron (doc-versions-toggle, aria-expanded)
+  # unfolds them, its versions (doc-version, with data-analysis-id and
   # data-current): each opens on a click, a completed one can be made current
   # (doc-version-make-current), any can be deleted (doc-version-delete).
   # Assertions avoid translated labels: the UI may be in French or English.
@@ -27,12 +27,8 @@ Feature: UI - The documents library: each document with its analyses (#460)
     * waitFor(rowOf(docId) + ' [data-e2e=doc-analysis-status][data-status=NONE]')
     * match karate.sizeOf(locateAll(rowOf(docId) + ' [data-e2e=doc-verified]')) == 0
 
-    # Its versions: none yet.
-    * click(rowOf(docId) + ' [data-e2e=doc-versions-toggle]')
-    * waitFor(rowOf(docId) + ' [data-e2e=doc-versions-toggle][aria-expanded=true]')
-    * waitFor('[data-e2e=doc-versions-empty]')
-    * click(rowOf(docId) + ' [data-e2e=doc-versions-toggle]')
-    * waitUntil("!document.querySelector('[data-e2e=doc-versions]')")
+    # No analyses yet, so nothing to unfold.
+    * match karate.sizeOf(locateAll(rowOf(docId) + ' [data-e2e=doc-versions-toggle]')) == 0
 
     * click(rowOf(docId) + ' [data-e2e=doc-open]')
     * waitForUrl('/docs/' + docId)

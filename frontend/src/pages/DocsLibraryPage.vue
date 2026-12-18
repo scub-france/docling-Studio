@@ -104,6 +104,7 @@
                   </td>
                   <td class="col-toggle" @click.stop>
                     <button
+                      v-if="hasVersions(doc.id)"
                       type="button"
                       class="versions-toggle ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
                       :aria-expanded="expanded.has(doc.id)"
@@ -240,7 +241,7 @@
                   </td>
                 </tr>
                 <!-- The analyses of the document: its versions (#460). -->
-                <tr v-if="expanded.has(doc.id)" class="versions-row">
+                <tr v-if="expanded.has(doc.id) && hasVersions(doc.id)" class="versions-row">
                   <td colspan="7">
                     <DocumentVersions
                       :document-id="doc.id"
@@ -480,6 +481,12 @@ function latestOf(documentId: string): AnalysisSummary | null {
 
 function countOf(documentId: string): number {
   return library.overview.get(documentId)?.analysisCount ?? 0
+}
+
+/** Whether the row has analyses to unfold. A document known to have none
+ * shows no arrow; one whose analyses could not be read keeps it. */
+function hasVersions(documentId: string): boolean {
+  return !library.overview.has(documentId) || countOf(documentId) > 0
 }
 
 function verifiedOf(doc: Document): VerifiedProgress | null {
