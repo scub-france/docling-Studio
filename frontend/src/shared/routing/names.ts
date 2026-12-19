@@ -23,6 +23,9 @@ export const ROUTES = {
   // 0.6.0 — Document-centric routes (#207).
   DOCS_LIBRARY: 'docs-library',
   DOC_WORKSPACE: 'doc-workspace',
+
+  // Auth — OIDC PKCE callback.
+  AUTH_CALLBACK: 'auth-callback',
 } as const
 
 export type RouteName = (typeof ROUTES)[keyof typeof ROUTES]

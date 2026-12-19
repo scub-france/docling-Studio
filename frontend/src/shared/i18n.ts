@@ -15,6 +15,8 @@ const messages: Messages = {
     'nav.expand': 'Développer la barre latérale',
     'nav.themeToLight': 'Passer au thème clair',
     'nav.themeToDark': 'Passer au thème sombre',
+    'nav.localeToEn': "Passer l'interface en anglais",
+    'nav.localeToFr': "Passer l'interface en français",
     // Legacy nav labels — kept because the legacy pages (/documents, /history,
     // /search) still render headings using them. They are no longer surfaced
     // in the sidebar.
@@ -839,6 +841,23 @@ const messages: Messages = {
     'disclaimer.banner':
       'Instance de d\u00e9monstration \u2014 les documents upload\u00e9s sont partag\u00e9s et temporaires (max {n} Mo). Ne pas envoyer de fichiers confidentiels.',
     'disclaimer.close': 'Masquer ce message',
+
+    // Auth callback (OIDC PKCE)
+    'auth.callback.loadingTitle': 'Connexion en cours\u2026',
+    'auth.callback.loadingSubtitle': 'Validation de votre session, veuillez patienter.',
+    'auth.callback.errorTitle': '\u00c9chec de la connexion',
+    'auth.callback.errorFallback':
+      "Impossible de finaliser l'authentification. Veuillez r\u00e9essayer.",
+    'auth.callback.backHome': "Retour \u00e0 l'accueil",
+
+    // Auth welcome gate (OIDC signed-out state)
+    'auth.welcome.headline': 'Bienvenue dans Docling Studio.',
+    'auth.welcome.lead':
+      "Connectez-vous avec votre compte d'organisation pour importer, inspecter et corriger vos documents PDF \u00e9l\u00e9ment par \u00e9l\u00e9ment.",
+    'auth.welcome.signIn': 'Se connecter',
+    'auth.welcome.redirecting': "Redirection vers le fournisseur d'identit\u00e9\u2026",
+    'auth.welcome.note': 'Authentification s\u00e9curis\u00e9e via OpenID Connect (PKCE).',
+    'auth.welcome.errorPrefix': 'Impossible de d\u00e9marrer la connexion : ',
   },
   en: {
     // Sidebar — 0.6.0 doc-centric nav (#209)
@@ -850,6 +869,8 @@ const messages: Messages = {
     'nav.expand': 'Expand sidebar',
     'nav.themeToLight': 'Switch to the light theme',
     'nav.themeToDark': 'Switch to the dark theme',
+    'nav.localeToEn': 'Switch interface to English',
+    'nav.localeToFr': 'Switch interface to French',
     // Legacy nav labels — kept because legacy pages still use them.
     'nav.studio': 'Studio',
     'nav.documents': 'Documents',
@@ -1641,7 +1662,27 @@ const messages: Messages = {
     'disclaimer.banner':
       'Demo instance \u2014 uploaded documents are shared and temporary (max {n} MB). Do not upload confidential files.',
     'disclaimer.close': 'Dismiss this message',
+
+    // Auth callback (OIDC PKCE)
+    'auth.callback.loadingTitle': 'Signing you in\u2026',
+    'auth.callback.loadingSubtitle': 'Completing authentication, please wait.',
+    'auth.callback.errorTitle': 'Sign-in failed',
+    'auth.callback.errorFallback': 'Unable to complete authentication. Please try again.',
+    'auth.callback.backHome': 'Back to home',
+
+    // Auth welcome gate (OIDC signed-out state)
+    'auth.welcome.headline': 'Welcome to Docling Studio.',
+    'auth.welcome.lead':
+      'Sign in with your organization account to import, inspect, and refine your PDF documents element by element.',
+    'auth.welcome.signIn': 'Sign in',
+    'auth.welcome.redirecting': 'Redirecting to identity provider\u2026',
+    'auth.welcome.note': 'Secured with OpenID Connect (PKCE).',
+    'auth.welcome.errorPrefix': 'Unable to start sign-in: ',
   },
+}
+
+export function getLocaleKeys(locale: Locale): string[] {
+  return Object.keys(messages[locale] ?? {})
 }
 
 export function useI18n() {
