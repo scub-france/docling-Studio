@@ -23,6 +23,7 @@
         {{ getRouteLabel(route) }}
       </div>
       <div class="topbar-spacer" />
+      <AuthStatusControl />
       <button
         type="button"
         class="ui-btn ui-btn--ghost ui-btn--icon"
@@ -84,8 +85,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { ref, computed, watch } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { AuthStatusControl, useAuthStore } from '@/features/auth'
 import { AppSidebar } from '@/shared/ui'
 import { CloseIcon } from '@/shared/ui/icons'
 import { useSettingsStore } from '../features/settings/store'
@@ -96,9 +98,11 @@ import { ROUTES } from '../shared/routing/names'
 import { getRouteLabel } from '../shared/routing/routeLabel'
 
 const settings = useSettingsStore()
+const authStore = useAuthStore()
 const flagStore = useFeatureFlagStore()
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const isDev = import.meta.env.DEV
 
 const sidebarOpen = ref(true)
@@ -117,6 +121,41 @@ function toggleTheme() {
 function dismissDisclaimer() {
   disclaimerDismissed.value = true
 }
+
+function getPrincipalIdentityKey(
+  principal: { orgId: string; userId: string } | null | undefined,
+): string | null {
+  return principal ? `${principal.orgId}::${principal.userId}` : null
+}
+
+watch(
+  () => ({
+    principal: authStore.principal,
+    initialized: authStore.initialized,
+  }),
+  async (next, prev) => {
+    const newKey = getPrincipalIdentityKey(next.principal)
+    const oldKey = getPrincipalIdentityKey(prev?.principal)
+    if (newKey === oldKey) return
+
+    // Initial boot (`initialized: false, principal: null` -> settled) is handled by
+    // `bootstrapAuthAndFlags`; `/auth/callback` handles its own redirect.
+    if (!prev?.initialized && oldKey === null) {
+      return
+    }
+    if (router.currentRoute.value.name === ROUTES.AUTH_CALLBACK) {
+      return
+    }
+
+    const current = router.currentRoute.value
+    await router.replace({
+      path: current.path,
+      query: current.query,
+      hash: current.hash,
+      force: true,
+    })
+  },
+)
 </script>
 
 <style>
