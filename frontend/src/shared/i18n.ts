@@ -13,6 +13,7 @@ const messages: Messages = {
     'nav.settings': 'Paramètres',
     'nav.collapse': 'Réduire la barre latérale',
     'nav.expand': 'Développer la barre latérale',
+    'nav.resize': 'Faire glisser pour redimensionner ou replier la barre latérale',
     'nav.themeToLight': 'Passer au thème clair',
     'nav.themeToDark': 'Passer au thème sombre',
     // Legacy nav labels — kept because the legacy pages (/documents, /history,
@@ -848,6 +849,7 @@ const messages: Messages = {
     'nav.settings': 'Settings',
     'nav.collapse': 'Collapse sidebar',
     'nav.expand': 'Expand sidebar',
+    'nav.resize': 'Drag to resize or collapse sidebar',
     'nav.themeToLight': 'Switch to the light theme',
     'nav.themeToDark': 'Switch to the dark theme',
     // Legacy nav labels — kept because legacy pages still use them.

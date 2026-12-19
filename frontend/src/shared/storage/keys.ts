@@ -23,6 +23,8 @@ export const STORAGE_KEYS = {
   sampleDismissed: 'docling-sample-dismissed',
   // The admin token Settings was unlocked with (#466). In sessionStorage, not localStorage.
   adminToken: 'docling-admin-token',
+  // Custom desktop/tablet width (in px) for the resizable app sidebar.
+  sidebarWidth: 'docling-sidebar-width',
 } as const
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS]
