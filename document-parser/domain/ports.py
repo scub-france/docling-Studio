@@ -583,6 +583,23 @@ class AnalysisDocumentEngine(Protocol):
         """Project an already edited working copy without replaying commands."""
         ...
 
+    def apply_on_cached(
+        self,
+        cache_document_json: str,
+        *,
+        base_analysis_id: str,
+        editor_model_json: str,
+        commands: list[EditCommand],
+    ) -> ProjectedAnalysis:
+        """Apply `commands` on a working copy and project the result.
+
+        The working copy must be the projection of every command before
+        `commands`: its editor model maps each logical id to the element's
+        current reference. Raises when the working copy cannot be read or a
+        command cannot be applied; the caller then replays the whole stream.
+        """
+        ...
+
 
 @runtime_checkable
 class EmbeddingService(Protocol):

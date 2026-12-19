@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
+from domain.analysis_editing import AnalysisEditError
 from infra.docling_editor import DoclingDocumentEditor
 from infra.docling_projector import DoclingAnalysisProjector
 
@@ -55,4 +57,27 @@ class DoclingAnalysisEngine:
             document_json,
             base_analysis_id=base_analysis_id,
             editor_model_json=editor_model_json,
+        )
+
+    def apply_on_cached(
+        self,
+        cache_document_json: str,
+        *,
+        base_analysis_id: str,
+        editor_model_json: str,
+        commands: list[EditCommand],
+    ) -> ProjectedAnalysis:
+        model = json.loads(editor_model_json)
+        if model.get("baseAnalysisId") != base_analysis_id:
+            raise AnalysisEditError("The working copy belongs to another analysis")
+        mutation = self._editor.apply_on_cached(
+            cache_document_json,
+            base_analysis_id=base_analysis_id,
+            logical_ids={element["id"]: element["selfRef"] for element in model["elements"]},
+            commands=commands,
+        )
+        return self._projector.project(
+            mutation.document,
+            base_analysis_id=base_analysis_id,
+            logical_ids=mutation.logical_ids,
         )
