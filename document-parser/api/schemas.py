@@ -432,6 +432,10 @@ class AnalysisEditSaveResponse(_CamelModel):
     base_analysis_id: str
     applied_through_sequence: int
     chunks_stale: bool
+    # The editor state and the history after the save, so that the client
+    # needs no second and third request to show them; null when unknown.
+    editor: AnalysisEditorResponse | None = None
+    history: list[AnalysisEditHistoryEntryResponse] | None = None
 
 
 class AnalysisEditHistoryActionRequest(_CamelModel):

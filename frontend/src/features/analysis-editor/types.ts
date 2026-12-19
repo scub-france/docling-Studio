@@ -92,6 +92,10 @@ export interface AnalysisEditSaveResponse {
   baseAnalysisId: string
   appliedThroughSequence: number
   chunksStale: boolean
+  /** The editor state after the save; null or missing when the server did not send it. */
+  editor?: AnalysisEditorResponse | null
+  /** The history after the save; null or missing when the server did not send it. */
+  history?: AnalysisEditHistoryEntry[] | null
 }
 
 export interface AnalysisEditHistoryEntry {

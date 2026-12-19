@@ -167,7 +167,7 @@ class AnalysisEditService:
         stored = await self._edits.list_commands(base.id)
         actual_sequence = get_last_sequence(stored)
         check_expected_sequence(expected_sequence, actual_sequence)
-        all_commands, _ = resolve_active_edit_commands(stored, pending_commands)
+        all_commands, states = resolve_active_edit_commands(stored, pending_commands)
         working_copy = await self._find_cache_for(base.id, stream, stored, pending_commands)
         projection = await self._project_edits(
             base, stream, working_copy, stored, pending_commands, all_commands, operation="save"
@@ -178,7 +178,7 @@ class AnalysisEditService:
         )
         # The graph mirrors the current analysis only.
         activate = await self._current.find_current_analysis_id(document_id) == base.id
-        await self._edits.save_commands_and_cache(
+        saved_records = await self._edits.save_commands_and_cache(
             stream=replace(stream, engine_version=ENGINE_VERSION),
             commands=pending_commands,
             expected_sequence=actual_sequence,
@@ -187,7 +187,18 @@ class AnalysisEditService:
         if activate:
             await self._refresh_graph(document_id, document.filename, projection.document_json)
         await self._notify_result_saved(base.id, projection.pages_json)
-        return await self._build_snapshot(document, base, projection, sequence)
+        snapshot = await self._build_snapshot(document, base, projection, sequence)
+        # The history after this save is the stream read before it and the
+        # records it appended: the caller needs no second read.
+        if isinstance(saved_records, list) and len(saved_records) == len(pending_commands):
+            records = [*stored, *saved_records]
+            snapshot = replace(
+                snapshot,
+                history=tuple(
+                    EditHistoryEntry(record, states.get(record.sequence)) for record in records
+                ),
+            )
+        return snapshot
 
     async def set_command_active(
         self,
