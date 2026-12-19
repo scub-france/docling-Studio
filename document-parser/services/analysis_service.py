@@ -21,20 +21,24 @@ from domain.models import AnalysisJob, AnalysisOutput, AnalysisStatus
 from domain.ports import PageBatchMerger
 from domain.services import classify_error
 from domain.value_objects import (
+    AnalysisSetup,
     ChunkingOptions,
     ChunkResult,
     ConversionOptions,
     ConversionResult,
     DocumentLifecycleState,
+    EngineKind,
 )
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
     from domain.ports import (
         AnalysisRepository,
+        AnalysisSetupRepository,
         DoclingDocumentImporter,
         DocumentChunker,
         DocumentConverter,
+        DocumentFileStore,
         DocumentRepository,
         GraphWriter,
         PdfInspector,
@@ -67,6 +71,24 @@ class AnalysisRefusedError(ServiceError):
     http_status = 400
 
 
+class AnalysisNotFoundError(ServiceError):
+    """The analysis asked for does not exist."""
+
+    http_status = 404
+
+
+class AnalysisSetupNotFoundError(ServiceError):
+    """The analysis recorded no setup (made before #451), or it is gone."""
+
+    http_status = 404
+
+
+class AnalysisNotReproducibleError(ServiceError):
+    """The analysis was imported, not converted: no conversion to re-run."""
+
+    http_status = 409
+
+
 @dataclass(frozen=True)
 class AnalysisRun:
     """An analysis to run: the job, the file and its options."""
@@ -95,6 +117,11 @@ class AnalysisConfig:
     neo4j_required: bool = False  # if True, ingestion fails when Neo4j write fails
     conversion_timeout: int = 600  # seconds, for one conversion or one batch
     max_concurrent: int = _DEFAULT_MAX_CONCURRENT  # analyses converting at once
+    # What a run records in its setup (#451): the conversion engine and its
+    # version, and the version of what deserializes an imported document.
+    engine_kind: EngineKind = EngineKind.LOCAL
+    engine_version: str = "unknown"
+    import_engine_version: str = "unknown"
 
 
 def _plan_batches(batching: PageBatching) -> list[tuple[int, int]]:
@@ -118,6 +145,8 @@ class AnalysisService:
         graph_writer: GraphWriter | None = None,
         docling_importer: DoclingDocumentImporter | None = None,
         pdf_inspector: PdfInspector | None = None,
+        setup_repo: AnalysisSetupRepository | None = None,
+        file_store: DocumentFileStore | None = None,
     ):
         self._converter = converter
         self._chunker = chunker
@@ -131,6 +160,10 @@ class AnalysisService:
         self._graph_writer = graph_writer
         self._docling_importer = docling_importer
         self._pdf_inspector = pdf_inspector
+        # Reads the recorded setups back (#451); writes go with the job.
+        self._setup_repo = setup_repo
+        # Hashes the input file of a run; None: no `source_sha256` recorded.
+        self._file_store = file_store
         # Duck-typed recorder for document versions (#267). Wired at boot
         # to `VersionService.record_on_analysis` so each
         # successful analysis appends a frozen pair to History.
@@ -157,6 +190,15 @@ class AnalysisService:
 
         job = AnalysisJob(document_id=document_id)
         job.document_filename = doc.filename
+        # The setup is known from the start (#451); the run records it again
+        # with the hash of the file it reads. Options that do not build fail
+        # the run, as they always have, rather than the request.
+        try:
+            setup = self._conversion_setup(self._build_conversion_options(pipeline_options))
+        except (TypeError, ValueError):
+            setup = None
+        if setup is not None:
+            job.record_setup(setup, None)
         await self._analysis_repo.insert(job)
 
         task = asyncio.create_task(
@@ -197,6 +239,7 @@ class AnalysisService:
 
         job = AnalysisJob(document_id=document_id)
         job.document_filename = doc.filename
+        job.record_setup(self._import_setup(), await self._hash_source(doc.storage_path))
         await self._analysis_repo.insert(job)
         job.mark_running()
         await self._analysis_repo.update_status(job)
@@ -226,6 +269,37 @@ class AnalysisService:
     async def find_by_id(self, analysis_id: str) -> AnalysisJob | None:
         """Find an analysis job by ID, or return None."""
         return await self._analysis_repo.find_by_id(analysis_id)
+
+    async def find_setup(self, setup_hash: str | None) -> AnalysisSetup | None:
+        """The recorded setup of that hash, None when there is none (#451)."""
+        if setup_hash is None or self._setup_repo is None:
+            return None
+        return await self._setup_repo.find_by_hash(setup_hash)
+
+    async def reproduce(self, analysis_id: str) -> AnalysisJob:
+        """Start a new analysis of the same document with the same setup (#451).
+
+        The stored conversion options are passed as they are, `table_mode`
+        included, so the new run converts exactly as the first one did; the
+        engine and batching are the ones running now, and the new run
+        records them in its own setup.
+
+        Raises:
+            AnalysisNotFoundError: no such analysis.
+            AnalysisSetupNotFoundError: it recorded no setup.
+            AnalysisNotReproducibleError: it was imported, not converted.
+        """
+        job = await self._analysis_repo.find_summary_by_id(analysis_id)
+        if job is None:
+            raise AnalysisNotFoundError(f"Analysis not found: {analysis_id}")
+        setup = await self.find_setup(job.setup_hash)
+        if setup is None:
+            raise AnalysisSetupNotFoundError(f"Analysis {analysis_id} has no recorded setup")
+        if setup.engine_kind == EngineKind.JSON_IMPORT:
+            raise AnalysisNotReproducibleError(
+                f"Analysis {analysis_id} was imported: there is no conversion to re-run"
+            )
+        return await self.create(job.document_id, pipeline_options=asdict(setup.conversion_options))
 
     async def delete(self, analysis_id: str) -> bool:
         """Delete an analysis job, cancelling any running task. Returns True if it existed."""
@@ -445,6 +519,39 @@ class AnalysisService:
             opts_dict = {**opts_dict, "table_mode": self._config.default_table_mode}
         return ConversionOptions(**opts_dict)
 
+    def _conversion_setup(self, options: ConversionOptions) -> AnalysisSetup:
+        """The setup a conversion with `options` runs with (#451): batching
+        counts only when the converter batches (local mode)."""
+        batch_page_size = (
+            self._config.batch_page_size if isinstance(self._converter, PageBatchMerger) else 0
+        )
+        return AnalysisSetup(
+            conversion_options=options,
+            batch_page_size=max(batch_page_size, 0),
+            engine_kind=EngineKind(self._config.engine_kind),
+            engine_version=self._config.engine_version,
+        )
+
+    def _import_setup(self) -> AnalysisSetup:
+        """The setup of an imported Docling document: nothing was converted."""
+        return AnalysisSetup(
+            conversion_options=ConversionOptions(),
+            batch_page_size=0,
+            engine_kind=EngineKind.JSON_IMPORT,
+            engine_version=self._config.import_engine_version,
+        )
+
+    async def _hash_source(self, storage_path: str) -> str | None:
+        """The SHA-256 of the input file, hashed off the event loop; None
+        without a file store or when the file cannot be read."""
+        if self._file_store is None:
+            return None
+        try:
+            return await asyncio.to_thread(self._file_store.compute_sha256, storage_path)
+        except OSError:
+            logger.warning("Cannot hash the source file %s", storage_path)
+            return None
+
     async def _count_pages(self, file_path: str) -> int:
         """Page count for batching, 0 when the file is not a readable PDF.
 
@@ -612,10 +719,13 @@ class AnalysisService:
                 return
 
             job.mark_running()
+            options = self._build_conversion_options(run.pipeline_options)
+            job.record_setup(
+                self._conversion_setup(options), await self._hash_source(run.file_path)
+            )
             await self._analysis_repo.update_status(job)
             logger.info("Analysis started: %s (file: %s)", analysis_id, run.filename)
 
-            options = self._build_conversion_options(run.pipeline_options)
             result = await self._run_conversion(analysis_id, run.file_path, options)
             if result is None:
                 return  # job was deleted mid-batch
