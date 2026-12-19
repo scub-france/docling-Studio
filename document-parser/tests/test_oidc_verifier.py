@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import httpx
 import jwt
@@ -22,90 +22,25 @@ from domain.identity import (
 )
 from domain.ports import RequestAuthenticator, TokenVerifier
 from infra.auth import (
-    ZITADEL_ORG_ID_CLAIM,
-    ZITADEL_PROJECT_ROLES_CLAIM,
+    DEV_PERSONA_GRANT_TYPE,
     BearerTokenAuthenticator,
     ClaimMapper,
     DisabledTokenVerifier,
+    FakeOidcProvider,
     OidcJwksTokenVerifier,
+    create_fake_oidc_router,
 )
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
 
-class _TestJwksIdp:
-    """Minimal in-memory RS256 OIDC IdP fixture for standalone JWKS verifier tests."""
-
-    def __init__(
-        self,
-        *,
-        issuer_url: str = "http://testserver/oidc",
-        preset: ClaimPreset = "standard",
-        kid: str = "test-rs256-key-1",
-    ) -> None:
-        self.issuer_url = issuer_url
-        self.preset = preset
-        self.kid = kid
-        self._private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-
-    def public_jwk(self) -> dict[str, Any]:
-        jwk: dict[str, Any] = json.loads(
-            jwt.algorithms.RSAAlgorithm.to_jwk(self._private_key.public_key())
-        )
-        jwk.update({"kid": self.kid, "use": "sig", "alg": "RS256"})
-        return jwk
-
-    def rotate_signing_key(self, new_kid: str) -> None:
-        self.kid = new_kid
-        self._private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-
-    def mint_token(
-        self,
-        *,
-        user_id: str,
-        org_id: str,
-        roles: list[str],
-        email: str | None = None,
-        display_name: str | None = None,
-        issuer: str | None = None,
-        audience: str = "docling-studio-web",
-        expires_in: int = 3600,
-    ) -> str:
-        now = int(time.time())
-        claims: dict[str, Any] = {
-            "sub": user_id,
-            "iss": issuer or self.issuer_url,
-            "aud": audience,
-            "iat": now,
-            "exp": now + expires_in,
-        }
-        if email is not None:
-            claims["email"] = email
-        if display_name is not None:
-            claims["name"] = display_name
-
-        if self.preset == "zitadel":
-            claims[ZITADEL_ORG_ID_CLAIM] = org_id
-            claims[ZITADEL_PROJECT_ROLES_CLAIM] = {role: {org_id: org_id} for role in roles}
-        else:
-            claims["org_id"] = org_id
-            claims["roles"] = list(roles)
-
-        return jwt.encode(
-            claims,
-            self._private_key,
-            algorithm="RS256",
-            headers={"kid": self.kid},
-        )
-
-
 def _build_oidc_app(
     preset: ClaimPreset = "standard",
     *,
-    issuer_url: str = "http://testserver/oidc",
-) -> tuple[FastAPI, _TestJwksIdp, dict[str, int]]:
-    idp = _TestJwksIdp(issuer_url=issuer_url, preset=preset)
+    issuer_url: str | None = None,
+) -> tuple[FastAPI, FakeOidcProvider, dict[str, int]]:
+    provider = FakeOidcProvider(issuer_url=issuer_url, claim_preset=preset)
     hit_counts = {"discovery": 0, "jwks": 0}
 
     app = FastAPI()
@@ -118,18 +53,8 @@ def _build_oidc_app(
             hit_counts["jwks"] += 1
         return await call_next(request)
 
-    @app.get("/oidc/.well-known/openid-configuration")
-    async def _discovery() -> dict[str, str]:
-        return {
-            "issuer": idp.issuer_url,
-            "jwks_uri": f"{idp.issuer_url}/jwks",
-        }
-
-    @app.get("/oidc/jwks")
-    async def _jwks() -> dict[str, list[dict[str, Any]]]:
-        return {"keys": [idp.public_jwk()]}
-
-    return app, idp, hit_counts
+    app.include_router(create_fake_oidc_router(provider), prefix="/api/fake-oidc")
+    return app, provider, hit_counts
 
 
 async def _make_asgi_client(
@@ -160,11 +85,11 @@ class TestDisabledTokenVerifier:
 
 class TestOidcJwksTokenVerifierEndToEnd:
     @pytest.mark.parametrize("preset", ["standard", "zitadel"])
-    async def test_verifies_rs256_tokens_for_standard_and_zitadel_presets(
+    async def test_verifies_fake_oidc_tokens_for_standard_and_zitadel_presets(
         self, preset: ClaimPreset
     ) -> None:
-        issuer = "http://testserver/oidc"
-        app, idp, _hits = _build_oidc_app(preset=preset, issuer_url=issuer)
+        app, _provider, _hits = _build_oidc_app(preset=preset)
+        issuer = "http://testserver/api/fake-oidc"
 
         async for client in _make_asgi_client(app):
             verifier = OidcJwksTokenVerifier(
@@ -175,14 +100,12 @@ class TestOidcJwksTokenVerifierEndToEnd:
             )
             assert isinstance(verifier, TokenVerifier)
 
-            alice_token = idp.mint_token(
-                user_id="usr_alice",
-                org_id="org-alpha",
-                roles=["admin", "editor"],
-                email="alice@alpha.example",
-                display_name="Alice Admin",
+            alice_resp = await client.post(
+                "/api/fake-oidc/token",
+                json={"grant_type": DEV_PERSONA_GRANT_TYPE, "persona_id": "alice"},
             )
-            alice_principal = await verifier.verify_token(alice_token)
+            assert alice_resp.status_code == 200
+            alice_principal = await verifier.verify_token(alice_resp.json()["access_token"])
             assert alice_principal == Principal(
                 user_id="usr_alice",
                 org_id="org-alpha",
@@ -192,12 +115,12 @@ class TestOidcJwksTokenVerifierEndToEnd:
                 issuer=issuer,
             )
 
-            charlie_token = idp.mint_token(
-                user_id="usr_charlie",
-                org_id="org-beta",
-                roles=["admin"],
+            charlie_resp = await client.post(
+                "/api/fake-oidc/token",
+                data={"grant_type": DEV_PERSONA_GRANT_TYPE, "persona_id": "charlie"},
             )
-            charlie_principal = await verifier.verify_token(charlie_token)
+            assert charlie_resp.status_code == 200
+            charlie_principal = await verifier.verify_token(charlie_resp.json()["id_token"])
             assert charlie_principal.user_id == "usr_charlie"
             assert charlie_principal.org_id == "org-beta"
             assert charlie_principal.roles == frozenset({"admin"})
@@ -205,8 +128,8 @@ class TestOidcJwksTokenVerifierEndToEnd:
     async def test_zitadel_token_rejected_with_403_when_mapper_expects_standard_claims(
         self,
     ) -> None:
-        issuer = "http://testserver/oidc"
-        app, idp, _hits = _build_oidc_app(preset="zitadel", issuer_url=issuer)
+        app, _provider, _hits = _build_oidc_app(preset="zitadel")
+        issuer = "http://testserver/api/fake-oidc"
 
         async for client in _make_asgi_client(app):
             mismatched_verifier = OidcJwksTokenVerifier(
@@ -214,18 +137,17 @@ class TestOidcJwksTokenVerifierEndToEnd:
                 claim_mapper=ClaimMapper(preset="standard"),
                 http_client=client,
             )
-            bob_token = idp.mint_token(
-                user_id="usr_bob",
-                org_id="org-alpha",
-                roles=["viewer"],
+            token_resp = await client.post(
+                "/api/fake-oidc/token",
+                json={"grant_type": DEV_PERSONA_GRANT_TYPE, "persona_id": "bob"},
             )
             with pytest.raises(MissingOrganizationError) as exc_info:
-                await mismatched_verifier.verify_token(bob_token)
+                await mismatched_verifier.verify_token(token_resp.json()["access_token"])
             assert exc_info.value.http_status == 403
 
     async def test_caches_jwks_within_ttl_and_refreshes_once_on_rotated_kid(self) -> None:
-        issuer = "http://testserver/oidc"
-        app, idp, hits = _build_oidc_app(preset="standard", issuer_url=issuer)
+        app, provider, hits = _build_oidc_app(preset="standard")
+        issuer = "http://testserver/api/fake-oidc"
 
         async for client in _make_asgi_client(app):
             verifier = OidcJwksTokenVerifier(
@@ -235,15 +157,15 @@ class TestOidcJwksTokenVerifierEndToEnd:
                 http_client=client,
             )
 
-            first_tok = idp.mint_token(user_id="usr_alice", org_id="org-alpha", roles=["admin"])
-            second_tok = idp.mint_token(user_id="usr_bob", org_id="org-alpha", roles=["viewer"])
+            first_tok = provider.mint_tokens("alice", issuer=issuer)["access_token"]
+            second_tok = provider.mint_tokens("bob", issuer=issuer)["access_token"]
             await verifier.verify_token(first_tok)
             await verifier.verify_token(second_tok)
             assert hits == {"discovery": 1, "jwks": 1}
 
             # Rotate key to a new `kid`: verifier should refresh once and verify cleanly.
-            idp.rotate_signing_key("test-rs256-key-2")
-            rotated_tok = idp.mint_token(user_id="usr_charlie", org_id="org-beta", roles=["admin"])
+            provider.rotate_signing_key("fake-oidc-dev-key-2")
+            rotated_tok = provider.mint_tokens("charlie", issuer=issuer)["access_token"]
             principal = await verifier.verify_token(rotated_tok)
             assert principal.org_id == "org-beta"
             assert hits == {"discovery": 2, "jwks": 2}
@@ -305,15 +227,15 @@ class TestOidcJwksTokenVerifierSecurityFailures:
     async def test_missing_or_blank_token_raises_authentication_error(
         self, blank: str | None
     ) -> None:
-        verifier = OidcJwksTokenVerifier(issuer_url="http://localhost:8000/oidc")
+        verifier = OidcJwksTokenVerifier(issuer_url="http://localhost:8000/api/fake-oidc")
         with pytest.raises(AuthenticationError, match="Missing bearer token"):
             await verifier.verify_token(blank)
 
     async def test_rejects_expired_tampered_wrong_issuer_wrong_audience_and_alg_none(
         self,
     ) -> None:
-        issuer = "http://testserver/oidc"
-        app, idp, _hits = _build_oidc_app(preset="standard", issuer_url=issuer)
+        app, provider, _hits = _build_oidc_app(preset="standard")
+        issuer = "http://testserver/api/fake-oidc"
 
         async for client in _make_asgi_client(app):
             verifier = OidcJwksTokenVerifier(
@@ -324,17 +246,14 @@ class TestOidcJwksTokenVerifierSecurityFailures:
             )
 
             # 1. Expired token
-            expired_tok = idp.mint_token(
-                user_id="usr_alice",
-                org_id="org-alpha",
-                roles=["admin"],
-                expires_in=-30,
-            )
+            expired_tok = provider.mint_tokens("alice", issuer=issuer, expires_in=-30)[
+                "access_token"
+            ]
             with pytest.raises(AuthenticationError, match="Invalid bearer token"):
                 await verifier.verify_token(expired_tok)
 
             # 2. Tampered payload with original signature
-            valid_tok = idp.mint_token(user_id="usr_bob", org_id="org-alpha", roles=["viewer"])
+            valid_tok = provider.mint_tokens("bob", issuer=issuer)["access_token"]
             header_b64, _payload_b64, sig_b64 = valid_tok.split(".")
             tampered_payload = (
                 base64.urlsafe_b64encode(
@@ -356,13 +275,8 @@ class TestOidcJwksTokenVerifierSecurityFailures:
                 await verifier.verify_token(f"{header_b64}.{tampered_payload}.{sig_b64}")
 
             # 3. Untrusted issuer rejected unless configured in `allowed_issuers`
-            external_issuer = "http://localhost:3000/oidc"
-            browser_tok = idp.mint_token(
-                user_id="usr_alice",
-                org_id="org-alpha",
-                roles=["admin"],
-                issuer=external_issuer,
-            )
+            external_issuer = "http://localhost:3000/api/fake-oidc"
+            browser_tok = provider.mint_tokens("alice", issuer=external_issuer)["access_token"]
             with pytest.raises(AuthenticationError):
                 await verifier.verify_token(browser_tok)
 
@@ -377,18 +291,15 @@ class TestOidcJwksTokenVerifierSecurityFailures:
             assert principal.user_id == "usr_alice"
 
             # 4. Wrong audience rejected when `audience` is configured
-            wrong_aud_tok = idp.mint_token(
-                user_id="usr_alice",
-                org_id="org-alpha",
-                roles=["admin"],
-                audience="other-client",
-            )
+            wrong_aud_tok = provider.mint_tokens("alice", issuer=issuer, audience="other-client")[
+                "access_token"
+            ]
             with pytest.raises(AuthenticationError):
                 await verifier.verify_token(wrong_aud_tok)
 
             # 5. `alg: none` unsigned token attack rejected
             none_header = (
-                base64.urlsafe_b64encode(json.dumps({"alg": "none", "kid": idp.kid}).encode())
+                base64.urlsafe_b64encode(json.dumps({"alg": "none", "kid": provider.kid}).encode())
                 .rstrip(b"=")
                 .decode("ascii")
             )
@@ -421,11 +332,13 @@ class TestBearerTokenAuthenticator:
         assert principal == Principal.system_default()
 
     async def test_forwards_errors_from_underlying_verifier(self) -> None:
-        issuer = "http://testserver/oidc"
-        app, idp, _ = _build_oidc_app("standard", issuer_url=issuer)
+        app, provider, _ = _build_oidc_app(
+            "standard",
+            issuer_url="http://testserver/api/fake-oidc",
+        )
         async for client in _make_asgi_client(app):
             verifier = OidcJwksTokenVerifier(
-                issuer_url=issuer,
+                issuer_url=provider.issuer_url or "http://testserver/api/fake-oidc",
                 http_client=client,
             )
             authenticator = BearerTokenAuthenticator(verifier)
@@ -433,7 +346,11 @@ class TestBearerTokenAuthenticator:
             with pytest.raises(AuthenticationError, match="Missing bearer token"):
                 await authenticator.authenticate(RequestCredentials())
 
-            token = idp.mint_token(user_id="usr_alice", org_id="org-alpha", roles=["admin"])
+            resp = await client.post(
+                "/api/fake-oidc/token",
+                json={"grant_type": DEV_PERSONA_GRANT_TYPE, "persona_id": "alice"},
+            )
+            token = resp.json()["access_token"]
             principal = await authenticator.authenticate(RequestCredentials(bearer_token=token))
             assert principal.user_id == "usr_alice"
             assert principal.org_id == "org-alpha"
