@@ -26,6 +26,7 @@ from api.state import AppState
 from bootstrap.factories import (
     Repositories,
     build_analysis_service,
+    build_auth_components,
     build_backend_resolver,
     build_chat_model,
     build_chunker,
@@ -58,7 +59,7 @@ from infra.pdf_inspector import PdfiumInspector
 from infra.preview_cache import PreviewCache
 from infra.sample_document_source import BundledSampleDocument
 from infra.secrets.app_secret_box import build_app_secret_box
-from infra.settings import settings
+from infra.settings import Settings, settings
 from persistence.analysis_edit_repo import SqliteAnalysisEditRepository
 from persistence.analysis_repo import SqliteAnalysisRepository
 from persistence.app_settings_repo import SqliteAppSettingsRepository
@@ -94,9 +95,12 @@ from services.version_service import VersionService
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    import httpx
+
     from bootstrap.mcp_mount import MountedMcpServer
     from domain.mcp_config import McpRuntimeConfig, McpServerStatus
     from domain.ports import ChatModel, PageTextReader, SectionRanker
+    from infra.auth import FakeOidcProvider
     from services.analysis_service import AnalysisService
     from services.document_service import DocumentService
     from services.ingestion_service import IngestionService
@@ -117,19 +121,24 @@ class AppStateBuilder:
         *,
         publish: Callable[[AppState], None],
         mcp_server: MountedMcpServer | None = None,
+        fake_oidc_provider: FakeOidcProvider | None = None,
+        app_settings: Settings | None = None,
     ) -> None:
         self._publish = publish
         self._mcp_server = mcp_server
+        self._fake_oidc_provider = fake_oidc_provider
+        self._settings = app_settings if app_settings is not None else settings
+        self._auth_http_client: httpx.AsyncClient | None = None
         self._state = AppState(
-            analysis_editor_enabled=settings.analysis_editor_enabled,
-            sample_document_enabled=settings.sample_document_enabled,
-            admin_token=settings.admin_token or None,
-            read_only=settings.read_only,
+            analysis_editor_enabled=self._settings.analysis_editor_enabled,
+            sample_document_enabled=self._settings.sample_document_enabled,
+            admin_token=self._settings.admin_token or None,
+            read_only=self._settings.read_only,
         )
         warn_if_settings_exposed(
-            settings.admin_token,
-            settings.api_allowed_hosts,
-            read_only=settings.read_only,
+            self._settings.admin_token,
+            self._settings.api_allowed_hosts,
+            read_only=self._settings.read_only,
         )
         # What Ask is rebuilt from; set by `_wire_ask`.
         self._ask: _AskParts | None = None
@@ -138,6 +147,16 @@ class AppStateBuilder:
     def state(self) -> AppState:
         return self._state
 
+    @property
+    def fake_oidc_provider(self) -> FakeOidcProvider | None:
+        return self._fake_oidc_provider
+
+    async def aclose(self) -> None:
+        """Release any background HTTP clients owned by the builder."""
+        if self._auth_http_client is not None:
+            await self._auth_http_client.aclose()
+            self._auth_http_client = None
+
     def _update(self, **changes) -> AppState:
         """Publish a new container with `changes` applied — one atomic rebind."""
         self._state = replace(self._state, **changes)
@@ -145,16 +164,23 @@ class AppStateBuilder:
         return self._state
 
     async def build(self) -> AppState:
-        configure_database(settings.db_path, settings.default_embedder)
+        s = self._settings
+        configure_database(s.db_path, s.default_embedder)
         await init_db()
         await check_store_secret_key()
+        auth = build_auth_components(
+            s,
+            fake_oidc_provider=self._fake_oidc_provider,
+        )
+        self._fake_oidc_provider = auth.fake_oidc_provider
+        self._auth_http_client = auth.http_client
         repos = _build_repositories()
         graph_writer, graph_reader = await self._build_graph_adapters()
         ingestion_service = build_ingestion_service(graph_writer)
         backend_resolver = build_backend_resolver(repos.store_repo)
         current_analysis = _build_current_analysis(repos)
-        core = _build_analysis_services(repos, current_analysis, graph_writer)
-        files = _build_file_services(repos, core.analysis_edit_service)
+        core = _build_analysis_services(repos, current_analysis, graph_writer, active_settings=s)
+        files = _build_file_services(repos, core.analysis_edit_service, active_settings=s)
         stores = _build_store_services(repos, backend_resolver, ingestion_service)
         structure = _build_structure_services(repos, core.analysis_edit_service, graph_reader)
         self._update(
@@ -163,6 +189,7 @@ class AppStateBuilder:
             preview_service=files.preview_service,
             analysis_service=core.analysis_service,
             analysis_edit_service=core.analysis_edit_service,
+            analysis_editor_enabled=s.analysis_editor_enabled,
             page_review_service=core.page_review_service,
             library_service=core.library_service,
             export_service=files.export_service,
@@ -179,10 +206,17 @@ class AppStateBuilder:
             graph_service=structure.graph_service,
             version_service=core.version_service,
             ingestion_service=ingestion_service,
+            request_authenticator=auth.request_authenticator,
+            token_verifier=auth.token_verifier,
+            auth_config=auth.auth_config,
         )
         await self._wire_ask(repos, core.analysis_edit_service)
         await self._wire_mcp(repos.document_repo, repos.analysis_repo, current_analysis)
-        logger.info("Docling Studio backend ready (engine=%s)", settings.conversion_engine)
+        logger.info(
+            "Docling Studio backend ready (engine=%s, auth_mode=%s)",
+            s.conversion_engine,
+            s.auth_mode,
+        )
         return self._state
 
     # ------------------------------------------------------------------
@@ -226,17 +260,18 @@ class AppStateBuilder:
             self._ask = replace(self._ask, chat=build_chat_model(config))
             self._publish_ask()
 
+        s = self._settings
         return AppConfigService(
             repo=SqliteAppSettingsRepository(),
-            env_defaults=build_env_ask_model_config(),
-            read_only=settings.read_only,
+            env_defaults=build_env_ask_model_config(s),
+            read_only=s.read_only,
             probe=OllamaProbe(),
             key_probes={
                 "anthropic": AnthropicProbe(),
                 **{name: OpenAIProbe(end) for name, end in OPENAI_ENDPOINTS.items()},
                 "custom": OpenAIProbe(None),
             },
-            secret_box=build_app_secret_box(settings.db_path),
+            secret_box=build_app_secret_box(s.db_path),
             apply_config=apply_config,
             diagnostics_provider=self._read_ask_diagnostics,
             puller=OllamaPuller(),
@@ -298,11 +333,12 @@ class AppStateBuilder:
         async def get_server_status() -> McpServerStatus:
             return await describe_mcp_server(mounted)
 
+        s = self._settings
         self._update(
             mcp_config_service=McpConfigService(
                 repo=SqliteAppSettingsRepository(),
-                env_defaults=build_env_mcp_config(),
-                read_only=settings.read_only,
+                env_defaults=build_env_mcp_config(s),
+                read_only=s.read_only,
                 apply_config=apply_config,
                 status_provider=get_server_status,
                 mounted=mounted is not None,
@@ -383,12 +419,17 @@ class _AnalysisServices:
 
 
 def _build_analysis_services(
-    repos: Repositories, current_analysis: CurrentAnalysisResolver, graph_writer
+    repos: Repositories,
+    current_analysis: CurrentAnalysisResolver,
+    graph_writer,
+    *,
+    active_settings: Settings | None = None,
 ) -> _AnalysisServices:
     analysis_service = build_analysis_service(
         repos.document_repo,
         repos.analysis_repo,
         graph_writer,
+        active_settings=active_settings,
     )
     analysis_edit_service = _build_analysis_edit_service(repos, current_analysis, graph_writer)
     # Verified pages (#459) read the edited result, and hear of every saved edit.
@@ -468,12 +509,19 @@ class _FileServices:
 
 
 def _build_file_services(
-    repos: Repositories, current_result_service: AnalysisEditService
+    repos: Repositories,
+    current_result_service: AnalysisEditService,
+    *,
+    active_settings: Settings | None = None,
 ) -> _FileServices:
     # One file store for every service that touches an uploaded file.
-    file_store = build_document_file_store()
+    file_store = build_document_file_store(active_settings)
     return _FileServices(
-        document_service=build_document_service(repos, file_store=file_store),
+        document_service=build_document_service(
+            repos,
+            file_store=file_store,
+            active_settings=active_settings,
+        ),
         preview_service=PreviewService(
             documents=repos.document_repo,
             files=file_store,
