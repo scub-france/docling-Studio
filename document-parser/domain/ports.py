@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     )
     from domain.app_config import LLMHostProbeResult, PullProgress
     from domain.ask import AskHistoryEntry, AskMessage, ChatMessage, Ranking
+    from domain.feature_flags import FlagEvaluationContext, FlagResolution, FlagSpec
     from domain.models import (
         AnalysisJob,
         Chunk,
@@ -990,3 +991,14 @@ class AskThreadRepository(Protocol):
     async def clear(self, analysis_id: str) -> None:
         """Forget the thread. Does nothing when there is none."""
         ...
+
+
+@runtime_checkable
+class RawFlagEvaluator(Protocol):
+    """Port for single-flag OpenFeature evaluation before DAG precondition gating.
+
+    Adapters wrap the OpenFeature SDK client/provider and translate SDK evaluation
+    details into a domain `FlagResolution` without leaking `openfeature` types.
+    """
+
+    def evaluate(self, spec: FlagSpec, ctx: FlagEvaluationContext) -> FlagResolution: ...

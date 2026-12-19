@@ -180,7 +180,13 @@ class TestDocumentAgentServicesAreFrameworkFree:
 # External dependency rules (ast-based)
 # ---------------------------------------------------------------------------
 
-_DOMAIN_FORBIDDEN_EXTERNALS = {"fastapi", "sqlalchemy", "httpx", "opensearchpy"}
+_DOMAIN_FORBIDDEN_EXTERNALS = {
+    "fastapi",
+    "httpx",
+    "openfeature",
+    "opensearchpy",
+    "sqlalchemy",
+}
 # Packages whose application imports belong exclusively in `infra/`. Adding
 # one here prevents services from bypassing the corresponding domain port.
 _SERVICES_FORBIDDEN_EXTERNALS = {
@@ -190,6 +196,7 @@ _SERVICES_FORBIDDEN_EXTERNALS = {
     "fastapi",
     "httpx",
     "neo4j",
+    "openfeature",
     "opensearchpy",
     "pdf2image",
     "pypdfium2",

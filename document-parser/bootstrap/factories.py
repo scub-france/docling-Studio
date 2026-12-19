@@ -27,13 +27,14 @@ from infra.rankers.cross_encoder import CrossEncoderRanker, has_cross_encoder_de
 from infra.rankers.fallback import FallbackRanker
 from infra.rankers.lexical import LexicalRanker
 from infra.rankers.prefilter import PrefilteredRanker
-from infra.settings import settings
+from infra.settings import Settings, settings
 from persistence.store_repo import SqliteStoreRepository
 from services.analysis_service import AnalysisConfig, AnalysisService
 from services.citation_image_service import CitationImageService
 from services.citation_service import CitationService
 from services.document_service import DocumentConfig, DocumentService
 from services.document_tools import DocumentTools
+from services.feature_flag_service import FeatureFlagService
 from services.ingestion_service import IngestionConfig, IngestionService
 from services.navigation_config import NavigationConfig
 from services.navigation_service import NavigationService
@@ -42,6 +43,8 @@ from services.source_service import SourceService
 from services.store_backend_resolver import StoreBackendResolver
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
     from domain.ports import ChatModel, SectionRanker
     from persistence.analysis_repo import SqliteAnalysisRepository
     from persistence.chunk_repo import SqliteChunkRepository
@@ -57,16 +60,17 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def build_converter():
+def build_converter(active_settings: Settings | None = None):
     """Build the converter adapter based on configuration."""
-    if settings.conversion_engine == "remote":
+    s = active_settings if active_settings is not None else settings
+    if s.conversion_engine == "remote":
         from infra.serve_converter import ServeConverter
 
-        logger.info("Using remote Docling Serve at %s", settings.docling_serve_url)
+        logger.info("Using remote Docling Serve at %s", s.docling_serve_url)
         return ServeConverter(
-            base_url=settings.docling_serve_url,
-            api_key=settings.docling_serve_api_key,
-            timeout=settings.conversion_timeout,
+            base_url=s.docling_serve_url,
+            api_key=s.docling_serve_api_key,
+            timeout=s.conversion_timeout,
         )
     from infra.local_converter import LocalConverter
 
@@ -86,33 +90,34 @@ def build_chunker():
     return LocalChunker()
 
 
-def build_env_ask_model_config() -> AskModelConfig:
+def build_env_ask_model_config(active_settings: Settings | None = None) -> AskModelConfig:
     """Bootstrap defaults for the runtime-configurable knobs of the model that
     writes Ask's answers (#317).
 
     Env vars seed the config; `app_settings` rows override them at runtime via
     `AppConfigService`.
     """
+    s = active_settings if active_settings is not None else settings
     return AskModelConfig(
-        enabled=settings.ask_model_enabled,
-        ollama_host=settings.ollama_host,
-        ollama_model=settings.ollama_model,
+        enabled=s.ask_model_enabled,
+        ollama_host=s.ollama_host,
+        ollama_model=s.ollama_model,
         # The provider to start on; Settings can change it. "stub" is not one.
         provider=(
-            settings.ask_provider  # type: ignore[arg-type]
-            if settings.ask_provider in ASK_PROVIDERS
+            s.ask_provider  # type: ignore[arg-type]
+            if s.ask_provider in ASK_PROVIDERS
             else "ollama"
         ),
-        tetra_host=settings.tetra_host,
-        tetra_model=settings.tetra_model,
+        tetra_host=s.tetra_host,
+        tetra_model=s.tetra_model,
         hosted_models={
             **DEFAULT_HOSTED_MODELS,
-            "anthropic": settings.ask_anthropic_model,
-            "openai": settings.ask_openai_model,
+            "anthropic": s.ask_anthropic_model,
+            "openai": s.ask_openai_model,
         },
         # Only handed on: a key in effect is this one unless Settings saved
         # another. `<PROVIDER>_API_KEY`, as each provider names it (#468).
-        hosted_keys=dict(settings.hosted_api_keys),
+        hosted_keys=dict(s.hosted_api_keys),
     )
 
 
@@ -323,19 +328,29 @@ def build_backend_resolver(store_repo) -> StoreBackendResolver:
     )
 
 
-def build_analysis_service(document_repo, analysis_repo, graph_writer) -> AnalysisService:
+def build_analysis_service(
+    document_repo,
+    analysis_repo,
+    graph_writer,
+    *,
+    active_settings: Settings | None = None,
+) -> AnalysisService:
     from infra.docling_importer import DoclingDocumentImporter
 
+    s = active_settings if active_settings is not None else settings
+    converter = (
+        build_converter(active_settings) if active_settings is not None else build_converter()
+    )
     return AnalysisService(
-        converter=build_converter(),
+        converter=converter,
         analysis_repo=analysis_repo,
         document_repo=document_repo,
         chunker=build_chunker(),
         config=AnalysisConfig(
-            default_table_mode=settings.default_table_mode,
-            batch_page_size=settings.batch_page_size,
-            conversion_timeout=settings.conversion_timeout,
-            max_concurrent=settings.max_concurrent_analyses,
+            default_table_mode=s.default_table_mode,
+            batch_page_size=s.batch_page_size,
+            conversion_timeout=s.conversion_timeout,
+            max_concurrent=s.max_concurrent_analyses,
         ),
         graph_writer=graph_writer,
         docling_importer=DoclingDocumentImporter(),
@@ -343,11 +358,12 @@ def build_analysis_service(document_repo, analysis_repo, graph_writer) -> Analys
     )
 
 
-def build_document_file_store():
+def build_document_file_store(active_settings: Settings | None = None):
     """The store of uploaded document files, rooted at the configured upload dir."""
     from infra.document_file_store import LocalDocumentFileStore
 
-    return LocalDocumentFileStore(upload_dir=settings.upload_dir)
+    s = active_settings if active_settings is not None else settings
+    return LocalDocumentFileStore(upload_dir=s.upload_dir)
 
 
 @dataclass(frozen=True)
@@ -362,13 +378,19 @@ class Repositories:
     chunk_repo: SqliteChunkRepository
 
 
-def build_document_service(repos: Repositories, *, file_store) -> DocumentService:
+def build_document_service(
+    repos: Repositories,
+    *,
+    file_store,
+    active_settings: Settings | None = None,
+) -> DocumentService:
+    s = active_settings if active_settings is not None else settings
     return DocumentService(
         document_repo=repos.document_repo,
         analysis_repo=repos.analysis_repo,
         config=DocumentConfig(
-            max_file_size_mb=settings.max_file_size_mb,
-            max_page_count=settings.max_page_count,
+            max_file_size_mb=s.max_file_size_mb,
+            max_page_count=s.max_page_count,
         ),
         link_repo=repos.link_repo,
         store_repo=repos.store_repo,
@@ -377,17 +399,18 @@ def build_document_service(repos: Repositories, *, file_store) -> DocumentServic
     )
 
 
-def build_env_mcp_config() -> McpRuntimeConfig:
+def build_env_mcp_config(active_settings: Settings | None = None) -> McpRuntimeConfig:
     """Bootstrap defaults for the runtime-configurable MCP knobs (#364).
 
     Env vars seed the config; `app_settings` rows override them at runtime via
     `McpConfigService`.
     """
+    s = active_settings if active_settings is not None else settings
     return McpRuntimeConfig(
-        max_rounds=settings.mcp_max_rounds,
-        max_read_tokens=settings.mcp_max_read_tokens,
-        studio_base_url=settings.mcp_studio_base_url,
-        enabled=settings.mcp_enabled,
+        max_rounds=s.mcp_max_rounds,
+        max_read_tokens=s.mcp_max_read_tokens,
+        studio_base_url=s.mcp_studio_base_url,
+        enabled=s.mcp_enabled,
     )
 
 
@@ -499,3 +522,30 @@ def _build_vector_store():
     from infra.opensearch_store import OpenSearchStore
 
     return OpenSearchStore(settings.opensearch_url)
+
+
+def build_feature_flag_service(
+    active_settings: Settings | None = None,
+    *,
+    capabilities_probe: Callable[[], Mapping[str, bool]] | None = None,
+) -> FeatureFlagService:
+    """Seed `EnvAndRuleProvider` from `settings`, register OpenFeature, and wire `FeatureFlagService`."""
+    import openfeature.api
+
+    from infra.feature_flags import (
+        EnvAndRuleProvider,
+        OpenFeatureAdapter,
+        env_defaults_from_settings,
+    )
+
+    s = active_settings if active_settings is not None else settings
+    provider = EnvAndRuleProvider(
+        env_defaults=env_defaults_from_settings(s),
+        rules_path=s.feature_flags_rules_path or None,
+    )
+    openfeature.api.set_provider(provider)
+    adapter = OpenFeatureAdapter()
+    return FeatureFlagService(
+        evaluator=adapter,
+        capabilities_probe=capabilities_probe,
+    )

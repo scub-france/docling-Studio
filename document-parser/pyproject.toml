@@ -26,6 +26,7 @@ dependencies = [
   # Claude as the model that writes Ask's answers (#464), only when
   # ASK_CHAT_MODEL=anthropic. Pure Python; imported on that path alone.
   "anthropic>=1.0.0,<2.0.0",
+  "openfeature-sdk>=0.7.0,<1.0.0",
 ]
 
 [dependency-groups]
