@@ -1,5 +1,11 @@
 """Docling Studio CLI for cloud/local PDF conversion and Studio import."""
 
+from docling_studio_cli.auth import (
+    check_studio_auth,
+    clear_cached_tokens,
+    fetch_studio_auth_config,
+    resolve_studio_token,
+)
 from docling_studio_cli.models import (
     ColabAuthMethod,
     ColabGpuType,
@@ -37,6 +43,7 @@ from docling_studio_cli.providers import (
 from docling_studio_cli.settings import (
     CliSettings,
     default_config_path,
+    default_tokens_path,
     load_settings,
 )
 from docling_studio_cli.studio import (
@@ -68,8 +75,12 @@ __all__ = [
     "StudioDocumentUploadResponse",
     "StudioHealthResponse",
     "StudioImportResult",
+    "check_studio_auth",
     "check_studio_health",
+    "clear_cached_tokens",
     "default_config_path",
+    "default_tokens_path",
+    "fetch_studio_auth_config",
     "get_provider",
     "import_into_studio",
     "list_provider_descriptors",
@@ -77,6 +88,7 @@ __all__ = [
     "load_settings",
     "register_provider",
     "request_json",
+    "resolve_studio_token",
     "run_conversion_pipeline",
     "run_worker_session",
     "split_pdf",

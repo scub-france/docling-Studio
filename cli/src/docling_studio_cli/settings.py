@@ -34,6 +34,16 @@ def default_config_path() -> Path:
     return base / "docling-studio" / "settings.json"
 
 
+def default_tokens_path(config_path: Path | None = None) -> Path:
+    """Return the path for the user's cached Docling Studio OIDC tokens."""
+    override = os.environ.get("DOCLING_STUDIO_TOKENS_PATH")
+    if override:
+        return Path(override).expanduser().resolve()
+    if config_path is not None:
+        return config_path.expanduser().resolve().parent / "tokens.json"
+    return default_config_path().parent / "tokens.json"
+
+
 class _JsonConfigFileSettingsSource(PydanticBaseSettingsSource):
     """Settings source that reads user defaults from a JSON config file if present."""
 
@@ -79,6 +89,24 @@ class CliSettings(BaseSettings):
     studio_url: str | None = Field(
         default=None,
         description="Default Docling Studio base URL (e.g. http://localhost:3000)",
+    )
+    studio_token: str | None = Field(
+        default=None,
+        description="Optional explicit Bearer token for Docling Studio APIs (not persisted to settings.json)",
+    )
+    studio_client_id: str | None = Field(
+        default=None,
+        description="Optional OIDC client_id override for CLI PKCE login (defaults to Studio /api/auth/config clientId)",
+    )
+    studio_persona: str | None = Field(
+        default=None,
+        description="Optional dev persona id/email for fake-oidc headless Studio authentication",
+    )
+    studio_callback_port: int = Field(
+        default=0,
+        ge=0,
+        le=65535,
+        description="Local loopback port for OIDC PKCE callback (0 allocates a random free port)",
     )
     provider: str = Field(
         default=ProviderName.COLAB.value,
@@ -167,6 +195,8 @@ class CliSettings(BaseSettings):
         target = (config_path or default_config_path()).expanduser().resolve()
         target.parent.mkdir(parents=True, exist_ok=True)
         payload = self.model_dump(mode="json")
+        # Never persist raw Bearer tokens in plaintext settings.json.
+        payload.pop("studio_token", None)
         target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         return target
 
@@ -183,6 +213,12 @@ def load_settings(
         and os.environ.get("DOCLING_STUDIO_URL")
     ):
         clean_overrides["studio_url"] = os.environ["DOCLING_STUDIO_URL"]
+    if (
+        "studio_token" not in clean_overrides
+        and "DOCLING_STUDIO_STUDIO_TOKEN" not in os.environ
+        and os.environ.get("DOCLING_STUDIO_TOKEN")
+    ):
+        clean_overrides["studio_token"] = os.environ["DOCLING_STUDIO_TOKEN"]
 
     resolved_path = (config_path or default_config_path()).expanduser().resolve()
     prev_path = getattr(CliSettings, "_active_config_path", None)

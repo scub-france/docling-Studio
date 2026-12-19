@@ -7,7 +7,7 @@ name = "docling-studio-cli"
 version = "0.1.0"
 description = "CLI to convert PDFs with Google Colab or local Docling and import them into Docling Studio"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 license = "MIT"
 dependencies = [
   "google-colab-cli==0.7.5",
@@ -29,7 +29,7 @@ docling-studio = "docling_studio_cli.cli:main"
 packages = ["src/docling_studio_cli"]
 
 [tool.ruff]
-target-version = "py311"
+target-version = "py312"
 line-length = 100
 
 [tool.ruff.lint]
