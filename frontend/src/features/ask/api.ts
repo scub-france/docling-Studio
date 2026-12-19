@@ -1,4 +1,4 @@
-import { apiFetch, readApiError } from '@/shared/api/http'
+import { apiFetch, apiFetchResponse, readApiError } from '@/shared/api/http'
 import { createLineSplitter, readTextStream } from '@/shared/api/textStream'
 import type { AskEvent, AskRequest, AskThread } from './types'
 
@@ -88,7 +88,7 @@ export async function streamAsk(
   onEvent: (event: AskEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(base(analysisId), {
+  const response = await apiFetchResponse(base(analysisId), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify(request),
