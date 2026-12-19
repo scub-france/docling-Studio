@@ -14,11 +14,26 @@ from pathlib import Path
 
 import pypdfium2 as pdfium
 from pdf2image import pdfinfo_from_path
+from pdf2image.exceptions import PDFInfoNotInstalledError
 
 from domain.value_objects import PageDetail
 from infra.pdfium_lock import pdfium_lock
 
 logger = logging.getLogger(__name__)
+
+
+def _count_pages_with_pdfium(storage_path: str) -> int | None:
+    """Fallback page counter via pypdfium2 when Poppler CLI is absent."""
+    try:
+        with pdfium_lock:
+            pdf = pdfium.PdfDocument(storage_path)
+            try:
+                return len(pdf)
+            finally:
+                pdf.close()
+    except Exception as exc:
+        logger.warning("Could not count pages with pdfium fallback: %s", exc)
+        return None
 
 
 class PdfiumInspector:
@@ -51,10 +66,13 @@ class PdfiumInspector:
 
     def count_uploaded_pages(self, storage_path: str) -> int | None:
         # The upload's page limit has always counted with poppler's pdfinfo:
-        # keep it, so what an upload accepts or rejects does not change.
+        # keep it, so what an upload accepts or rejects does not change, and
+        # fall back to pypdfium2 only when Poppler CLI is not installed.
         try:
             info = pdfinfo_from_path(storage_path)
             return info.get("Pages")
+        except PDFInfoNotInstalledError:
+            return _count_pages_with_pdfium(storage_path)
         except (FileNotFoundError, OSError) as exc:
             logger.warning("Could not count pages: %s", exc)
             return None

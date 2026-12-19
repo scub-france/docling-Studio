@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pypdfium2 as pdfium
 import pytest
+from pdf2image.exceptions import PDFInfoNotInstalledError
 
 from infra.pdf_inspector import PdfiumInspector
 from infra.pdfium_lock import pdfium_lock
@@ -117,6 +118,47 @@ class TestCountUploadedPages:
     def test_returns_none_on_an_unexpected_error(self):
         with patch("infra.pdf_inspector.pdfinfo_from_path", side_effect=RuntimeError("boom")):
             assert PdfiumInspector().count_uploaded_pages("doc.pdf") is None
+
+    def test_falls_back_to_pdfium_when_poppler_is_not_installed(self, tmp_path):
+        pdf = tmp_path / "doc.pdf"
+        pdf.write_bytes(pdf_with_pages((612, 792), (612, 792), (612, 792)))
+
+        with patch(
+            "infra.pdf_inspector.pdfinfo_from_path",
+            side_effect=PDFInfoNotInstalledError("poppler not found"),
+        ):
+            assert PdfiumInspector().count_uploaded_pages(str(pdf)) == 3
+
+    def test_pdfium_fallback_holds_the_shared_lock(self, tmp_path):
+        pdf = tmp_path / "doc.pdf"
+        pdf.write_bytes(pdf_with_pages((612, 792)))
+        held: list[bool] = []
+        real_document = pdfium.PdfDocument
+
+        def opened(path):
+            held.append(pdfium_lock.locked())
+            return real_document(path)
+
+        with (
+            patch(
+                "infra.pdf_inspector.pdfinfo_from_path",
+                side_effect=PDFInfoNotInstalledError("poppler not found"),
+            ),
+            patch("infra.pdf_inspector.pdfium.PdfDocument", side_effect=opened),
+        ):
+            assert PdfiumInspector().count_uploaded_pages(str(pdf)) == 1
+
+        assert held == [True]
+
+    def test_pdfium_fallback_returns_none_when_file_is_unreadable(self, tmp_path):
+        broken = tmp_path / "broken.pdf"
+        broken.write_bytes(b"%PDF-not really")
+
+        with patch(
+            "infra.pdf_inspector.pdfinfo_from_path",
+            side_effect=PDFInfoNotInstalledError("poppler not found"),
+        ):
+            assert PdfiumInspector().count_uploaded_pages(str(broken)) is None
 
 
 class TestPageSizesStayLight:
