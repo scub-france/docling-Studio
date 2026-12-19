@@ -782,7 +782,7 @@ async def test_staleness_hashes_the_result_only_against_a_recorded_source(
 
 @pytest.mark.asyncio
 async def test_empty_save_returns_the_requested_analysis(edit_service):
-    """#393: an empty save answers for the analysis the client edits, not the active one."""
+    """#393: an empty save answers for the analysis the client edits, not the current one."""
     service, _, analyses = edit_service
     other_doc = DoclingDocument(name="other")
     other_doc.add_text(label=DocItemLabel.TEXT, text="Other analysis")
@@ -806,7 +806,7 @@ async def test_empty_save_returns_the_requested_analysis(edit_service):
 
 
 @pytest.mark.asyncio
-async def test_active_result_always_uses_saved_edits_for_selected_analysis(edit_service):
+async def test_current_result_always_uses_saved_edits_for_selected_analysis(edit_service):
     service, _, _ = edit_service
     states = SqliteDocumentAnalysisRepository()
     initial = await service.load_editor("doc-1")
@@ -814,7 +814,7 @@ async def test_active_result_always_uses_saved_edits_for_selected_analysis(edit_
     await service.save(
         "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})], 0
     )
-    assert (await states.find_state("doc-1")).active_analysis_id == "analysis-1"
+    assert (await states.find_state("doc-1")).current_analysis_id == "analysis-1"
     assert "Edited" in (await service.load_current_edited("doc-1")).job.content_markdown
 
     await set_selection("doc-1", "analysis-1")
@@ -845,7 +845,7 @@ async def test_saved_edits_can_be_reverted_reapplied_and_rebuilt(edit_service):
     exports = ExportService(
         SqliteDocumentRepository(),
         analyses,
-        active_result_service=service,
+        current_result_service=service,
         file_store=Mock(),
     )
     initial = await service.load_editor("doc-1")

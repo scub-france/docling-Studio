@@ -10,6 +10,8 @@ import { ROUTES } from './names'
  * `resolveSurface` is a pure helper consumed by the router's `beforeEach`
  * guard. Returns the target route name to redirect to, or `null` when
  * the requested route is allowed.
+ *
+ * `/` is the home page on either surface: it is where the logo leads.
  */
 
 export const STUDIO_SURFACE_ROUTES: ReadonlySet<string> = new Set([
@@ -21,10 +23,7 @@ export const STUDIO_SURFACE_ROUTES: ReadonlySet<string> = new Set([
 
 export const RAG_SURFACE_ROUTES: ReadonlySet<string> = new Set([
   ROUTES.DOCS_LIBRARY,
-  ROUTES.DOCS_NEW,
   ROUTES.DOC_WORKSPACE,
-  ROUTES.RUNS,
-  ROUTES.RUN_DETAIL,
 ])
 
 export interface SurfaceFlags {

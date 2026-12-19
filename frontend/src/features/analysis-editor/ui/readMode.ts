@@ -1,0 +1,282 @@
+/**
+ * The read mode of the analysis workspace: the scene fed by the finished
+ * analysis itself (its pages and their items), with no editor loaded. It is
+ * what shows until the draft is there, and all there is for an analysis that
+ * cannot be edited. One element at a time is selected; the info bar speaks of
+ * it. The structure is the document's outline, fetched the first time the
+ * drawer opens.
+ *
+ * Deep links (`?ref=&page=`) speak in refs and serve the draft as well,
+ * through the workspace: they select and reveal an element in Page view.
+ */
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  watch,
+  type ComputedRef,
+  type Ref,
+} from 'vue'
+import type { Analysis, DocTreeNode } from '../../../shared/types'
+import { useI18n } from '../../../shared/i18n'
+import { parseAnalysisPages } from '../../../shared/analysisPages'
+import { fetchDocumentTree } from '../../document'
+import { buildReadElements } from '../readElements'
+import type { SceneElement } from '../scene/types'
+import type { StructureNode } from './StructureDrawer.vue'
+import { isInField, type SceneFeed, type SceneHandle } from './sceneFeed'
+
+type ReadProps = Readonly<{
+  analysis: Analysis
+  editing: boolean
+  focusRef?: string
+  page?: number
+  loading: boolean
+}>
+
+interface ReadBindings {
+  askOpen: Ref<boolean>
+  /** The Ask panel is on screen: Escape closes it in its turn. */
+  askShown: Ref<boolean>
+  structureOpen: Ref<boolean>
+  /** The block panel, which the workspace owns: Escape closes it in its turn. */
+  panelOpen: Ref<boolean>
+  /** The table open at full size, whichever mode it comes from. */
+  tableId: Ref<string | null>
+  scene: Ref<SceneHandle | null>
+  /** Bring into view the element of a ref, whatever feeds the scene. */
+  reveal: (ref: string) => Promise<void>
+}
+
+type ById = ComputedRef<Map<string, SceneElement>>
+type ViewState = { title: string; detail?: string } | null
+
+const NONE: ReadonlySet<string> = new Set()
+
+export function useReadMode(props: ReadProps, bindings: ReadBindings) {
+  const model = useReadModel(props)
+  const selection = useReadSelection(model.elementById)
+  const structure = useReadStructure(props, model.state, bindings.structureOpen)
+  useDeepLink(props, { ...model, selectedId: selection.selectedId, ...bindings })
+  useReadSelectionUpkeep(props, { ...model, ...selection })
+  useReadKeys(props, {
+    ...selection,
+    tableId: bindings.tableId,
+    panelOpen: bindings.panelOpen,
+    askShown: bindings.askShown,
+    askOpen: bindings.askOpen,
+  })
+
+  return {
+    feed: useReadFeed(props, { model, selection, structure }),
+    state: model.state,
+    docLoaded: model.docLoaded,
+    selectedElement: selection.selectedElement,
+    /** Read ids are refs: the selection, as the edit mode looks it up. */
+    selectedRef: computed(() => selection.selectedId.value),
+    select: selection.select,
+  }
+}
+
+interface ReadParts {
+  model: ReturnType<typeof useReadModel>
+  selection: ReturnType<typeof useReadSelection>
+  structure: SceneFeed['structure']
+}
+
+/** The analysis as parsed, as the scene is fed with it. */
+function useReadFeed(props: ReadProps, parts: ReadParts): ComputedRef<SceneFeed> {
+  const { model, selection, structure } = parts
+  return computed<SceneFeed>(() => ({
+    pages: model.pages.value,
+    elements: model.elements.value,
+    selectedIds: selection.selectedIds.value,
+    changedIds: NONE,
+    veils: [],
+    markdown: props.analysis.contentMarkdown,
+    structure,
+    pick: (id) => selection.pick(id),
+    clear: () => (selection.selectedId.value = null),
+  }))
+}
+
+/** The analysis as the scene reads it: its pages, its elements in reading order. */
+function useReadModel(props: ReadProps) {
+  const { t } = useI18n()
+  const pages = computed(() => parseAnalysisPages(props.analysis))
+  const elements = computed(() => buildReadElements(pages.value))
+  const elementById = computed(() => new Map(elements.value.map((item) => [item.id, item])))
+  /** Nothing to show yet, or ever: the same messages as the old view, in place of the scene. */
+  const state = computed<ViewState>(() => describeState(props.analysis, pages.value.length, t))
+  const docLoaded = computed(() => !props.loading && pages.value.length > 0)
+  return { pages, elements, elementById, state, docLoaded }
+}
+
+/** One element selected at a time. */
+function useReadSelection(elementById: ById) {
+  const selectedId = ref<string | null>(null)
+  const selectedElement = computed(() =>
+    selectedId.value ? (elementById.value.get(selectedId.value) ?? null) : null,
+  )
+  /** A block, a station or a row was clicked. */
+  function pick(id: string): void {
+    selectedId.value = id
+  }
+  /** Select an element by its ref, when this analysis has it; nothing otherwise. */
+  function select(ref: string | null): void {
+    selectedId.value = ref && elementById.value.has(ref) ? ref : null
+  }
+  const selectedIds = computed(() => (selectedId.value ? [selectedId.value] : []))
+  return { selectedId, selectedIds, selectedElement, pick, select }
+}
+
+function describeState(
+  analysis: Analysis,
+  pageCount: number,
+  t: (key: string) => string,
+): ViewState {
+  const { status, errorMessage } = analysis
+  if (status === 'PENDING' || status === 'RUNNING') return { title: t('studio.analysisRunning') }
+  if (status === 'FAILED') {
+    return { title: t('results.analysisFailed'), detail: errorMessage ?? undefined }
+  }
+  return pageCount ? null : { title: t('parse.noAnalysis') }
+}
+
+// ------------------------------------------------------------ structure
+
+function toStructureNode(node: DocTreeNode): StructureNode {
+  return {
+    id: node.ref,
+    type: node.type,
+    label: node.label,
+    children: node.children.map(toStructureNode),
+  }
+}
+
+/** The outline of the document, fetched the first time the drawer opens on this analysis. */
+function useReadStructure(props: ReadProps, state: Ref<ViewState>, open: Ref<boolean>) {
+  const structure = reactive<SceneFeed['structure'] & { loadedFor: string | null }>({
+    nodes: [],
+    loading: false,
+    failed: false,
+    loadedFor: null,
+  })
+  async function load(): Promise<void> {
+    const { id, documentId } = props.analysis
+    if (structure.loadedFor === id || structure.loading) return
+    structure.loading = true
+    structure.failed = false
+    try {
+      const tree = await fetchDocumentTree(documentId, id)
+      if (props.analysis.id !== id) return
+      structure.nodes = tree.map(toStructureNode)
+      structure.loadedFor = id
+    } catch {
+      structure.failed = true
+    } finally {
+      structure.loading = false
+    }
+  }
+  // Fetched whether or not the analysis can be edited: the draft brings its
+  // own outline, but only once it has loaded, and the drawer must not stay
+  // empty until then (or for good, if the draft cannot be loaded).
+  watch(
+    () => [open.value, props.analysis.id, props.loading, Boolean(state.value)],
+    ([isOpen, , loading, blocked]) => {
+      if (isOpen && !loading && !blocked) void load()
+    },
+    { immediate: true },
+  )
+  return structure
+}
+
+// ------------------------------------------------------------ deep links
+
+interface DeepLinkState {
+  state: Ref<ViewState>
+  elementById: ById
+  selectedId: Ref<string | null>
+  scene: Ref<SceneHandle | null>
+  reveal: (ref: string) => Promise<void>
+}
+
+/**
+ * `?ref=` selects the element and brings it into view in Page view; `?page=`
+ * alone (or with a ref that is not in this analysis) brings that page into
+ * view. Applied once the content is there, and again when the link changes.
+ */
+function useDeepLink(props: ReadProps, link: DeepLinkState): void {
+  async function open(): Promise<void> {
+    if (props.loading || link.state.value) return
+    if (!props.focusRef && !props.page) return
+    await nextTick()
+    const scene = link.scene.value
+    if (!scene) return
+    scene.setView('page')
+    await nextTick()
+    const ref = props.focusRef && link.elementById.value.has(props.focusRef) ? props.focusRef : null
+    if (ref) {
+      link.selectedId.value = ref
+      await link.reveal(ref)
+    } else if (props.page) {
+      scene.showPage(props.page)
+    }
+  }
+  watch(
+    () => [props.focusRef, props.page, props.loading, Boolean(link.state.value)] as const,
+    () => void open(),
+    { immediate: true },
+  )
+}
+
+// ------------------------------------------------------------ upkeep
+
+function useReadSelectionUpkeep(
+  props: ReadProps,
+  read: { elementById: ById; selectedId: Ref<string | null> },
+): void {
+  // Another document: what was selected was an element of the one before.
+  watch(
+    () => props.analysis.documentId,
+    () => {
+      read.selectedId.value = null
+    },
+  )
+  // A selection that the content no longer has (the frame was replaced) goes.
+  watch(read.elementById, (byId) => {
+    if (read.selectedId.value && !byId.has(read.selectedId.value)) read.selectedId.value = null
+  })
+}
+
+// ------------------------------------------------------------ keyboard
+
+interface ReadKeys {
+  selectedId: Ref<string | null>
+  panelOpen: Ref<boolean>
+  tableId: Ref<string | null>
+  askShown: Ref<boolean>
+  askOpen: Ref<boolean>
+}
+
+/**
+ * Escape: drop the selection, then close the block panel, then the Ask panel. Fields keep their own
+ * Escape, and so does the table viewer: listening in the capture phase, this
+ * runs before the viewer closes itself, so one Escape does one thing.
+ */
+function useReadKeys(props: ReadProps, keys: ReadKeys): void {
+  function onKeydown(event: KeyboardEvent): void {
+    if (props.editing || event.key !== 'Escape' || keys.tableId.value) return
+    if (isInField(event.target)) return
+    if (keys.selectedId.value) keys.selectedId.value = null
+    else if (keys.panelOpen.value) keys.panelOpen.value = false
+    else if (keys.askShown.value) keys.askOpen.value = false
+    else return
+    event.preventDefault()
+  }
+  onMounted(() => window.addEventListener('keydown', onKeydown, true))
+  onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
+}

@@ -14,7 +14,6 @@ export const ROUTES = {
   HOME: 'home',
   STUDIO: 'studio',
   HISTORY: 'history',
-  ANALYSIS_LIBRARY: 'analysis-library',
   ANALYSIS_DETAIL: 'analysis-detail',
   DOCUMENTS: 'documents',
   SEARCH: 'search',
@@ -23,10 +22,7 @@ export const ROUTES = {
 
   // 0.6.0 — Document-centric routes (#207).
   DOCS_LIBRARY: 'docs-library',
-  DOCS_NEW: 'docs-new',
   DOC_WORKSPACE: 'doc-workspace',
-  RUNS: 'runs',
-  RUN_DETAIL: 'run-detail',
 } as const
 
 export type RouteName = (typeof ROUTES)[keyof typeof ROUTES]

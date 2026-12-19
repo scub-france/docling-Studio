@@ -173,6 +173,12 @@ class SqliteAnalysisEditRepository:
             )
             return [_to_stored_command(row) for row in await cursor.fetchall()]
 
+    async def find_last_sequence(self, analysis_id: str) -> int:
+        """The sequence of the last stored command, 0 for an empty stream."""
+        async with get_connection() as db:
+            sequence, _ = await _read_chain_tip(db, analysis_id)
+            return sequence
+
     async def find_cache(self, analysis_id: str) -> EditedAnalysisCache | None:
         async with get_connection() as db:
             cursor = await db.execute(

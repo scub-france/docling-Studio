@@ -61,7 +61,7 @@ uv sync --group dev --group local
 uv run uvicorn main:app --reload --port 8000
 ```
 
-Add `--group reasoning` to `uv sync` if you need Ask. The API documentation is at <http://localhost:8000/docs>.
+Ask needs no extra group: it ranks sections with the `torch` of the `local` group when it is there, by words otherwise. The API documentation is at <http://localhost:8000/docs>.
 
 Frontend, with Node 22:
 

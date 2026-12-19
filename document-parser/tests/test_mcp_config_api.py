@@ -11,9 +11,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.config import router as config_router
+from api.errors import install_error_handlers
 from api.mcp import router as mcp_router
 from domain.mcp_config import McpRuntimeConfig, McpServerStatus, McpToolInfo
 from services.mcp_config_service import McpConfigService
+from tests.app_config_fakes import FakeAppSettingsRepo
 from tests.app_state import wire_state
 
 ENV = McpRuntimeConfig(max_rounds=5, max_read_tokens=4000, studio_base_url="")
@@ -32,29 +34,10 @@ STATUS = McpServerStatus(
 )
 
 
-class _FakeRepo:
-    def __init__(self, rows: dict[str, str] | None = None) -> None:
-        self.rows = dict(rows or {})
-
-    async def get_namespace(self, namespace: str) -> dict[str, str]:
-        return dict(self.rows)
-
-    async def set_many(self, namespace: str, values: dict[str, str]) -> None:
-        self.rows.update(values)
-
-    async def delete_namespace(self, namespace: str) -> int:
-        removed = len(self.rows)
-        self.rows.clear()
-        return removed
-
-    async def replace_namespace(self, namespace: str, values: dict[str, str]) -> None:
-        self.rows = dict(values)
-
-
 def _client(
     *, rows: dict[str, str] | None = None, read_only: bool = False, mounted: bool = True
-) -> tuple[TestClient, list[McpRuntimeConfig], _FakeRepo]:
-    repo = _FakeRepo(rows)
+) -> tuple[TestClient, list[McpRuntimeConfig], FakeAppSettingsRepo]:
+    repo = FakeAppSettingsRepo(rows)
     applied: list[McpRuntimeConfig] = []
 
     async def status() -> McpServerStatus:
@@ -69,6 +52,7 @@ def _client(
         mounted=mounted,
     )
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(config_router)
     app.include_router(mcp_router)
     wire_state(app, mcp_config_service=service)
@@ -100,6 +84,7 @@ class TestGetConfig:
                 "enabled": "env",
             },
             "readOnly": False,
+            "locked": False,
             "defaults": {
                 "maxRounds": 5,
                 "maxReadTokens": 4000,
@@ -220,6 +205,7 @@ class TestServer:
 
     def test_unwired_is_503(self):
         app = FastAPI()
+        install_error_handlers(app)
         app.include_router(mcp_router)
         wire_state(app)
         assert TestClient(app).get("/api/mcp/server").status_code == 503

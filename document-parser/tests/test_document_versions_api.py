@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.document_versions import router
+from api.errors import install_error_handlers
 from api.state import AppState, get_app_state
 from domain.models import (
     AnalysisJob,
@@ -92,7 +93,7 @@ async def _live_state(document_id: str) -> tuple[list[str], str | None]:
     live = await SqliteChunkRepository().find_for_document(document_id)
     state = await SqliteDocumentAnalysisRepository().find_state(document_id)
     texts = [chunk.text for chunk in sorted(live, key=lambda chunk: chunk.sequence)]
-    return texts, state.active_analysis_id if state else None
+    return texts, state.current_analysis_id if state else None
 
 
 @pytest.fixture
@@ -100,6 +101,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "versions-api.db"))
     service = asyncio.run(_seed())
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState(version_service=service)
     with TestClient(app) as test_client:
@@ -199,6 +201,7 @@ def test_restore_of_a_version_whose_analysis_is_not_completed_is_a_conflict(clie
 
 def test_routes_answer_503_when_the_service_is_not_wired():
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState()
     with TestClient(app) as test_client:

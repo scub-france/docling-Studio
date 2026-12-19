@@ -14,6 +14,8 @@ from api.schemas import (
     DeleteElementsPayloadResponse,
     DocumentResponse,
     EditCommandPayloadResponse,
+    EditTableEditRequest,
+    EditTablePayloadResponse,
     MergeTextEditRequest,
     MergeTextPayloadResponse,
     MoveElementEditRequest,
@@ -176,6 +178,7 @@ _PAYLOAD_TWINS = [
     (MoveElementEditRequest, MoveElementPayloadResponse),
     (DeleteElementEditRequest, DeleteElementPayloadResponse),
     (DeleteElementsEditRequest, DeleteElementsPayloadResponse),
+    (EditTableEditRequest, EditTablePayloadResponse),
 ]
 
 

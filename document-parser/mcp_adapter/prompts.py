@@ -43,7 +43,8 @@ if TYPE_CHECKING:
 _CARD_STEPS = """
 5. `show_sources(question, read, cited)` to end. `read`: your rounds in order, each \
 `{uri, why, found}` with the `uri` its read_element returned. `cited`: each quote you \
-verified, as `{uri, quote}`."""
+verified, as `{uri, quote}`. In your answer, mark each cited fact [1], [2]… in `cited` \
+order: the card numbers its quotes the same way."""
 
 _TEXT_STEP = """
 5. Give the reader each verified quote with its `deep_link`, when there is one."""

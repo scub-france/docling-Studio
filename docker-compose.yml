@@ -154,7 +154,6 @@ services:
         # bake=true by release.yml — the single sanctioned HF touch
         # point. See docs/architecture/huggingface-dependency-map.md.
         BAKE_MODELS: ${BAKE_MODELS:-false}
-        WITH_REASONING: ${WITH_REASONING:-false}
     expose:
       - "8000"
     volumes:
@@ -174,6 +173,8 @@ services:
       # Host check on /api (docs/configuration.md): empty = loopback only,
       # "*" = no check. The bundled nginx forwards the browser's Host.
       API_ALLOWED_HOSTS: ${API_ALLOWED_HOSTS:-}
+      # The token Settings needs to change (#466). Empty: no token.
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       BATCH_PAGE_SIZE: ${BATCH_PAGE_SIZE:-10}
       OPENSEARCH_URL: ${OPENSEARCH_URL:-}
       EMBEDDING_URL: ${EMBEDDING_URL:-}
@@ -192,12 +193,35 @@ services:
       RAG_PIPELINE_ENABLED: ${RAG_PIPELINE_ENABLED:-true}
       # Ask in the UI: hidden unless ASK_MODE=visible (docs/configuration.md).
       ASK_MODE: ${ASK_MODE:-hidden}
+      # How Ask ranks sections and who writes its answers (docs/configuration.md).
+      # The model itself is set in Settings, or with REASONING_ENABLED,
+      # OLLAMA_HOST and REASONING_MODEL_ID.
+      ASK_RANKER: ${ASK_RANKER:-auto}
+      ASK_RANKER_MODEL: ${ASK_RANKER_MODEL:-}
+      ASK_SECTIONS_PER_ROUND: ${ASK_SECTIONS_PER_ROUND:-3}
+      ASK_CHAT_MODEL: ${ASK_CHAT_MODEL:-ollama}
+      # Sampling temperature of a local model's answers (0 for greedy-only hosts).
+      ASK_TEMPERATURE: ${ASK_TEMPERATURE:-0.6}
+      # A hosted model instead of a local one (ASK_CHAT_MODEL=anthropic,
+      # openai, mistral, gemini, openrouter, groq, deepseek): what Ask reads
+      # is then sent to that provider. Settings can choose it too, and set
+      # the models. See docs/configuration.md.
+      ASK_ANTHROPIC_MODEL: ${ASK_ANTHROPIC_MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ASK_OPENAI_MODEL: ${ASK_OPENAI_MODEL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       # MCP document server at /mcp (docs/mcp-server.md): on unless
       # MCP_ENABLED=false; Settings can turn it off and on at runtime.
       MCP_ENABLED: ${MCP_ENABLED:-true}
       MCP_ALLOWED_HOSTS: ${MCP_ALLOWED_HOSTS:-}
       MCP_STUDIO_BASE_URL: ${MCP_STUDIO_BASE_URL:-http://localhost:3000}
       ANALYSIS_EDITOR_ENABLED: ${ANALYSIS_EDITOR_ENABLED:-true}
+      SAMPLE_DOCUMENT_ENABLED: ${SAMPLE_DOCUMENT_ENABLED:-true}
     deploy:
       resources:
         limits:
@@ -208,7 +232,10 @@ services:
     build:
       context: ./frontend
     ports:
-      - "3000:80"
+      # This machine only, by default (#466). STUDIO_BIND_ADDRESS=0.0.0.0
+      # opens Studio to the network: set ADMIN_TOKEN and API_ALLOWED_HOSTS
+      # too (docs/configuration.md, "Opening Studio to other machines").
+      - "${STUDIO_BIND_ADDRESS:-127.0.0.1}:3000:80"
     environment:
       NGINX_MAX_BODY_SIZE: ${NGINX_MAX_BODY_SIZE:-200M}
     depends_on:

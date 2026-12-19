@@ -14,14 +14,11 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import NoReturn
 
 from fastapi import APIRouter
 
 from api import deps  # noqa: TC001
-from api.errors import to_http_error
 from api.schemas import DocumentVersionResponse
-from services.version_service import VersionServiceError
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -47,19 +44,12 @@ def _to_response(version) -> DocumentVersionResponse:
     )
 
 
-def _raise_for(error: VersionServiceError) -> NoReturn:
-    raise to_http_error(error)
-
-
 @router.get("/{doc_id}/versions", response_model=list[DocumentVersionResponse])
 async def list_versions(
     doc_id: str, service: deps.VersionServiceDep
 ) -> list[DocumentVersionResponse]:
     """List frozen versions for a document, newest-first."""
-    try:
-        versions = await service.list_for_document(doc_id)
-    except VersionServiceError as e:
-        _raise_for(e)
+    versions = await service.list_for_document(doc_id)
     return [_to_response(v) for v in versions]
 
 
@@ -70,9 +60,6 @@ async def list_versions(
 async def restore_version(
     doc_id: str, version_id: str, service: deps.VersionServiceDep
 ) -> DocumentVersionResponse:
-    """Restore a frozen chunk snapshot and its active analysis selection."""
-    try:
-        version = await service.restore(doc_id, version_id)
-    except VersionServiceError as e:
-        _raise_for(e)
+    """Restore a frozen chunk snapshot and its current analysis."""
+    version = await service.restore(doc_id, version_id)
     return _to_response(version)

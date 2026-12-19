@@ -11,6 +11,8 @@ export interface McpConfigView {
   enabled: boolean
   sources: Record<McpConfigField, ConfigSource>
   readOnly: boolean
+  /** The server has an admin token this session has not brought (#466): read-only until unlocked. */
+  locked?: boolean
   /** The environment's values: what each field returns to on a reset. */
   defaults: McpConfigDefaults
 }
@@ -25,7 +27,7 @@ export interface McpConfigDefaults {
 /** The budget fields the form edits. */
 export type McpBudgetField = 'maxRounds' | 'maxReadTokens' | 'studioBaseUrl'
 
-/** Body of PUT `/api/config/mcp` — full-state replace, like reasoning. */
+/** Body of PUT `/api/config/mcp` — full-state replace, like the Ask model config. */
 export interface McpConfigUpdate {
   maxRounds: number
   maxReadTokens: number

@@ -33,8 +33,8 @@ from services.chunk_errors import (
 
 if TYPE_CHECKING:
     from domain.ports import (
-        ActiveAnalysisResultReader,
         ChunkRepository,
+        CurrentAnalysisResultReader,
         DocumentChunker,
         DocumentRepository,
     )
@@ -54,13 +54,13 @@ class ChunkService:
         self,
         chunk_repo: ChunkRepository,
         document_repo: DocumentRepository,
-        active_result_service: ActiveAnalysisResultReader,
+        current_result_service: CurrentAnalysisResultReader,
         chunker: DocumentChunker | None = None,
     ) -> None:
         self._chunks = chunk_repo
         self._documents = document_repo
         self._chunker = chunker
-        self._active_result_service = active_result_service
+        self._current_result_service = current_result_service
         # Document-version recorder (#267), wired at boot to `VersionService`
         # so each `+ Generate chunks` call appends a frozen pair to History.
         self._version_recorder = None
@@ -210,7 +210,7 @@ class ChunkService:
     async def _load_chunkable_result(self, document_id: str) -> EditorSnapshot:
         """The current edited analysis result, refused (409) when it has no document."""
         try:
-            current = await self._active_result_service.load_current_edited(document_id)
+            current = await self._current_result_service.load_current_edited(document_id)
         except AnalysisEditUnavailableError as exc:
             raise ChunkServiceError(str(exc), http_status=409) from exc
         if not current.job.document_json:

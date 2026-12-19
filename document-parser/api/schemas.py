@@ -15,29 +15,28 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    RootModel,
     field_validator,
+    model_validator,
 )
 
 from domain.analysis_editing import CommandType
 from domain.app_config import (
-    MAX_ITERATIONS_MAX,
-    MAX_ITERATIONS_MIN,
+    HOSTED_PROVIDERS,
+    AskModelConfigView,
+    AskProvider,
     ConfigSource,
     LLMHostProbeResult,
-    ReasoningConfigView,
+    PullProgress,
+    name_model_setting,
 )
-from domain.value_objects import (
-    ReasoningStep,
-    ReasoningStepKind,
-    ReasoningStepPayload,
-    ReasoningTrace,
-)
+from domain.ask import QUESTION_MAX_CHARS, AskConfidence, AskLevel, AskMessage, AskThread
+from domain.table_grid import MAX_CELL_TEXT_LENGTH, MAX_TABLE_COLS, MAX_TABLE_ROWS
 
 if TYPE_CHECKING:
     # Only the `from_*` constructors name these — no model field does, so
     # Pydantic never resolves them.
     from domain.mcp_config import McpRuntimeConfigView, McpServerStatus
+    from domain.models import AnalysisJob
 
 # Document lifecycle status — currently single-state (uploaded). Kept as a
 # constant so future statuses (e.g. "archived", "deleted") can extend the
@@ -71,12 +70,19 @@ class HealthResponse(_CamelModel):
     max_paste_image_size_mb: int | None = None
     paste_allowed_image_types: list[str] = Field(default_factory=list)
     ingestion_available: bool = False
-    # True when the live-reasoning runner (docling-agent + Ollama) is
-    # available: REASONING_ENABLED=true AND deps importable. Doesn't imply
-    # Ollama itself is reachable — that's checked per-call.
-    reasoning_available: bool = False
+    # How far Ask goes (#462): "off" (no ranker could be built), "find" (the
+    # sections that speak of it, no model) or "answer" (a model words the
+    # answer). Says nothing of whether the model host answers: that is found
+    # out when a question is asked.
+    ask_level: AskLevel = "off"
+    # Who writes the answers when it is a model outside this machine (#464):
+    # "Anthropic" or "OpenAI". The passages Ask reads are sent to them, and
+    # the interface says so. None for a local model, or none.
+    ask_remote: str | None = None
+    # The server has an admin token: changing Settings needs it (#466).
+    settings_protected: bool = False
     # ASK_MODE: "hidden" or "visible". Whether the UI shows Ask at all, apart
-    # from whether the runner is wired (`reasoning_available`).
+    # from how far it goes (`ask_level`).
     ask_mode: str = "hidden"
     # 0.6.1 — Surface flags (#257). Master flags select which surface(s)
     # the frontend exposes. Defaults match the production target (RAG only).
@@ -88,6 +94,8 @@ class HealthResponse(_CamelModel):
     linked_mode_enabled: bool = True
     # Independent rollout flag for the analysis editor UI and API.
     analysis_editor_enabled: bool = True
+    # Whether the sample document is offered while the library is empty (#458).
+    sample_document_enabled: bool = True
 
 
 class DocStoreLinkResponse(_CamelModel):
@@ -125,9 +133,30 @@ class DocumentResponse(_CamelModel):
     # the listing payload light (callers that need it can drill in).
     store_links: list[DocStoreLinkResponse] | None = None
     # 0.7.4 (02-2.3.1) — the analysis the document workspace, the editor,
-    # chunking, exports, Ask and the MCP tools read by default (its active
-    # selection). Only on `GET /api/documents/{id}`; None when it has none.
+    # chunking, exports, Ask and the MCP tools read by default (the one its
+    # state selects). Only on `GET /api/documents/{id}`; None when it has none.
     current_analysis_id: str | None = None
+    # The sample document shipped with the application (#458).
+    is_sample: bool = False
+
+
+class SampleDocumentResponse(_CamelModel):
+    """The sample document as the library offers it (#458)."""
+
+    filename: str
+    title: str
+    page_count: int
+    table_count: int
+    picture_count: int
+    # The document it became once opened, None until then.
+    document_id: str | None = None
+
+
+class OpenedSampleResponse(_CamelModel):
+    """The sample document and the analysis to open it on (#458)."""
+
+    document_id: str
+    analysis_id: str
 
 
 class PageSizeResponse(_CamelModel):
@@ -147,6 +176,9 @@ class AnalysisResponse(_CamelModel):
     content_html: str | None = None
     pages_json: str | None = None
     chunks_json: str | None = None
+    # Docling's confidence scores as JSON, None when the analysis has none
+    # (made before they were kept, or the engine returned none).
+    confidence_json: str | None = None
     has_document_json: bool = False
     error_message: str | None = None
     progress_current: int | None = None
@@ -154,6 +186,27 @@ class AnalysisResponse(_CamelModel):
     started_at: str | datetime | None = None
     completed_at: str | datetime | None = None
     created_at: str | datetime
+
+    @classmethod
+    def from_job(cls, job: AnalysisJob) -> AnalysisResponse:
+        return cls(
+            id=job.id,
+            document_id=job.document_id,
+            document_filename=job.document_filename,
+            status=job.status.value,
+            content_markdown=job.content_markdown,
+            content_html=job.content_html,
+            pages_json=job.pages_json,
+            chunks_json=job.chunks_json,
+            confidence_json=job.confidence_json,
+            has_document_json=job.document_json is not None,
+            error_message=job.error_message,
+            progress_current=job.progress_current,
+            progress_total=job.progress_total,
+            started_at=str(job.started_at) if job.started_at else None,
+            completed_at=str(job.completed_at) if job.completed_at else None,
+            created_at=str(job.created_at),
+        )
 
 
 # Editor request bounds (08 MIN). Far above any real document, low enough that
@@ -208,13 +261,64 @@ class DeleteElementsEditRequest(_CamelModel):
     element_ids: list[ElementId] = Field(max_length=MAX_ELEMENT_IDS)
 
 
+TableOperation = Literal[
+    "setCellText",
+    "mergeCells",
+    "splitCell",
+    "insertRow",
+    "deleteRow",
+    "insertColumn",
+    "deleteColumn",
+    "setHeaderRow",
+]
+
+# What each table operation needs besides the element and the operation.
+_TABLE_OPERATION_FIELDS: dict[str, tuple[str, ...]] = {
+    "setCellText": ("row", "col", "text"),
+    "mergeCells": ("row", "col", "row_span", "col_span"),
+    "splitCell": ("row", "col"),
+    "insertRow": ("row",),
+    "deleteRow": ("row",),
+    "insertColumn": ("col",),
+    "deleteColumn": ("col",),
+    "setHeaderRow": ("row", "header"),
+}
+
+
+class EditTableEditRequest(_CamelModel):
+    """One correction of a table's grid (#461). Rows and columns count from 0.
+
+    One command type for every table operation: `operation` names it, and the
+    other fields are those it needs (`_TABLE_OPERATION_FIELDS`), null otherwise.
+    """
+
+    type: Literal["editTable"]
+    element_id: ElementId
+    operation: TableOperation
+    row: int | None = Field(default=None, ge=0, le=MAX_TABLE_ROWS)
+    col: int | None = Field(default=None, ge=0, le=MAX_TABLE_COLS)
+    row_span: int | None = Field(default=None, ge=1, le=MAX_TABLE_ROWS)
+    col_span: int | None = Field(default=None, ge=1, le=MAX_TABLE_COLS)
+    text: str | None = Field(default=None, max_length=MAX_CELL_TEXT_LENGTH)
+    header: bool | None = None
+
+    @model_validator(mode="after")
+    def _check_operation_fields(self) -> EditTableEditRequest:
+        needed = _TABLE_OPERATION_FIELDS[self.operation]
+        missing = [name for name in needed if getattr(self, name) is None]
+        if missing:
+            raise ValueError(f"{self.operation} needs {', '.join(missing)}")
+        return self
+
+
 AnalysisEditCommandRequest = Annotated[
     ReplaceTextEditRequest
     | MergeTextEditRequest
     | SetHeadingLevelEditRequest
     | MoveElementEditRequest
     | DeleteElementEditRequest
-    | DeleteElementsEditRequest,
+    | DeleteElementsEditRequest
+    | EditTableEditRequest,
     Field(discriminator="type"),
 ]
 
@@ -240,6 +344,32 @@ class EditorProvenanceResponse(_CamelModel):
     bbox: tuple[float, float, float, float]
 
 
+class EditorTableCellResponse(_CamelModel):
+    """One cell of a table (#461). Rows and columns count from 0."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    row: int
+    col: int
+    row_span: int
+    col_span: int
+    text: str
+    column_header: bool
+    row_header: bool
+    # [left, top, right, bottom] on the table's page; null when unknown.
+    bbox: tuple[float, float, float, float] | None
+
+
+class EditorTableResponse(_CamelModel):
+    """The grid of a table element: its size and its cells in reading order."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    row_count: int
+    col_count: int
+    cells: list[EditorTableCellResponse]
+
+
 class EditorElementResponse(_CamelModel):
     """One element of the editor model, as the projector emits it.
 
@@ -260,6 +390,8 @@ class EditorElementResponse(_CamelModel):
     editable: bool
     supported_operations: list[CommandType]
     non_editable_reason: str | None
+    # The grid of a table element (#461); null for every other element.
+    table: EditorTableResponse | None
 
 
 class AnalysisEditorModelResponse(_CamelModel):
@@ -348,6 +480,17 @@ class DeleteElementsPayloadResponse(_StoredPayload):
     element_ids: list[str]
 
 
+class EditTablePayloadResponse(_StoredPayload):
+    element_id: str
+    operation: TableOperation
+    row: int | None
+    col: int | None
+    row_span: int | None
+    col_span: int | None
+    text: str | None
+    header: bool | None
+
+
 class SetCommandActivePayloadResponse(_StoredPayload):
     """A revert (`active: false`) or reapply of the saved edit `targetSequence`."""
 
@@ -363,6 +506,7 @@ EditCommandPayloadResponse = (
     | MoveElementPayloadResponse
     | DeleteElementPayloadResponse
     | DeleteElementsPayloadResponse
+    | EditTablePayloadResponse
     | SetCommandActivePayloadResponse
 )
 
@@ -391,6 +535,50 @@ class AnalysisSummaryResponse(_CamelModel):
     started_at: str | datetime | None = None
     completed_at: str | datetime | None = None
     created_at: str | datetime
+    # Pages verified and unchanged since (#459).
+    verified_page_count: int = 0
+
+
+class DocumentAnalysisOverviewResponse(_CamelModel):
+    """The analyses of one document, as its row in the library sums them up (#460)."""
+
+    document_id: str
+    # The analysis the document opens on; None when it has none.
+    current_analysis_id: str | None = None
+    analysis_count: int = 0
+    # The most recent analysis, whatever its status; None when it has none.
+    latest_analysis: AnalysisSummaryResponse | None = None
+    # Pages of the current analysis verified and unchanged since (#459).
+    verified_page_count: int = 0
+
+
+class SelectCurrentAnalysisRequest(_CamelModel):
+    analysis_id: str = Field(min_length=1, max_length=200)
+
+
+class CurrentAnalysisResponse(_CamelModel):
+    document_id: str
+    current_analysis_id: str
+
+
+class PageReviewResponse(_CamelModel):
+    """One verified page of an analysis (#459)."""
+
+    page_number: int
+    verified_at: str | datetime
+    # The page changed after it was verified, and asks for another look.
+    modified_since: bool = False
+
+
+class PageReviewStateResponse(_CamelModel):
+    """Where the verification of an analysis stands (#459)."""
+
+    analysis_id: str
+    page_count: int
+    # Pages verified and unchanged since.
+    verified_count: int
+    # The verified pages only, by page number.
+    pages: list[PageReviewResponse]
 
 
 class PipelineOptionsRequest(BaseModel):
@@ -567,6 +755,28 @@ class StoreInfoResponse(_CamelModel):
     error_message: str | None = None
 
 
+class StoreConfigResponse(_CamelModel):
+    """The application knobs of a store (#251): the index its chunks go to and,
+    on Neo4j, the database. Only these keys go out — the connection identity
+    has its own fields and secrets never travel here.
+
+    A store's config is written as `indexName` or `index_name`; it is read
+    back as `indexName`.
+    """
+
+    index_name: str | None = None
+    database: str | None = None
+
+    @classmethod
+    def from_config(cls, config: dict[str, object]) -> StoreConfigResponse:
+        index_name = config.get("index_name") or config.get("indexName")
+        database = config.get("database")
+        return cls(
+            index_name=index_name if isinstance(index_name, str) else None,
+            database=database if isinstance(database, str) else None,
+        )
+
+
 class StoreResponse(_CamelModel):
     """Detailed read model for `GET /api/stores/{slug}`.
 
@@ -582,7 +792,7 @@ class StoreResponse(_CamelModel):
     kind: str
     embedder: str
     is_default: bool
-    config: dict
+    config: StoreConfigResponse
     connection_uri: str | None = None
     connection_username: str | None = None
     has_connection_password: bool = False
@@ -787,125 +997,194 @@ class DocumentVersionResponse(_CamelModel):
 
 
 # ---------------------------------------------------------------------------
-# Reasoning (#303) — Parse-view trace timeline contract.
+# Ask (#462) — the chat over one analysis: a turn streamed as events, and the
+# thread kept with the analysis. Shapes frozen in docs/design/462-ask-local-chat.md §8.
+# ---------------------------------------------------------------------------
+
+_ASK_REF_MAX_LENGTH = 500
+AskRef = Annotated[str, Field(min_length=1, max_length=_ASK_REF_MAX_LENGTH)]
+
+
+class AskRequest(_CamelModel):
+    """Body of `POST /api/analyses/{id}/ask`."""
+
+    question: str = Field(description="1 to 2000 characters after trimming")
+    scope_ref: AskRef | None = Field(
+        default=None, description="Ask inside this section only; any ref inside it works"
+    )
+    also_read: list[AskRef] = Field(
+        default_factory=list,
+        max_length=16,
+        description="Sections to read whatever their rank",
+    )
+
+    @field_validator("question")
+    @classmethod
+    def _trim_question(cls, value: str) -> str:
+        value = value.strip()
+        if not 1 <= len(value) <= QUESTION_MAX_CHARS:
+            raise ValueError(f"question must be 1 to {QUESTION_MAX_CHARS} characters")
+        return value
+
+
+class AskScopeResponse(_CamelModel):
+    ref: str
+    title: str
+
+
+class AskCandidateResponse(_CamelModel):
+    rank: int
+    ref: str
+    title: str
+    breadcrumb: str
+    page_start: int
+    page_end: int
+    est_tokens: int
+    score: float = Field(description="0 to 1, relative to the best candidate of the turn")
+    read: bool = Field(description="False: offered, not read")
+    snippet: str
+
+
+class AskReadResponse(_CamelModel):
+    ref: str
+    title: str
+    page_start: int
+    page_end: int
+    tokens: int
+    element_refs: list[str]
+
+
+class AskMarkResponse(_CamelModel):
+    page: int
+    rect: list[float] = Field(description="[l, t, r, b] in fractions of the page, top-left origin")
+
+
+class AskCitationResponse(_CamelModel):
+    n: int
+    ref: str
+    label: str
+    section_ref: str
+    section_title: str
+    page: int | None
+    bbox: list[float] | None = Field(description="[l, t, r, b] in page points, top-left origin")
+    quote: str
+    verified: bool = Field(description="False: the words are not in the element")
+    marks: list[AskMarkResponse]
+
+
+class AskSourcesResponse(_CamelModel):
+    sections_read: int
+    sections_total: int
+    tokens_read: int
+    tokens_total: int
+    percent: int
+
+
+class AskSelectionData(_CamelModel):
+    """`selection` event: what was considered, and what is read first."""
+
+    message_id: str
+    level: AskLevel
+    confidence: AskConfidence
+    section_count: int
+    scope: AskScopeResponse | None
+    candidates: list[AskCandidateResponse]
+    unreadable_sections: int = Field(
+        description="Sections of the document left out: their text layer cannot be read"
+    )
+
+
+class AskRoundData(_CamelModel):
+    round: int
+
+
+class AskDeltaData(_CamelModel):
+    text: str
+
+
+class AskDoneData(_CamelModel):
+    message_id: str
+    found: bool
+    answer: str | None
+    model_id: str | None
+    duration_ms: int
+
+
+class AskErrorData(_CamelModel):
+    message: str
+
+
+class AskUserMessageResponse(_CamelModel):
+    id: str
+    role: Literal["user"] = "user"
+    content: str
+    created_at: str
+    scope: AskScopeResponse | None
+
+
+class AskAssistantMessageResponse(_CamelModel):
+    id: str
+    role: Literal["assistant"] = "assistant"
+    content: str
+    created_at: str
+    level: AskLevel | None
+    found: bool | None
+    confidence: AskConfidence | None
+    section_count: int | None
+    unreadable_sections: int
+    candidates: list[AskCandidateResponse]
+    reads: list[AskReadResponse]
+    citations: list[AskCitationResponse]
+    sources: AskSourcesResponse | None
+    model_id: str | None
+    applied_sequence: int | None
+    stale: bool = Field(description="The analysis has saved edits newer than the ones read")
+
+    @classmethod
+    def from_message(cls, message: AskMessage) -> AskAssistantMessageResponse:
+        data = asdict(message)
+        del data["role"], data["scope"]
+        return cls(**{**data, "created_at": message.created_at.isoformat()})
+
+
+class AskThreadResponse(_CamelModel):
+    analysis_id: str
+    messages: list[AskUserMessageResponse | AskAssistantMessageResponse]
+
+    @classmethod
+    def from_thread(cls, thread: AskThread) -> AskThreadResponse:
+        return cls(
+            analysis_id=thread.analysis_id,
+            messages=[
+                AskUserMessageResponse(
+                    id=m.id,
+                    content=m.content,
+                    created_at=m.created_at.isoformat(),
+                    scope=AskScopeResponse(**asdict(m.scope)) if m.scope else None,
+                )
+                if m.role == "user"
+                else AskAssistantMessageResponse.from_message(m)
+                for m in thread.messages
+            ],
+        )
+
+
+# ---------------------------------------------------------------------------
+# The Ask model config: the runtime config of the model that writes Ask's
+# answers (#317), under `/api/config/ask`.
 # ---------------------------------------------------------------------------
 
 
-class ReasoningRunRequest(_CamelModel):
-    """Body for `POST /api/documents/{id}/reasoning`.
+class AskModelDiagnosticsResponse(_CamelModel):
+    """Read-only diagnostics of Ask (#317, #462) — what ranks the sections
+    and whether a model writes the answers, mirrored from
+    `domain.app_config.AskModelDiagnostics`."""
 
-    `modelId` is an optional per-run override; it falls back to the runner's
-    configured default model. `_CamelModel` accepts both `modelId` (wire) and
-    `model_id` (populate_by_name).
-    """
-
-    query: str
-    model_id: str | None = None
-
-
-class StepId(RootModel[str]):
-    """Identifier of a trace step — `s{iteration}` ("s1", "s2", …).
-
-    A `RootModel` rather than a bare `str` (#306 review): the id becomes a
-    named type in the OpenAPI schema instead of yet another anonymous string,
-    while serializing transparently as the string itself.
-    """
-
-    root: str
-
-
-class ReasoningStepPayloadResponse(_CamelModel):
-    """Raw iteration fields behind a trace step — what the debugger drawer
-    expands. 1:1 mirror of `domain.value_objects.ReasoningStepPayload`;
-    `_CamelModel` owns the snake_case → camelCase wire aliasing, so the UI
-    still binds `payload.canAnswer`.
-    """
-
-    iteration: int = Field(description="1-based index of the loop iteration")
-    section_ref: str = Field(description="Docling self_ref of the visited section")
-    reason: str = Field(description="The model's stated motivation for this section")
-    section_text_length: int = Field(description="Characters read from the section")
-    can_answer: bool = Field(description="Whether the model could answer from this section")
-    response: str = Field(description="The answer attempt produced at this step")
-    duration_ms: int = Field(
-        default=0,
-        description="Step duration in milliseconds; 0 when upstream reported no timing",
-    )
-
-    @classmethod
-    def from_payload(cls, payload: ReasoningStepPayload) -> ReasoningStepPayloadResponse:
-        return cls(**asdict(payload))
-
-
-class ReasoningStepResponse(_CamelModel):
-    """One projected reasoning step rendered as a trace-timeline row."""
-
-    id: StepId
-    kind: ReasoningStepKind
-    title: str = Field(description="Step label — the model's reason, truncated to 96 chars")
-    summary: str
-    payload: ReasoningStepPayloadResponse
-    duration_ms: int = Field(default=0, description="Step duration in milliseconds")
-    token_count: int = Field(
-        default=0, description="Tokens consumed by the step; 0 until mellea exposes usage"
-    )
-    citations: list[str] = Field(
-        default_factory=list, description="Docling self_refs this step cites"
-    )
-
-    @classmethod
-    def from_step(cls, step: ReasoningStep) -> ReasoningStepResponse:
-        return cls(
-            id=StepId(step.id),
-            kind=step.kind,
-            title=step.title,
-            summary=step.summary,
-            payload=ReasoningStepPayloadResponse.from_payload(step.payload),
-            duration_ms=step.duration_ms,
-            token_count=step.token_count,
-            citations=step.citations,
-        )
-
-
-class ReasoningTraceResponse(_CamelModel):
-    """Wire shape for a completed reasoning run — answer + ordered steps +
-    run-level timing/usage/model metadata."""
-
-    answer: str
-    converged: bool
-    steps: list[ReasoningStepResponse]
-    total_duration_ms: int = Field(description="Total run duration in milliseconds")
-    tokens_in: int = 0
-    tokens_out: int = 0
-    model_id: str = ""
-
-    @classmethod
-    def from_trace(cls, trace: ReasoningTrace) -> ReasoningTraceResponse:
-        """Project a domain `ReasoningTrace` onto its wire shape — the router
-        maps no fields of its own (#306 review: keep the mapping with the
-        model it produces)."""
-        return cls(
-            answer=trace.answer,
-            converged=trace.converged,
-            steps=[ReasoningStepResponse.from_step(step) for step in trace.steps],
-            total_duration_ms=trace.total_duration_ms,
-            tokens_in=trace.tokens_in,
-            tokens_out=trace.tokens_out,
-            model_id=trace.model_id,
-        )
-
-
-class ReasoningDiagnosticsResponse(_CamelModel):
-    """Read-only reasoning-stack diagnostics (#317) — docling-agent
-    provenance + effective availability, mirrored from
-    `domain.app_config.ReasoningDiagnostics`."""
-
-    deps_present: bool
     provenance: str
     available: bool
 
 
-class ReasoningConfigSourcesResponse(_CamelModel):
+class AskModelConfigSourcesResponse(_CamelModel):
     """Where each effective config value comes from — `env` (bootstrap
     default) or `db` (persisted override).
 
@@ -918,63 +1197,141 @@ class ReasoningConfigSourcesResponse(_CamelModel):
 
     enabled: ConfigSource
     ollama_host: ConfigSource
-    model_id: ConfigSource
-    max_iterations: ConfigSource
+    ollama_model: ConfigSource
+    provider: ConfigSource
+    custom_base_url: ConfigSource
+    tetra_host: ConfigSource
+    tetra_model: ConfigSource
 
 
-class ReasoningConfigResponse(_CamelModel):
-    """Effective reasoning runtime config (#317)."""
+class HostedProviderResponse(_CamelModel):
+    """A hosted provider as Settings shows it (#464, #468): its model, where
+    that model comes from, and where its key in effect comes from: "db"
+    (saved in Settings), "env" (the server's environment), or null when it
+    has none. The key itself is never sent back."""
+
+    model: str
+    model_source: ConfigSource
+    key_source: ConfigSource | None
+
+
+class AskModelConfigResponse(_CamelModel):
+    """The Ask model config in effect (#317)."""
 
     enabled: bool
+    # Who writes the answers (#464, #468, #470): "ollama" or "tetra" (local)
+    # or a hosted one.
+    provider: AskProvider
+    # Each hosted provider by its id ("anthropic", "mistral", "custom"…).
+    hosted: dict[str, HostedProviderResponse]
+    # The address of the "custom" provider's OpenAI-compatible API.
+    custom_base_url: str
+    # The two local runtimes (#470), each its address and its model.
     ollama_host: str
-    model_id: str
-    max_iterations: int = Field(
-        ge=MAX_ITERATIONS_MIN,
-        le=MAX_ITERATIONS_MAX,
-        description="RAG loop iteration cap (count, not a duration)",
-    )
-    sources: ReasoningConfigSourcesResponse
-    provider_type: str
+    ollama_model: str
+    tetra_host: str
+    tetra_model: str
+    sources: AskModelConfigSourcesResponse
     read_only: bool
-    diagnostics: ReasoningDiagnosticsResponse
+    # The server has an admin token and the request did not bring it (#466):
+    # the values are shown, read-only, until Settings is unlocked.
+    locked: bool = False
+    diagnostics: AskModelDiagnosticsResponse
 
     @classmethod
-    def from_view(cls, view: ReasoningConfigView) -> ReasoningConfigResponse:
-        """Project the service's `ReasoningConfigView` onto its wire shape."""
+    def from_view(cls, view: AskModelConfigView, *, locked: bool = False) -> AskModelConfigResponse:
+        """Project the service's `AskModelConfigView` onto its wire shape."""
+        config, sources = view.config, view.sources
         return cls(
-            enabled=view.config.enabled,
-            ollama_host=view.config.ollama_host,
-            model_id=view.config.model_id,
-            max_iterations=view.config.max_iterations,
-            # Keys are the `ReasoningConfig` field names, which are exactly
-            # this model's field names — `populate_by_name` accepts them.
-            sources=ReasoningConfigSourcesResponse(**view.sources),
-            provider_type=view.provider_type,
-            read_only=view.read_only,
-            diagnostics=ReasoningDiagnosticsResponse(**asdict(view.diagnostics)),
+            enabled=config.enabled,
+            provider=config.provider,
+            hosted={
+                provider: HostedProviderResponse(
+                    model=config.hosted_model(provider),
+                    model_source=sources.get(name_model_setting(provider), "env"),
+                    key_source=view.key_sources.get(provider),
+                )
+                for provider in HOSTED_PROVIDERS
+            },
+            custom_base_url=config.custom_base_url,
+            ollama_host=config.ollama_host,
+            ollama_model=config.ollama_model,
+            tetra_host=config.tetra_host,
+            tetra_model=config.tetra_model,
+            sources=AskModelConfigSourcesResponse(
+                **{name: sources[name] for name in AskModelConfigSourcesResponse.model_fields}
+            ),
+            read_only=view.read_only or locked,
+            locked=locked,
+            diagnostics=AskModelDiagnosticsResponse(**asdict(view.diagnostics)),
         )
 
 
-class ReasoningConfigUpdateRequest(_CamelModel):
-    """Body for `PUT /api/config/reasoning` — full-state replace (#317).
+class AskModelConfigUpdateRequest(_CamelModel):
+    """Body for `PUT /api/config/ask` — full-state replace (#317).
 
-    All four knobs are required by design: the panel submits the whole form,
+    Every knob is required by design: the panel submits the whole form,
     sparse PATCH semantics were rejected in the design doc (§6-B).
+
+    `models` holds the model of each hosted provider by its id; one left out
+    keeps its default. `api_keys` is write-only, by provider: absent or null
+    keeps the saved key, an empty string forgets it, anything else replaces it.
     """
 
     enabled: bool
+    provider: str
     ollama_host: str
-    model_id: str
-    max_iterations: int
+    ollama_model: str
+    tetra_host: str
+    tetra_model: str
+    custom_base_url: str
+    models: dict[str, str] = Field(default_factory=dict)
+    api_keys: dict[str, str | None] = Field(default_factory=dict, repr=False)
 
 
-class ReasoningProbeRequest(_CamelModel):
-    """Body for `POST /api/config/reasoning/test`."""
+class KeyProbeRequest(_CamelModel):
+    """Body for `POST /api/config/ask/test-key` (#464): the hosted
+    provider, the model to check, and the key typed in the panel. Without a
+    key, the one in effect is checked."""
+
+    provider: str
+    model: str
+    api_key: str | None = Field(default=None, repr=False)
+    # The address to check the "custom" provider at (#468); without one, the
+    # saved address.
+    base_url: str | None = None
+
+
+class AskModelProbeRequest(_CamelModel):
+    """Body for `POST /api/config/ask/test`: the address of a local runtime."""
 
     host: str
 
 
-class ReasoningProbeResponse(_CamelModel):
+class ModelPullRequest(_CamelModel):
+    """Body for `POST /api/config/ask/pull` (#470): the local runtime,
+    its address as typed in the panel, and the model to download."""
+
+    provider: str
+    host: str
+    model: str
+
+
+class ModelPullStepResponse(_CamelModel):
+    """One line of the download's NDJSON stream: what the runtime is doing,
+    bytes done of bytes in all when it knows, and the error it stopped on."""
+
+    status: str
+    total: int | None = None
+    completed: int | None = None
+    error: str | None = None
+
+    @classmethod
+    def from_progress(cls, step: PullProgress) -> ModelPullStepResponse:
+        return cls(**asdict(step))
+
+
+class AskModelProbeResponse(_CamelModel):
     """Probe outcome — an unreachable host is a 200 with `reachable: false`."""
 
     reachable: bool
@@ -982,7 +1339,7 @@ class ReasoningProbeResponse(_CamelModel):
     error: str | None = None
 
     @classmethod
-    def from_result(cls, result: LLMHostProbeResult) -> ReasoningProbeResponse:
+    def from_result(cls, result: LLMHostProbeResult) -> AskModelProbeResponse:
         return cls(**asdict(result))
 
 
@@ -1020,17 +1377,21 @@ class McpConfigResponse(_CamelModel):
     enabled: bool
     sources: McpConfigSourcesResponse
     read_only: bool
+    # The server has an admin token and the request did not bring it (#466):
+    # the values are shown, read-only, until Settings is unlocked.
+    locked: bool = False
     defaults: McpConfigDefaultsResponse
 
     @classmethod
-    def from_view(cls, view: McpRuntimeConfigView) -> McpConfigResponse:
+    def from_view(cls, view: McpRuntimeConfigView, *, locked: bool = False) -> McpConfigResponse:
         return cls(
             max_rounds=view.config.max_rounds,
             max_read_tokens=view.config.max_read_tokens,
             studio_base_url=view.config.studio_base_url,
             enabled=view.config.enabled,
             sources=McpConfigSourcesResponse(**view.sources),
-            read_only=view.read_only,
+            read_only=view.read_only or locked,
+            locked=locked,
             defaults=McpConfigDefaultsResponse(
                 max_rounds=view.defaults.max_rounds,
                 max_read_tokens=view.defaults.max_read_tokens,
@@ -1041,7 +1402,7 @@ class McpConfigResponse(_CamelModel):
 
 
 class McpConfigUpdateRequest(_CamelModel):
-    """Body for `PUT /api/config/mcp` — full-state replace, like reasoning.
+    """Body for `PUT /api/config/mcp` — full-state replace, like the Ask model config.
 
     Every field is required: an omitted base URL must not silently clear the
     deep links, an omitted switch must not turn the server back on. Send `""`

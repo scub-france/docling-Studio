@@ -1,3 +1,4 @@
+import { adminFetch } from '@/shared/api/adminFetch'
 import { apiFetch } from '@/shared/api/http'
 import type { McpConfigUpdate, McpConfigView, McpServerView } from './types'
 
@@ -7,19 +8,19 @@ import type { McpConfigUpdate, McpConfigView, McpServerView } from './types'
  * applied on the next tool call) and the running server under `/api/mcp/server`
  * (read-only, fixed until the next start).
  *
- * Errors (thrown as `Error` by `apiFetch`):
+ * Errors (thrown as `Error` by `apiFetch`, which `adminFetch` wraps):
  *  - 400 on invalid values (out-of-bounds caps, malformed base URL)
  *  - 403 on a read-only deployment (`DEPLOYMENT_MODE=huggingface`)
  */
 
 /** Effective budgets + per-field source (`env`/`db`). */
 export function getMcpConfig(): Promise<McpConfigView> {
-  return apiFetch<McpConfigView>('/api/config/mcp')
+  return adminFetch<McpConfigView>('/api/config/mcp')
 }
 
 /** Replace the override set (full-state PUT); the next tool call uses it. */
 export function putMcpConfig(body: McpConfigUpdate): Promise<McpConfigView> {
-  return apiFetch<McpConfigView>('/api/config/mcp', {
+  return adminFetch<McpConfigView>('/api/config/mcp', {
     method: 'PUT',
     body: JSON.stringify(body),
   })
@@ -27,7 +28,7 @@ export function putMcpConfig(body: McpConfigUpdate): Promise<McpConfigView> {
 
 /** Drop the persisted overrides — environment defaults become effective again. */
 export function resetMcpConfig(): Promise<McpConfigView> {
-  return apiFetch<McpConfigView>('/api/config/mcp', { method: 'DELETE' })
+  return adminFetch<McpConfigView>('/api/config/mcp', { method: 'DELETE' })
 }
 
 /** What the running MCP transport publishes. */

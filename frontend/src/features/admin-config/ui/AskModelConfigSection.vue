@@ -1,0 +1,518 @@
+<template>
+  <div class="ask-model-config" data-e2e="ask-model-config-section">
+    <div v-if="store.loadError" class="notice error" data-e2e="ask-model-config-load-error">
+      {{ store.loadError }}
+    </div>
+
+    <template v-else-if="store.view">
+      <div v-if="store.view.readOnly" class="notice" data-e2e="ask-model-config-readonly">
+        {{ store.view.locked ? t('settings.lock.notice') : t('settings.askModel.readOnly') }}
+      </div>
+
+      <p class="intro" data-e2e="ask-model-config-intro">{{ t('settings.askModel.intro') }}</p>
+
+      <div class="setting-group">
+        <span id="ask-model-enabled-label" class="ui-label setting-label">
+          {{ t('settings.askModel.enabled') }}
+          <span
+            v-if="store.view.sources.enabled === 'db'"
+            class="ui-chip ui-chip--label ui-chip--accent"
+            >db</span
+          >
+        </span>
+        <div class="ui-segmented segmented" role="group" aria-labelledby="ask-model-enabled-label">
+          <button
+            type="button"
+            :class="{ active: store.form.enabled }"
+            :aria-pressed="store.form.enabled"
+            :disabled="store.view.readOnly"
+            data-e2e="ask-model-config-enabled"
+            @click="store.form.enabled = true"
+          >
+            {{ t('settings.askModel.enabledOn') }}
+          </button>
+          <button
+            type="button"
+            :class="{ active: !store.form.enabled }"
+            :aria-pressed="!store.form.enabled"
+            :disabled="store.view.readOnly"
+            data-e2e="ask-model-config-disabled"
+            @click="store.form.enabled = false"
+          >
+            {{ t('settings.askModel.enabledOff') }}
+          </button>
+        </div>
+      </div>
+
+      <!-- What Ask uses now, said once, before the providers to choose from. -->
+      <div
+        class="in-use"
+        :class="{ 'in-use--off': !inUse.on }"
+        role="status"
+        data-e2e="ask-model-in-use"
+      >
+        <span class="in-use-logo" aria-hidden="true">
+          <img v-if="inUse.logo" :src="inUse.logo" alt="" />
+        </span>
+        <span class="in-use-text">
+          <template v-if="inUse.on">
+            {{ t('settings.askModel.inUseLead') }} <strong>{{ inUse.name }}</strong>
+            <span v-if="inUse.model" class="in-use-model">· {{ inUse.model }}</span>
+          </template>
+          <template v-else>{{ t('settings.askModel.inUseOff') }}</template>
+        </span>
+        <span
+          v-if="inUse.on && !store.view.diagnostics.available"
+          class="ui-chip"
+          data-e2e="ask-model-in-use-not-ready"
+          >{{ t('settings.askModel.inUseNotReady') }}</span
+        >
+      </div>
+
+      <!-- The providers: clicking one shows its settings below; only "Use for Ask" changes what Ask uses. -->
+      <div class="setting-group">
+        <span id="ask-model-provider-label" class="ui-label setting-label">
+          {{ t('settings.askModel.providerChoice') }}
+          <span
+            v-if="store.view.sources.provider === 'db'"
+            class="ui-chip ui-chip--label ui-chip--accent"
+            >db</span
+          >
+        </span>
+        <div
+          ref="grid"
+          class="provider-grid"
+          role="tablist"
+          aria-labelledby="ask-model-provider-label"
+          data-e2e="ask-model-provider-grid"
+          @keydown="moveShown"
+        >
+          <ProviderTile
+            v-for="tile in tiles"
+            :id="tile.id"
+            :key="tile.id"
+            :name="tile.name"
+            :logo="tile.logo"
+            :shown="shown === tile.id"
+            :in-use="tile.inUse"
+            :in-use-label="t('settings.askModel.connectorActive')"
+            :ready-label="tile.readyLabel"
+            @show="shown = tile.id"
+          />
+        </div>
+      </div>
+
+      <section
+        id="ask-model-provider-panel"
+        class="provider-panel"
+        role="tabpanel"
+        :aria-label="chosen.name"
+        :data-e2e="`ask-model-connector-${chosen.id}`"
+      >
+        <header class="panel-head">
+          <div class="panel-title">
+            <strong>{{ chosen.name }}</strong>
+            <span>{{ chosen.description }}</span>
+          </div>
+          <span
+            v-if="chosen.inUse"
+            class="ui-chip ui-chip--success"
+            data-e2e="ask-model-provider-in-use"
+          >
+            <span class="ui-chip__dot" aria-hidden="true" />
+            {{ t('settings.askModel.inUseChip') }}
+          </span>
+          <div v-else class="use-box">
+            <button
+              type="button"
+              class="ui-btn ui-btn--primary"
+              :disabled="store.view.readOnly || store.saving || chosen.missing !== null"
+              data-e2e="ask-model-provider-use"
+              @click="useShown"
+            >
+              {{ t('settings.askModel.useThis') }}
+            </button>
+            <span v-if="chosen.missing && !store.view.readOnly" class="use-hint">
+              {{ chosen.missing }}
+            </span>
+          </div>
+        </header>
+        <LocalRuntimeFields v-if="isLocal(chosen.id)" :key="chosen.id" :provider="chosen.id" />
+        <HostedProviderFields v-else :key="chosen.id" :provider="chosen.id" />
+      </section>
+
+      <div v-if="store.saveError" class="notice error" data-e2e="ask-model-config-save-error">
+        {{ store.saveError }}
+      </div>
+
+      <!-- Save stays a default button: the MCP budgets below own the one
+           orange action of the settings screen. -->
+      <div class="actions-row">
+        <button
+          type="button"
+          class="ui-btn"
+          :disabled="store.view.readOnly || store.saving || !store.dirty"
+          data-e2e="ask-model-config-save"
+          @click="store.save()"
+        >
+          {{ store.saving ? t('settings.askModel.saving') : t('settings.askModel.save') }}
+        </button>
+        <button
+          type="button"
+          class="ui-btn ui-btn--ghost"
+          :disabled="store.view.readOnly || store.saving"
+          data-e2e="ask-model-config-reset"
+          @click="store.reset()"
+        >
+          {{ t('settings.askModel.reset') }}
+        </button>
+      </div>
+
+      <div class="diagnostics" data-e2e="ask-model-config-diagnostics">
+        <h3 class="ui-section-title">{{ t('settings.askModel.diagnostics') }}</h3>
+        <div class="diag-row">
+          <span class="diag-dot" :class="{ on: store.view.diagnostics.available }" />
+          {{
+            store.view.diagnostics.available
+              ? t('settings.askModel.available')
+              : t('settings.askModel.unavailable')
+          }}
+        </div>
+        <div class="diag-line">
+          {{ t('settings.askModel.provider') }}:
+          <span class="ui-mono">{{ store.view.provider }}</span>
+        </div>
+        <div class="diag-line provenance ui-mono">{{ store.view.diagnostics.provenance }}</div>
+      </div>
+    </template>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { readSavedModel } from '../configView'
+import { findProvider, PROVIDERS } from '../providers'
+import { useAdminConfigStore } from '../store'
+import { isLocal, type AskProvider } from '../types'
+import HostedProviderFields from './HostedProviderFields.vue'
+import LocalRuntimeFields from './LocalRuntimeFields.vue'
+import ProviderTile from './ProviderTile.vue'
+import { useRecipient } from './useRecipient'
+import { useI18n } from '../../../shared/i18n'
+
+const store = useAdminConfigStore()
+const { t } = useI18n()
+const grid = ref<HTMLElement | null>(null)
+
+/** The name a tile and the panel show: `custom` is named in the page's language. */
+const resolveName = (id: AskProvider, name: string) =>
+  id === 'custom' ? t('settings.askModel.customName') : name
+
+/** The provider whose settings are shown below the grid; not what Ask uses. */
+const shown = ref<AskProvider>('ollama')
+// Opening the panel, and after a save or a reset, shows the provider in use.
+watch(
+  () => store.view?.provider,
+  (provider) => {
+    if (provider) shown.value = provider
+  },
+  { immediate: true },
+)
+
+/** Ask answers with this provider: saved, and answers turned on. */
+const isInUse = (id: AskProvider) =>
+  Boolean(store.view && store.view.enabled && store.view.provider === id)
+
+/** Why a provider cannot be used yet (the rule is the store's `canUse`); null when it can. */
+function explainMissing(id: AskProvider): string | null {
+  if (store.canUse(id)) return null
+  if (isLocal(id)) return t('settings.askModel.useNeedsModel')
+  if (id === 'custom') return t('settings.askModel.useNeedsUrl')
+  return t('settings.askModel.useNeedsKey')
+}
+
+/** Said on a tile not in use whose key (or address) is saved. */
+function describeReadiness(id: AskProvider): string | null {
+  const view = store.view
+  if (!view || isLocal(id)) return null
+  if (id === 'custom') return view.customBaseUrl ? t('settings.askModel.connectorConfigured') : null
+  return view.hosted[id].keySource ? t('settings.askModel.connectorKeySet') : null
+}
+
+const tiles = computed(() =>
+  PROVIDERS.map((provider) => ({
+    id: provider.id,
+    name: resolveName(provider.id, provider.name),
+    logo: provider.logo,
+    inUse: isInUse(provider.id),
+    readyLabel: describeReadiness(provider.id),
+  })),
+)
+
+/** What Ask uses now, as saved: the provider and its model, or nothing. */
+const inUse = computed(() => {
+  const view = store.view
+  if (!view?.enabled) return { on: false, name: '', model: '', logo: null as string | null }
+  const info = findProvider(view.provider)
+  const model = readSavedModel(view, view.provider)
+  return { on: true, name: resolveName(info.id, info.name), model, logo: info.logo }
+})
+
+/** Who the passages of the shown provider go to, for the `custom` panel head. */
+const recipient = useRecipient(() => shown.value)
+
+/** What the panel head says under the shown provider's name. */
+function describeShown(id: AskProvider, company: string | null): string {
+  if (isLocal(id)) return t('settings.askModel.connectorLocal')
+  if (id === 'custom') return t('settings.askModel.connectorCustom', { host: recipient.value })
+  return t('settings.askModel.connectorHosted', { company: company ?? '' })
+}
+
+/** The provider shown below the grid, as its panel heads it. */
+const chosen = computed(() => {
+  const info = findProvider(shown.value)
+  return {
+    id: info.id,
+    name: resolveName(info.id, info.name),
+    description: describeShown(info.id, info.company),
+    inUse: isInUse(info.id),
+    missing: explainMissing(info.id),
+  }
+})
+
+/** Make the shown provider the one Ask uses, with what is typed for it, and save. */
+async function useShown(): Promise<void> {
+  const before = { provider: store.form.provider, enabled: store.form.enabled }
+  store.form.provider = shown.value
+  store.form.enabled = true
+  // Refused (an error shows): the form goes back to what Ask uses.
+  if (!(await store.save())) Object.assign(store.form, before)
+}
+
+const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
+
+/** Arrow keys move between the providers' tabs. */
+function moveShown(event: KeyboardEvent): void {
+  const index = PROVIDERS.findIndex((provider) => provider.id === shown.value)
+  let next: number
+  if (event.key in STEPS) next = (index + STEPS[event.key] + PROVIDERS.length) % PROVIDERS.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = PROVIDERS.length - 1
+  else return
+  event.preventDefault()
+  shown.value = PROVIDERS[next].id
+  void nextTick(() => grid.value?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus())
+}
+
+onMounted(() => {
+  void store.load()
+})
+</script>
+
+<style scoped>
+/* Sits inside the Ask section of the settings accordion, which titles it. */
+.ask-model-config {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 16px 20px 20px;
+}
+
+.setting-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.setting-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The shared segmented control; wider options and a disabled state. */
+.segmented {
+  width: fit-content;
+}
+
+.segmented > button {
+  min-width: 84px;
+}
+
+.segmented > button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.actions-row {
+  display: flex;
+  gap: 8px;
+}
+
+/* What this section drives, said once above its fields. */
+.intro {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.notice {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* What Ask uses now: one line, with the provider's logo. */
+.in-use {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--success);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--success-muted);
+  font-size: 13px;
+}
+
+.in-use--off {
+  border-color: var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.in-use-logo {
+  display: flex;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: var(--logo-tile);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+.in-use--off .in-use-logo,
+.in-use-logo:empty {
+  display: none;
+}
+
+.in-use-logo img {
+  width: 16px;
+  height: 16px;
+}
+
+.in-use-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.in-use-model {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.use-box {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.use-hint {
+  max-width: 220px;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.provider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+}
+
+/* What the chosen provider needs, under the grid: one place, one at a time. */
+.provider-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--bg-surface);
+}
+
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panel-title {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.panel-title strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.panel-title span {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.notice.error {
+  border-color: transparent;
+  background: var(--error-muted);
+  color: var(--error);
+}
+
+.diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.diag-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.diag-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--error);
+}
+
+.diag-dot.on {
+  background: var(--success);
+}
+
+.diag-line {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.provenance {
+  word-break: break-all;
+}
+</style>

@@ -1,0 +1,8 @@
+{
+  "filename": "#string",
+  "title": "#string",
+  "pageCount": "#number",
+  "tableCount": "#number",
+  "pictureCount": "#number",
+  "documentId": "##string"
+}

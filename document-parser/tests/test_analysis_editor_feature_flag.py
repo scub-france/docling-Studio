@@ -4,11 +4,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.analysis_edits import router
+from api.errors import install_error_handlers
 from api.state import AppState, get_app_state
 
 
 def test_all_editor_endpoints_return_not_found_when_disabled():
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(router)
     app.dependency_overrides[get_app_state] = lambda: AppState(analysis_editor_enabled=False)
 

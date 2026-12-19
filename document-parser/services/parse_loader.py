@@ -91,7 +91,7 @@ class ParseLoader:
         """Resolve a document and the parse to read it from.
 
         `version_id` pins a specific analysis; omitting it takes the
-        document's current analysis (its active selection). A version that
+        document's current analysis (the one its state selects). A version that
         belongs to another document is refused rather than silently ignored —
         an anchor that names the wrong parse is a bug in the caller, not a
         fallback case.

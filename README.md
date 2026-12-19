@@ -9,12 +9,12 @@
 
 See what [Docling](https://github.com/docling-project/docling) extracts from your PDFs: every title, paragraph, table and picture, with its box drawn on the page.
 
-![Docling Studio parses a PDF, then Claude answers from it over MCP, with cited sources](docs/screenshots/mcp-demo.gif)
+![A tour of Docling Studio: the library as stacks of pages, the three views of an analysis, a table in edit mode, and Ask answering with every quote verified and highlighted on the page](docs/screenshots/studio-tour.gif)
 
 ## Run it
 
 ```bash
-docker run -p 3000:3000 ghcr.io/scub-france/docling-studio:latest-local
+docker run -p 127.0.0.1:3000:3000 ghcr.io/scub-france/docling-studio:latest-local
 ```
 
 Open <http://localhost:3000> and import a PDF. No GPU needed.

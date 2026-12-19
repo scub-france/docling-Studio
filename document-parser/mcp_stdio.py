@@ -87,7 +87,7 @@ def _build_document_tools(config: McpRuntimeConfig) -> DocumentTools:
     from services.current_analysis import CurrentAnalysisResolver
 
     analyses = SqliteAnalysisRepository()
-    # The same "current analysis" as Studio: the document's active selection.
+    # The same "current analysis" as Studio: the analysis its state selects.
     current_analysis = CurrentAnalysisResolver(
         state_repo=SqliteDocumentAnalysisRepository(),
         analysis_repo=analyses,

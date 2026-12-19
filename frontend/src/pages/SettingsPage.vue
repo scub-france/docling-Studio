@@ -1,8 +1,17 @@
 <template>
   <div class="settings-page">
-    <div class="page-header">
-      <h1 class="page-title">{{ t('settings.title') }}</h1>
-    </div>
+    <header class="ui-page-header">
+      <div class="ui-page-header__main">
+        <p class="ui-eyebrow">
+          <span>Docling Studio</span>
+          <template v-if="version">
+            <span aria-hidden="true">·</span>
+            <span>v{{ version }}</span>
+          </template>
+        </p>
+        <h1 class="ui-title">{{ t('settings.title') }}</h1>
+      </div>
+    </header>
     <div class="page-content">
       <SettingsPanel />
     </div>
@@ -10,9 +19,13 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { SettingsPanel } from '../features/settings/index'
+import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useI18n } from '../shared/i18n'
 
+const featureStore = useFeatureFlagStore()
+const version = computed(() => featureStore.appVersion)
 const { t } = useI18n()
 </script>
 
@@ -24,21 +37,9 @@ const { t } = useI18n()
   overflow: hidden;
 }
 
-.page-header {
-  padding: 16px 24px;
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-}
-
-.page-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text);
-}
-
 .page-content {
   flex: 1;
   overflow-y: auto;
-  padding: 24px;
+  padding: 24px 20px 48px;
 }
 </style>

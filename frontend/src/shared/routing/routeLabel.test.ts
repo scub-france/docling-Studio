@@ -5,9 +5,7 @@ import { getRouteLabel } from './routeLabel'
 
 describe('getRouteLabel', () => {
   it('shows the route name', () => {
-    expect(getRouteLabel({ name: ROUTES.ANALYSIS_LIBRARY, path: '/analyses' })).toBe(
-      'analysis-library',
-    )
+    expect(getRouteLabel({ name: ROUTES.DOCS_LIBRARY, path: '/docs' })).toBe('docs-library')
   })
 
   it('stringifies a symbol name', () => {

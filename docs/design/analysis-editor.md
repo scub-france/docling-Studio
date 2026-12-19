@@ -532,20 +532,36 @@ Both local and remote deployments already include `docling-core`, so edits can u
 
 ## Frontend Components
 
-The existing Parse workspace is the natural location for the editor.
+The analysis page (`/analyses/:id`) hosts the editor. Its read view and the editor mount the same scene; see [Studio refresh, part 2](studio-refresh.md#part-2-the-analysis-scene).
 
-Recommended structure:
+Structure:
 
 ```text
 frontend/src/features/analysis-editor/
 |-- api.ts
 |-- store.ts
 |-- commands.ts
+|-- editorView.ts               # zoom, page and box geometry, edit marks
+|-- readElements.ts             # the elements of a finished analysis, for the read view
+|-- scene/                      # the scene both modes share: three views, reading line, dock
+|   |-- AnalysisScene.vue       # the stage, driven by props; the docked bar is a slot
+|   |-- ScenePage.vue           # PDF page with one button per element box
+|   |-- OverviewGrid.vue        # every page small
+|   |-- TwinView.vue            # a page beside its rows, each scrolling on its own
+|   `-- ReadingLine.vue, SceneDock.vue, ...
 `-- ui/
-    |-- AnalysisEditor.vue
-    |-- EditableStructureRail.vue
-    |-- ElementEditPanel.vue
-    `-- AnalysisPreview.vue
+    |-- AnalysisWorkspace.vue     # the host: one scene for read and edit, and what sits around it
+    |-- sceneFeed.ts              # what a mode hands the scene (pages, elements, selection, ...)
+    |-- readMode.ts               # the read feed: a finished analysis, Ask, deep links
+    |-- editMode.ts               # the edit feed: the draft from the editor store, moves, block panel
+    |-- AnalysisEditorToolbar.vue # status, undo/redo, history, save (page header)
+    |-- BlockBar.vue              # actions on the selected block (edit mode)
+    |-- InfoBar.vue               # facts of the selected block, View table, Edit (read mode)
+    |-- BlockDrawer.vue           # the block panel: text and details of the selected element
+    |-- StructureDrawer.vue       # the outline of the document, both modes
+    |-- HistoryDrawer.vue         # saved edits with revert and reapply
+    |-- EditorBanners.vue         # errors, conflict, recovered draft, stale chunks
+    `-- AskDrawer.vue             # the Ask conversation beside the scene (read mode)
 ```
 
 The editor store owns:
@@ -558,13 +574,13 @@ The editor store owns:
 - Unsaved changes.
 - Save state.
 
-The Parse workspace should provide:
+The analysis page provides:
 
 - An explicit Edit mode.
-- Editable text in the properties panel.
+- Editable text from the selected block's bar.
 - Heading-level selection.
 - Multi-selection for merge.
-- Drag handles for sibling reading-order changes.
+- Read earlier and Read later in the block bar, for reading-order changes.
 - Markdown preview.
 - Save and Discard actions.
 - A warning when chunks become stale.

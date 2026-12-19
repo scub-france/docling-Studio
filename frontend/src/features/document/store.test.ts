@@ -135,18 +135,4 @@ describe('useDocumentStore', () => {
     await store.load()
     expect(store.loading).toBe(false)
   })
-
-  it('workspacePages parses the pages of the analysis the page set, empty without one', () => {
-    const store = useDocumentStore()
-    expect(store.workspacePages).toEqual([])
-
-    store.setWorkspaceAnalysis({
-      pagesJson: '[{"page_number":1,"width":600,"height":800,"elements":[]}]',
-    } as never)
-    expect(store.workspacePages).toHaveLength(1)
-    expect(store.workspacePages[0].page_number).toBe(1)
-
-    store.setWorkspaceAnalysis({ pagesJson: 'not json' } as never)
-    expect(store.workspacePages).toEqual([])
-  })
 })

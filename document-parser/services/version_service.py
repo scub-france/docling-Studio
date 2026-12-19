@@ -8,7 +8,7 @@ chunkset and only land in History when the next explicit trigger fires.
 
 `restore(document_id, version_id)` writes the version's chunks_snapshot
 back into the live `chunks` table and updates the document's analysis state
-(active analysis and chunk source), in one transaction.
+(current analysis and chunk source), in one transaction.
 """
 
 from __future__ import annotations
@@ -135,7 +135,7 @@ class VersionService:
     async def restore(self, document_id: str, version_id: str) -> DocumentVersion:
         """Replace the live chunkset and select its source analysis.
 
-        The chunk replacement and the analysis state (active analysis, chunk
+        The chunk replacement and the analysis state (current analysis, chunk
         source) are one transaction (02-2.4.3): a failure leaves both as they
         were, never restored chunks recorded against the previous analysis.
         The checks before it read separately: an analysis deleted between the
@@ -152,7 +152,7 @@ class VersionService:
             for raw in raw_chunks
         ]
 
-        active_analysis_id = await self._resolve_restored_selection(document_id, version)
+        current_analysis_id = await self._resolve_restored_selection(document_id, version)
         try:
             await self._chunks.replace_and_select(
                 ChunkReplacement(
@@ -160,7 +160,7 @@ class VersionService:
                     new_chunks,
                     at=get_utc_now(),
                     chunk_source=version.chunk_source,
-                    active_analysis_id=active_analysis_id,
+                    current_analysis_id=current_analysis_id,
                 )
             )
         except AnalysisNotSelectableError as exc:
@@ -189,7 +189,7 @@ class VersionService:
         self, document_id: str, version: DocumentVersion
     ) -> str | None:
         # History restore is an aggregate operation: the backend, rather
-        # than the frontend, owns which immutable analysis is active.
+        # than the frontend, owns which immutable analysis is current.
         state = await self._states.find_state(document_id)
         # The fallback is only read when the rule can pick it.
         fallback_id = None

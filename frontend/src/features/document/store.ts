@@ -1,35 +1,18 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
-import type { Analysis, Document, Page } from '../../shared/types'
+import { ref } from 'vue'
+import type { Document } from '../../shared/types'
 import { appMaxFileSizeMb } from '../../shared/appConfig'
-import { parseAnalysisPages } from '../../shared/analysisPages'
 import * as api from './api'
 
 export const useDocumentStore = defineStore('document', () => {
   const documents = ref<Document[]>([])
   const selectedId = ref<string | null>(null)
   const loading = ref(false)
+  // The list has been fetched at least once: an empty `documents` then means
+  // an empty library, not one still unknown.
+  const loaded = ref(false)
   const uploading = ref(false)
   const error = ref<string | null>(null)
-  // The analysis the Parse view shows, set by the page that loaded it.
-  const workspaceActiveAnalysis = ref<Analysis | null>(null)
-
-  // #303 — Citation focus, shared across the Parse-view surfaces. The
-  // reasoning feature writes it (clicking a trace step); the PDF preview,
-  // the structure tree and the properties panel read it. `focusTick` bumps
-  // on every `focusElement` call — including re-clicking the same ref — so
-  // same-value watchers re-fire and "re-click to re-scroll" works (the v1
-  // trap was watching `focusedRef` alone, which no-ops on an unchanged value).
-  const focusedRef = ref<string | null>(null)
-  const focusTick = ref(0)
-
-  function focusElement(ref_: string | null): void {
-    focusedRef.value = ref_
-    focusTick.value += 1
-  }
-
-  /** Pages parsed lazily from the active analysis's `pagesJson`. */
-  const workspacePages = computed<Page[]>(() => parseAnalysisPages(workspaceActiveAnalysis.value))
 
   function clearError(): void {
     error.value = null
@@ -40,6 +23,7 @@ export const useDocumentStore = defineStore('document', () => {
     try {
       error.value = null
       documents.value = await api.fetchDocuments()
+      loaded.value = true
     } catch (e) {
       error.value = (e as Error).message || 'Failed to load documents'
       console.error('Failed to load documents', e)
@@ -89,15 +73,9 @@ export const useDocumentStore = defineStore('document', () => {
     documents,
     selectedId,
     loading,
+    loaded,
     uploading,
     error,
-    workspacePages,
-    setWorkspaceAnalysis(analysis: Analysis | null): void {
-      workspaceActiveAnalysis.value = analysis
-    },
-    focusedRef,
-    focusTick,
-    focusElement,
     clearError,
     load,
     upload,

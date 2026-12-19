@@ -22,9 +22,9 @@ describe('matchesActive', () => {
   })
 
   it('returns true if any prefix in the list matches', () => {
-    expect(matchesActive('/runs/abc', ['/index', '/runs'])).toBe(true)
-    expect(matchesActive('/index/foo/query', ['/index', '/runs'])).toBe(true)
-    expect(matchesActive('/somewhere-else', ['/index', '/runs'])).toBe(false)
+    expect(matchesActive('/analyses/abc', ['/index', '/analyses'])).toBe(true)
+    expect(matchesActive('/index/foo/query', ['/index', '/analyses'])).toBe(true)
+    expect(matchesActive('/somewhere-else', ['/index', '/analyses'])).toBe(false)
   })
 
   it('returns false on empty prefix list', () => {

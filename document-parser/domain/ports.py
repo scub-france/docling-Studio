@@ -6,7 +6,7 @@ Infrastructure adapters (local Docling, Docling Serve, etc.) implement these.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -20,7 +20,8 @@ if TYPE_CHECKING:
         ProjectedAnalysis,
         StoredEditCommand,
     )
-    from domain.app_config import LLMHostProbeResult
+    from domain.app_config import LLMHostProbeResult, PullProgress
+    from domain.ask import AskHistoryEntry, AskMessage, ChatMessage, Ranking
     from domain.models import (
         AnalysisJob,
         Chunk,
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
         Store,
     )
     from domain.navigation import RasterCrop
+    from domain.page_review import PageReview
     from domain.quote_marks import Glyph
     from domain.value_objects import (
         ChunkingOptions,
@@ -42,24 +44,9 @@ if TYPE_CHECKING:
         DocumentLifecycleState,
         GraphPayload,
         PageDetail,
-        ReasoningResult,
+        SampleDescription,
     )
     from domain.vector_schema import IndexedChunk, SearchResult
-
-
-class ReasoningParseError(Exception):
-    """Raised by a `ReasoningRunner` when the upstream LLM couldn't produce a
-    parseable answer after retries — e.g. docling-agent's known IndexError on
-    `find_json_dicts(...)[0]` when the model fails rejection-sampling.
-
-    Carries the model identifier so the API layer can surface it to the user
-    without leaking adapter internals.
-    """
-
-    def __init__(self, model_id: str, reason: str = "no parseable answer") -> None:
-        super().__init__(f"{model_id}: {reason}")
-        self.model_id = model_id
-        self.reason = reason
 
 
 class DocumentConverter(Protocol):
@@ -100,6 +87,15 @@ class DoclingDocumentImporter(Protocol):
     def deserialize(self, document: dict[str, Any]) -> ConversionResult: ...
 
 
+class DocLangSerializer(Protocol):
+    """Port for rendering a stored Docling document as DocLang XML."""
+
+    def serialize(self, document_json: str) -> str:
+        """The DocLang markup of `document_json`. Raises ValueError when the
+        document cannot be read or rendered. CPU-bound: call it off the loop."""
+        ...
+
+
 class DocumentChunker(Protocol):
     """Port for document chunking.
 
@@ -125,6 +121,10 @@ class DocumentRepository(Protocol):
     async def find_by_id(self, doc_id: str) -> Document | None: ...
 
     async def find_by_ids(self, doc_ids: list[str]) -> dict[str, Document]: ...
+
+    async def find_sample(self) -> Document | None:
+        """The sample document, or None while it has not been opened."""
+        ...
 
     async def update_page_count(self, doc_id: str, page_count: int) -> None: ...
 
@@ -183,6 +183,30 @@ class DocumentFileStore(Protocol):
 type PreviewImageKey = tuple[str, int, int, int, int, str]
 
 
+class SampleDocumentSource(Protocol):
+    """Port for the sample document shipped with the application (#458).
+
+    A PDF and the Docling analysis already made of it. Every method but
+    `describe` blocks on the filesystem.
+    """
+
+    def describe(self) -> SampleDescription:
+        """What the sample is, to show before it is opened."""
+        ...
+
+    def open_pdf(self) -> BinaryIO:
+        """The PDF, as a seekable binary file the caller closes."""
+        ...
+
+    def load_docling_document(self) -> dict:
+        """The Docling document the analysis of the PDF produced."""
+        ...
+
+    def read_thumbnail(self) -> bytes:
+        """A small WebP image of the first page."""
+        ...
+
+
 class PreviewImageCache(Protocol):
     """Store rendered page images under an immutable source/page key."""
 
@@ -228,7 +252,7 @@ class CurrentAnalysisReader(Protocol):
     async def load_current_original(self, document_id: str) -> AnalysisJob | None:
         """The current analysis as stored: the original result, without edits.
 
-        `ActiveAnalysisResultReader.load_current_edited` reads the same
+        `CurrentAnalysisResultReader.load_current_edited` reads the same
         analysis with its saved edits."""
         ...
 
@@ -295,7 +319,7 @@ class ChunkRepository(Protocol):
         were soft-deleted. Used by a restore.
 
         `replacement.chunk_source` is recorded as given (None forgets it).
-        `replacement.active_analysis_id` becomes the active analysis (None
+        `replacement.current_analysis_id` becomes the current analysis (None
         clears an existing selection).
 
         Raises:
@@ -312,8 +336,8 @@ class ChunkRepository(Protocol):
 
         `replacement.chunk_source` is recorded as given (None forgets it). A
         rechunk never changes an existing selection: an analysis that became
-        active while the chunker ran stays active, and the new chunks report
-        stale against it. `replacement.active_analysis_id`, the chunked
+        current while the chunker ran stays current, and the new chunks report
+        stale against it. `replacement.current_analysis_id`, the chunked
         analysis, only goes into a state row this write creates, so a document
         without one keeps the analysis the fallback rule gave it.
 
@@ -390,7 +414,28 @@ class AnalysisRepository(Protocol):
         """Every analysis of one document, without the content and uncapped."""
         ...
 
+    async def find_latest_summaries(self, document_ids: list[str]) -> dict[str, AnalysisJob]:
+        """For each document that has any analysis, its most recent one,
+        without its content, whatever its status (#460)."""
+        ...
+
+    async def count_by_document(self, document_ids: list[str]) -> dict[str, int]:
+        """How many analyses each document has; documents with none are left out."""
+        ...
+
+    async def select_as_current(self, document_id: str, analysis_id: str) -> None:
+        """Make `analysis_id` the current analysis of `document_id` (#460).
+
+        Raises `AnalysisNotSelectableError` when the analysis is gone or
+        belongs to another document."""
+        ...
+
     async def find_by_id(self, analysis_id: str) -> AnalysisJob | None: ...
+
+    async def find_summary_by_id(self, analysis_id: str) -> AnalysisJob | None:
+        """Like `find_by_id`, without the content: to know an analysis is
+        there, whose it is and how far it got."""
+        ...
 
     async def find_by_document(
         self, document_id: str, *, limit: int = 200, offset: int = 0
@@ -412,7 +457,7 @@ class AnalysisRepository(Protocol):
     async def update_status(self, job: AnalysisJob) -> None: ...
 
     async def complete_and_select(self, job: AnalysisJob) -> None:
-        """Persist a completed analysis and make it the active one, atomically."""
+        """Persist a completed analysis and make it the current one, atomically."""
         ...
 
     async def update_progress(self, analysis_id: str, current: int, total: int) -> None: ...
@@ -420,7 +465,7 @@ class AnalysisRepository(Protocol):
     async def update_chunks(self, analysis_id: str, chunks_json: str) -> bool: ...
 
     async def delete(self, analysis_id: str) -> bool:
-        """Delete an analysis; when it was the active one, select the latest
+        """Delete an analysis; when it was the current one, select the latest
         remaining completed analysis with a Docling document, atomically."""
         ...
 
@@ -433,6 +478,11 @@ class AnalysisEditRepository(Protocol):
     async def create_stream(self, stream: EditStream) -> None: ...
 
     async def list_commands(self, analysis_id: str) -> list[StoredEditCommand]: ...
+
+    async def find_last_sequence(self, analysis_id: str) -> int:
+        """The sequence of the last stored command, 0 for an empty stream:
+        `list_commands` without reading a command."""
+        ...
 
     async def find_cache(self, analysis_id: str) -> EditedAnalysisCache | None: ...
 
@@ -452,7 +502,36 @@ class AnalysisEditRepository(Protocol):
         ...
 
 
-class ActiveAnalysisResultReader(Protocol):
+class PageReviewRepository(Protocol):
+    """Port for the verified pages of an analysis (#459)."""
+
+    async def list_for_analysis(self, analysis_id: str) -> list[PageReview]:
+        """The verified pages of an analysis, by page number."""
+        ...
+
+    async def save(self, review: PageReview) -> None:
+        """Mark a page verified, replacing an earlier mark on that page."""
+        ...
+
+    async def delete(self, analysis_id: str, page_number: int) -> None: ...
+
+    async def set_modified_since(self, analysis_id: str, modified: dict[int, bool]) -> None:
+        """Record, for each page number given, whether it changed since it
+        was verified."""
+        ...
+
+    async def count_verified(self, analysis_ids: list[str]) -> dict[str, int]:
+        """Pages verified and unchanged since, for each analysis that has any."""
+        ...
+
+
+class AnalysisResultListener(Protocol):
+    """Told when a saved edit changes the result of an analysis (#459)."""
+
+    async def on_result_saved(self, analysis_id: str, pages_json: str) -> None: ...
+
+
+class CurrentAnalysisResultReader(Protocol):
     """Read the analysis result downstream features use, edits included.
 
     Implemented by the analysis editor service; chunking and export depend on
@@ -469,6 +548,11 @@ class ActiveAnalysisResultReader(Protocol):
     async def load_editor(
         self, document_id: str, analysis_id: str | None = None
     ) -> EditorSnapshot: ...
+
+    async def read_applied_sequence(self, analysis_id: str) -> int:
+        """The saved-edit sequence `load_editor` would report for this
+        analysis, 0 without edits, read without projecting the document."""
+        ...
 
 
 class AnalysisDocumentEngine(Protocol):
@@ -602,8 +686,7 @@ class AppSettingsRepository(Protocol):
     """Port for the namespaced runtime-config override store (#317).
 
     Values are opaque TEXT — the consuming service owns (de)serialization.
-    `reasoning` is the first namespace; the table is groundwork for future
-    runtime-configurable domains.
+    One namespace per runtime-configurable domain: `ask`, `mcp`.
     """
 
     async def get_namespace(self, namespace: str) -> dict[str, str]: ...
@@ -632,24 +715,44 @@ class LLMHostProbe(Protocol):
     async def probe(self, host: str) -> LLMHostProbeResult: ...
 
 
-@runtime_checkable
-class LLMProvider(Protocol):
-    """Connection to the LLM host the reasoning runner talks to.
+class ModelPuller(Protocol):
+    """Port for downloading a model into a local runtime (#470): Ollama, or
+    Tetra, which speaks its API.
 
-    A provider carries the host/base-URL and the default model identifier.
-    The reasoning runner consumes a provider — it doesn't construct one.
-
-    Only Ollama exists (`OllamaProvider` in `infra/llm/`): docling-agent is
-    hardwired to it through mellea, so there is no backend type to dispatch
-    on (04-4.2). A second backend needs docling-agent upstream support first
-    (https://github.com/docling-project/docling-agent/issues/26).
+    `pull` yields the runtime's progress as it comes and never raises: a
+    runtime that does not answer, or refuses the model, ends the stream with
+    a `PullProgress` whose `error` says why. Closing the stream early stops
+    the download.
     """
 
-    @property
-    def host(self) -> str: ...
+    def pull(self, host: str, model: str) -> AsyncIterator[PullProgress]: ...
 
-    @property
-    def default_model_id(self) -> str: ...
+
+class LLMKeyProbe(Protocol):
+    """Port for checking a key and a model with a hosted provider (#464).
+
+    Like `LLMHostProbe`, it never raises: a refused key or an unknown model
+    is `LLMHostProbeResult(reachable=False, error=...)`. The error names what
+    to check, never the key.
+    """
+
+    async def probe(
+        self, api_key: str | None, model_id: str, *, base_url: str | None = None
+    ) -> LLMHostProbeResult:
+        """`api_key` is None only for a provider that may need none (#468);
+        `base_url` is the address of one whose address the admin types."""
+        ...
+
+
+class SecretBox(Protocol):
+    """Port for keeping a secret unreadable at rest: what is sealed is what
+    goes to the database."""
+
+    def seal(self, plaintext: str) -> str: ...
+
+    def open(self, sealed: str) -> str:
+        """The secret of `sealed`. Raises when it was not sealed by this box."""
+        ...
 
 
 @runtime_checkable
@@ -812,32 +915,78 @@ class GraphWriter(Protocol):
 
 
 @runtime_checkable
-class ReasoningRunner(Protocol):
-    """Port for live reasoning over a previously-converted document.
+class SectionRanker(Protocol):
+    """Port for ranking the sections of a document against a question (#462).
 
-    Takes the serialized DoclingDocument JSON + a user query + optional
-    per-call model override, returns a `ReasoningResult` (answer + iteration
-    trace + convergence flag).
+    One call scores every passage. Blocking: the caller runs it off the event
+    loop. A ranker that cannot answer (its model does not load) raises; the
+    caller turns that into an error the reader sees.
+    """
 
-    Adapters MUST translate upstream parsing failures into
-    `ReasoningParseError`. Other exceptions propagate as-is — the API layer
-    maps them to 5xx.
+    def rank(self, question: str, passages: list[str]) -> Ranking:
+        """One score per passage, in the order given, higher is better."""
+        ...
+
+
+@runtime_checkable
+class ChatModel(Protocol):
+    """Port for the model that words an answer (#462).
+
+    It produces text, never actions: Ask's control flow is fixed code.
     """
 
     @property
-    def is_available(self) -> bool:
-        """True if the runner can serve requests (deps importable + provider
-        wired). Used by the API layer to short-circuit with a 503 instead of
-        attempting a doomed call."""
+    def model_id(self) -> str:
+        """The model's name, as recorded with each answer."""
         ...
 
-    async def run(
-        self,
-        *,
-        document_json: str,
-        query: str,
-        model_id: str | None = None,
-    ) -> ReasoningResult:
-        """Execute the reasoning loop. `model_id` overrides the provider's
-        default for this call only."""
+    @property
+    def remote_provider(self) -> str | None:
+        """Who the model is run by, when it runs outside this machine
+        ("Anthropic", "OpenAI"): what it is given to answer from is then
+        sent to them, and the interface says so (#464). None for a model on
+        this machine."""
+        ...
+
+    def stream(
+        self, messages: list[ChatMessage], *, context_tokens: int | None = None
+    ) -> AsyncGenerator[str, None]:
+        """The reply, piece by piece as the model writes it.
+
+        A generator, so that a caller that has read enough closes it
+        (`aclose`) and the model stops writing. `context_tokens` is the
+        window the conversation may need, for an adapter that sizes one; the
+        same value for every call, or a host reloads its model between them.
+        Raises `domain.ask.ChatModelError` when the model cannot answer.
+        """
+        ...
+
+
+class AskThreadRepository(Protocol):
+    """Port for the conversation kept with an analysis (#462): one thread
+    each, deleted with the analysis, the last `MAX_THREAD_TURNS` turns kept."""
+
+    async def open_thread(self, analysis_id: str) -> str:
+        """The id of the thread of an analysis, created when there is none.
+
+        A turn takes it before it starts and stores under it: a thread
+        cleared meanwhile is another thread, and the turn is not kept."""
+        ...
+
+    async def list_recent(self, analysis_id: str, limit: int) -> list[AskHistoryEntry]:
+        """The last `limit` messages, oldest first, without what the answers
+        showed: what a new turn needs of the earlier ones."""
+        ...
+
+    async def list_messages(self, analysis_id: str) -> list[AskMessage]:
+        """The messages of the thread, oldest first; empty without a thread."""
+        ...
+
+    async def append(self, thread_id: str, messages: list[AskMessage]) -> bool:
+        """Add messages at the end of the thread and drop its oldest turns
+        past the cap. False, and nothing stored, when the thread is gone."""
+        ...
+
+    async def clear(self, analysis_id: str) -> None:
+        """Forget the thread. Does nothing when there is none."""
         ...

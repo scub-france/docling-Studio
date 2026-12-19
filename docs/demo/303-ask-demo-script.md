@@ -1,5 +1,7 @@
 # Docling Studio — "Ask" demo video script
 
+> **Out of date since 0.7.5.** This script describes the 0.7.x reasoning agent (docling-agent and its timeline), removed in 0.7.5 (#462). The new Ask replaces it: see the [user guide](../user-guide.md#ask-a-question).
+
 **Target:** ~3:07 final cut, English voiceover, screen recording.
 **Feature:** Reasoning Trace v2 (#303) — Ask panel + trace timeline in the Parse view.
 

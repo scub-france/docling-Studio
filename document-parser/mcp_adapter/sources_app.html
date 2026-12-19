@@ -5,33 +5,37 @@
 <title>Sources</title>
 <style>
   /* Light only, on purpose (#363): the card is read off a projector, and a
-     host in dark mode still gets the same high-contrast card. Warm paper
-     tones; one accent, the highlighter's orange, for what the answer quotes;
-     green only for the server's word that a quote is there. */
+     host in dark mode still gets the same high-contrast card. Studio's light
+     tokens (frontend/src/app/App.vue) and Ask's four highlighter pens
+     (frontend/src/features/ask/pens.ts): the card reads like the Ask panel.
+     One accent, Studio's orange, for what was read; each quote in the pen of
+     its number; green only for the server's word that a quote is there.
+     No font is loaded: Inter and IBM Plex Mono when the system has them, its
+     own faces otherwise. */
   :root {
     color-scheme: light;
-    --paper: #f4f3ee;
     --surface: #ffffff;
-    --frame: #efede7;
-    --ghost: #eeebe5;
-    --border: #e6e4dd;
-    --border-2: #d6d2c8;
-    --line: #d9d5cc;
-    --text: #1d1c19;
-    --text-2: #3a3934;
-    --text-3: #5f5c55;
-    --muted: #6f6c64;
-    --accent: #b4470f;
-    --accent-2: #d9773f;
-    --accent-soft: #f9d2b3;
-    --accent-bg: #fdf1e8;
-    --hl: #fad3b5;
-    --ok: #1e7a46;
-    --ok-tint: rgba(30, 122, 70, 0.1);
+    --paper: #fafafa;
+    --border: #e4e4e7;
+    --border-soft: #ececef;
+    --border-strong: #d4d4d8;
+    --rule: #f0f0f1;
+    --ghost: #e4e4e7;
+    --text: #18181b;
+    --text-2: #3f3f46;
+    --quote: #27272a;
+    --muted: #6b6b73;
+    --faint: #a1a1aa;
+    --accent: #f97316;
+    --accent-bg: #fff7ed;
+    --link: #c2410c;
+    --link-hover: #9a3412;
+    --ok: #15803d;
+    --warn: #b45309;
     --bad: #b42318;
-    --bad-tint: rgba(180, 35, 24, 0.08);
+    --bad-tint: rgba(180, 35, 24, 0.16);
     --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-    --serif: 'STIX Two Text', 'Times New Roman', Times, serif;
+    --serif: 'STIX Two Text', 'Iowan Old Style', Georgia, 'Times New Roman', serif;
     --mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
@@ -46,7 +50,7 @@
     -webkit-font-smoothing: antialiased;
   }
   button { font: inherit; color: inherit; }
-  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
   /* The card measures itself against `main`, never against the window: the
      host owns the frame width, and a viewport media query asked inside an
@@ -63,95 +67,235 @@
     border: 1px solid var(--border);
     border-radius: 16px;
     overflow: hidden;
-    box-shadow: 0 1px 2px rgba(29, 28, 25, 0.04);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 22px -16px rgba(0, 0, 0, 0.18);
   }
   .mono { font-family: var(--mono); }
 
-  /* ---- header: the document, the switch, the way into Studio ----------- */
+  /* ---- header: Studio, the document, the question ---------------------- */
 
-  .head { display: flex; align-items: center; gap: 12px; padding: 8px 8px 4px 18px; min-width: 0; }
-  .doc { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
-  .doc svg { flex: none; }
-  .doc-title { min-width: 0; font-size: 13px; font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .switch { flex: none; display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--paper); }
-  .switch button {
-    border: 0;
-    border-radius: 6px;
-    min-height: 30px;
-    padding: 0 11px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--muted);
-    background: transparent;
-    cursor: pointer;
+  .head { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 16px; border-bottom: 1px solid var(--rule); }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 28px; }
+  /* Studio's mark, as its favicon draws it. */
+  .logo {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    background: var(--accent);
+    color: #fff;
+    font: 700 12.5px/1 var(--sans);
   }
-  .switch button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(29, 28, 25, 0.1); }
+  .kicker {
+    min-width: 0;
+    font: 500 11px/1.2 var(--mono);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .studio {
     flex: none;
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 32px;
+    padding: 0 2px;
+    border: 0;
+    background: none;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--link);
+    cursor: pointer;
+  }
+  .studio:hover { color: var(--link-hover); }
+  @container (max-width: 520px) { .studio .long { display: none; } }
+  .title { font-size: 15px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  /* The question, as Ask sets the reader's own message. */
+  .ask {
+    align-self: flex-end;
+    max-width: min(440px, 88%);
+    padding: 10px 14px;
+    border-radius: 14px 14px 4px 14px;
+    background: #18181b;
+    color: #fafafa;
+    font-size: 13.5px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  /* ---- coverage: the document as bars, the ones read lit --------------- */
+
+  .cover { display: flex; flex-direction: column; gap: 8px; padding: 16px 20px 10px; }
+  .bars { display: flex; align-items: flex-end; gap: 3px; height: 28px; overflow: hidden; }
+  .bars.dense { gap: 1px; }
+  .bar { flex-basis: 0; min-width: 2px; border-radius: 3px; background: var(--ghost); transform-origin: bottom; }
+  .bars.dense .bar { min-width: 1px; border-radius: 1px; }
+  .bar.lit { background: var(--accent); }
+  .tally { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--muted); }
+  .tally strong { font-weight: 600; color: var(--text); }
+  .tally .over { color: var(--bad); font-weight: 600; }
+  .tokens { margin-left: auto; font: 500 11.5px var(--mono); color: var(--faint); white-space: nowrap; }
+
+  /* ---- how it searched: the rounds, in order --------------------------- */
+
+  .how-toggle {
+    align-self: flex-start;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 44px;
-    padding: 0 10px;
+    min-height: 28px;
+    padding: 0 6px 0 0;
     border: 0;
     background: none;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 500;
-    color: var(--accent);
+    color: var(--text-2);
     cursor: pointer;
   }
-  .studio:hover { color: #8a3409; }
-  @container (max-width: 560px) {
-    .studio .long { display: none; }
-    .head { gap: 6px; padding-left: 14px; }
+  .how-toggle:hover { color: var(--text); }
+  .how-toggle svg { flex: none; color: var(--muted); transition: transform 180ms ease; }
+  .how-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .how-toggle .m { font: 500 11px var(--mono); color: var(--faint); }
+  .how-toggle .m.over { color: var(--bad); }
+  .how { display: flex; flex-direction: column; gap: 8px; padding: 10px 14px 12px; border: 1px solid var(--border-soft); border-radius: 12px; background: var(--paper); }
+  .rounds { list-style: none; display: flex; flex-direction: column; }
+  .round { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 9px 0; border-top: 1px solid var(--border-soft); }
+  .round:first-child { border-top: 0; padding-top: 2px; }
+  .round.unused { align-items: center; color: var(--muted); font-size: 12px; }
+  .num {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    background: var(--accent-bg);
+    color: var(--link);
+    font: 700 11px var(--mono);
   }
-
-  /* ---- the pages: one thumbnail each, the quoted ones marked ----------- */
-
-  .strip { display: flex; align-items: flex-start; gap: 12px; padding: 6px 18px 10px; }
-  .strip .end { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 36px; padding-top: 4px; }
-  .pages { flex: 1; min-width: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 3px; padding-top: 4px; }
-  .pg { position: relative; display: block; flex: 0 1 28px; min-width: 5px; height: 36px; border-radius: 2px; background: var(--ghost); }
-  /* A run of unopened pages in a long document, one bar for the run. */
-  .pg.run { flex: 1 1 0; min-width: 6px; }
-  .pg.read, .thumb { background: var(--surface); border: 1px solid var(--border-2); }
-  .pg.read::before, .thumb::before {
-    content: "";
-    position: absolute;
-    inset: 4px 3px 5px;
-    background: repeating-linear-gradient(to bottom, var(--line) 0 1.5px, transparent 1.5px 4px);
+  .num.over { background: var(--bad); color: #fff; }
+  .num.ghost { background: none; border: 1px dashed var(--border-strong); color: var(--muted); }
+  .what { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .what .t { display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: 22px; }
+  .what .t span:first-child { min-width: 0; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .what .m { flex: none; font: 11px var(--mono); color: var(--muted); }
+  .what .why, .what .found { font-size: 12px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
+  .what b { font-weight: 600; color: var(--muted); }
+  .flag { display: inline-flex; align-items: center; gap: 3px; height: 22px; font-size: 10.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  .flag.bad { padding: 0 7px; border-radius: 999px; color: var(--bad); background: rgba(180, 35, 24, 0.08); }
+  .dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    display: inline-grid;
+    place-items: center;
+    background: var(--pen);
+    color: var(--pen-ink);
+    font: 700 9.5px var(--sans);
   }
-  .pick {
-    flex: 0 1 36px;
-    min-width: 12px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 5px;
-    cursor: pointer;
-  }
-  .thumb { position: relative; display: block; width: 28px; max-width: 100%; height: 36px; border-radius: 2px; outline: 2px solid transparent; outline-offset: 2px; }
-  .pick[aria-pressed="true"] .thumb { border-color: var(--accent); outline-color: rgba(180, 71, 15, 0.28); box-shadow: 0 4px 10px rgba(180, 71, 15, 0.18); }
-  .pick:hover .thumb { border-color: var(--accent-2); }
-  .thumb .mk { position: absolute; left: 2px; right: 2px; min-height: 3px; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 1px; }
-  .thumb .mk.bad { background: var(--bad-tint); border: 1px dashed var(--bad); }
-  .pn { font-size: 10.5px; line-height: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .pick[aria-pressed="true"] .pn { color: var(--accent); font-weight: 600; }
+  .dot.off { background: none; border: 1px dashed var(--border-strong); color: var(--muted); }
+  .how-meta { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid var(--border-soft); font-size: 11px; color: var(--muted); }
+  .how-meta .mono { font-size: 10.5px; overflow-wrap: anywhere; }
 
-  /* ---- the passage on its page ------------------------------------------ */
+  /* ---- the sources: Ask's cards, numbered, each in its pen ------------- */
 
-  .frame { margin: 0 14px; padding: 14px; background: var(--frame); border-radius: 12px; }
-  .sheet {
-    position: relative;
-    height: clamp(210px, 40cqw, 300px);
-    overflow: hidden;
-    border-radius: 4px;
+  .sources { display: flex; flex-direction: column; gap: 10px; padding: 6px 20px 18px; }
+  .src {
+    border: 1px solid var(--border-soft);
+    border-radius: 13px;
     background: var(--surface);
-    box-shadow: 0 1px 2px rgba(29, 28, 25, 0.08), 0 6px 18px rgba(29, 28, 25, 0.07);
+    transition: border-color 0.2s, box-shadow 0.2s;
   }
+  .src:hover { border-color: var(--border-strong); }
+  .src.open { border-color: var(--pen); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pen) 33%, transparent); }
+  .src.off.open { border-color: var(--border-strong); box-shadow: 0 0 0 3px var(--rule); }
+  .src-head {
+    display: block;
+    width: 100%;
+    padding: 14px 16px;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+  }
+  .src-head:not([aria-expanded]) { cursor: default; }
+  .src-head:focus-visible { outline-offset: -2px; }
+  .line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .pin {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--pen);
+    color: var(--pen-ink);
+    font: 700 11.5px/1 var(--sans);
+  }
+  /* Not the server's word: no pen. */
+  .src.off .pin { background: none; border: 1px dashed var(--border-strong); color: var(--muted); }
+  .src-where { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .check { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; }
+  .check.ok { color: var(--ok); }
+  .check.bad { color: var(--warn); }
+  .check.unchecked { color: var(--muted); }
+  .src-section { display: block; margin: 6px 0 0 30px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .src-quote { display: block; margin: 6px 0 0 30px; font: 400 15px/1.5 var(--serif); color: var(--quote); overflow-wrap: anywhere; }
+  .src-quote.none, .src-found { font: italic 12.5px/1.45 var(--sans); color: var(--muted); }
+  .src-found { display: block; margin: 6px 0 0 30px; font-style: normal; color: var(--text-2); overflow-wrap: anywhere; }
+  .src-found b { font-weight: 600; color: var(--muted); }
+  /* The quoted words, passed over with the pen of their number: uneven at
+     both ends, the words showing through, laid from left to right. */
+  .pen {
+    padding: 0.05em 0.16em;
+    border-radius: 0.5em 0.25em 0.45em 0.3em;
+    background-image: linear-gradient(
+      100deg,
+      transparent 0.8%,
+      var(--pen) 2.6%,
+      color-mix(in srgb, var(--pen) 72%, transparent) 6%,
+      color-mix(in srgb, var(--pen) 63%, transparent) 92%,
+      var(--pen) 96.5%,
+      transparent 99%
+    );
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  .src.off .pen { background-image: none; padding: 0; }
+
+  /* ---- the open card: its page, the quotes on it ----------------------- */
+
+  /* The margin rail sits under the pin, the page under the quote. */
+  .src-page { display: flex; gap: 8px; padding: 0 16px 16px; }
+  .rail { position: relative; flex: none; width: 22px; }
+  /* A quote's number, in the margin beside its first line: never over the
+     text. */
+  .tag {
+    position: absolute;
+    left: 1px;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--pen);
+    color: var(--pen-ink);
+    font: 700 11px/1 var(--sans);
+    box-shadow: 0 1px 2px rgba(24, 24, 27, 0.12);
+  }
+  .tag.off { background: var(--surface); border: 1px dashed var(--border-strong); color: var(--muted); box-shadow: none; }
+  .frame { flex: 1; min-width: 0; border: 1px solid #ebe5d8; border-radius: 10px; background: #fffdf8; overflow: hidden; }
+  .sheet { position: relative; height: clamp(220px, 50cqw, 380px); overflow: hidden; }
+  .sheet.bare { height: auto; }
   /* The page fades out at the top and the bottom of the window: it goes on,
      the reader is looking at one passage of it. */
   .window {
@@ -160,156 +304,68 @@
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 34px, #000 calc(100% - 34px), transparent 100%);
     mask-image: linear-gradient(to bottom, transparent 0, #000 34px, #000 calc(100% - 34px), transparent 100%);
   }
-  .leaf { position: absolute; left: 0; top: 0; }
+  .leaf { position: absolute; left: 0; top: 0; background: #fff; }
   .leaf img { display: block; width: 100%; height: 100%; }
-  /* The highlighter: multiplied over the ink, so the text stays black. */
-  .hl { position: absolute; background: var(--hl); mix-blend-mode: multiply; border-radius: 2px; pointer-events: none; }
+  /* A line of a quote, in the pen of its number, multiplied over the ink so
+     the text stays black. */
+  .hl {
+    position: absolute;
+    border-radius: 6px 3px 5px 4px;
+    background-image: linear-gradient(
+      100deg,
+      transparent 0.8%,
+      var(--pen) 2.6%,
+      color-mix(in srgb, var(--pen) 72%, transparent) 6%,
+      color-mix(in srgb, var(--pen) 63%, transparent) 92%,
+      var(--pen) 96.5%,
+      transparent 99%
+    );
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    mix-blend-mode: multiply;
+    pointer-events: none;
+  }
   /* Found on the page, but the server did not find it in the parse. */
-  .hl.bad { background: rgba(180, 35, 24, 0.16); }
+  .hl.bad { background: var(--bad-tint); border-radius: 2px; }
+  /* Cited without a quote the server could check: no pen either. */
+  .hl.unchecked { background: rgba(113, 113, 122, 0.18); border-radius: 2px; }
   /* No line found for the quote: the passage's block, softly. */
   .blk { position: absolute; border-radius: 3px; pointer-events: none; }
-  .blk.ok { background: var(--hl); mix-blend-mode: multiply; opacity: 0.75; }
-  .blk.unchecked { border: 2px dashed var(--accent-2); }
-  .blk.bad { border: 2px dashed var(--bad); background: var(--bad-tint); }
-  .blk.read { border: 2px solid var(--accent-2); background: rgba(217, 119, 63, 0.06); }
-  .folio {
-    position: absolute;
-    top: 10px;
-    right: 14px;
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: var(--surface);
-    box-shadow: 0 0 0 4px var(--surface);
-    font-size: 11px;
-    color: var(--muted);
-    font-variant-numeric: tabular-nums;
-  }
+  .blk.ok { border: 1px solid var(--pen); background: color-mix(in srgb, var(--pen) 42%, transparent); mix-blend-mode: multiply; }
+  .blk.unchecked { border: 2px dashed var(--faint); }
+  .blk.bad { border: 2px dashed var(--bad); background: rgba(180, 35, 24, 0.06); }
+  .blk.read { border: 2px solid var(--accent); background: rgba(249, 115, 22, 0.06); }
   .ph { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; font-size: 12px; text-align: center; color: var(--muted); }
-  /* A host that relays no tool call: the quote itself, set like the page. */
-  .textonly { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 26px 34px; }
-  .textonly .q { font-family: var(--serif); font-size: 16.5px; line-height: 1.6; color: var(--text); overflow-wrap: anywhere; }
-  .textonly mark { background: var(--hl); color: inherit; padding: 1px 0; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-  .textonly mark.bad { background: rgba(180, 35, 24, 0.16); }
-  .textonly small { font-size: 11px; color: var(--muted); }
+  /* A host that relays no tool call: the quote is already on the card; the
+     page panel says why there is no page. */
+  .textonly { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; }
+  .textonly .q { font-size: 12.5px; color: var(--text-2); overflow-wrap: anywhere; }
+  .textonly small { font-size: 11.5px; color: var(--muted); }
 
-  .foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px 16px; min-width: 0; }
-  .loc { min-width: 0; font-size: 13px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .state { flex: none; display: flex; align-items: center; gap: 10px; }
-  .count { font-family: var(--mono); font-size: 11px; color: var(--muted); }
-  .verdict { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-3); }
-  .verdict.bad { color: var(--bad); }
+  /* ---- footer: whose word a quote is ----------------------------------- */
 
-  /* ---- Details: the rounds and what the reading cost ------------------ */
-
-  .details { padding: 12px 18px 18px; display: flex; flex-direction: column; gap: 20px; border-top: 1px solid var(--border); }
-  .kicker { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
-  .ask { display: grid; gap: 4px; }
-  .question { font-size: 16px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; overflow-wrap: anywhere; }
-  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-  @container (max-width: 620px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  .tile { border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .tile-value { font-size: 23px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
-  .tile-value small { font-size: 14px; color: var(--muted); }
-  .tile-value.ok { color: var(--ok); }
-  .tile-value.over { color: var(--bad); }
-  .tile-sub { font-size: 11px; color: var(--muted); }
-  .tile-sub.over { color: var(--bad); font-weight: 600; }
-  .meter { height: 5px; border-radius: 3px; background: var(--ghost); overflow: hidden; }
-  .meter span { display: block; height: 5px; background: var(--accent-2); }
-  .pips { display: flex; gap: 3px; height: 5px; }
-  .pips span { flex: 1; border-radius: 2px; background: var(--border); }
-  .pips .on { background: var(--accent-2); }
-  .pips .over, .pips .bad { background: var(--bad); }
-  .pips .ok { background: var(--ok); }
-  .pips .unchecked { background: rgba(30, 122, 70, 0.4); }
-
-  .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
-  .section-head .mono { font-size: 11px; color: var(--muted); }
-  .coverage { position: relative; padding-bottom: 30px; }
-  .segments { display: flex; height: 14px; border-radius: 4px; overflow: hidden; }
-  .seg { flex-basis: 0; min-width: 2px; background: var(--ghost); box-shadow: inset -2px 0 0 var(--surface); }
-  .seg[data-status="read"] { background: var(--accent-soft); }
-  .seg[data-status="cited"] { background: var(--accent-2); }
-  .bracket { position: absolute; top: 18px; height: 6px; border: 1.5px solid var(--accent); border-top: 0; border-radius: 0 0 3px 3px; }
-  .bracket-label { position: absolute; top: 28px; transform: translateX(-50%); font-size: 10.5px; font-weight: 600; color: var(--accent); white-space: nowrap; }
-  .end-label { position: absolute; top: 28px; font-size: 10.5px; color: var(--muted); }
-  .end-label.right { right: 0; }
-  .keys { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: var(--text-3); }
-  .keys span { display: inline-flex; align-items: center; gap: 5px; }
-  .keys i { width: 10px; height: 10px; border-radius: 2px; background: var(--ghost); }
-  .keys .read { background: var(--accent-soft); }
-  .keys .cited { background: var(--accent-2); }
-
-  .rounds { display: flex; flex-direction: column; }
-  .tr {
-    display: grid;
-    grid-template-columns: 24px minmax(0, 1fr) 54px minmax(80px, 150px) 78px;
-    gap: 12px;
-    align-items: start;
-    padding: 9px 4px;
-    border-top: 1px solid var(--border);
-  }
-  @container (max-width: 620px) { .tr { grid-template-columns: 22px minmax(0, 1fr) 44px 74px; } .tr .cost { display: none; } }
-  .tr.th { padding: 0 4px 6px; border-top: 0; font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-  .tr.th .cost { height: auto; }
-  .tr.unused { color: var(--muted); align-items: center; }
-  .tr.total { align-items: center; border-top-color: var(--border-2); background: var(--paper); border-radius: 0 0 6px 6px; }
-  .num {
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    display: grid;
-    place-items: center;
-    background: var(--accent-bg);
-    color: var(--accent);
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 700;
-  }
-  .num.over { background: var(--bad); color: #fff; }
-  .num.ghost { background: none; border: 1px dashed var(--border-2); color: var(--muted); }
-  .what { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .what .t { font-size: 12.5px; font-weight: 600; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .what .why, .what .found { font-size: 12px; line-height: 1.4; color: var(--text-3); overflow-wrap: anywhere; }
-  .what b { font-weight: 600; color: var(--text-2); }
-  .tr .m { font-family: var(--mono); font-size: 11px; color: var(--text-3); line-height: 22px; }
-  .tr.total .t { font-size: 12.5px; font-weight: 600; }
-  .cost { display: flex; align-items: center; gap: 8px; height: 22px; }
-  .track { position: relative; flex: 1; height: 6px; border-radius: 3px; background: var(--ghost); }
-  .track span { position: absolute; left: 0; top: 0; height: 6px; border-radius: 3px; background: var(--accent-2); }
-  .cost .m { width: 42px; text-align: right; }
-  .flag { justify-self: end; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: var(--text-3); background: var(--paper); white-space: nowrap; }
-  .flag.ok { color: var(--ok); background: var(--ok-tint); }
-  .flag.bad { color: var(--bad); background: var(--bad-tint); }
-
-  .quotes { display: flex; flex-direction: column; gap: 6px; }
-  .quote {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px 12px;
-    width: 100%;
-    padding: 9px 12px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--surface);
-    text-align: left;
-    cursor: pointer;
-  }
-  .quote:hover { border-color: var(--accent-2); }
-  .quote .q { font-family: var(--serif); font-size: 14px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .quote .q.none { font-family: var(--sans); font-size: 12px; font-style: italic; color: var(--muted); }
-  .quote .where { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--muted); min-width: 0; }
-  .quote .where span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .quote .flag { grid-row: 1; grid-column: 2; align-self: start; }
-
-  .tally { font-size: 12px; color: var(--bad); }
-  .meta { display: flex; flex-direction: column; gap: 3px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .meta .mono { font-size: 10.5px; color: var(--muted); overflow-wrap: anywhere; }
-  /* Said once, plainly, on the artefact itself: the `why` and `found` lines
-     are the agent's words; everything else is the server's. */
-  .caveat { font-size: 11px; color: var(--muted); }
+  .foot { display: flex; flex-direction: column; gap: 4px; padding: 12px 20px 16px; border-top: 1px solid var(--rule); font-size: 12px; line-height: 1.45; color: var(--muted); }
+  .claim { display: flex; align-items: flex-start; gap: 8px; }
+  .claim svg { flex: none; margin-top: 1px; }
+  .quiet { padding-left: 22px; font-size: 11.5px; color: var(--faint); }
 
   .fallback { padding: 18px; font-size: 13px; color: var(--text-2); }
+
+  /* ---- motion: the bars rise, the cards rise, the pens sweep in -------- */
+  /* On the first paint of a result only: a click redraws the card, and must
+     not replay its entrance. */
+
+  @keyframes grow { from { transform: scaleY(0.15); } to { transform: none; } }
+  @keyframes ink { from { background-size: 0% 100%; } to { background-size: 100% 100%; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .intro .bar { animation: grow 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: var(--d, 0ms); }
+  .intro .src { animation: rise 0.5s ease-out both; animation-delay: calc(200ms + var(--i, 0) * 90ms); }
+  .intro .pen { animation: ink 0.9s ease-out both; animation-delay: calc(350ms + var(--i, 0) * 90ms); }
+  .hl.sweep { animation: ink 0.52s ease-out both; animation-delay: calc(var(--k, 0) * 140ms); }
+  @media (prefers-reduced-motion: reduce) {
+    .intro .bar, .intro .src, .intro .pen, .hl.sweep { animation: none; }
+    .src, .how-toggle svg { transition: none; }
+  }
 </style>
 </head>
 <body>
@@ -355,6 +411,11 @@
     const number = Number(value);
     return Number.isFinite(number) ? number.toFixed(1) : "0";
   };
+  // A plain count for CSS, where `num`'s thin spaces would break the value.
+  const int = (value) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? String(Math.max(0, Math.round(number))) : "0";
+  };
   const list = (value) => (Array.isArray(value) ? value : []);
   const plural = (count, word) => (Number(count) === 1 ? word : `${word}s`);
   const isLink = (url) => /^https?:\/\//i.test(String(url || ""));
@@ -367,22 +428,20 @@
   const MESSAGES = {
     en: {
       waiting: "Waiting for sources…",
-      cardView: "Card view",
       sources: "Sources",
-      details: "Details",
       openIn: "Open in ",
-      noPages: "No page to show for these sources.",
-      notOpenedRun: (from, to) => `pages ${from}–${to}, not opened`,
-      documentPages: "Document pages",
-      seePage: (isPassage, page) => `Show ${isPassage ? "the cited passage" : "the section read"} on page ${page}`,
+      noPages: "No source to show for this answer.",
+      page: (n) => `page ${n}`,
+      // As Ask names an element: by the collection its anchor points into.
+      kinds: { texts: "Text", tables: "Table", pictures: "Picture" },
       pageAlt: (isPassage, page) =>
-        `Page ${page}, ${isPassage ? "the cited passage highlighted" : "the section read outlined"}`,
+        `Page ${page}, ${isPassage ? "the cited passages highlighted" : "the section read outlined"}`,
       loadingPage: (page) => `Loading page ${page}…`,
       openQuote: "“",
       closeQuote: "”",
       noQuote: "Passage cited without a quote.",
       noServerTools: "This host does not relay tool calls: no page preview.",
-      sectionRead: "section read",
+      sectionRead: "Section read",
       verdict: {
         verified: "word for word · verified by the server",
         stale: "verified · on an earlier analysis",
@@ -390,52 +449,40 @@
         unchecked: "not verified",
       },
       shortVerdict: {
-        verified: "verified",
-        stale: "verified · earlier analysis",
-        missing: "not found",
-        unchecked: "not verified",
+        verified: "Verified",
+        stale: "Verified · earlier analysis",
+        missing: "Not found in the text",
+        unchecked: "Not verified",
       },
-      question: "Question",
-      documentRead: "Document read",
-      percent: (value) => `${value}%`,
+      readCount: (n, noun, count) => `${n} ${plural(count, noun)} read`,
       ofTotal: (total) => `of ${total}`,
-      rounds: "Rounds",
+      ofDocument: (value) => `${value}% of the document`,
+      roundsCount: (n, count) => `${n} ${plural(count, "round")}`,
+      tokens: (read, total) => `≈ ${read} / ${total} tokens`,
+      coverageLabel: (noun) =>
+        `The whole document, ${noun} by ${noun}, the ones the agent read in orange`,
       capExceeded: "cap exceeded",
+      howItSearched: "How it searched",
+      roundsOfCap: (n, cap) => `${n} of ${cap} rounds`,
       onePerRound: (noun) => `one ${noun} per round`,
-      tokensRead: "Tokens read",
-      ofTotalTokens: (total) => `of ${total} in total`,
+      why: "Why",
+      found: "Found",
+      flagRead: "read",
+      flagMissing: "not found",
+      unusedRound: "Unused round",
+      unusedRounds: (count) => `Unused rounds: ${count}`,
       quotes: "Citations",
-      verifiedWordForWord: "verified word for word",
-      unknownAnchors: (count) =>
-        `${count} ${plural(count, "anchor")} not found, not shown.`,
+      verifiedOf: (ok, total) => `${ok} of ${total} citations verified word for word`,
       analysis: "analysis",
       anchorsResolved: "dstudio:// anchors resolved by the server",
       caveat:
         "Pages, tokens and citations come from the server. The “why” and “found” are the agent’s words.",
-      read: () => "read",
-      coverage: "What the agent read of the document",
-      widthIsTokens: "width = tokens",
-      coverageLabel: (noun) =>
-        `The whole document, ${noun} by ${noun}, the ones the agent read in colour`,
-      start: "start",
-      end: "end",
-      readAndCited: "Read and cited",
-      readKey: "Read",
-      notOpened: "Not opened",
-      flagMissing: "not found",
-      flagCited: "cited",
-      flagRead: "read",
-      why: "Why",
-      found: "Found",
-      unusedRound: "Unused round",
-      unusedRounds: (count) => `Unused rounds: ${count}`,
-      readingRounds: "Reading rounds",
-      round: "Round",
-      page: "Page",
-      section: "Section",
-      pages: "Pages",
-      status: "Status",
-      cited: () => "cited",
+      allFound: "Every quoted word was found in the document by Docling Studio, not by the model.",
+      someFound:
+        "Only the citations marked Verified were found in the document by Docling Studio; the others were not.",
+      noneQuoted: "No quote to check: these are the sections the agent read.",
+      unknownAnchors: (count) =>
+        `${count} ${plural(count, "anchor")} not found, not shown.`,
       noPreview: "no preview",
       serverRefused: "the server refused",
       noImage: "the response contained no image",
@@ -448,22 +495,19 @@
     },
     fr: {
       waiting: "En attente des sources…",
-      cardView: "Vue de la carte",
       sources: "Sources",
-      details: "Détails",
       openIn: "Ouvrir dans ",
-      noPages: "Aucune page à montrer pour ces sources.",
-      notOpenedRun: (from, to) => `pages ${from}–${to}, pas ouvertes`,
-      documentPages: "Pages du document",
-      seePage: (isPassage, page) => `Voir ${isPassage ? "le passage cité" : "la section lue"} en page ${page}`,
+      noPages: "Aucune source à montrer pour cette réponse.",
+      page: (n) => `page ${n}`,
+      kinds: { texts: "Texte", tables: "Tableau", pictures: "Image" },
       pageAlt: (isPassage, page) =>
-        `Page ${page}, ${isPassage ? "le passage cité surligné" : "la section lue encadrée"}`,
+        `Page ${page}, ${isPassage ? "les passages cités surlignés" : "la section lue encadrée"}`,
       loadingPage: (page) => `Chargement de la page ${page}…`,
       openQuote: "« ",
       closeQuote: " »",
       noQuote: "Passage cité sans citation transmise.",
       noServerTools: "Cet hôte ne relaie pas les appels d’outils : pas d’aperçu de la page.",
-      sectionRead: "section lue",
+      sectionRead: "Section lue",
       verdict: {
         verified: "mot pour mot · vérifiée par le serveur",
         stale: "vérifiée · sur une analyse antérieure",
@@ -471,52 +515,40 @@
         unchecked: "non vérifiée",
       },
       shortVerdict: {
-        verified: "vérifiée",
-        stale: "vérifiée · analyse antérieure",
-        missing: "introuvable",
-        unchecked: "non vérifiée",
+        verified: "Vérifiée",
+        stale: "Vérifiée · analyse antérieure",
+        missing: "Introuvable dans le texte",
+        unchecked: "Non vérifiée",
       },
-      question: "Question",
-      documentRead: "Document lu",
-      percent: (value) => `${value} %`,
+      readCount: (n, noun, count) => `${n} ${plural(count, noun)} ${plural(count, "lue")}`,
       ofTotal: (total) => `sur ${total}`,
-      rounds: "Tours",
+      ofDocument: (value) => `${value} % du document`,
+      roundsCount: (n, count) => `${n} ${plural(count, "tour")}`,
+      tokens: (read, total) => `≈ ${read} / ${total} tokens`,
+      coverageLabel: (noun) =>
+        `Le document entier, ${noun} par ${noun}, celles que l’agent a lues en orange`,
       capExceeded: "plafond dépassé",
+      howItSearched: "Comment il a cherché",
+      roundsOfCap: (n, cap) => `${n} tours sur ${cap}`,
       onePerRound: (noun) => `une ${noun} par tour`,
-      tokensRead: "Tokens lus",
-      ofTotalTokens: (total) => `sur ${total} au total`,
+      why: "Pourquoi",
+      found: "Trouvé",
+      flagRead: "lu",
+      flagMissing: "introuvable",
+      unusedRound: "Tour non utilisé",
+      unusedRounds: (count) => `Tours non utilisés : ${count}`,
       quotes: "Citations",
-      verifiedWordForWord: "vérifiées mot pour mot",
-      unknownAnchors: (count) =>
-        `${count} ${plural(count, "ancre")} ${plural(count, "introuvable")}, non ${plural(count, "affichée")}.`,
+      verifiedOf: (ok, total) => `${ok} citations sur ${total} vérifiées mot pour mot`,
       analysis: "analyse",
       anchorsResolved: "ancres dstudio:// résolues par le serveur",
       caveat:
         "Pages, tokens et citations viennent du serveur. Les « pourquoi » et « trouvé » sont les mots de l’agent.",
-      read: (count) => plural(count, "lue"),
-      coverage: "Ce que l’agent a lu du document",
-      widthIsTokens: "largeur = tokens",
-      coverageLabel: (noun) =>
-        `Le document entier, ${noun} par ${noun}, celles que l’agent a lues en couleur`,
-      start: "début",
-      end: "fin",
-      readAndCited: "Lue et citée",
-      readKey: "Lue",
-      notOpened: "Pas ouverte",
-      flagMissing: "introuvable",
-      flagCited: "cité",
-      flagRead: "lu",
-      why: "Pourquoi",
-      found: "Trouvé",
-      unusedRound: "Tour non utilisé",
-      unusedRounds: (count) => `Tours non utilisés : ${count}`,
-      readingRounds: "Tours de lecture",
-      round: "Tour",
-      page: "Page",
-      section: "Section",
-      pages: "Pages",
-      status: "Statut",
-      cited: (count) => plural(count, "cité"),
+      allFound: "Chaque mot cité a été retrouvé dans le document par Docling Studio, pas par le modèle.",
+      someFound:
+        "Seules les citations marquées Vérifiée ont été retrouvées dans le document par Docling Studio ; les autres non.",
+      noneQuoted: "Aucune citation à vérifier : voici les sections que l’agent a lues.",
+      unknownAnchors: (count) =>
+        `${count} ${plural(count, "ancre")} ${plural(count, "introuvable")}, non ${plural(count, "affichée")}.`,
       noPreview: "pas d’aperçu",
       serverRefused: "le serveur a refusé",
       noImage: "la réponse ne contenait pas d’image",
@@ -534,29 +566,46 @@
   document.documentElement.lang = LOCALE;
 
   const ICON = {
-    doc:
-      '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#b4470f" stroke-width="1.4" ' +
-      'stroke-linejoin="round" aria-hidden="true"><path d="M3.5 1.75h5.25l3.75 3.75v8.75h-9z"></path>' +
-      '<path d="M8.75 1.75v3.75h3.75"></path></svg>',
     check:
-      '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#1e7a46" stroke-width="1.6" ' +
-      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.75 7.25l2.75 2.75 5.75-6"></path></svg>',
-    cross:
-      '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" ' +
-      'stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"></path></svg>',
-    dash:
-      '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" ' +
-      'stroke-dasharray="2.2 2" aria-hidden="true"><circle cx="7" cy="7" r="5"></circle></svg>',
+      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>',
     out:
-      '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" ' +
-      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5.5V8"></path>' +
-      '<path d="M9.5 2.5L2.5 9.5"></path></svg>',
+      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"></path></svg>',
+    chevron:
+      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>',
+    shield: (color) =>
+      `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" ` +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"></path><path d="m9 12 2 2 4-4"></path></svg>',
+  };
+
+  // ---- the pens -------------------------------------------------------------
+  // Ask's four highlighters (frontend/src/features/ask/pens.ts), written out:
+  // they are drawn on a white page, and a pen keeps its colour. Citation `n`
+  // takes pen `n`, in turn — the same colour on its card, on its page, and on
+  // its number in the margin.
+  const PENS = [
+    { color: "#ffe14d", ink: "#7a5a00" },
+    { color: "#ff9ec4", ink: "#8a1a4b" },
+    { color: "#a8ec8f", ink: "#22601a" },
+    { color: "#9ad8ff", ink: "#0f4f77" },
+  ];
+  const penOf = (n) => {
+    const index = Number.isFinite(n) ? Math.max(0, Math.floor(n) - 1) : 0;
+    return PENS[index % PENS.length];
+  };
+  // Constants only: the pen never carries anything the result sent.
+  const penVars = (n) => {
+    const pen = penOf(n);
+    return `--pen: ${pen.color}; --pen-ink: ${pen.ink}`;
   };
 
   // ---- what a citation's status means on the card ------------------------
-  // Three looks, all earned by the server checking the quote again: green
-  // (it is there), red (it is not), and a dashed circle for an anchor that
-  // came without a quote — cited, never called verified.
+  // "Verified" is the server's word, and only its word: the quote was checked
+  // again against the parse. A quote it did not find says so; an anchor that
+  // came without a quote is cited, never called verified. Neither gets a pen.
 
   const OK = new Set(["verified", "stale_version"]);
   const tone = (passage) =>
@@ -572,13 +621,14 @@
 
   const root = document.getElementById("root");
   root.textContent = L.waiting;
-  const state = { view: null, tab: "sources", item: 0 };
+  // `open`: the card unfolded on its page, one at a time. `how`: the rounds
+  // shown. `intro`: the first paint of a result, the only one that moves.
+  const state = { view: null, items: [], open: 0, how: false, intro: false, sweep: false };
   // The loop's cap, set from each result rendered.
   let maxRounds = 0;
 
   const hopsOf = (view) => list(view && view.hops);
   const passagesOf = (view) => list(view && view.passages);
-  const pageCount = (view) => Number(view.page_count) || 0;
   const onPage = (regions, page) => list(regions).filter((r) => Number(r.page) === page);
   const pagesIn = (regions) =>
     [...new Set(list(regions).map((r) => Number(r.page)))].filter(Number.isInteger).sort((a, b) => a - b);
@@ -589,37 +639,42 @@
   };
   const pageSpan = (pages) =>
     !pages.length ? "" : pages.length === 1 ? num(pages[0]) : `${num(pages[0])}–${num(pages[pages.length - 1])}`;
-  const quotesOf = (view, hop) => passagesOf(view).filter((p) => p.hop_id === hop.hop_id);
   const boxOf = (region) => list(region.box).map(Number);
+  const boxes = (regions) => regions.map(boxOf).filter((b) => b.length === 4 && b.every(Number.isFinite));
   // The vertical extent of some boxes, as [top, bottom].
   const span = (regions) => {
-    const boxes = regions.map(boxOf).filter((b) => b.length === 4 && b.every(Number.isFinite));
-    return boxes.length ? [Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[3]))] : null;
+    const found = boxes(regions);
+    return found.length ? [Math.min(...found.map((b) => b[1])), Math.max(...found.map((b) => b[3]))] : null;
   };
   const reach = (regions) => {
-    const boxes = regions.map(boxOf).filter((b) => b.length === 4 && b.every(Number.isFinite));
-    return boxes.length ? [Math.min(...boxes.map((b) => b[0])), Math.max(...boxes.map((b) => b[2]))] : null;
+    const found = boxes(regions);
+    return found.length ? [Math.min(...found.map((b) => b[0])), Math.max(...found.map((b) => b[2]))] : null;
+  };
+  const pageOf = (passage) => {
+    const page = pagesIn(passage.marks)[0] || pagesIn(passage.regions)[0] || Number(passage.page);
+    return Number.isInteger(page) && page > 0 ? page : null;
+  };
+  // "Text", "Table", "Picture": the collection the anchor points into — all
+  // the record says of the element. Anything else says nothing.
+  const kindOf = (ref) => {
+    const match = /^#\/(\w+)\//.exec(String(ref || ""));
+    return (match && Object.hasOwn(L.kinds, match[1]) && L.kinds[match[1]]) || "";
   };
 
-  // ---- what the card shows: the passages quoted, one at a time ----------
-  // In page order, so the strip reads left to right. An answer that quotes
-  // nothing still shows where it read: its rounds stand in.
+  // ---- what the card shows ------------------------------------------------
+  // The quotes, numbered 1..n in the order they were cited, which is the
+  // order the answer's [1], [2]… follow. An answer that quotes nothing still
+  // shows where it read: its rounds stand in.
 
   function itemsOf(view) {
-    const passages = passagesOf(view)
-      .map((p) => {
-        const marks = list(p.marks);
-        const page = pagesIn(marks)[0] || pagesIn(p.regions)[0] || Number(p.page);
-        return { kind: "passage", p, page };
-      })
-      .filter((item) => Number.isInteger(item.page) && item.page > 0);
+    const passages = passagesOf(view);
     if (passages.length) {
-      const top = (item) => (span(onPage(item.p.marks, item.page)) || span(onPage(item.p.regions, item.page)) || [0])[0];
-      return passages.sort((a, b) => a.page - b.page || top(a) - top(b));
+      return passages.map((p, index) => ({ kind: "passage", n: index + 1, p, page: pageOf(p) }));
     }
-    return hopsOf(view)
-      .map((h) => ({ kind: "hop", h, page: pagesOf(h)[0] }))
-      .filter((item) => Number.isInteger(item.page) && item.page > 0);
+    return hopsOf(view).map((h) => {
+      const page = pagesOf(h)[0];
+      return { kind: "hop", n: Number(h.ordinal) || 0, h, page: Number.isInteger(page) && page > 0 ? page : null };
+    });
   }
 
   function render(view) {
@@ -627,7 +682,13 @@
     const fresh = state.view !== view;
     state.view = view;
     state.items = itemsOf(view);
-    if (fresh) state.item = 0;
+    if (fresh) {
+      // The first card that has a page opens by default.
+      state.open = state.items.findIndex((item) => item.page !== null);
+      state.how = false;
+      state.intro = true;
+      state.sweep = true;
+    }
     paint();
     hydrate();
   }
@@ -635,8 +696,9 @@
   function paint() {
     const view = state.view;
     if (!view) return;
-    root.className = "card";
-    root.innerHTML = head(view) + (state.tab === "details" ? details(view) : sources(view));
+    root.className = state.intro ? "card intro" : "card";
+    root.innerHTML = head(view) + coverage(view) + sourcesList(view) + foot(view);
+    state.intro = false;
     place();
     reportSize();
   }
@@ -644,151 +706,242 @@
   // Only the window onto the page changes when a page lands.
   function paintSheet() {
     const sheet = root.querySelector("[data-sheet]");
-    if (sheet && state.view) sheet.innerHTML = sheetInner(state.view);
+    if (sheet && state.view) {
+      sheet.classList.toggle("bare", isBare());
+      sheet.innerHTML = sheetInner(state.view);
+    }
     place();
     reportSize();
   }
 
-  // ---- header ---------------------------------------------------------
+  // ---- header -----------------------------------------------------------
 
   function head(view) {
-    const tab = (id, label) =>
-      `<button type="button" role="tab" data-tab="${id}" aria-selected="${state.tab === id}">${label}</button>`;
     const link = studioLink(view);
-    const name = view.title || view.filename || view.document_id;
+    // The document's title, else its file's name, without the extension.
+    const name = String(view.title || view.filename || view.document_id || "").replace(/\.pdf$/i, "");
     return `<header class="head">
-      <div class="doc">${ICON.doc}<span class="doc-title" title="${esc(view.filename)}">${esc(name)}</span></div>
-      <div class="switch" role="tablist" aria-label="${esc(L.cardView)}">${tab("sources", esc(L.sources))}${tab("details", esc(L.details))}</div>
-      ${isLink(link) ? `<button type="button" class="studio" data-open="${esc(link)}"><span><span class="long">${esc(L.openIn)}</span>Studio</span>${ICON.out}</button>` : ""}
+      <div class="brand">
+        <span class="logo" aria-hidden="true">D</span>
+        <span class="kicker">Docling Studio · ${esc(L.sources)}</span>
+        ${isLink(link) ? `<button type="button" class="studio" data-open="${esc(link)}"><span><span class="long">${esc(L.openIn)}</span>Studio</span>${ICON.out}</button>` : ""}
+      </div>
+      <h1 class="title" title="${esc(view.filename)}">${esc(name)}</h1>
+      ${view.question ? `<p class="ask">${esc(view.question)}</p>` : ""}
     </header>`;
   }
 
-  // The passage on show, else the first passage or round that has a link.
+  // The card unfolded, else the first passage or round that has a link.
   function studioLink(view) {
-    const item = (state.items || [])[state.item];
+    const item = state.items[state.open];
     const own = item && (item.kind === "passage" ? item.p.deep_link : item.h.deep_link);
     if (isLink(own)) return own;
     const any = [...passagesOf(view), ...hopsOf(view)].find((x) => isLink(x.deep_link));
     return any ? any.deep_link : "";
   }
 
-  // ---- Sources ----------------------------------------------------------
+  // ---- coverage ---------------------------------------------------------
+  // The whole document, one bar per section: as wide as its text and as tall,
+  // the ones the agent read in orange. Then the count, the share, the rounds.
 
-  function sources(view) {
-    const items = state.items;
-    if (!items.length) {
-      return `<div class="foot"><span class="loc">${esc(L.noPages)}</span></div>`;
-    }
-    return `${strip(view, items)}
-      <div class="frame"><div class="sheet" data-sheet>${sheetInner(view)}</div></div>
-      ${foot(view, items)}`;
+  function coverage(view) {
+    const totals = view.totals || {};
+    const noun = totals.mode === "pages" ? "page" : "section";
+    const segments = list(view.segments);
+    const widest = Math.max(1, ...segments.map((s) => Number(s.tokens) || 0));
+    const step = Math.min(18, 600 / Math.max(1, segments.length));
+    const bars = segments
+      .map((s, i) => {
+        const tokens = Math.max(0, Number(s.tokens) || 0);
+        const lit = s.status === "read" || s.status === "cited";
+        const height = 0.22 + 0.78 * Math.sqrt(tokens / widest);
+        return `<span class="bar${lit ? " lit" : ""}" data-status="${esc(s.status)}" title="${esc(s.title)}" style="flex-grow: ${int(tokens)}; height: ${pct(height)}%; --d: ${int(i * step)}ms"></span>`;
+      })
+      .join("");
+    const read = Number(totals.sections_read) || 0;
+    const rounds = Number(totals.rounds) || 0;
+    const over = totals.over_cap === true;
+    const strip = segments.length
+      ? `<div class="bars${segments.length > 120 ? " dense" : ""}" role="img" aria-label="${esc(L.coverageLabel(noun))}">${bars}</div>`
+      : "";
+    return `<section class="cover">
+      ${strip}
+      <p class="tally">
+        <span><strong>${L.readCount(num(read), noun, read)}</strong> ${L.ofTotal(num(totals.sections_total))} · ${L.ofDocument(decimal(totals.percent, 1))} · <span class="${over ? "over" : ""}">${L.roundsCount(num(rounds), rounds)}${over ? ` · ${esc(L.capExceeded)}` : ""}</span></span>
+        <span class="tokens">${L.tokens(num(totals.tokens_read), num(totals.tokens_total))}</span>
+      </p>
+      <button type="button" class="how-toggle" data-how="1" aria-expanded="${state.how}" aria-controls="how">${ICON.chevron}${esc(L.howItSearched)}
+        <span class="m${over ? " over" : ""}">${num(hopsOf(view).length)} / ${num(maxRounds)}</span></button>
+      ${state.how ? howItSearched(view, noun) : ""}
+    </section>`;
   }
 
-  function strip(view, items) {
-    const current = items[state.item];
-    const read = new Set(hopsOf(view).flatMap(pagesOf));
-    const picks = new Map();
-    items.forEach((item) => picks.set(item.page, [...(picks.get(item.page) || []), item]));
-    const last = Math.max(pageCount(view), ...read, ...picks.keys(), 1);
-    // Every page its own thumbnail up to a few dozen; past that, each run of
-    // pages nobody opened folds into one bar, and the strip stays one line.
-    const fold = last > 24;
-    const cells = [];
-    let run = 0;
-    const flush = (end) => {
-      if (!run) return;
-      cells.push(
-        fold && run > 1
-          ? `<span class="pg run" style="flex-grow: ${run}" title="${esc(L.notOpenedRun(num(end - run + 1), num(end)))}"></span>`
-          : '<span class="pg"></span>'.repeat(run)
-      );
-      run = 0;
-    };
-    for (let page = 1; page <= last; page += 1) {
-      if (picks.has(page)) {
-        flush(page - 1);
-        cells.push(pickButton(page, picks.get(page), current && current.page === page));
-      } else if (read.has(page)) {
-        flush(page - 1);
-        cells.push('<span class="pg read" aria-hidden="true"></span>');
-      } else {
-        run += 1;
-      }
-    }
-    flush(last);
-    return `<div class="strip" aria-label="${esc(L.documentPages)}">
-      <span class="end">1</span>
-      <div class="pages">${cells.join("")}</div>
-      <span class="end">${num(last)}</span>
+  // ---- how it searched: every round, in order --------------------------
+  // Its section, its pages and cost, the agent's `why` and what it `found`,
+  // the quotes it gave by number; then what was left of the cap, or by how
+  // much it was overrun. Said on the card: `why` and `found` are the agent's.
+
+  function badge(hop) {
+    const over = maxRounds > 0 && Number(hop.ordinal) > maxRounds;
+    return `<span class="num${over ? " over" : ""}">${num(hop.ordinal)}</span>`;
+  }
+
+  function roundFlag(hop) {
+    const quotes = state.items.filter((item) => item.kind === "passage" && item.p.hop_id === hop.hop_id);
+    if (!quotes.length) return `<span class="flag">${esc(L.flagRead)}</span>`;
+    const dots = quotes
+      .map((item) => `<span class="dot${tone(item.p) === "ok" ? "" : " off"}" style="${penVars(item.n)}">${num(item.n)}</span>`)
+      .join("");
+    const missing = quotes.some((item) => tone(item.p) === "bad")
+      ? `<span class="flag bad">${esc(L.flagMissing)}</span>`
+      : "";
+    return `<span class="flag">${dots}${missing}</span>`;
+  }
+
+  function howItSearched(view, noun) {
+    const totals = view.totals || {};
+    const hops = hopsOf(view);
+    const over = totals.over_cap === true;
+    const rows = hops
+      .map((hop) => {
+        const pages = pagesOf(hop);
+        return `<li class="round">
+          ${badge(hop)}
+          <div class="what">
+            <p class="t"><span title="${esc(hop.title)}">${esc(hop.title)}</span>${pages.length ? `<span class="m">p. ${pageSpan(pages)}</span>` : ""}<span class="m">${num(hop.est_tokens)} tokens</span></p>
+            ${hop.why ? `<p class="why"><b>${esc(L.why)}</b> · ${esc(hop.why)}</p>` : ""}
+            ${hop.found ? `<p class="found"><b>${esc(L.found)}</b> · ${esc(hop.found)}</p>` : ""}
+          </div>
+          ${roundFlag(hop)}
+        </li>`;
+      })
+      .join("");
+    const left = Math.max(0, maxRounds - hops.length);
+    const unused = left
+      ? `<li class="round unused"><span class="num ghost">${left === 1 ? num(hops.length + 1) : "+" + num(left)}</span><span>${left === 1 ? esc(L.unusedRound) : L.unusedRounds(num(left))}</span></li>`
+      : "";
+    const passages = passagesOf(view);
+    const ok = passages.filter((p) => tone(p) === "ok").length;
+    return `<div class="how" id="how">
+      <ol class="rounds">${rows}${unused}</ol>
+      <div class="how-meta">
+        <span>${L.roundsOfCap(num(hops.length), num(maxRounds))} · ${over ? `<span class="over">${esc(L.capExceeded)}</span>` : esc(L.onePerRound(noun))}${passages.length ? ` · ${L.verifiedOf(num(ok), num(passages.length))}` : ""}</span>
+        <span>${esc(L.caveat)}</span>
+        <span class="mono">${esc(L.analysis)} ${esc(view.version_id)} · ${esc(L.anchorsResolved)}</span>
+      </div>
     </div>`;
   }
 
-  // A page that holds what the card shows: its thumbnail marks where.
-  function pickButton(page, items, pressed) {
-    const marks = items
-      .map((item) => {
-        const own = item.kind === "passage" ? onPage(item.p.marks, page) : [];
-        const blocks = item.kind === "passage" ? onPage(item.p.regions, page) : onPage(item.h.regions, page);
-        const extent = span(own.length ? own : blocks);
-        if (!extent) return "";
-        const height = Math.max(0.07, extent[1] - extent[0]);
-        const top = Math.min(extent[0], 1 - height);
-        const bad = item.kind === "passage" && tone(item.p) === "bad" ? " bad" : "";
-        return `<span class="mk${bad}" style="top: ${pct(top)}%; height: ${pct(height)}%"></span>`;
-      })
-      .join("");
-    const label = L.seePage(items[0].kind === "passage", num(page));
-    return `<button type="button" class="pick" data-pick="${page}" aria-pressed="${pressed}" aria-label="${esc(label)}">
-      <span class="thumb">${marks}</span><span class="pn">${num(page)}</span>
-    </button>`;
+  // ---- the sources --------------------------------------------------------
+
+  function sourcesList(view) {
+    const items = state.items;
+    if (!items.length) return `<section class="sources"><p class="fallback">${esc(L.noPages)}</p></section>`;
+    return `<section class="sources" aria-label="${esc(L.quotes)}">${items.map((item, index) => sourceCard(view, item, index)).join("")}</section>`;
+  }
+
+  // One card per quote: its number in its pen, where it is, the server's word
+  // on it, its section, its words. The whole head unfolds the page.
+  function sourceCard(view, item, index) {
+    const open = state.open === index && item.page !== null;
+    const page = item.page !== null ? L.page(num(item.page)) : "";
+    const expand = item.page !== null ? ` aria-expanded="${open}"` : "";
+    const panel = open
+      ? `<div class="src-page">
+          <div class="rail" data-rail aria-hidden="true"></div>
+          <div class="frame"><div class="sheet${isBare() ? " bare" : ""}" data-sheet>${sheetInner(view)}</div></div>
+        </div>`
+      : "";
+    const order = `--i: ${int(Math.min(index, 8))}`;
+    if (item.kind === "hop") {
+      const hop = item.h;
+      const where = [L.sectionRead, page].filter(Boolean).join(" · ");
+      return `<article class="src off${open ? " open" : ""}" style="${order}">
+        <button type="button" class="src-head" data-card="${index}"${expand}>
+          <span class="line"><span class="pin">${num(hop.ordinal)}</span><span class="src-where">${esc(where)}</span></span>
+          <span class="src-section">${esc(hop.title)}</span>
+          ${hop.found ? `<span class="src-found"><b>${esc(L.found)}</b> · ${esc(hop.found)}</span>` : ""}
+        </button>${panel}
+      </article>`;
+    }
+    const passage = item.p;
+    const look = tone(passage);
+    const where = [kindOf(passage.ref), page].filter(Boolean).join(" · ");
+    const section = passage.section || (hopsOf(view).find((h) => h.hop_id === passage.hop_id) || {}).title || "";
+    const check = `<span class="check ${look}" title="${esc(verdict(passage))}">${look === "ok" ? ICON.check : ""}${esc(shortVerdict(passage))}</span>`;
+    const words = passage.quote
+      ? `<span class="src-quote">${L.openQuote}<span class="pen">${esc(passage.quote)}</span>${L.closeQuote}</span>`
+      : `<span class="src-quote none">${esc(L.noQuote)}</span>`;
+    return `<article class="src${look === "ok" ? "" : " off"}${open ? " open" : ""}" style="${penVars(item.n)}; ${order}" data-n="${num(item.n)}">
+      <button type="button" class="src-head" data-card="${index}"${expand}>
+        <span class="line"><span class="pin">${num(item.n)}</span><span class="src-where">${esc(where)}</span>${check}</span>
+        ${section ? `<span class="src-section" title="${esc(section)}">${esc(section)}</span>` : ""}
+        ${words}
+      </button>${panel}
+    </article>`;
+  }
+
+  // No page to draw, and none coming: the panel shrinks to a note.
+  function isBare() {
+    const item = state.items[state.open];
+    const cached = item && item.page !== null ? pages.get(item.page) : null;
+    if (cached && cached.image) return false;
+    return noServerTools || Boolean(cached && cached.error && !cached.retriable);
   }
 
   function sheetInner(view) {
-    const item = state.items[state.item];
-    if (!item) return "";
+    const item = state.items[state.open];
+    if (!item || item.page === null) return "";
     const cached = pages.get(item.page);
     const image = cached && cached.image;
-    const folio = `<span class="folio">p. ${num(item.page)}</span>`;
     if (image) {
+      const sweep = state.sweep;
+      state.sweep = false;
       return `<div class="window"><div class="leaf" data-leaf>
           <img alt="${esc(L.pageAlt(item.kind === "passage", num(item.page)))}" src="${esc(image.data_uri)}">
-          ${highlights(view, item)}
-        </div></div>${folio}`;
+          ${highlights(item, sweep)}
+        </div></div>`;
     }
     if (noServerTools || (cached && cached.error && !cached.retriable)) {
-      return textOnly(item, noServerTools ? "" : cached.error) + folio;
+      return textOnly(item, noServerTools ? "" : cached.error);
     }
     const message = cached && cached.error ? cached.error : L.loadingPage(num(item.page));
-    return `<span class="ph">${esc(message)}</span>${folio}`;
+    return `<span class="ph">${esc(message)}</span>`;
   }
 
-  // On the page: every quote it holds, line by line — three rows quoted out
-  // of one table are three rows lit. The quote on show is the one centred
-  // and named below. A quote with no line found shows by its block, when it
-  // is the one on show.
-  function highlights(view, item) {
+  // On the page: every quote it holds, line by line, each in the pen of its
+  // number — three rows quoted out of one table are three rows lit, in three
+  // colours. A quote with no line found shows by its block, when its card is
+  // the one open.
+  function highlights(item, sweep) {
     const page = item.page;
     const shown = [];
-    const draw = (other) => (entry) => {
+    let stroke = 0;
+    state.items.forEach((entry, index) => {
+      if (entry.page !== page) return;
+      const mine = index === state.open;
       if (entry.kind === "hop") {
-        onPage(entry.h.regions, page).forEach((r) => shown.push(block(r, "read")));
+        if (mine) onPage(entry.h.regions, page).forEach((r) => shown.push(block(r, "read", "")));
         return;
       }
       const lines = onPage(entry.p.marks, page);
-      const look = tone(entry.p) === "bad" ? " bad" : "";
+      const look = tone(entry.p);
+      const pen = penVars(entry.n);
       if (lines.length) {
-        lines.forEach((r) => shown.push(`<span class="hl${look}" style="${boxStyle(r, 0.003, 0.002)}"></span>`));
-      } else if (!other) {
-        onPage(entry.p.regions, page).forEach((r) => shown.push(block(r, tone(entry.p))));
+        lines.forEach((r) =>
+          shown.push(
+            `<span class="hl${look === "ok" ? "" : ` ${look}`}${sweep ? " sweep" : ""}" style="${pen}; --k: ${int(stroke++)}; ${boxStyle(r, 0.003, 0.002)}"></span>`
+          )
+        );
+      } else if (mine) {
+        onPage(entry.p.regions, page).forEach((r) => shown.push(block(r, look, pen)));
       }
-    };
-    state.items.filter((x) => x !== item && x.page === page).forEach(draw(true));
-    draw(false)(item);
+    });
     return shown.join("");
   }
 
-  function block(region, look) {
-    return `<span class="blk ${look}" style="${boxStyle(region, 0.006, 0.004)}"></span>`;
+  function block(region, look, pen) {
+    return `<span class="blk ${look}" style="${pen}${pen ? "; " : ""}${boxStyle(region, 0.006, 0.004)}"></span>`;
   }
 
   function boxStyle(region, padX, padY) {
@@ -796,35 +949,27 @@
     return `left: ${pct(l - padX)}%; top: ${pct(t - padY)}%; width: ${pct(r - l + 2 * padX)}%; height: ${pct(b - t + 2 * padY)}%`;
   }
 
+  // A host that relays no tool call: the quote is on the card already; the
+  // panel says why its page is not, and a round says what it found.
   function textOnly(item, why) {
-    const text =
-      item.kind === "passage"
-        ? item.p.quote
-          ? `<span class="q">${L.openQuote}<mark${tone(item.p) === "bad" ? ' class="bad"' : ""}>${esc(item.p.quote)}</mark>${L.closeQuote}</span>`
-          : `<span class="q">${esc(L.noQuote)}</span>`
-        : `<span class="q">${esc(item.h.found || item.h.title)}</span>`;
+    const found = item.kind === "hop" && item.h.found ? `<span class="q">${esc(item.h.found)}</span>` : "";
     const note = why || L.noServerTools;
-    return `<div class="textonly">${text}<small>${esc(note)}</small></div>`;
+    return `<div class="textonly">${found}<small>${esc(note)}</small></div>`;
   }
 
-  function foot(view, items) {
-    const item = items[state.item];
-    const title =
-      item.kind === "passage"
-        ? item.p.section || (hopsOf(view).find((h) => h.hop_id === item.p.hop_id) || {}).title || ""
-        : item.h.title;
-    // "6.4 One size up" reads as a section number; a plain title stays plain.
-    const loc = /^\d/.test(title) ? `§${title}` : title;
-    const count = items.length > 1 ? `<span class="count">${num(state.item + 1)} / ${num(items.length)}</span>` : "";
-    let mark;
-    if (item.kind === "hop") {
-      mark = `<span class="verdict">${ICON.dash}${esc(L.sectionRead)}</span>`;
-    } else {
-      const look = tone(item.p);
-      const icon = look === "ok" ? ICON.check : look === "bad" ? ICON.cross : ICON.dash;
-      mark = `<span class="verdict${look === "bad" ? " bad" : ""}" title="${esc(verdict(item.p))}">${icon}${esc(shortVerdict(item.p))}</span>`;
-    }
-    return `<div class="foot"><span class="loc" title="${esc(loc)}">${esc(loc)}</span><span class="state">${count}${mark}</span></div>`;
+  // ---- footer -------------------------------------------------------------
+  // Whose word the quotes are: the server's, when it found every one — and
+  // said no further than that when it did not.
+
+  function foot(view) {
+    const passages = passagesOf(view);
+    const all = passages.length > 0 && passages.every((p) => tone(p) === "ok");
+    const claim = !passages.length ? L.noneQuoted : all ? L.allFound : L.someFound;
+    const unknown = list(view.unknown);
+    return `<footer class="foot">
+      <p class="claim">${ICON.shield(all ? "#15803d" : "#a1a1aa")}<span>${esc(claim)}</span></p>
+      ${unknown.length ? `<p class="quiet">${L.unknownAnchors(num(unknown.length))}</p>` : ""}
+    </footer>`;
   }
 
   // ---- the window onto the page -------------------------------------------
@@ -845,7 +990,7 @@
     const scale = Math.min((width - 2 * pad) / wide, width * ZOOM_CAP);
     const tall = scale * aspect;
     // Every quote on the page in view when they fit together — three rows
-    // of one table read as one answer — else the one on show.
+    // of one table read as one answer — else the one open.
     let focus = span(own.length ? own : blocks) || [0.4, 0.6];
     const all = span(state.items.filter((x) => x.page === page && x.kind === "passage").flatMap((x) => onPage(x.p.marks, page)));
     if (all) {
@@ -862,8 +1007,8 @@
 
   function place() {
     const sheet = root.querySelector("[data-sheet]");
-    const item = state.items && state.items[state.item];
-    if (!sheet || !item) return;
+    const item = state.items[state.open];
+    if (!sheet || !item || item.page === null) return;
     const width = sheet.clientWidth;
     const height = sheet.clientHeight;
     if (!width || !height) return;
@@ -874,160 +1019,42 @@
     state.want = Math.min(1600, Math.ceil(g.scale * (window.devicePixelRatio || 1)));
     const leaf = sheet.querySelector("[data-leaf]");
     if (leaf) leaf.style.cssText = `left: ${px(g.x)}px; top: ${px(g.y)}px; width: ${px(g.scale)}px; height: ${px(g.tall)}px`;
+    const rail = root.querySelector("[data-rail]");
+    // The rail and the sheet do not share an offset parent: measured.
+    const offset = rail ? sheet.getBoundingClientRect().top - rail.getBoundingClientRect().top : 0;
+    if (rail) rail.innerHTML = leaf ? marginTags(item, g, height, offset) : "";
   }
 
-  // ---- Details ----------------------------------------------------------
+  // ---- the margin -----------------------------------------------------------
+  // Each quote on the page gets its number beside its first line, in the
+  // rail left of the page: nothing is laid over the text but the pens. Tags
+  // that would touch are stacked; a line out of the window gets none.
 
-  function details(view) {
-    const totals = view.totals || {};
-    const hops = hopsOf(view);
-    const passages = passagesOf(view);
-    const rounds = Number(totals.rounds) || 0;
-    const ok = passages.filter((p) => tone(p) === "ok").length;
-    const noun = totals.mode === "pages" ? "page" : "section";
-    const over = totals.over_cap === true;
-    const slots = Math.max(maxRounds, rounds);
-    const roundPips = Array.from({ length: slots }, (_, i) =>
-      `<span class="${i >= rounds ? "" : i < maxRounds ? "on" : "over"}"></span>`
-    ).join("");
-    const quotePips = passages.map((p) => `<span class="${tone(p)}"></span>`).join("");
-    const share = `${pct(Number(totals.percent) / 100)}%`;
-    const unknown = list(view.unknown);
-    return `<div class="details">
-      <div class="ask"><span class="kicker">${esc(L.question)}</span><p class="question">${esc(view.question)}</p></div>
-      <div class="tiles">
-        <div class="tile"><span class="kicker">${esc(L.documentRead)}</span>
-          <span class="tile-value">${L.percent(decimal(totals.percent, 1))}</span>
-          <span class="meter"><span style="width: ${share}"></span></span>
-          <span class="tile-sub">${num(totals.sections_read)} ${plural(totals.sections_read, noun)} ${L.ofTotal(num(totals.sections_total))}</span></div>
-        <div class="tile"><span class="kicker">${esc(L.rounds)}</span>
-          <span class="tile-value${over ? " over" : ""}">${num(rounds)} <small>/ ${num(maxRounds)}</small></span>
-          <span class="pips">${roundPips}</span>
-          <span class="tile-sub${over ? " over" : ""}">${over ? L.capExceeded : L.onePerRound(noun)}</span></div>
-        <div class="tile"><span class="kicker">${esc(L.tokensRead)}</span>
-          <span class="tile-value">${num(totals.tokens_read)}</span>
-          <span class="meter"><span style="width: ${share}"></span></span>
-          <span class="tile-sub">${L.ofTotalTokens(num(totals.tokens_total))}</span></div>
-        <div class="tile"><span class="kicker">${esc(L.quotes)}</span>
-          <span class="tile-value${passages.length && ok === passages.length ? " ok" : ""}">${num(ok)} <small>/ ${num(passages.length)}</small></span>
-          <span class="pips">${quotePips || "<span></span>"}</span>
-          <span class="tile-sub">${esc(L.verifiedWordForWord)}</span></div>
-      </div>
-      ${coverage(view, noun)}
-      ${roundsTable(view, hops, totals, noun)}
-      ${quotesList(view)}
-      ${unknown.length ? `<p class="tally">${L.unknownAnchors(num(unknown.length))}</p>` : ""}
-      <div class="meta">
-        <span class="mono">${esc(L.analysis)} ${esc(view.version_id)} · ${esc(L.anchorsResolved)}</span>
-        <span class="caveat">${esc(L.caveat)}</span>
-      </div>
-    </div>`;
-  }
+  const TAG = 20;
+  const TAG_GAP = 4;
 
-  // The whole document, one segment per section as wide as its own text; a
-  // bracket under the run the agent read.
-  function coverage(view, noun) {
-    const segments = list(view.segments);
-    if (!segments.length) return "";
-    const total = segments.reduce((sum, s) => sum + (Number(s.tokens) || 0), 0) || 1;
-    const lit = segments.map((s) => s.status === "read" || s.status === "cited");
-    const first = lit.indexOf(true);
-    const last = lit.lastIndexOf(true);
-    const before = (i) => segments.slice(0, i).reduce((sum, s) => sum + (Number(s.tokens) || 0), 0) / total;
-    const litCount = lit.filter(Boolean).length;
-    const bracket =
-      first < 0
-        ? ""
-        : `<span class="bracket" style="left: ${pct(before(first))}%; width: ${pct(before(last + 1) - before(first))}%"></span>
-           <span class="bracket-label" style="left: ${pct((before(first) + before(last + 1)) / 2)}%">${num(litCount)} ${plural(litCount, noun)} ${L.read(litCount)}</span>`;
-    const segs = segments
-      .map(
-        (s) =>
-          `<span class="seg" data-status="${esc(s.status)}" style="flex-grow: ${Number(s.tokens) || 0}" title="${esc(s.title)}"></span>`
-      )
-      .join("");
-    const count = pageCount(view);
-    return `<div>
-      <div class="section-head"><span class="kicker">${esc(L.coverage)}</span>
-        <span class="mono">${num(segments.length)} ${plural(segments.length, noun)}${count ? ` · ${num(count)} ${plural(count, "page")}` : ""} · ${esc(L.widthIsTokens)}</span></div>
-      <div class="coverage">
-        <div class="segments" role="img" aria-label="${esc(L.coverageLabel(noun))}">${segs}</div>
-        ${bracket}
-        <span class="end-label">${esc(L.start)}</span><span class="end-label right">${esc(L.end)}</span>
-      </div>
-      <div class="keys"><span><i class="cited"></i>${esc(L.readAndCited)}</span><span><i class="read"></i>${esc(L.readKey)}</span><span><i></i>${esc(L.notOpened)}</span></div>
-    </div>`;
-  }
-
-  function badge(hop) {
-    const over = maxRounds > 0 && Number(hop.ordinal) > maxRounds;
-    return `<span class="num${over ? " over" : ""}">${num(hop.ordinal)}</span>`;
-  }
-
-  function roundFlag(view, hop) {
-    const quotes = quotesOf(view, hop);
-    if (quotes.some((p) => tone(p) === "bad")) return `<span class="flag bad">${esc(L.flagMissing)}</span>`;
-    if (quotes.some((p) => tone(p) === "ok")) return `<span class="flag ok">${esc(L.flagCited)}</span>`;
-    return `<span class="flag">${esc(quotes.length ? L.flagCited : L.flagRead)}</span>`;
-  }
-
-  function roundsTable(view, hops, totals, noun) {
-    const widest = Math.max(1, ...hops.map((hop) => Number(hop.est_tokens) || 0));
-    const rows = hops
-      .map(
-        (hop) => `<div class="tr">
-          ${badge(hop)}
-          <span class="what">
-            <span class="t">${esc(hop.title)}</span>
-            ${hop.why ? `<span class="why"><b>${esc(L.why)}</b> · ${esc(hop.why)}</span>` : ""}
-            ${hop.found ? `<span class="found"><b>${esc(L.found)}</b> · ${esc(hop.found)}</span>` : ""}
-          </span>
-          <span class="m">${pageSpan(pagesOf(hop))}</span>
-          <span class="cost"><span class="track"><span style="width: ${pct((Number(hop.est_tokens) || 0) / widest)}%"></span></span><span class="m">${num(hop.est_tokens)}</span></span>
-          ${roundFlag(view, hop)}
-        </div>`
-      )
-      .join("");
-    const left = Math.max(0, maxRounds - hops.length);
-    const unused = left
-      ? `<div class="tr unused"><span class="num ghost">${left === 1 ? num(hops.length + 1) : "+" + num(left)}</span><span class="what">${left === 1 ? esc(L.unusedRound) : L.unusedRounds(num(left))}</span><span></span><span class="cost"></span><span></span></div>`
-      : "";
-    const allPages = [...new Set(hops.flatMap(pagesOf))].sort((a, b) => a - b);
-    const cited = passagesOf(view).length;
-    const over = totals.over_cap === true;
-    return `<div>
-      <div class="section-head"><span class="kicker">${esc(L.readingRounds)}</span>
-        <span class="mono">${num(hops.length)} / ${num(maxRounds)}${over ? ` · ${esc(L.capExceeded)}` : ""}</span></div>
-      <div class="rounds">
-        <div class="tr th"><span>${esc(L.round)}</span><span>${esc(noun === "page" ? L.page : L.section)}</span><span>${esc(L.pages)}</span><span class="cost">${esc(L.tokensRead)}</span><span style="justify-self: end">${esc(L.status)}</span></div>
-        ${rows}${unused}
-        <div class="tr total"><span></span><span class="t">${num(totals.sections_read)} ${plural(totals.sections_read, noun)} ${L.read(totals.sections_read)}</span>
-          <span class="m">${pageSpan(allPages)}</span>
-          <span class="cost"><span class="track" style="visibility: hidden"></span><span class="m">${num(totals.tokens_read)}</span></span>
-          <span class="m" style="justify-self: end">${num(cited)} ${L.cited(cited)}</span></div>
-      </div>
-    </div>`;
-  }
-
-  // Every quote, with the server's word on it; one click shows it on its page.
-  function quotesList(view) {
-    const items = state.items.filter((item) => item.kind === "passage");
-    if (!items.length) return "";
-    const rows = items
-      .map((item) => {
-        const passage = item.p;
-        const look = tone(passage);
-        const text = passage.quote
-          ? `<span class="q">${L.openQuote}${esc(passage.quote)}${L.closeQuote}</span>`
-          : `<span class="q none">${esc(L.noQuote)}</span>`;
-        const flag = `<span class="flag ${look === "unchecked" ? "" : look}">${esc(shortVerdict(passage))}</span>`;
-        return `<button type="button" class="quote" data-item="${state.items.indexOf(item)}">
-          ${text}${flag}
-          <span class="where"><span>${esc(passage.section)}</span><span class="mono">p. ${num(item.page)}</span></span>
-        </button>`;
+  function marginTags(item, g, height, offset) {
+    const tags = state.items
+      .map((entry, index) => {
+        if (entry.kind !== "passage" || entry.page !== item.page) return null;
+        const lines = onPage(entry.p.marks, item.page);
+        const found = boxes(lines.length ? lines : index === state.open ? onPage(entry.p.regions, item.page) : []);
+        if (!found.length) return null;
+        const first = found.reduce((a, b) => (b[1] < a[1] ? b : a));
+        const middle = g.y + ((first[1] + first[3]) / 2) * g.tall;
+        if (middle < 0 || middle > height) return null;
+        return { n: entry.n, ok: tone(entry.p) === "ok", top: middle - TAG / 2 };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.top - b.top);
+    let floor = -Infinity;
+    return tags
+      .map((tag) => {
+        const top = Math.max(tag.top, floor);
+        floor = top + TAG + TAG_GAP;
+        return `<span class="tag${tag.ok ? "" : " off"}" style="${penVars(tag.n)}; top: ${px(offset + top)}px">${num(tag.n)}</span>`;
       })
       .join("");
-    return `<div><div class="section-head"><span class="kicker">${esc(L.quotes)}</span></div><div class="quotes">${rows}</div></div>`;
   }
 
   // ---- interaction --------------------------------------------------------
@@ -1037,15 +1064,12 @@
   root.addEventListener("click", (event) => {
     const target = event.target.closest("button");
     if (!target || !root.contains(target) || target.disabled) return;
-    const { tab, pick, item, open } = target.dataset;
-    if (tab) {
-      state.tab = tab === "details" ? "details" : "sources";
+    const { card, how, open } = target.dataset;
+    if (card !== undefined) {
+      toggle(Number(card));
+    } else if (how) {
+      state.how = !state.how;
       paint();
-      if (state.tab === "sources") ensureShown();
-    } else if (pick) {
-      choosePage(Number(pick));
-    } else if (item) {
-      show(Number(item));
     } else if (open) {
       // The host's job: an app cannot navigate the user by itself, and hosts
       // gate this behind their own confirmation.
@@ -1053,19 +1077,12 @@
     }
   });
 
-  // A page picked again cycles through the quotes it holds.
-  function choosePage(page) {
-    const items = state.items;
-    const here = items.map((item, i) => (item.page === page ? i : -1)).filter((i) => i >= 0);
-    if (!here.length) return;
-    const at = here.indexOf(state.item);
-    show(at >= 0 ? here[(at + 1) % here.length] : here[0]);
-  }
-
-  function show(index) {
-    if (!Number.isInteger(index) || !state.items[index]) return;
-    state.item = index;
-    state.tab = "sources";
+  // One card open at a time: another one closes it, the same one folds it.
+  function toggle(index) {
+    const item = state.items[index];
+    if (!item || item.page === null) return;
+    state.open = state.open === index ? -1 : index;
+    state.sweep = true;
     paint();
     ensureShown();
   }
@@ -1095,13 +1112,15 @@
       return;
     }
     await ensureShown();
-    // Then the other pages the strip offers, so a click lands at once.
-    for (const page of [...new Set(state.items.map((item) => item.page))]) await ensure(page, state.want);
+    // Then the other pages the cards hold, so a click lands at once.
+    for (const page of [...new Set(state.items.map((item) => item.page))]) {
+      if (page !== null) await ensure(page, state.want);
+    }
   }
 
   function ensureShown() {
-    const item = state.items && state.items[state.item];
-    return item ? ensure(item.page, state.want) : Promise.resolve();
+    const item = state.items[state.open];
+    return item && item.page !== null ? ensure(item.page, state.want) : Promise.resolve();
   }
 
   async function ensure(page, want) {
@@ -1126,8 +1145,12 @@
     } finally {
       inflight.delete(page);
     }
-    const item = state.items && state.items[state.item];
-    if (state.tab === "sources" && item && item.page === page) paintSheet();
+    const item = state.items[state.open];
+    if (item && item.page === page) {
+      // The pens sweep in when the page first lands, not when it sharpens.
+      state.sweep = !(cached && cached.image);
+      paintSheet();
+    }
   }
 
   async function fetchPage(uri, page, maxWidth) {
@@ -1208,7 +1231,7 @@
       {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: {},
-        appInfo: { name: "docling-studio-sources", version: "4" },
+        appInfo: { name: "docling-studio-sources", version: "5" },
         appCapabilities: { availableDisplayModes: ["inline"] },
       },
       HANDSHAKE_MS
