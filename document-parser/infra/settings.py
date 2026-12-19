@@ -180,6 +180,14 @@ class Settings:
     # Offer the sample document shipped with the application while the
     # library is empty (#458).
     sample_document_enabled: bool = True
+    # OIDC / multi-tenant authentication.
+    auth_mode: str = "disabled"  # "disabled", "fake-oidc", or "oidc"
+    oidc_issuer_url: str = ""
+    oidc_client_id: str = "docling-studio"
+    oidc_audience: str = ""
+    oidc_scopes: list[str] = field(default_factory=lambda: ["openid", "profile", "email"])
+    oidc_org_id_claim: str = ""
+    oidc_roles_claim: str = ""
 
     @property
     def read_only(self) -> bool:
@@ -192,6 +200,7 @@ class Settings:
             *self._check_size_and_rate_limits(),
             *self._check_embedding_and_mcp(),
             *self._check_modes(),
+            *self._check_auth(),
             *self._check_timeout_cascade(),
         ]
         if errors:
@@ -280,6 +289,16 @@ class Settings:
             )
         return errors
 
+    def _check_auth(self) -> list[str]:
+        errors: list[str] = []
+        if self.auth_mode not in ("disabled", "fake-oidc", "oidc"):
+            errors.append(
+                f"auth_mode must be 'disabled', 'fake-oidc', or 'oidc' (got '{self.auth_mode}')"
+            )
+        if self.auth_mode == "oidc" and not self.oidc_issuer_url.strip():
+            errors.append("oidc_issuer_url must not be empty when auth_mode is 'oidc'")
+        return errors
+
     def _check_timeout_cascade(self) -> list[str]:
         # Timeout cascade: document_timeout < lock_timeout < conversion_timeout
         errors: list[str] = []
@@ -308,6 +327,7 @@ class Settings:
             **_read_ask_env(),
             **_read_surface_flags_env(),
             **_read_mcp_env(),
+            **_read_auth_env(),
         )
 
 
@@ -513,6 +533,29 @@ def _read_mcp_env() -> dict[str, Any]:
         "mcp_max_read_tokens": _int("MCP_MAX_READ_TOKENS", "mcp_max_read_tokens"),
         "mcp_max_rounds": _int("MCP_MAX_ROUNDS", "mcp_max_rounds"),
         "mcp_studio_base_url": _str("MCP_STUDIO_BASE_URL", "mcp_studio_base_url"),
+    }
+
+
+def _read_scopes(raw: str | None, default: list[str]) -> list[str]:
+    """Parse space- or comma-separated OIDC scopes, falling back to `default` when blank."""
+    if raw is None or not raw.strip():
+        return list(default)
+    return [scope for part in raw.replace(",", " ").split() if (scope := part.strip())]
+
+
+def _read_auth_env() -> dict[str, Any]:
+    return {
+        "auth_mode": (os.environ.get("AUTH_MODE") or _default("auth_mode")).strip().lower(),
+        "oidc_issuer_url": os.environ.get("OIDC_ISSUER_URL", _default("oidc_issuer_url")).strip(),
+        "oidc_client_id": (os.environ.get("OIDC_CLIENT_ID") or _default("oidc_client_id")).strip(),
+        "oidc_audience": os.environ.get("OIDC_AUDIENCE", _default("oidc_audience")).strip(),
+        "oidc_scopes": _read_scopes(os.environ.get("OIDC_SCOPES"), _default("oidc_scopes")),
+        "oidc_org_id_claim": os.environ.get(
+            "OIDC_ORG_ID_CLAIM", _default("oidc_org_id_claim")
+        ).strip(),
+        "oidc_roles_claim": os.environ.get(
+            "OIDC_ROLES_CLAIM", _default("oidc_roles_claim")
+        ).strip(),
     }
 
 
