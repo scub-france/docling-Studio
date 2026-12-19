@@ -27,6 +27,7 @@ from domain.ask import (
     AskOffError,
     AskUnavailableError,
 )
+from domain.identity import AuthenticationError, MissingOrganizationError
 from domain.page_review import (
     PageReviewError,
     PageReviewNotFoundError,
@@ -49,12 +50,16 @@ _DOMAIN_ERROR_STATUS: tuple[tuple[type[Exception], int], ...] = (
     (AskInvalidError, 422),
     (AskOffError, 503),
     (AskError, 400),
+    (MissingOrganizationError, 403),
+    (AuthenticationError, 401),
     (PageReviewNotFoundError, 404),
     (PageReviewUnavailableError, 409),
     (PageReviewError, 400),
 )
 
-TranslatedError = ServiceError | AnalysisEditError | AskError | PageReviewError
+TranslatedError = (
+    ServiceError | AnalysisEditError | AskError | AuthenticationError | PageReviewError
+)
 
 # The bases the app translates: a service error carries its own status, a
 # domain error gets the one above.
@@ -62,6 +67,7 @@ TRANSLATED_ERRORS: tuple[type[Exception], ...] = (
     ServiceError,
     AnalysisEditError,
     AskError,
+    AuthenticationError,
     PageReviewError,
 )
 
@@ -72,7 +78,12 @@ def to_http_error(error: TranslatedError) -> HTTPException:
         status = error.http_status
     else:
         status = next(code for kind, code in _DOMAIN_ERROR_STATUS if isinstance(error, kind))
-    return HTTPException(status_code=status, detail=str(error))
+    headers = (
+        {"WWW-Authenticate": "Bearer"}
+        if isinstance(error, AuthenticationError) and status == 401
+        else None
+    )
+    return HTTPException(status_code=status, detail=str(error), headers=headers)
 
 
 async def _handle_translated_error(request: Request, exc: TranslatedError) -> Response:

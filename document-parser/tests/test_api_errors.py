@@ -23,6 +23,7 @@ from domain.ask import (
     AskOffError,
     AskUnavailableError,
 )
+from domain.identity import AuthenticationError, MissingOrganizationError
 from domain.page_review import (
     PageReviewError,
     PageReviewNotFoundError,
@@ -50,6 +51,8 @@ from services.store_service import StoreNotFoundError
         (AskInvalidError("scope not in the document"), 422),
         (AskOffError("no ranker"), 503),
         (AskError("other"), 400),
+        (MissingOrganizationError("no org"), 403),
+        (AuthenticationError("bad token"), 401),
         (PageReviewNotFoundError("no page 9"), 404),
         (PageReviewUnavailableError("no result yet"), 409),
         (PageReviewError("other"), 400),
@@ -60,6 +63,12 @@ def test_errors_map_to_their_status_and_keep_their_message(error, status):
 
     assert http.status_code == status
     assert http.detail == str(error)
+    expected_headers = (
+        {"WWW-Authenticate": "Bearer"}
+        if isinstance(error, AuthenticationError) and status == 401
+        else None
+    )
+    assert http.headers == expected_headers
 
 
 def test_every_service_family_shares_the_base():
@@ -90,6 +99,8 @@ _RAISED = {
     "config-read-only": AppConfigReadOnlyError("read-only"),
     "edit": AnalysisEditConflictError("stale sequence"),
     "ask": AskInvalidError("scope not in the document"),
+    "auth": AuthenticationError("bad token"),
+    "missing-org": MissingOrganizationError("no org"),
     "page-review": PageReviewNotFoundError("no page 9"),
 }
 
