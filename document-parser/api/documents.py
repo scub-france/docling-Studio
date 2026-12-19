@@ -69,9 +69,12 @@ async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> Document
 
 
 @router.get("", response_model=list[DocumentResponse])
-async def list_documents(service: deps.DocumentServiceDep) -> list[DocumentResponse]:
+async def list_documents(
+    response: Response, service: deps.DocumentServiceDep
+) -> list[DocumentResponse]:
     """List all documents."""
     docs = await service.find_all()
+    response.headers["X-Total-Count"] = str(len(docs))
     return [_to_response(d) for d in docs]
 
 
