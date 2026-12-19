@@ -95,6 +95,11 @@ export const routes: RouteRecordRaw[] = [
       mode: parseMode(route.query.mode),
     }),
   },
+  {
+    path: '/auth/callback',
+    name: ROUTES.AUTH_CALLBACK,
+    component: () => import('../../pages/AuthCallbackPage.vue'),
+  },
 
   // ---------------------------------------------------------------------------
   // 404 — must come last.

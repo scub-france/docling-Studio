@@ -2,6 +2,7 @@
   <div class="app-layout">
     <header class="topbar">
       <button
+        v-if="showAppShell"
         type="button"
         class="ui-btn ui-btn--ghost ui-btn--icon"
         data-e2e="burger-btn"
@@ -23,6 +24,18 @@
         {{ getRouteLabel(route) }}
       </div>
       <div class="topbar-spacer" />
+      <AuthStatusControl v-if="!showWelcomeGate" />
+      <button
+        v-if="showWelcomeGate"
+        type="button"
+        class="ui-btn ui-btn--ghost ui-btn--sm topbar-locale-btn"
+        data-e2e="topbar-locale-toggle"
+        :aria-label="localeToggleLabel"
+        :title="localeToggleLabel"
+        @click="toggleLocale"
+      >
+        {{ settings.locale === 'fr' ? 'EN' : 'FR' }}
+      </button>
       <button
         type="button"
         class="ui-btn ui-btn--ghost ui-btn--icon"
@@ -54,7 +67,7 @@
       </button>
     </header>
 
-    <div v-if="showDisclaimer" class="disclaimer-banner" role="alert">
+    <div v-if="showDisclaimer && showAppShell" class="disclaimer-banner" role="alert">
       {{ t('disclaimer.banner').replace('{n}', String(flagStore.maxFileSizeMb || 50)) }}
       <button
         type="button"
@@ -68,12 +81,23 @@
     </div>
 
     <div class="app-body">
-      <AppSidebar :open="sidebarOpen" />
+      <AppSidebar v-if="showAppShell" :open="sidebarOpen" />
       <main class="main">
+        <div
+          v-if="showAuthBootLoading"
+          class="auth-boot-loading"
+          role="status"
+          aria-live="polite"
+          data-e2e="auth-boot-loading"
+        >
+          <span class="ui-spinner" aria-hidden="true" />
+          <span class="ui-sr-only">{{ t('auth.callback.loadingTitle') }}</span>
+        </div>
+        <AuthWelcomePage v-else-if="showWelcomeGate" />
         <!-- A short fade between screens. No key on the page: a change of
              params alone (another analysis, another document) keeps reusing
              the mounted page as before, so only a change of screen fades. -->
-        <RouterView v-slot="{ Component }">
+        <RouterView v-else v-slot="{ Component }">
           <Transition name="page" mode="out-in">
             <component :is="Component" />
           </Transition>
@@ -84,10 +108,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { ref, computed, watch } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { AuthStatusControl, useAuthStore } from '@/features/auth'
 import { AppSidebar } from '@/shared/ui'
 import { CloseIcon } from '@/shared/ui/icons'
+import AuthWelcomePage from '../pages/AuthWelcomePage.vue'
 import { useSettingsStore } from '../features/settings/store'
 import { useFeatureFlag } from '../features/feature-flags'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
@@ -96,15 +122,38 @@ import { ROUTES } from '../shared/routing/names'
 import { getRouteLabel } from '../shared/routing/routeLabel'
 
 const settings = useSettingsStore()
+const authStore = useAuthStore()
 const flagStore = useFeatureFlagStore()
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const isDev = import.meta.env.DEV
 
 const sidebarOpen = ref(true)
 const disclaimerEnabled = useFeatureFlag('disclaimer')
 const disclaimerDismissed = ref(false)
 const showDisclaimer = computed(() => disclaimerEnabled.value && !disclaimerDismissed.value)
+
+const isAuthCallbackRoute = computed(
+  () =>
+    route.name === ROUTES.AUTH_CALLBACK ||
+    (typeof window !== 'undefined' && window.location.pathname === '/auth/callback'),
+)
+const showAppShell = computed(
+  () => !isAuthCallbackRoute.value && authStore.initialized && authStore.authenticated,
+)
+const showWelcomeGate = computed(
+  () => !isAuthCallbackRoute.value && authStore.initialized && !authStore.authenticated,
+)
+const showAuthBootLoading = computed(() => !isAuthCallbackRoute.value && !authStore.initialized)
+
+const localeToggleLabel = computed(() =>
+  settings.locale === 'fr' ? t('nav.localeToEn') : t('nav.localeToFr'),
+)
+
+function toggleLocale() {
+  settings.setLocale(settings.locale === 'fr' ? 'en' : 'fr')
+}
 
 const themeToggleLabel = computed(() =>
   settings.theme === 'light' ? t('nav.themeToDark') : t('nav.themeToLight'),
@@ -117,6 +166,48 @@ function toggleTheme() {
 function dismissDisclaimer() {
   disclaimerDismissed.value = true
 }
+
+function getPrincipalIdentityKey(
+  principal: { orgId: string; userId: string } | null | undefined,
+): string | null {
+  return principal ? `${principal.orgId}::${principal.userId}` : null
+}
+
+watch(
+  () => ({
+    principal: authStore.principal,
+    initialized: authStore.initialized,
+  }),
+  async (next, prev) => {
+    const newKey = getPrincipalIdentityKey(next.principal)
+    const oldKey = getPrincipalIdentityKey(prev?.principal)
+    if (newKey === oldKey) return
+
+    // Initial boot (`initialized: false, principal: null` -> settled) is handled by
+    // `bootstrapAuthAndFlags`; `/auth/callback` handles its own redirect.
+    if (!prev?.initialized && oldKey === null) {
+      return
+    }
+    if (router.currentRoute.value.name === ROUTES.AUTH_CALLBACK) {
+      return
+    }
+
+    if (oldKey !== null && newKey === null) {
+      if (router.currentRoute.value.path !== '/') {
+        await router.replace({ name: ROUTES.HOME })
+      }
+      return
+    }
+
+    const current = router.currentRoute.value
+    await router.replace({
+      path: current.path,
+      query: current.query,
+      hash: current.hash,
+      force: true,
+    })
+  },
+)
 </script>
 
 <style>
@@ -464,6 +555,23 @@ body {
 
 .topbar-spacer {
   flex: 1;
+}
+
+.topbar-locale-btn {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.auth-boot-loading {
+  display: grid;
+  height: 100%;
+  place-items: center;
+}
+
+::selection {
+  background: var(--accent-muted);
+  color: var(--text);
 }
 
 .app-body {
