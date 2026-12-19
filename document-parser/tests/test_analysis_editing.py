@@ -19,6 +19,7 @@ from docling_core.types.doc import (
     GroupLabel,
     PageItem,
     ProvenanceItem,
+    RefItem,
     Size,
     TableCell,
     TableData,
@@ -1854,3 +1855,120 @@ def test_randomized_command_streams_match_full_replay_bit_for_bit():
             verified_steps += 1
 
     assert verified_steps >= 200
+
+
+def test_projection_keeps_the_original_text_after_rendering_the_edited_one(monkeypatch):
+    """The exports render the edited text through `orig` for a moment, in place:
+    the document gets its `orig` back, even when an export fails."""
+    document = DoclingDocument(name="in-place")
+    item = document.add_text(label=DocItemLabel.TEXT, text="Original")
+    item.text = "Edited"
+    logical_ids = {
+        f"base:{document.body.self_ref}": document.body.self_ref,
+        f"base:{item.self_ref}": item.self_ref,
+    }
+
+    projected = DoclingAnalysisProjector().project(
+        document, base_analysis_id="base", logical_ids=logical_ids
+    )
+
+    assert "Edited" in projected.content_markdown and "Original" not in projected.content_markdown
+    assert (item.text, item.orig) == ("Edited", "Original")
+    assert '"orig":"Original"' in projected.document_json
+
+    def fail_export(*_args, **_kwargs):
+        raise RuntimeError("export failed")
+
+    monkeypatch.setattr(DoclingDocument, "export_to_markdown", fail_export)
+    with pytest.raises(RuntimeError, match="export failed"):
+        DoclingAnalysisProjector().project(
+            document, base_analysis_id="base", logical_ids=logical_ids
+        )
+
+    assert (item.text, item.orig) == ("Edited", "Original")
+
+
+def test_the_editor_refuses_a_dangling_reference_without_a_round_trip():
+    """An item outside the body tree escapes `validate_tree`: dangling parent,
+    dangling child, and duplicate `self_ref` are still refused."""
+    raw, _, _ = _document()
+
+    parent_doc = DoclingDocument.model_validate_json(raw)
+    orphan = parent_doc.texts[0]
+    parent_doc.body.children = [
+        ref for ref in parent_doc.body.children if ref.cref != orphan.self_ref
+    ]
+    orphan.parent.cref = "#/groups/7"
+    with pytest.raises(AnalysisEditError, match="dangling reference #/groups/7"):
+        DoclingDocumentEditor._validate(parent_doc)
+
+    child_doc = DoclingDocument.model_validate_json(raw)
+    orphan_child = child_doc.texts[0]
+    child_doc.body.children = [
+        ref for ref in child_doc.body.children if ref.cref != orphan_child.self_ref
+    ]
+    orphan_child.parent = None
+    orphan_child.children.append(RefItem(cref="#/texts/99"))
+    with pytest.raises(AnalysisEditError, match="dangling reference #/texts/99"):
+        DoclingDocumentEditor._validate(child_doc)
+
+    dup_doc = DoclingDocument.model_validate_json(raw)
+    dup_doc.texts[1].self_ref = dup_doc.texts[0].self_ref
+    with pytest.raises(AnalysisEditError, match=f"Duplicate ref: {dup_doc.texts[0].self_ref}"):
+        DoclingDocumentEditor._validate(dup_doc)
+
+
+def test_editor_apply_and_projector_project_avoid_round_trip_and_deep_copy(monkeypatch):
+    """Editing and projecting do not perform a validation JSON round-trip or deep copy,
+    while producing identical output."""
+    raw = _realistic_document()
+    document = DoclingDocument.model_validate_json(raw)
+    paragraph = next(
+        item
+        for item, _ in document.iterate_items()
+        if item.label == DocItemLabel.TEXT and item.text == "[paragraph]"
+    )
+    commands = [
+        EditCommand(
+            "replaceText",
+            {"elementId": f"base:{paragraph.self_ref}", "text": "[edited paragraph]"},
+        )
+    ]
+
+    baseline_mutation = DoclingDocumentEditor().apply(
+        raw, base_analysis_id="base", commands=commands
+    )
+    export_copy = baseline_mutation.document.model_copy(deep=True)
+    for item in export_copy.texts:
+        if item.orig != item.text:
+            item.orig = item.text
+    expected_json = baseline_mutation.document.model_dump_json()
+    expected_markdown = export_copy.export_to_markdown()
+    expected_html = export_copy.export_to_html()
+
+    validate_calls = 0
+    original_validate = DoclingDocument.model_validate_json
+
+    def counting_validate(*args, **kwargs):
+        nonlocal validate_calls
+        validate_calls += 1
+        return original_validate(*args, **kwargs)
+
+    def forbid_model_copy(*_args, **_kwargs):
+        raise AssertionError("DoclingDocument.model_copy should not be called")
+
+    monkeypatch.setattr(DoclingDocument, "model_validate_json", counting_validate)
+    monkeypatch.setattr(DoclingDocument, "model_copy", forbid_model_copy)
+
+    mutation = DoclingDocumentEditor().apply(raw, base_analysis_id="base", commands=commands)
+    assert validate_calls == 1
+
+    projected = DoclingAnalysisProjector().project(
+        mutation.document,
+        base_analysis_id="base",
+        logical_ids=mutation.logical_ids,
+    )
+    assert validate_calls == 1
+    assert projected.document_json == expected_json
+    assert projected.content_markdown == expected_markdown
+    assert projected.content_html == expected_html
