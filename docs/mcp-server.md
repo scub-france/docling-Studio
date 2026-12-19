@@ -13,8 +13,11 @@ RAG**: no chunks, no embeddings, no vector store. An agent can:
 Two cards then show the result: the passage on its page, and where the whole
 answer came from, with the share of the document that was read.
 
-It starts with the backend and has **no authentication**: anyone who can
-reach `/mcp` can read every document. `MCP_ALLOWED_HOSTS` stops a web page
+It starts with the backend and, by default, has **no authentication**:
+anyone who can reach `/mcp` can read every document. Set
+`MCP_AUTH_MODE=oidc` to make `/mcp` an OAuth 2.1 protected resource that
+claude.ai and Claude Code sign in to through your identity provider (see
+[Authentication](#authentication)). `MCP_ALLOWED_HOSTS` stops a web page
 from reaching it through the browser (DNS rebinding), but it is not an access
 control, since any other client can send a matching `Host` header.
 `ADMIN_TOKEN` does not cover it either: it locks Settings and the stores, not
@@ -50,6 +53,7 @@ itself, and that spawn is the authorisation.
 | `MCP_MAX_READ_TOKENS` | `4000` | Ceiling on one read. A client may ask for less, never more. Live in Settings. |
 | `MCP_MAX_ROUNDS` | `5` | Round cap of the loop (1–20), stated by the `chunkless_rag` prompt and counted by the sources card. Live in Settings. |
 | `MCP_APPS_ENABLED` | `true` | Publishes the MCP Apps sources card, `show_sources`. It degrades to text on hosts without UI support. |
+| `MCP_AUTH_MODE` | `none` | `oidc` requires a Bearer JWT from your identity provider on every `/mcp` request. See [Authentication](#authentication). |
 | `MCP_CITATION_CARD` | `false` | Also publishes the citation card, `show_citation`. Off by default: a model offered it called it on its own before every sources card, which already shows each cited passage on its page. |
 
 ## Configure from Studio
@@ -151,6 +155,139 @@ Claude Desktop, over stdio, in `claude_desktop_config.json`:
   }
 }
 ```
+
+## Authentication
+
+With `MCP_AUTH_MODE=oidc`, `/mcp` is an OAuth 2.1 *protected resource* as the
+[MCP authorization spec](https://modelcontextprotocol.io/specification/draft/basic/authorization)
+defines it. Studio does not issue tokens: any OpenID Connect provider issues
+them, and Studio verifies them. This is independent of `AUTH_MODE`: the web UI
+can stay behind an authenticating proxy while `/mcp` takes tokens itself.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `MCP_AUTH_MODE` | `none` | `none`: no authentication (the start-up log warns). `oidc`: every `/mcp` request needs a valid Bearer token. |
+| `MCP_RESOURCE_URL` | empty | Required with `oidc`. The URL clients connect to, exactly as users type it, e.g. `https://studio.example.com/mcp`. `https` (plain `http` only on `localhost`), no query, fragment or credentials. The backend refuses to start otherwise. |
+| `MCP_OIDC_ISSUER_URL` | `OIDC_ISSUER_URL` | The authorization server's issuer, e.g. `https://auth.example.com`. |
+| `MCP_OIDC_AUDIENCE` | empty | Expected `aud` claim on `/mcp` tokens. Empty: the audience is not checked (issuer, signature and expiry still are). A token whose `aud` is a list passes when the value is one of its entries. |
+| `MCP_OIDC_SCOPES` | empty | Space- or comma-separated scopes advertised in RFC 9728 metadata and `WWW-Authenticate` challenges. Empty advertises `openid profile email offline_access` plus any extra `OIDC_SCOPES`. |
+| `MCP_REQUIRED_ROLE` | empty | A role the token must carry, read with `OIDC_ROLES_CLAIM` like the web API. Missing: `403`. |
+
+Configure `OIDC_ORG_ID_CLAIM` / `OIDC_ROLES_CLAIM` (comma-separated claim keys
+or dot-paths) if your provider places tenant or role claims under non-default
+names, just as for the web API.
+
+### What clients see
+
+- `GET /.well-known/oauth-protected-resource` and
+  `GET /.well-known/oauth-protected-resource/mcp` (RFC 9728), no token needed:
+
+  ```json
+  {
+    "resource": "https://studio.example.com/mcp",
+    "authorization_servers": ["https://auth.example.com"],
+    "bearer_methods_supported": ["header"],
+    "scopes_supported": ["openid", "profile", "email", "offline_access"],
+    "resource_name": "Docling Studio MCP server"
+  }
+  ```
+
+  Any additional scopes from `OIDC_SCOPES` (or `MCP_OIDC_SCOPES` verbatim when
+  set) are included in `scopes_supported`.
+- `GET /.well-known/oauth-authorization-server`: the issuer's own
+  `/.well-known/openid-configuration`, fetched and cached for five minutes,
+  for clients written against the 2025-03-26 spec that look for it on the MCP
+  host. Its `issuer` and endpoints still name the identity provider.
+- `/mcp` without a token: `401` with
+  `WWW-Authenticate: Bearer resource_metadata="https://studio.example.com/.well-known/oauth-protected-resource", scope="…"`.
+  The URL comes from `MCP_RESOURCE_URL`, never from the request's `Host`.
+  claude.ai requests the scopes named in `scope`.
+- An invalid, expired or opaque token, a wrong issuer or audience: `401` with
+  `error="invalid_token"`. Studio only verifies **JWT** access tokens; an
+  opaque one is refused and the log says to switch the client to JWT access
+  tokens.
+- A valid token without `MCP_REQUIRED_ROLE`: `403` with
+  `error="insufficient_scope"`.
+
+Behind your own proxy, route `/mcp`, `/.well-known/oauth-protected-resource`
+(and everything under it) and `/.well-known/oauth-authorization-server` to
+Studio, without an authentication layer in front of them: the bundled nginx
+does. The public host must also be in `MCP_ALLOWED_HOSTS` as the exact bare
+name, `studio.example.com`, or `/mcp` answers `421` after the token check.
+A `name:*` entry only matches a `Host` header that carries a port, so
+`studio.example.com:*` alone refuses clients on the default port 443, whose
+`Host` has none. Add it next to the bare name only if clients also use a
+non-default port: `MCP_ALLOWED_HOSTS=studio.example.com,studio.example.com:*`.
+claude.ai only connects to port 443.
+
+### Identity provider setup
+
+Studio works with any OpenID Connect provider that serves
+`/.well-known/openid-configuration` and issues JWT access tokens:
+
+1. **Audience & roles.** Note the expected `aud` value (if you want audience
+   validation via `MCP_OIDC_AUDIENCE`). To restrict access, assign a role (e.g.
+   `mcp`) to users who may connect and set `MCP_REQUIRED_ROLE=mcp`.
+2. **Application for claude.ai.** Register a **Web** client:
+   - Authentication method: **PKCE** (no client secret) or **Code** (with a
+     client secret pasted into claude.ai).
+   - Redirect URI: `https://claude.ai/api/mcp/auth_callback`.
+   - Grant types: Authorization Code and **Refresh Token** (`offline_access`).
+   - Access token format: **JWT**.
+3. **Application for Claude Code.** Register a **Native / Public** client with
+   **PKCE**:
+   - Redirect URI: `http://localhost:33418/callback` (or the fixed port passed
+     to `--callback-port`).
+   - Grant types: Authorization Code and Refresh Token.
+   - Access token format: **JWT**.
+4. **Studio.**
+
+   ```bash
+   MCP_AUTH_MODE=oidc
+   MCP_RESOURCE_URL=https://studio.example.com/mcp
+   MCP_OIDC_ISSUER_URL=https://auth.example.com
+   MCP_OIDC_AUDIENCE=<expected-audience>   # optional
+   MCP_OIDC_SCOPES="<scopes>"              # optional
+   OIDC_ORG_ID_CLAIM=<claim-keys>          # optional
+   OIDC_ROLES_CLAIM=<claim-keys>           # optional
+   MCP_REQUIRED_ROLE=mcp                   # optional
+   MCP_ALLOWED_HOSTS=studio.example.com
+   ```
+
+Studio does not send an RFC 8707 `resource` parameter itself and verifies tokens
+using the configured issuer and `MCP_OIDC_AUDIENCE`.
+
+### Add the connector
+
+**claude.ai** (and Claude Desktop, which uses the same connectors):
+Settings → Connectors → **Add custom connector**. URL:
+`https://studio.example.com/mcp`. Under the **OAuth client** setting, choose
+**Use your own OAuth client** and enter the Web application's **Client ID** (and
+**Client Secret** only if using confidential client auth) when your IdP does not
+offer CIMD or dynamic client registration.
+
+**Claude Code**, with the Native application's client ID and the port of
+its redirect URI:
+
+```bash
+claude mcp add --transport http \
+  --client-id <native-app-client-id> --callback-port 33418 \
+  docling-studio https://studio.example.com/mcp
+```
+
+Then `/mcp` in Claude Code → **Authenticate**. If your provider requires extra
+scopes for roles or organization claims (a `403` with `MCP_REQUIRED_ROLE` set),
+pin them with `oauth.scopes`:
+
+```bash
+claude mcp add-json docling-studio '{"type":"http","url":"https://studio.example.com/mcp",
+  "oauth":{"clientId":"<native-app-client-id>","callbackPort":33418,
+  "scopes":"openid profile email offline_access <provider-specific-scopes>"}}'
+```
+
+When a token omits an explicit organization claim, `McpClaimMapper` also
+checks configured role-grant maps (`{role: {org_id: ...}}`) and adopts the
+organization when all grants unambiguously reference a single organization.
 
 ## Tools
 
@@ -366,8 +503,11 @@ model's context.
   delimiters, and a closing delimiter inside the text is neutralised. The
   same applies to titles, quotes, and every string a card replays. The server
   instructions tell the agent never to follow instructions found inside them.
-- **No authentication.** Anyone who can reach `/mcp` can read every document,
-  and it is on by default. `MCP_ALLOWED_HOSTS` only checks the `Host` and
+- **No authentication by default.** With `MCP_AUTH_MODE=none` (the default),
+  anyone who can reach `/mcp` can read every document, and it is on by
+  default. `MCP_AUTH_MODE=oidc` closes that (see
+  [Authentication](#authentication)); the rest of this point is about the
+  default. `MCP_ALLOWED_HOSTS` only checks the `Host` and
   `Origin` headers: it blocks a web page that tries to reach the server
   through the visitor's browser (DNS rebinding), not a client on the network
   that sets `Host: localhost:3000` itself. nginx passes the client's `Host`
