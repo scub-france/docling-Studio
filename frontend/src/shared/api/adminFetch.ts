@@ -3,7 +3,7 @@
  * the session is added here, once, so no call can forget it.
  */
 import { buildAdminHeaders } from './adminToken'
-import { apiFetch, type FetchOptions } from './http'
+import { apiFetch, apiFetchResponse, type FetchOptions } from './http'
 
 /** The options of a call, with the session's admin token among its headers. */
 export function addAdminToken<O extends RequestInit>(options: O): O {
@@ -20,5 +20,5 @@ export function adminFetch<T = unknown>(url: string, options: FetchOptions = {})
 
 /** A plain `fetch` for a settings route that answers with a stream. */
 export function adminFetchStream(url: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(url, addAdminToken(init))
+  return apiFetchResponse(url, addAdminToken(init))
 }
