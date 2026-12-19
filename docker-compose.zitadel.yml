@@ -1,0 +1,121 @@
+# =============================================================================
+# Docling Studio — opt-in local Zitadel OIDC + OAuth 2.1 MCP demo overlay.
+#
+# Usage:
+#   STUDIO_PORT=3080 CONVERSION_MODE=remote \
+#     docker compose -p docling-zitadel-demo \
+#       -f docker-compose.yml -f docker-compose.zitadel.yml up -d --build
+#
+# Teardown:
+#   STUDIO_PORT=3080 CONVERSION_MODE=remote \
+#     docker compose -p docling-zitadel-demo \
+#       -f docker-compose.yml -f docker-compose.zitadel.yml down -v --remove-orphans
+#
+# DEV / DEMO ONLY — NOT PRODUCTION-READY:
+#   - Uses a static demo masterkey, plaintext HTTP (tlsMode disabled), and
+#     seeded demo accounts (`alice@docling.localhost`, `bob@docling.localhost`).
+#   - Exposes Zitadel on http://zitadel.localhost:8085 and aliases the same
+#     hostname on the Compose default network so `iss` matches identically
+#     inside containers, host browser, and host CLI.
+# =============================================================================
+
+services:
+  zitadel-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: zitadel
+      POSTGRES_USER: zitadel
+      POSTGRES_PASSWORD: zitadel
+    volumes:
+      - zitadel_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d zitadel -U zitadel"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  zitadel:
+    image: ghcr.io/zitadel/zitadel:v2.65.0
+    # Distroless image (no /bin/sh, curl, or wget) — readiness is polled by
+    # `zitadel-seed` over HTTP instead of a CMD-SHELL healthcheck.
+    # Run as UID 0 in this local demo overlay so first-instance bootstrap can
+    # write `/bootstrap/pat.txt` into the fresh named volume.
+    user: "0:0"
+    command:
+      - start-from-init
+      - --masterkey
+      - MasterkeyNeedsToHave32Characters
+      - --tlsMode
+      - disabled
+    environment:
+      ZITADEL_DATABASE_POSTGRES_HOST: zitadel-db
+      ZITADEL_DATABASE_POSTGRES_PORT: "5432"
+      ZITADEL_DATABASE_POSTGRES_DATABASE: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_USERNAME: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: zitadel
+      ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: disable
+      ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME: zitadel
+      ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD: zitadel
+      ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE: disable
+      ZITADEL_PORT: "8085"
+      ZITADEL_EXTERNALDOMAIN: zitadel.localhost
+      ZITADEL_EXTERNALPORT: "8085"
+      ZITADEL_EXTERNALSECURE: "false"
+      ZITADEL_FIRSTINSTANCE_MACHINEKEYPATH: /bootstrap/zitadel-admin-sa.json
+      ZITADEL_FIRSTINSTANCE_PATPATH: /bootstrap/pat.txt
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME: zitadel-admin-sa
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME: Admin
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_PAT_EXPIRATIONDATE: "2099-12-31T23:59:59Z"
+    ports:
+      - "8085:8085"
+    networks:
+      default:
+        aliases:
+          - zitadel.localhost
+    volumes:
+      - zitadel_bootstrap:/bootstrap
+    depends_on:
+      zitadel-db:
+        condition: service_healthy
+
+  zitadel-seed:
+    image: python:3.12-alpine
+    environment:
+      ZITADEL_URL: http://zitadel.localhost:8085
+      STUDIO_PORT: ${STUDIO_PORT:-3000}
+    volumes:
+      - ./scripts/zitadel:/seed:ro
+      - zitadel_bootstrap:/bootstrap
+    command: ["python3", "/seed/seed.py"]
+    depends_on:
+      zitadel:
+        condition: service_started
+
+  document-parser:
+    depends_on:
+      zitadel-seed:
+        condition: service_completed_successfully
+    volumes:
+      - zitadel_bootstrap:/bootstrap:ro
+      - ./scripts/zitadel/entrypoint-with-zitadel-env.sh:/bootstrap-entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/bootstrap-entrypoint.sh"]
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      AUTH_MODE: oidc
+      OIDC_ISSUER_URL: http://zitadel.localhost:8085
+      OIDC_ORG_ID_CLAIM: urn:zitadel:iam:org:id,urn:zitadel:iam:user:resourceowner:id
+      OIDC_ROLES_CLAIM: urn:zitadel:iam:org:project:roles
+      MCP_AUTH_MODE: oidc
+      MCP_RESOURCE_URL: http://localhost:${STUDIO_PORT:-3000}/mcp
+      MCP_REQUIRED_ROLE: mcp
+      MCP_ALLOWED_HOSTS: localhost,localhost:*,127.0.0.1,127.0.0.1:*
+      API_ALLOWED_HOSTS: localhost,127.0.0.1
+      CORS_ORIGINS: http://localhost:3000,http://localhost:3080,http://localhost:5173
+
+  frontend:
+    ports: !override
+      - "${STUDIO_BIND_ADDRESS:-127.0.0.1}:${STUDIO_PORT:-3000}:80"
+
+volumes:
+  zitadel_db_data:
+  zitadel_bootstrap:
