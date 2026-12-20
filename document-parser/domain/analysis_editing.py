@@ -145,8 +145,15 @@ class ProjectedAnalysis:
     elements: tuple[EditorElement, ...]
 
     def read_editor_model(self) -> dict[str, Any]:
-        """The editor model, decoded from the JSON the projection stores."""
-        return json.loads(self.editor_model_json)
+        """The editor model, decoded from the JSON the projection stores.
+
+        The stored JSON also carries the outline (`tree`), so a cached working
+        copy can be read back without reprojecting it; the outline is served
+        from `tree`, so it is not part of the model.
+        """
+        model = json.loads(self.editor_model_json)
+        model.pop("tree", None)
+        return model
 
 
 @dataclass(frozen=True)
