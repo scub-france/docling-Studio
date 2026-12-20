@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import axe from 'axe-core'
+import { useAuthStore } from '@/features/auth'
 import { deleteAskThread, fetchAskThread, streamAsk } from '../api'
 import { useAskStore } from '../store'
 import type { AskCandidate, AskCitation, AskEvent, AskRead, AskRequest, AskTurn } from '../types'
@@ -717,6 +718,43 @@ describe('AskPanel, the scope of a question', () => {
     await wrapper.setProps({ scope: null })
     await wrapper.setProps({ scope })
     expect(wrapper.get(hook('ask-scope')).attributes('data-scope')).toBe('#/texts/41')
+    wrapper.unmount()
+  })
+})
+
+describe('AskPanel, permission gating', () => {
+  it('hides ask-clear without document:write while keeping composer enabled with document:read', async () => {
+    const authStore = useAuthStore(pinia)
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read', 'store:read', 'settings:read'],
+    }
+
+    const wrapper = mountPanel([turn()])
+
+    expect(wrapper.find(hook('ask-clear')).exists()).toBe(false)
+    expect(wrapper.get(hook('ask-composer-input')).attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('disables composer and hides ask-clear without document:read', async () => {
+    const authStore = useAuthStore(pinia)
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_none',
+      orgId: 'org-alpha',
+      roles: [],
+      permissions: ['settings:read'],
+    }
+
+    const wrapper = mountPanel([turn()])
+
+    expect(wrapper.find(hook('ask-clear')).exists()).toBe(false)
+    expect(wrapper.get(hook('ask-composer-input')).attributes('disabled')).toBeDefined()
+    expect(wrapper.get(hook('ask-run-btn')).attributes('disabled')).toBeDefined()
     wrapper.unmount()
   })
 })

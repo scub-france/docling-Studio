@@ -544,6 +544,9 @@ const messages: Messages = {
     'settings.lock.relock': 'Verrouiller',
     'settings.lock.notice':
       'Verrouillé : déverrouillez les réglages en haut de la page pour les modifier.',
+    'settings.lock.oidcReadOnlyTitle': 'Réglages en lecture seule',
+    'settings.lock.oidcReadOnlyHint':
+      'Votre rôle ne permet pas de modifier ces réglages. Connectez-vous avec un compte administrateur pour les changer.',
     'settings.askModel.readOnly':
       'Configuration en lecture seule sur ce d\u00e9ploiement \u2014 les valeurs sont fournies par l\u2019environnement.',
     'settings.askModel.diagnostics': 'Diagnostics',
@@ -1385,6 +1388,9 @@ const messages: Messages = {
     'settings.lock.unlockedHint': 'For this tab, until it is closed.',
     'settings.lock.relock': 'Lock',
     'settings.lock.notice': 'Locked: unlock Settings at the top of the page to change them.',
+    'settings.lock.oidcReadOnlyTitle': 'Settings are read-only',
+    'settings.lock.oidcReadOnlyHint':
+      'Your role does not allow changing these settings. Sign in with an administrator account to edit them.',
     'settings.askModel.readOnly':
       'Configuration is read-only on this deployment — values come from the environment.',
     'settings.askModel.diagnostics': 'Diagnostics',

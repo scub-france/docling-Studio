@@ -69,6 +69,15 @@ export const useDocumentStore = defineStore('document', () => {
     selectedId.value = id
   }
 
+  function reset(): void {
+    documents.value = []
+    selectedId.value = null
+    loading.value = false
+    loaded.value = false
+    uploading.value = false
+    error.value = null
+  }
+
   return {
     documents,
     selectedId,
@@ -81,5 +90,6 @@ export const useDocumentStore = defineStore('document', () => {
     upload,
     remove,
     select,
+    reset,
   }
 })

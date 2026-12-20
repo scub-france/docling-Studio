@@ -1,6 +1,6 @@
 <template>
   <section
-    v-if="flags.settingsProtected"
+    v-if="showTokenLock"
     class="lock"
     :class="{ 'lock--open': unlocked }"
     data-e2e="settings-lock"
@@ -49,25 +49,47 @@
       {{ t('settings.lock.refused') }}
     </p>
   </section>
+  <section
+    v-else-if="showOidcReadOnlyNotice"
+    class="lock"
+    role="status"
+    data-e2e="settings-oidc-readonly"
+  >
+    <svg class="ui-icon ui-icon--thin lock-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </svg>
+    <div class="lock-text">
+      <strong>{{ t('settings.lock.oidcReadOnlyTitle') }}</strong>
+      <span>{{ t('settings.lock.oidcReadOnlyHint') }}</span>
+    </div>
+  </section>
 </template>
 
 <script setup lang="ts">
 /**
  * Settings behind the admin token (#466). Shown only when the server has
- * one: the values stay read-only until this browser session brings it.
- * The token is checked by the server, kept for the session, and the
- * sections read again with it.
+ * one in disabled auth mode: the values stay read-only until this browser
+ * session brings it. Under OIDC / fake-oidc, settings editability is driven
+ * by the principal's `settings:manage` capability instead of an admin token.
  */
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useAdminConfigStore } from '@/features/admin-config'
+import { useAuthStore } from '@/features/auth'
 import { useFeatureFlagStore } from '@/features/feature-flags'
 import { useMcpConfigStore } from '@/features/mcp-config'
 import { forgetAdminToken, readAdminToken, rememberAdminToken } from '@/shared/api/adminToken'
 import { useI18n } from '@/shared/i18n'
 import { unlockSettings } from '../api'
 
+const authStore = useAuthStore()
 const flags = useFeatureFlagStore()
 const { t } = useI18n()
+
+const showTokenLock = computed(() => authStore.mode === 'disabled' && flags.settingsProtected)
+const showOidcReadOnlyNotice = computed(
+  () => authStore.mode !== 'disabled' && !authStore.can('settings:manage'),
+)
 
 const token = ref('')
 const unlocked = ref(false)
@@ -115,8 +137,9 @@ function relock(): void {
 }
 
 // A token kept from earlier in the session is checked again: the server's
-// may have changed since.
+// may have changed since. Skipped in OIDC modes where roles govern access.
 onMounted(async () => {
+  if (authStore.mode !== 'disabled') return
   const kept = readAdminToken()
   if (!kept) return
   if (await check(kept)) unlocked.value = true

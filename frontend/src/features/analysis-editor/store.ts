@@ -392,6 +392,29 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     discard()
   }
 
+  function reset(): void {
+    cancelPreview()
+    documentId.value = null
+    baseAnalysisId.value = null
+    saved.value = null
+    history.value = []
+    preview.value = null
+    optimisticOrder.value = null
+    pendingCommands.value = []
+    redoCommands.value = []
+    recoveredPendingCommands.value = null
+    selectedElementId.value = null
+    mergeSelection.value = []
+    loading.value = false
+    saving.value = false
+    error.value = null
+    conflict.value = null
+    previewError.value = null
+    tableEditError.value = null
+    saveError.value = null
+    historyError.value = null
+  }
+
   function persistPendingCommands(): void {
     const key = buildPendingDraftKey(documentId.value, baseAnalysisId.value)
     if (!key) return
@@ -457,6 +480,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     discardRecoveredPending,
     reloadAfterConflict,
     discardConflict,
+    reset,
   }
 })
 

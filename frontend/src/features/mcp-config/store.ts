@@ -126,6 +126,19 @@ export const useMcpConfigStore = defineStore('mcp-config', () => {
     return write(resetMcpConfig, 'Failed to reset MCP config')
   }
 
+  function clear(): void {
+    view.value = null
+    server.value = null
+    form.maxRounds = 5
+    form.maxReadTokens = 4000
+    form.studioBaseUrl = ''
+    loading.value = false
+    saving.value = false
+    loadError.value = null
+    saveError.value = null
+    switchError.value = null
+  }
+
   return {
     view,
     server,
@@ -143,5 +156,6 @@ export const useMcpConfigStore = defineStore('mcp-config', () => {
     revert,
     stepRounds,
     reset,
+    clear,
   }
 })

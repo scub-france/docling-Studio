@@ -28,7 +28,7 @@
               hook="home-import"
             />
             <button
-              v-if="sampleOffer.offered.value"
+              v-if="sampleOffer.offered.value && canWriteDocuments"
               type="button"
               class="ui-btn hero-btn"
               :disabled="openingSample"
@@ -50,9 +50,10 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
+import { useAuthStore } from '../features/auth'
 import { fetchSampleDocument, openSampleDocument } from '../features/document/api'
 import { ImportButton, useDocumentStore, useSampleOffer } from '../features/document'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
@@ -68,12 +69,14 @@ import HomeStacks from './HomeStacks.vue'
 // Keep comments out of the template's root: in development Vue keeps them, the
 // root turns into a fragment, and the page transition of App.vue never ends
 // (the next page stays blank until a reload).
+const authStore = useAuthStore()
 const flags = useFeatureFlagStore()
 const docStore = useDocumentStore()
 const library = useLibraryStore()
 const sampleOffer = useSampleOffer()
 const router = useRouter()
 const { t } = useI18n()
+const canWriteDocuments = computed(() => authStore.can('document:write'))
 
 // ---------------------------------------------------------------------------
 // The sample document (#458), while the library is empty
@@ -83,6 +86,7 @@ const openingSample = ref(false)
 const sampleFailed = ref(false)
 
 async function openSample(): Promise<void> {
+  if (!canWriteDocuments.value) return
   openingSample.value = true
   sampleFailed.value = false
   try {

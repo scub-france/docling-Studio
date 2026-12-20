@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
+import { useAuthStore } from '@/features/auth'
 
 vi.mock('../api', () => ({
   SAMPLE_THUMBNAIL_URL: '/api/sample-document/thumbnail',
@@ -28,6 +30,7 @@ async function mountCard() {
 
 describe('SampleDocumentCard', () => {
   beforeEach(() => {
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(fetchSampleDocument).mockResolvedValue(SAMPLE)
   })
@@ -99,5 +102,19 @@ describe('SampleDocumentCard', () => {
     await wrapper.get('[data-e2e="sample-dismiss"]').trigger('click')
 
     expect(wrapper.emitted('dismiss')).toHaveLength(1)
+  })
+
+  it('hides the sample card when the principal lacks document:write', async () => {
+    const authStore = useAuthStore()
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read', 'store:read', 'settings:read'],
+    }
+
+    const wrapper = await mountCard()
+    expect(wrapper.find('[data-e2e="sample-card"]').exists()).toBe(false)
   })
 })

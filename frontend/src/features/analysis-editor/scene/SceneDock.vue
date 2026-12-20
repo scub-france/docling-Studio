@@ -84,8 +84,8 @@
         :aria-pressed="reviewMark === 'verified'"
         :aria-label="t(`pageReview.hint.${reviewMark}`)"
         :title="reviewUnsaved ? t('pageReview.saveFirst') : t(`pageReview.hint.${reviewMark}`)"
-        :disabled="reviewUnsaved || reviewBusy"
-        @click="emit('toggle-review')"
+        :disabled="!canWriteReview || reviewUnsaved || reviewBusy"
+        @click="canWriteReview && emit('toggle-review')"
       >
         <svg class="ui-icon ui-icon--15 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
           <circle v-if="reviewMark === 'todo'" cx="12" cy="12" r="8.5" />
@@ -178,7 +178,8 @@
  * outlines every block (the Overview always tints them). When the document has a structure to show, a button at
  * the left end opens it. Nothing else.
  */
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useAuthStore } from '@/features/auth'
 import { useI18n } from '../../../shared/i18n'
 import { appLocale } from '../../../shared/appConfig'
 import { stepZoom } from '../editorView'
@@ -213,6 +214,8 @@ const structureOpen = defineModel<boolean>('structureOpen', { required: true })
 const legendOpen = defineModel<boolean>('legendOpen', { required: true })
 
 const { t } = useI18n()
+const authStore = useAuthStore()
+const canWriteReview = computed(() => authStore.can('document:write'))
 const VIEWS: readonly { id: SceneView; label: string; icon: string }[] = [
   {
     id: 'overview',

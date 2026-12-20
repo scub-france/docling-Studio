@@ -18,6 +18,7 @@ vi.mock('../features/library/api', () => ({
   fetchAnalysisOverview: vi.fn(),
 }))
 
+import { useAuthStore } from '../features/auth'
 import { fetchDocuments, fetchSampleDocument, openSampleDocument } from '../features/document/api'
 import { useFeatureFlagStore } from '../features/feature-flags'
 import { fetchAnalysisOverview } from '../features/library/api'
@@ -98,6 +99,25 @@ describe('HomePage', () => {
     await flushPromises()
 
     expect(push).toHaveBeenCalledWith({ name: ROUTES.ANALYSIS_DETAIL, params: { id: 'a1' } })
+  })
+
+  it('hides import and sample actions on empty home when lacking document:write', async () => {
+    const authStore = useAuthStore(pinia)
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read', 'store:read', 'settings:read'],
+    }
+    const flags = useFeatureFlagStore(pinia)
+    flags.loaded = true
+    flags.sampleDocumentEnabled = true
+
+    const wrapper = await mountHome([])
+
+    expect(wrapper.find(hook('home-import')).exists()).toBe(false)
+    expect(wrapper.find(hook('home-sample')).exists()).toBe(false)
   })
 
   it('lays the library out as stacks, newest first, and opens the selection where the library would', async () => {

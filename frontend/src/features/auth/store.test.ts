@@ -143,12 +143,88 @@ describe('useAuthStore', () => {
   })
 
   it('shares a single in-flight init() promise across concurrent callers', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse({ mode: 'disabled' }))
+    mockFetch.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/auth/config') return jsonResponse({ mode: 'disabled' })
+      if (url === '/api/auth/me') {
+        return jsonResponse({
+          userId: 'system',
+          orgId: 'default',
+          roles: [],
+          permissions: ['document:read', 'document:write'],
+        })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    })
 
     const store = useAuthStore()
     await Promise.all([store.init(), store.init(), store.init()])
 
-    expect(mockFetch).toHaveBeenCalledTimes(1)
+    const urls = mockFetch.mock.calls.map(([input]) => String(input))
+    expect(urls).toEqual(['/api/auth/config', '/api/auth/me'])
+  })
+
+  it('loads backend permissions in disabled mode and evaluates can() against them', async () => {
+    mockFetch.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/auth/config') return jsonResponse({ mode: 'disabled' })
+      if (url === '/api/auth/me') {
+        return jsonResponse({
+          userId: 'system',
+          orgId: 'default',
+          roles: [],
+          permissions: ['document:read', 'store:read', 'settings:read'],
+        })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    })
+
+    const store = useAuthStore()
+    await store.init()
+
+    expect(store.mode).toBe('disabled')
+    expect(store.permissions).toEqual(['document:read', 'store:read', 'settings:read'])
+    expect(store.can('document:read')).toBe(true)
+    expect(store.can('document:write')).toBe(false)
+    expect(store.can('settings:manage')).toBe(false)
+  })
+
+  it('falls back in disabled mode when /api/auth/me fails and allows capabilities', async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ mode: 'disabled' }))
+      .mockResolvedValueOnce(jsonResponse({ detail: 'Not Found' }, 404))
+
+    const store = useAuthStore()
+    await store.init()
+
+    expect(store.principal).toEqual({ userId: 'system', orgId: 'default', roles: [] })
+    expect(store.permissions).toEqual([])
+    expect(store.can('document:write')).toBe(true)
+    expect(store.can('settings:manage')).toBe(true)
+  })
+
+  it('populates permissions during handleCallback in disabled mode with fallback', async () => {
+    mockFetch.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/auth/config') return jsonResponse({ mode: 'disabled' })
+      if (url === '/api/auth/me') {
+        return jsonResponse({
+          userId: 'system',
+          orgId: 'default',
+          roles: [],
+          permissions: ['document:read'],
+        })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    })
+
+    const store = useAuthStore()
+    const path = await store.handleCallback()
+
+    expect(path).toBe('/')
+    expect(store.permissions).toEqual(['document:read'])
+    expect(store.can('document:read')).toBe(true)
+    expect(store.can('document:write')).toBe(false)
   })
 
   it('auto-boots first persona in fake-oidc mode and switches persona across orgs', async () => {
@@ -377,5 +453,80 @@ describe('useAuthStore', () => {
     store.principal = { userId: 'usr_dana', orgId: 'org-platform', roles: ['superadmin', 'admin'] }
     expect(store.isAdmin).toBe(true)
     expect(store.isSuperAdmin).toBe(true)
+  })
+
+  it('evaluates can() across disabled, unauthenticated, missing permissions, and explicit permissions', () => {
+    const store = useAuthStore()
+
+    // Default uninitialized store in disabled mode preserves permissive behavior
+    expect(store.mode).toBe('disabled')
+    expect(store.principal).toBeNull()
+    expect(store.can('document:write')).toBe(true)
+    expect(store.can('settings:manage')).toBe(true)
+
+    // OIDC / fake-oidc without principal -> deny
+    store.mode = 'oidc'
+    store.principal = null
+    expect(store.can('document:read')).toBe(false)
+    expect(store.can('document:write')).toBe(false)
+
+    // OIDC / fake-oidc with principal lacking permissions array -> deny
+    store.mode = 'fake-oidc'
+    store.principal = { userId: 'usr_bob', orgId: 'org-alpha', roles: ['viewer'] }
+    expect(store.can('document:read')).toBe(false)
+    expect(store.can('document:write')).toBe(false)
+
+    // Explicit permissions array -> strict inclusion check across role capabilities
+    const viewerPerms = ['document:read', 'store:read', 'settings:read']
+    const editorPerms = [...viewerPerms, 'document:write', 'document:delete', 'store:write']
+    const adminPerms = [...editorPerms, 'org:manage', 'settings:manage', 'store:manage']
+    const superadminPerms = [...adminPerms, 'platform:manage']
+
+    store.principal = {
+      userId: 'usr_bob',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: viewerPerms,
+    }
+    expect(store.permissions).toEqual(viewerPerms)
+    expect(store.can('document:read')).toBe(true)
+    expect(store.can('store:read')).toBe(true)
+    expect(store.can('settings:read')).toBe(true)
+    expect(store.can('document:write')).toBe(false)
+    expect(store.can('document:delete')).toBe(false)
+    expect(store.can('store:write')).toBe(false)
+    expect(store.can('settings:manage')).toBe(false)
+
+    store.principal = {
+      userId: 'usr_editor',
+      orgId: 'org-alpha',
+      roles: ['editor'],
+      permissions: editorPerms,
+    }
+    expect(store.can('document:write')).toBe(true)
+    expect(store.can('document:delete')).toBe(true)
+    expect(store.can('store:write')).toBe(true)
+    expect(store.can('org:manage')).toBe(false)
+    expect(store.can('settings:manage')).toBe(false)
+    expect(store.can('store:manage')).toBe(false)
+
+    store.principal = {
+      userId: 'usr_alice',
+      orgId: 'org-alpha',
+      roles: ['admin'],
+      permissions: adminPerms,
+    }
+    expect(store.can('org:manage')).toBe(true)
+    expect(store.can('settings:manage')).toBe(true)
+    expect(store.can('store:manage')).toBe(true)
+    expect(store.can('platform:manage')).toBe(false)
+
+    store.principal = {
+      userId: 'usr_dana',
+      orgId: 'org-platform',
+      roles: ['superadmin'],
+      permissions: superadminPerms,
+    }
+    expect(store.can('platform:manage')).toBe(true)
   })
 })

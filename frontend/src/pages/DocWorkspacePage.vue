@@ -66,6 +66,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import type { Document, Page } from '../shared/types'
 import { deleteDocument, fetchDocument, fetchDocumentPages } from '../features/document/api'
 import { useAnalysisStore } from '../features/analysis/store'
+import { useAuthStore } from '../features/auth'
 import { DocumentActionsMenu } from '../features/document'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
@@ -81,6 +82,7 @@ const props = defineProps<{ id: string }>()
 
 const { t } = useI18n()
 const router = useRouter()
+const authStore = useAuthStore()
 const analysisStore = useAnalysisStore()
 
 const doc = ref<Document | null>(null)
@@ -92,7 +94,7 @@ const pages = ref<Page[]>([])
 const pagesFailed = ref(false)
 
 async function onLaunchAnalysis(): Promise<void> {
-  if (analysisStore.running) return
+  if (!authStore.can('document:write') || analysisStore.running) return
   launchError.value = null
   try {
     await analysisStore.run(props.id)
@@ -106,6 +108,7 @@ function onAnalysisImported(analysisId: string): void {
 }
 
 async function onDeleteDocument(): Promise<void> {
+  if (!authStore.can('document:delete')) return
   if (!window.confirm(`${t('docs.delete')} "${doc.value?.filename ?? props.id}"?`)) return
   await deleteDocument(props.id)
   router.push({ name: ROUTES.DOCS_LIBRARY })

@@ -13,4 +13,10 @@ export {
   type OidcClient,
 } from './oidcClient'
 export type { DevPersonaTokenResponse } from './api'
-export type { AuthConfigResponse, AuthMode, DevPersona, PrincipalView } from '@/shared/auth'
+export type {
+  AuthConfigResponse,
+  AuthMode,
+  DevPersona,
+  Permission,
+  PrincipalView,
+} from '@/shared/auth'

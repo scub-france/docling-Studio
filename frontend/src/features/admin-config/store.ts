@@ -295,6 +295,31 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     keyTesting.value = null
   }
 
+  function clear(): void {
+    cancelPull()
+    view.value = null
+    form.enabled = false
+    form.provider = 'ollama'
+    const localDefaults = createLocalDefaults()
+    for (const provider of LOCAL_PROVIDERS) {
+      Object.assign(form.local[provider], localDefaults[provider])
+      hostTests[provider] = null
+    }
+    for (const provider of HOSTED_PROVIDERS) {
+      form.models[provider] = ''
+      form.apiKeys[provider] = ''
+      form.forgetKeys[provider] = false
+      keyTestResults[provider] = null
+    }
+    form.customBaseUrl = ''
+    loading.value = false
+    saving.value = false
+    testing.value = null
+    keyTesting.value = null
+    loadError.value = null
+    saveError.value = null
+  }
+
   return {
     view,
     form,
@@ -311,6 +336,7 @@ export const useAdminConfigStore = defineStore('admin-config', () => {
     load,
     save,
     reset,
+    clear,
     canUse,
     testConnection,
     pullModel,

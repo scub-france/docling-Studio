@@ -10,7 +10,7 @@ import re
 import sys
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
 from enum import StrEnum
 from pathlib import Path
 from types import SimpleNamespace
@@ -502,6 +502,133 @@ class StudioImportSubcommandTests(unittest.TestCase):
             saved = list(Path(temp_dir).glob("paper-*/paper.docling.json"))
             self.assertEqual(len(saved), 1)
             self.assertIsNotNone(import_into_studio)
+
+    def test_upload_403_with_json_detail_raises_actionable_permission_error(self):
+        def fake_urlopen(request, *, timeout):
+            if request.full_url.endswith("/api/health"):
+                return io.BytesIO(b'{"status":"ok"}')
+            if request.full_url.endswith("/api/auth/config"):
+                return io.BytesIO(b'{"mode":"disabled"}')
+            if request.full_url.endswith("/api/documents/upload"):
+                raise studio.HTTPError(
+                    request.full_url,
+                    403,
+                    "Forbidden",
+                    hdrs=None,
+                    fp=io.BytesIO(b'{"detail":"Missing required permission: document:write"}'),
+                )
+            raise AssertionError(f"Unexpected URL: {request.full_url}")
+
+        with (
+            patch.object(studio, "urlopen", side_effect=fake_urlopen),
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
+            pdf = Path(temp_dir) / "paper.pdf"
+            pdf.write_bytes(b"%PDF-1.4\n")
+            with self.assertRaises(PermissionError) as ctx:
+                import_into_studio(
+                    "http://localhost:3000/",
+                    pdf,
+                    {"schema_name": "DoclingDocument"},
+                )
+
+            message = str(ctx.exception)
+            self.assertIn("http://localhost:3000", message)
+            self.assertIn("403 Forbidden", message)
+            self.assertIn("Missing required permission: document:write", message)
+            self.assertIn("docling-studio login --studio-url http://localhost:3000", message)
+            self.assertIn("editor", message)
+            self.assertIn("admin", message)
+
+    def test_upload_403_without_json_detail_raises_clean_permission_error(self):
+        def fake_urlopen(request, *, timeout):
+            if request.full_url.endswith("/api/health"):
+                return io.BytesIO(b'{"status":"ok"}')
+            if request.full_url.endswith("/api/auth/config"):
+                return io.BytesIO(b'{"mode":"disabled"}')
+            if request.full_url.endswith("/api/documents/upload"):
+                raise studio.HTTPError(
+                    request.full_url,
+                    403,
+                    "Forbidden",
+                    hdrs=None,
+                    fp=io.BytesIO(b"Forbidden"),
+                )
+            raise AssertionError(f"Unexpected URL: {request.full_url}")
+
+        with (
+            patch.object(studio, "urlopen", side_effect=fake_urlopen),
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
+            pdf = Path(temp_dir) / "paper.pdf"
+            pdf.write_bytes(b"%PDF-1.4\n")
+            with self.assertRaises(PermissionError) as ctx:
+                import_into_studio(
+                    "http://localhost:3000",
+                    pdf,
+                    {"schema_name": "DoclingDocument"},
+                )
+
+            message = str(ctx.exception)
+            self.assertIn("http://localhost:3000", message)
+            self.assertIn("403 Forbidden", message)
+            self.assertIn("docling-studio login --studio-url http://localhost:3000", message)
+
+    def test_analysis_import_403_with_and_without_json_detail_and_cli_exit(self):
+        for body, expected_detail in (
+            (b'{"detail":"Missing required permission: document:write"}', "document:write"),
+            (b"", None),
+        ):
+
+            def fake_urlopen(request, *, timeout, _body=body):
+                if request.full_url.endswith("/api/health"):
+                    return io.BytesIO(b'{"status":"ok"}')
+                if request.full_url.endswith("/api/auth/config"):
+                    return io.BytesIO(b'{"mode":"disabled"}')
+                if request.full_url.endswith("/api/documents/upload"):
+                    return io.BytesIO(b'{"id":"doc-1"}')
+                if request.full_url.endswith("/api/analyses/import"):
+                    raise studio.HTTPError(
+                        request.full_url,
+                        403,
+                        "Forbidden",
+                        hdrs=None,
+                        fp=io.BytesIO(_body),
+                    )
+                raise AssertionError(f"Unexpected URL: {request.full_url}")
+
+            with (
+                patch.object(studio, "urlopen", side_effect=fake_urlopen),
+                tempfile.TemporaryDirectory() as temp_dir,
+            ):
+                pdf = Path(temp_dir) / "paper.pdf"
+                json_path = Path(temp_dir) / "paper.docling.json"
+                pdf.write_bytes(b"%PDF-1.4\n")
+                json_path.write_text(json.dumps({"schema_name": "DoclingDocument"}))
+
+                stderr = io.StringIO()
+                with redirect_stderr(stderr):
+                    code = cli.main(
+                        [
+                            "import",
+                            str(pdf),
+                            "--studio-url",
+                            "https://studio.example.com",
+                        ]
+                    )
+
+                self.assertEqual(code, 1)
+                err_out = stderr.getvalue()
+                self.assertIn("https://studio.example.com", err_out)
+                self.assertIn("403 Forbidden", err_out)
+                self.assertIn(
+                    "docling-studio login --studio-url https://studio.example.com",
+                    err_out,
+                )
+                self.assertIn("editor", err_out)
+                self.assertIn("admin", err_out)
+                if expected_detail:
+                    self.assertIn(expected_detail, err_out)
 
 
 if __name__ == "__main__":

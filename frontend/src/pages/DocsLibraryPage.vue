@@ -56,6 +56,7 @@
               <tr>
                 <th class="col-select">
                   <input
+                    v-if="canBulkAct"
                     type="checkbox"
                     class="select-box"
                     :checked="selection === 'all'"
@@ -92,6 +93,7 @@
                 >
                   <td class="col-select" @click.stop>
                     <input
+                      v-if="canBulkAct"
                       type="checkbox"
                       class="select-box"
                       :checked="selected.has(doc.id)"
@@ -204,6 +206,7 @@
                     <div class="row-actions">
                       <DownloadDropdown :doc-id="doc.id" icon-only pdf-only />
                       <button
+                        v-if="canRunAnalysis"
                         class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
                         type="button"
                         :disabled="analysisStore.running || deleting"
@@ -218,11 +221,13 @@
                         </svg>
                       </button>
                       <AnalysisImportButton
+                        v-if="canImportAnalysis"
                         icon-only
                         :document-id="doc.id"
                         @imported="onAnalysisImported"
                       />
                       <button
+                        v-if="canDeleteDocument"
                         class="icon-button ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
                         type="button"
                         :disabled="deleting"
@@ -270,16 +275,16 @@
       <div
         v-if="!docStore.loading && !docStore.documents.length"
         class="empty-state"
-        :class="{ 'empty-state--offer': sampleOffer.offered.value }"
+        :class="{ 'empty-state--offer': showSampleOffer }"
         data-e2e="docs-empty"
       >
         <SampleDocumentCard
-          v-if="sampleOffer.offered.value"
+          v-if="showSampleOffer"
           class="empty-sample"
           @opened="onSampleOpened"
           @dismiss="sampleOffer.dismiss"
         />
-        <div class="ui-empty empty-import" :class="{ 'ui-well': sampleOffer.offered.value }">
+        <div class="ui-empty empty-import" :class="{ 'ui-well': showSampleOffer }">
           <span class="ui-empty__icon empty-badge" aria-hidden="true">
             <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24">
               <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
@@ -296,7 +301,7 @@
     <!-- Batch analysis (#354) and deletion: floats over the list while rows are selected. -->
     <Transition name="bulk">
       <div
-        v-if="selected.size"
+        v-if="selected.size && canBulkAct"
         class="bulk-bar ui-glass"
         role="region"
         :aria-label="t('docs.selectedCount', { n: selected.size })"
@@ -314,6 +319,7 @@
           {{ t('docs.clearSelection') }}
         </button>
         <button
+          v-if="canDeleteDocument"
           type="button"
           class="ui-glass__btn bulk-delete"
           :disabled="launching || deleting"
@@ -323,6 +329,7 @@
           {{ deleting ? t('docs.deleting') : t('docs.deleteSelected') }}
         </button>
         <button
+          v-if="canRunAnalysis"
           type="button"
           class="ui-glass__btn bulk-go"
           :disabled="launching || deleting"
@@ -360,6 +367,7 @@ import {
 } from '../features/library'
 import { useAnalysisStore } from '../features/analysis/store'
 import type { BatchLaunch } from '../features/analysis/store'
+import { useAuthStore } from '../features/auth'
 import { keepListed, getSelectionState, toggleListed, toggleOne } from './DocsLibraryPage.logic'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
@@ -367,6 +375,7 @@ import type { AnalysisSummary, Document, OpenedSample } from '../shared/types'
 import { formatRelativeTime } from '../shared/format'
 import { appLocale } from '../shared/appConfig'
 
+const authStore = useAuthStore()
 const docStore = useDocumentStore()
 const library = useLibraryStore()
 const sampleOffer = useSampleOffer()
@@ -374,6 +383,14 @@ const analysisStore = useAnalysisStore()
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
+
+const canWriteDocument = computed(() => authStore.can('document:write'))
+const canDeleteDocument = computed(() => authStore.can('document:delete'))
+const canRunAnalysis = computed(() => authStore.can('document:write'))
+const canImportAnalysis = computed(() => authStore.can('document:write'))
+const canDeleteAnalysis = computed(() => authStore.can('document:delete'))
+const canBulkAct = computed(() => canDeleteDocument.value || canRunAnalysis.value)
+const showSampleOffer = computed(() => sampleOffer.offered.value && canWriteDocument.value)
 
 // ---------------------------------------------------------------------------
 // Flash for "no-mode-enabled" redirect (#210)
@@ -449,6 +466,7 @@ function findFilename(id: string): string {
 // Start one analysis per selected document and follow them here, on their
 // rows. Those that cannot start stay selected.
 async function analyzeSelected(): Promise<void> {
+  if (!canRunAnalysis.value) return
   launching.value = true
   launchFailures.value = []
   try {
@@ -510,6 +528,7 @@ function toggleVersions(documentId: string): void {
 }
 
 async function makeCurrent(documentId: string, analysisId: string): Promise<void> {
+  if (!canWriteDocument.value) return
   changing.value = true
   try {
     await library.makeCurrent(documentId, analysisId)
@@ -522,6 +541,7 @@ async function makeCurrent(documentId: string, analysisId: string): Promise<void
 }
 
 async function deleteVersion(documentId: string, analysisId: string): Promise<void> {
+  if (!canDeleteAnalysis.value) return
   if (!window.confirm(t('analyses.deleteConfirm'))) return
   changing.value = true
   try {
@@ -535,6 +555,7 @@ async function deleteVersion(documentId: string, analysisId: string): Promise<vo
 }
 
 async function startAnalysis(documentId: string): Promise<void> {
+  if (!canRunAnalysis.value) return
   const analysis = await analysisStore.run(documentId)
   router.push({ name: ROUTES.ANALYSIS_DETAIL, params: { id: analysis.id } })
 }
@@ -549,6 +570,7 @@ function onSampleOpened(sample: OpenedSample): void {
 }
 
 async function deleteDoc(id: string, filename: string): Promise<void> {
+  if (!canDeleteDocument.value) return
   let analysisCount = 0
   try {
     analysisCount = (await fetchDocumentAnalysisSummaries(id)).length
@@ -570,6 +592,7 @@ async function deleteDoc(id: string, filename: string): Promise<void> {
 const deleting = ref(false)
 
 async function deleteSelected(): Promise<void> {
+  if (!canDeleteDocument.value) return
   const ids = listedIds.value.filter((id) => selected.value.has(id))
   if (!ids.length) return
 

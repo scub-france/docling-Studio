@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { mount, RouterLinkStub } from '@vue/test-utils'
 
+import { useAuthStore } from '@/features/auth'
 import type { AnalysisStatus, AnalysisSummary } from '@/shared/types'
 import DocumentVersions from './DocumentVersions.vue'
 
@@ -35,6 +37,10 @@ function mountVersions(props: Record<string, unknown>) {
 const hook = (name: string) => `[data-e2e="${name}"]`
 
 describe('DocumentVersions', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
   it('waits while the analyses load', () => {
     const wrapper = mountVersions({ analyses: null })
 
@@ -127,5 +133,24 @@ describe('DocumentVersions', () => {
 
     expect(first.find('.version-verified').text()).toContain('7')
     expect(second.find('.version-verified').exists()).toBe(false)
+  })
+
+  it('hides make-current and delete buttons based on permissions', () => {
+    const authStore = useAuthStore()
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read', 'store:read', 'settings:read'],
+    }
+
+    const wrapper = mountVersions({
+      analyses: [analysis('new'), analysis('old')],
+      currentAnalysisId: 'new',
+    })
+
+    expect(wrapper.find(hook('doc-version-make-current')).exists()).toBe(false)
+    expect(wrapper.find(hook('doc-version-delete')).exists()).toBe(false)
   })
 })

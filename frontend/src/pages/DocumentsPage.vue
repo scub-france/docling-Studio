@@ -97,6 +97,7 @@
               </svg>
             </button>
             <button
+              v-if="canRunAnalysis"
               type="button"
               class="action-btn ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
               :disabled="analysisStore.running"
@@ -111,7 +112,7 @@
             </button>
             <AnalysisImportButton icon-only :document-id="doc.id" @imported="onAnalysisImported" />
             <button
-              v-if="ingestionEnabled && ingestionStore.ingestedDocs[doc.id]"
+              v-if="ingestionEnabled && ingestionStore.ingestedDocs[doc.id] && canDeleteDocument"
               type="button"
               class="action-btn action-btn--warning ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
               :title="t('ingestion.deleteIndex')"
@@ -123,6 +124,7 @@
               </svg>
             </button>
             <button
+              v-if="canDeleteDocument"
               type="button"
               class="action-btn ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
               :title="t('docs.delete')"
@@ -147,15 +149,19 @@ import { matchesFilename, useDocumentStore } from '../features/document'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useIngestionStore } from '../features/ingestion/store'
 import { AnalysisImportButton, useAnalysisStore } from '../features/analysis'
+import { useAuthStore } from '../features/auth'
 import { useI18n } from '../shared/i18n'
 import { formatSize } from '../shared/format'
 import type { Document } from '../shared/types'
 
+const authStore = useAuthStore()
 const docStore = useDocumentStore()
 const featureStore = useFeatureFlagStore()
 const ingestionStore = useIngestionStore()
 const analysisStore = useAnalysisStore()
 const ingestionEnabled = computed(() => featureStore.isEnabled('ingestion'))
+const canRunAnalysis = computed(() => authStore.can('document:write'))
+const canDeleteDocument = computed(() => authStore.can('document:delete'))
 const router = useRouter()
 const { t } = useI18n()
 
