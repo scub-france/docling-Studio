@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import APIRouter, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from api import deps
 from api.schemas import DocStoreLinkResponse, DocumentResponse, PageSizeResponse
+from domain.authorization import Action, Resource
 from services.export_service import ExportFormat, build_content_disposition
 
 if TYPE_CHECKING:
@@ -46,7 +47,12 @@ def _to_response(
     )
 
 
-@router.post("/upload", response_model=DocumentResponse, status_code=200)
+@router.post(
+    "/upload",
+    response_model=DocumentResponse,
+    status_code=200,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> DocumentResponse:
     """Upload a PDF document."""
     if not file.filename:
@@ -68,14 +74,22 @@ async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> Document
     return _to_response(doc)
 
 
-@router.get("", response_model=list[DocumentResponse])
+@router.get(
+    "",
+    response_model=list[DocumentResponse],
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def list_documents(service: deps.DocumentServiceDep) -> list[DocumentResponse]:
     """List all documents."""
     docs = await service.find_all()
     return [_to_response(d) for d in docs]
 
 
-@router.get("/{doc_id}", response_model=DocumentResponse)
+@router.get(
+    "/{doc_id}",
+    response_model=DocumentResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def get_document(
     doc_id: str, service: deps.DocumentServiceDep, current: deps.CurrentAnalysisDep
 ) -> DocumentResponse:
@@ -92,7 +106,12 @@ async def get_document(
     )
 
 
-@router.delete("/{doc_id}", status_code=204, response_model=None)
+@router.delete(
+    "/{doc_id}",
+    status_code=204,
+    response_model=None,
+    dependencies=[Depends(deps.RequirePermission(Action.DELETE, Resource.DOCUMENT))],
+)
 async def delete_document(doc_id: str, service: deps.DocumentServiceDep) -> None:
     """Delete a document and its file."""
     deleted = await service.delete(doc_id)
@@ -100,7 +119,10 @@ async def delete_document(doc_id: str, service: deps.DocumentServiceDep) -> None
         raise HTTPException(status_code=404, detail="Document not found")
 
 
-@router.get("/{doc_id}/export")
+@router.get(
+    "/{doc_id}/export",
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def export_document(
     doc_id: str,
     service: deps.ExportServiceDep,
@@ -141,7 +163,10 @@ async def export_document(
     )
 
 
-@router.get("/{doc_id}/preview")
+@router.get(
+    "/{doc_id}/preview",
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def preview(
     doc_id: str,
     service: deps.PreviewServiceDep,
@@ -158,7 +183,11 @@ async def preview(
     )
 
 
-@router.get("/{doc_id}/pages", response_model=list[PageSizeResponse])
+@router.get(
+    "/{doc_id}/pages",
+    response_model=list[PageSizeResponse],
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def page_sizes(doc_id: str, service: deps.PreviewServiceDep) -> list[PageSizeResponse]:
     """Size of each page of the PDF, so the preview can lay out its pages
     before any analysis (#352)."""

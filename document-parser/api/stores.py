@@ -16,6 +16,7 @@ from api.schemas import (
     StoreTestConnectionResponse,
     StoreUpdateRequest,
 )
+from domain.authorization import Action, Resource
 from domain.value_objects import StoreKind
 from services.store_service import (
     StoreChanges,
@@ -26,8 +27,9 @@ from services.store_service import (
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/stores", tags=["stores"])
 
-# Writes, and the connection test that reaches the backend with its credentials.
-_ADMIN_ONLY = [Depends(deps.require_store_admin)]
+# Reads require `store:read`; writes and connection tests require `store:manage`.
+_STORE_READ = [Depends(deps.RequirePermission(Action.READ, Resource.STORE))]
+_ADMIN_ONLY = [Depends(deps.RequirePermission(Action.MANAGE, Resource.STORE))]
 
 
 def _parse_kind(value: str) -> StoreKind:
@@ -80,7 +82,7 @@ def _doc_entry_to_response(entry) -> StoreDocEntryResponse:
     )
 
 
-@router.get("", response_model=list[StoreInfoResponse])
+@router.get("", response_model=list[StoreInfoResponse], dependencies=_STORE_READ)
 async def list_stores(service: deps.StoreServiceDep) -> list[StoreInfoResponse]:
     views = await service.list_stores()
     return [_info_to_response(v) for v in views]
@@ -108,7 +110,7 @@ async def create_store(
     return _store_to_response(store)
 
 
-@router.get("/{slug}", response_model=StoreResponse)
+@router.get("/{slug}", response_model=StoreResponse, dependencies=_STORE_READ)
 async def get_store(slug: str, service: deps.StoreServiceDep) -> StoreResponse:
     store = await service.get_by_slug(slug)
     return _store_to_response(store)
@@ -167,7 +169,9 @@ async def delete_store(slug: str, service: deps.StoreServiceDep) -> Response:
     return Response(status_code=204)
 
 
-@router.get("/{slug}/documents", response_model=list[StoreDocEntryResponse])
+@router.get(
+    "/{slug}/documents", response_model=list[StoreDocEntryResponse], dependencies=_STORE_READ
+)
 async def list_store_documents(
     slug: str,
     service: deps.StoreServiceDep,

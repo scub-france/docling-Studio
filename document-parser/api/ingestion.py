@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.schemas import (
     IngestionResponse,
     IngestionStatusResponse,
     SearchResponse,
     SearchResultItem,
 )
+from domain.authorization import Action, Resource
 from domain.models import AnalysisStatus
 from domain.value_objects import IngestionSource
 from services.errors import ServiceError
@@ -21,7 +22,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/ingestion", tags=["ingestion"])
 
 
-@router.post("/{analysis_id}", response_model=IngestionResponse)
+@router.post(
+    "/{analysis_id}",
+    response_model=IngestionResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.STORE))],
+)
 async def ingest_analysis(
     analysis_id: str,
     ingestion: deps.IngestionServiceDep,
@@ -56,13 +61,22 @@ async def ingest_analysis(
     )
 
 
-@router.delete("/{doc_id}", status_code=204, response_model=None)
+@router.delete(
+    "/{doc_id}",
+    status_code=204,
+    response_model=None,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.STORE))],
+)
 async def delete_ingested_document(doc_id: str, ingestion: deps.IngestionServiceDep) -> None:
     """Delete all indexed chunks for a document."""
     await ingestion.delete_document(doc_id)
 
 
-@router.get("/status", response_model=IngestionStatusResponse)
+@router.get(
+    "/status",
+    response_model=IngestionStatusResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def ingestion_status(state: deps.AppStateDep) -> IngestionStatusResponse:
     """Check if the ingestion pipeline is available and OpenSearch is connected."""
     # Reads the slot directly rather than through `IngestionServiceDep`: this
@@ -75,7 +89,11 @@ async def ingestion_status(state: deps.AppStateDep) -> IngestionStatusResponse:
     return IngestionStatusResponse(available=True, opensearch_connected=connected)
 
 
-@router.get("/search", response_model=SearchResponse)
+@router.get(
+    "/search",
+    response_model=SearchResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def search_chunks(
     ingestion: deps.IngestionServiceDep,
     q: str = Query(..., min_length=1, description="Search query"),

@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.schemas import (
     AnalysisEditHistoryActionRequest,
     AnalysisEditHistoryEntryResponse,
@@ -19,6 +19,7 @@ from api.schemas import (
     EditorTreeNodeResponse,
 )
 from domain.analysis_editing import CommandActivation, EditCommand
+from domain.authorization import Action, Resource
 
 if TYPE_CHECKING:
     from domain.analysis_editing import EditorTreeNode
@@ -80,7 +81,11 @@ def _to_edit_commands(body: AnalysisEditRequest) -> list[EditCommand]:
     ]
 
 
-@router.get("/{doc_id}/analysis-editor", response_model=AnalysisEditorResponse)
+@router.get(
+    "/{doc_id}/analysis-editor",
+    response_model=AnalysisEditorResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def load_editor(
     doc_id: str,
     service: deps.AnalysisEditServiceDep,
@@ -89,7 +94,11 @@ async def load_editor(
     return await _to_editor_response(await service.load_editor(doc_id, analysis_id))
 
 
-@router.post("/{doc_id}/analysis-edits/preview", response_model=AnalysisEditorResponse)
+@router.post(
+    "/{doc_id}/analysis-edits/preview",
+    response_model=AnalysisEditorResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def preview_edits(
     doc_id: str,
     body: AnalysisEditRequest,
@@ -104,6 +113,7 @@ async def preview_edits(
 @router.get(
     "/{doc_id}/analysis-edits/history",
     response_model=list[AnalysisEditHistoryEntryResponse],
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
 )
 async def edit_history(
     doc_id: str,
@@ -114,7 +124,11 @@ async def edit_history(
     return [_to_history_entry(entry) for entry in entries]
 
 
-@router.patch("/{doc_id}/analysis-edits/history/{sequence}", response_model=AnalysisEditorResponse)
+@router.patch(
+    "/{doc_id}/analysis-edits/history/{sequence}",
+    response_model=AnalysisEditorResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def set_edit_active(
     doc_id: str,
     sequence: int,
@@ -132,7 +146,11 @@ async def set_edit_active(
     )
 
 
-@router.post("/{doc_id}/analysis-edits", response_model=AnalysisEditSaveResponse)
+@router.post(
+    "/{doc_id}/analysis-edits",
+    response_model=AnalysisEditSaveResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def save_edits(
     doc_id: str,
     body: AnalysisEditRequest,

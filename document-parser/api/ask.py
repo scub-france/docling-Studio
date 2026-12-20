@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Annotated
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import StreamingResponse
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.schemas import (
     AskCitationResponse,
     AskDeltaData,
@@ -46,6 +46,7 @@ from domain.ask import (
     SelectionEvent,
     SourcesEvent,
 )
+from domain.authorization import Action, Resource
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator
@@ -64,7 +65,12 @@ REASONING_RETIRED = (
 )
 
 
-@retired_router.post("/api/documents/{document_id}/reasoning", status_code=410, deprecated=True)
+@retired_router.post(
+    "/api/documents/{document_id}/reasoning",
+    status_code=410,
+    deprecated=True,
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def reasoning_retired(document_id: str) -> None:
     raise HTTPException(status_code=410, detail=REASONING_RETIRED)
 
@@ -154,6 +160,7 @@ async def keep_alive(frames: AsyncGenerator[str, None], interval: float) -> Asyn
     "/{analysis_id}/ask",
     response_class=StreamingResponse,
     responses={200: {"content": {"text/event-stream": {}}}},
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
 )
 async def ask(
     analysis_id: str,
@@ -176,13 +183,21 @@ async def ask(
     )
 
 
-@router.get("/{analysis_id}/ask/thread", response_model=AskThreadResponse)
+@router.get(
+    "/{analysis_id}/ask/thread",
+    response_model=AskThreadResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def read_thread(analysis_id: str, service: deps.AskServiceDep) -> AskThreadResponse:
     """The questions asked of this analysis and their answers, oldest first."""
     return AskThreadResponse.from_thread(await service.read_thread(analysis_id))
 
 
-@router.delete("/{analysis_id}/ask/thread", status_code=204)
+@router.delete(
+    "/{analysis_id}/ask/thread",
+    status_code=204,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def clear_thread(analysis_id: str, service: deps.AskServiceDep) -> Response:
     """Forget the conversation. Answers the same when there was none."""
     await service.clear_thread(analysis_id)

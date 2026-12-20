@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends, Response
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.schemas import OpenedSampleResponse, SampleDocumentResponse
+from domain.authorization import Action, Resource
 
 router = APIRouter(prefix="/api/sample-document", tags=["sample-document"])
 
@@ -15,7 +16,11 @@ router = APIRouter(prefix="/api/sample-document", tags=["sample-document"])
 _THUMBNAIL_CACHE = "public, max-age=86400"
 
 
-@router.get("", response_model=SampleDocumentResponse)
+@router.get(
+    "",
+    response_model=SampleDocumentResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def describe_sample(service: deps.SampleDocumentServiceDep) -> SampleDocumentResponse:
     """What the sample is, and the document it became once opened."""
     offer = await service.describe()
@@ -30,7 +35,10 @@ async def describe_sample(service: deps.SampleDocumentServiceDep) -> SampleDocum
     )
 
 
-@router.get("/thumbnail")
+@router.get(
+    "/thumbnail",
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def get_sample_thumbnail(service: deps.SampleDocumentServiceDep) -> Response:
     """A small image of the sample's first page."""
     content = await asyncio.to_thread(service.read_thumbnail)
@@ -41,7 +49,11 @@ async def get_sample_thumbnail(service: deps.SampleDocumentServiceDep) -> Respon
     )
 
 
-@router.post("", response_model=OpenedSampleResponse)
+@router.post(
+    "",
+    response_model=OpenedSampleResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def open_sample(
     service: deps.SampleDocumentServiceDep, response: Response
 ) -> OpenedSampleResponse:

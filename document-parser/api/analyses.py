@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.schemas import (
     AnalysisResponse,
     AnalysisSummaryResponse,
@@ -17,12 +17,17 @@ from api.schemas import (
     RechunkRequest,
     UpdateChunkTextRequest,
 )
+from domain.authorization import Action, Resource
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/analyses", tags=["analyses"])
 
 
-@router.post("", response_model=AnalysisResponse)
+@router.post(
+    "",
+    response_model=AnalysisResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def create_analysis(
     body: CreateAnalysisRequest, service: deps.AnalysisServiceDep
 ) -> AnalysisResponse:
@@ -46,7 +51,11 @@ async def create_analysis(
     return AnalysisResponse.from_job(job)
 
 
-@router.post("/import", response_model=AnalysisResponse)
+@router.post(
+    "/import",
+    response_model=AnalysisResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def import_analysis(
     body: ImportAnalysisRequest, service: deps.AnalysisServiceDep
 ) -> AnalysisResponse:
@@ -58,7 +67,11 @@ async def import_analysis(
     return AnalysisResponse.from_job(job)
 
 
-@router.get("", response_model=list[AnalysisResponse])
+@router.get(
+    "",
+    response_model=list[AnalysisResponse],
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def list_analyses(
     service: deps.AnalysisServiceDep,
     document_id: str | None = Query(default=None, alias="documentId"),
@@ -72,7 +85,11 @@ async def list_analyses(
 
 
 # Declared before `/{analysis_id}`, which would otherwise take "summaries" for an id.
-@router.get("/summaries", response_model=list[AnalysisSummaryResponse])
+@router.get(
+    "/summaries",
+    response_model=list[AnalysisSummaryResponse],
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def list_analysis_summaries(
     service: deps.AnalysisServiceDep,
     reviews: deps.PageReviewServiceDep,
@@ -109,7 +126,11 @@ async def list_analysis_summaries(
     ]
 
 
-@router.get("/{analysis_id}", response_model=AnalysisResponse)
+@router.get(
+    "/{analysis_id}",
+    response_model=AnalysisResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def get_analysis(analysis_id: str, service: deps.AnalysisServiceDep) -> AnalysisResponse:
     """Get a single analysis job."""
     job = await service.find_by_id(analysis_id)
@@ -119,7 +140,11 @@ async def get_analysis(analysis_id: str, service: deps.AnalysisServiceDep) -> An
     return AnalysisResponse.from_job(job, setup)
 
 
-@router.post("/{analysis_id}/reproduce", response_model=AnalysisResponse)
+@router.post(
+    "/{analysis_id}/reproduce",
+    response_model=AnalysisResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def reproduce_analysis(
     analysis_id: str, service: deps.AnalysisServiceDep
 ) -> AnalysisResponse:
@@ -137,7 +162,11 @@ async def reproduce_analysis(
     return AnalysisResponse.from_job(job, setup)
 
 
-@router.post("/{analysis_id}/rechunk", response_model=list[ChunkResponse])
+@router.post(
+    "/{analysis_id}/rechunk",
+    response_model=list[ChunkResponse],
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def rechunk_analysis(
     analysis_id: str, body: RechunkRequest, service: deps.AnalysisServiceDep
 ) -> list[ChunkResponse]:
@@ -155,7 +184,11 @@ async def rechunk_analysis(
     ]
 
 
-@router.patch("/{analysis_id}/chunks/{chunk_index}", response_model=list[ChunkResponse])
+@router.patch(
+    "/{analysis_id}/chunks/{chunk_index}",
+    response_model=list[ChunkResponse],
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def update_chunk_text(
     analysis_id: str,
     chunk_index: int,
@@ -167,7 +200,11 @@ async def update_chunk_text(
     return [_stored_chunk_to_response(c) for c in chunks]
 
 
-@router.delete("/{analysis_id}/chunks/{chunk_index}", response_model=list[ChunkResponse])
+@router.delete(
+    "/{analysis_id}/chunks/{chunk_index}",
+    response_model=list[ChunkResponse],
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def delete_chunk(
     analysis_id: str, chunk_index: int, service: deps.AnalysisServiceDep
 ) -> list[ChunkResponse]:
@@ -176,7 +213,12 @@ async def delete_chunk(
     return [_stored_chunk_to_response(c) for c in chunks]
 
 
-@router.delete("/{analysis_id}", status_code=204, response_model=None)
+@router.delete(
+    "/{analysis_id}",
+    status_code=204,
+    response_model=None,
+    dependencies=[Depends(deps.RequirePermission(Action.DELETE, Resource.DOCUMENT))],
+)
 async def delete_analysis(analysis_id: str, service: deps.AnalysisServiceDep) -> None:
     """Delete an analysis job."""
     deleted = await service.delete(analysis_id)

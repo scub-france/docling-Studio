@@ -14,9 +14,9 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.schemas import (
     AddChunkRequest,
     ChunkBboxResponse,
@@ -34,6 +34,7 @@ from api.schemas import (
     SplitChunkRequest,
     UpdateChunkRequest,
 )
+from domain.authorization import Action, Resource
 
 if TYPE_CHECKING:
     from domain.value_objects import ChunkPushEntry
@@ -65,14 +66,23 @@ def _to_response(chunk) -> DocChunkResponse:
 # ---------------------------------------------------------------------------
 
 
-@router.get("/{doc_id}/chunks", response_model=list[DocChunkResponse])
+@router.get(
+    "/{doc_id}/chunks",
+    response_model=list[DocChunkResponse],
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def list_chunks(doc_id: str, service: deps.ChunkServiceDep) -> list[DocChunkResponse]:
     """List the canonical chunkset for a document, ordered by sequence."""
     chunks = await service.list_chunks(doc_id)
     return [_to_response(c) for c in chunks]
 
 
-@router.post("/{doc_id}/chunks", response_model=DocChunkResponse, status_code=201)
+@router.post(
+    "/{doc_id}/chunks",
+    response_model=DocChunkResponse,
+    status_code=201,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def add_chunk(
     doc_id: str, body: AddChunkRequest, service: deps.ChunkServiceDep
 ) -> DocChunkResponse:
@@ -83,7 +93,11 @@ async def add_chunk(
     return _to_response(chunk)
 
 
-@router.patch("/{doc_id}/chunks/{chunk_id}", response_model=DocChunkResponse)
+@router.patch(
+    "/{doc_id}/chunks/{chunk_id}",
+    response_model=DocChunkResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def update_chunk(
     doc_id: str,
     chunk_id: str,
@@ -100,13 +114,22 @@ async def update_chunk(
     return _to_response(chunk)
 
 
-@router.delete("/{doc_id}/chunks/{chunk_id}", status_code=204, response_model=None)
+@router.delete(
+    "/{doc_id}/chunks/{chunk_id}",
+    status_code=204,
+    response_model=None,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def delete_chunk(doc_id: str, chunk_id: str, service: deps.ChunkServiceDep) -> None:
     """Soft-delete a chunk."""
     await service.delete_chunk(doc_id, chunk_id)
 
 
-@router.post("/{doc_id}/chunks/{chunk_id}/split", response_model=list[DocChunkResponse])
+@router.post(
+    "/{doc_id}/chunks/{chunk_id}/split",
+    response_model=list[DocChunkResponse],
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def split_chunk(
     doc_id: str,
     chunk_id: str,
@@ -118,7 +141,11 @@ async def split_chunk(
     return [_to_response(c) for c in chunks]
 
 
-@router.post("/{doc_id}/chunks/merge", response_model=DocChunkResponse)
+@router.post(
+    "/{doc_id}/chunks/merge",
+    response_model=DocChunkResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def merge_chunks(
     doc_id: str, body: MergeChunksRequest, service: deps.ChunkServiceDep
 ) -> DocChunkResponse:
@@ -133,7 +160,11 @@ async def merge_chunks(
 # ---------------------------------------------------------------------------
 
 
-@router.post("/{doc_id}/rechunk", response_model=list[DocChunkResponse])
+@router.post(
+    "/{doc_id}/rechunk",
+    response_model=list[DocChunkResponse],
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+)
 async def rechunk_document(
     doc_id: str,
     body: DocRechunkRequest | None,
@@ -146,7 +177,11 @@ async def rechunk_document(
     return [_to_response(c) for c in chunks]
 
 
-@router.get("/{doc_id}/tree", response_model=list[DocTreeNodeResponse])
+@router.get(
+    "/{doc_id}/tree",
+    response_model=list[DocTreeNodeResponse],
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def get_tree(
     doc_id: str,
     service: deps.DocumentTreeServiceDep,
@@ -161,7 +196,11 @@ async def get_tree(
     return [DocTreeNodeResponse(**node) for node in tree]
 
 
-@router.get("/{doc_id}/diff", response_model=list[ChunkDiffResponse])
+@router.get(
+    "/{doc_id}/diff",
+    response_model=list[ChunkDiffResponse],
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def diff_against_store(
     doc_id: str,
     service: deps.ChunkPushServiceDep,
@@ -175,7 +214,11 @@ async def diff_against_store(
     ]
 
 
-@router.post("/{doc_id}/chunks/push", response_model=PushChunksResponse)
+@router.post(
+    "/{doc_id}/chunks/push",
+    response_model=PushChunksResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.STORE))],
+)
 async def push_chunks(
     doc_id: str,
     body: PushChunksRequest,
@@ -189,7 +232,11 @@ async def push_chunks(
     )
 
 
-@router.get("/{doc_id}/chunks/pushes", response_model=ChunkPushListResponse)
+@router.get(
+    "/{doc_id}/chunks/pushes",
+    response_model=ChunkPushListResponse,
+    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+)
 async def list_chunk_pushes(
     doc_id: str,
     service: deps.ChunkPushServiceDep,
