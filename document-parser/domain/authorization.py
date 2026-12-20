@@ -109,6 +109,17 @@ ALL_PERMISSIONS: frozenset[Permission] = (
     | frozenset({Permission(Resource.ORG, Action.MANAGE)})
 )
 
+_PERMISSIONS_BY_KEY: Mapping[str, Permission] = {p.key: p for p in ALL_PERMISSIONS}
+
+
+def parse_permission_key(raw: str) -> Permission:
+    """Parse a canonical `"<resource>:<action>"` permission key into a `Permission`."""
+    permission = _PERMISSIONS_BY_KEY.get(raw)
+    if permission is None:
+        raise ValueError(f"Unknown permission key: {raw!r}")
+    return permission
+
+
 SETTINGS_LOCKED_MESSAGE = (
     "Settings are locked: this server has an admin token. Unlock Settings with it to change them."
 )
@@ -219,6 +230,8 @@ class LocalAuthorizer:
         permissions = ALL_PERMISSIONS
         if self.read_only or (self.admin_token_configured and not admin_token_valid):
             permissions = ALL_PERMISSIONS - ADMIN_WRITE_PERMISSIONS
+        if principal.allowed_permissions is not None:
+            permissions = permissions & principal.allowed_permissions
         return AccessScope(
             org_id=principal.org_id,
             user_id=principal.user_id,
@@ -332,6 +345,12 @@ class RbacAuthorizer:
             role_perms = self._role_permissions.get(canonical)
             if role_perms is not None:
                 granted.update(role_perms)
+
+        if principal.allowed_permissions is not None:
+            if normalized_roles:
+                granted.intersection_update(principal.allowed_permissions)
+            else:
+                granted = set(principal.allowed_permissions)
 
         if self._read_only:
             granted.difference_update(ADMIN_WRITE_PERMISSIONS)

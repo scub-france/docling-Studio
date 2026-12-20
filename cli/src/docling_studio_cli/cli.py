@@ -84,7 +84,10 @@ def _studio_auth_overrides(args: argparse.Namespace) -> dict[str, Any]:
         key: getattr(args, key)
         for key in (
             "studio_token",
+            "studio_api_key",
             "studio_client_id",
+            "studio_client_secret",
+            "studio_scopes",
             "studio_persona",
             "studio_callback_port",
         )
@@ -95,7 +98,10 @@ def _studio_auth_overrides(args: argparse.Namespace) -> dict[str, Any]:
 def _studio_auth_kwargs(args: argparse.Namespace, settings: CliSettings) -> dict[str, Any]:
     return {
         "studio_token": settings.studio_token,
+        "studio_api_key": settings.studio_api_key,
         "studio_client_id": settings.studio_client_id,
+        "studio_client_secret": settings.studio_client_secret,
+        "studio_scopes": settings.studio_scopes,
         "studio_persona": settings.studio_persona,
         "callback_port": settings.studio_callback_port,
         "open_browser": not getattr(args, "no_browser", False),
@@ -293,7 +299,10 @@ def _run_verification(
             auth_check, _ = check_studio_auth(
                 settings.studio_url,
                 explicit_token=settings.studio_token,
+                api_key=settings.studio_api_key,
                 client_id_override=settings.studio_client_id,
+                client_secret=settings.studio_client_secret,
+                scopes=settings.studio_scopes,
                 persona=settings.studio_persona,
                 callback_port=settings.studio_callback_port,
                 open_browser=open_browser,
@@ -356,7 +365,8 @@ def _cmd_login(args: argparse.Namespace) -> int:
     tokens_path = default_tokens_path(args.config)
     try:
         auth_config = fetch_studio_auth_config(settings.studio_url)
-        if auth_config.mode == StudioAuthMode.DISABLED:
+        has_static = bool(settings.studio_token or settings.studio_api_key)
+        if auth_config.mode == StudioAuthMode.DISABLED and not has_static:
             print(
                 f"Docling Studio at {settings.studio_url} has authentication disabled "
                 "(no login required)."
@@ -365,7 +375,10 @@ def _cmd_login(args: argparse.Namespace) -> int:
         token = resolve_studio_token(
             settings.studio_url,
             explicit_token=settings.studio_token,
+            api_key=settings.studio_api_key,
             client_id_override=settings.studio_client_id,
+            client_secret=settings.studio_client_secret,
+            scopes=settings.studio_scopes,
             persona=settings.studio_persona,
             callback_port=settings.studio_callback_port,
             open_browser=not getattr(args, "no_browser", False),
@@ -384,7 +397,7 @@ def _cmd_login(args: argparse.Namespace) -> int:
         f"{principal.display_name or principal.user_id} (user={principal.user_id}, "
         f"org={principal.org_id}, roles={roles})"
     )
-    if not settings.studio_token:
+    if not has_static:
         print(f"Cached Studio credentials in {tokens_path}")
     return 0
 
@@ -479,7 +492,7 @@ def run_configure_flow(
     if args.output_dir is not None:
         existing["output_dir"] = str(args.output_dir)
     for key, value in _studio_auth_overrides(args).items():
-        if key != "studio_token":
+        if key not in {"studio_token", "studio_api_key", "studio_client_secret"}:
             existing[key] = value
 
     for section, values in _build_provider_overrides(args).items():
@@ -529,8 +542,9 @@ def _cmd_config(args: argparse.Namespace) -> int:
             print(f"Invalid configuration: {exc}", file=sys.stderr)
             return 2
         display = settings.model_dump(mode="json")
-        if display.get("studio_token"):
-            display["studio_token"] = "***"
+        for secret_field in ("studio_token", "studio_api_key", "studio_client_secret"):
+            if display.get(secret_field):
+                display[secret_field] = "***"
         print(json.dumps(display, indent=2))
         return 0
     if args.config_action == "set":
@@ -596,7 +610,8 @@ def _cmd_config(args: argparse.Namespace) -> int:
         saved_path = validated.save(config_path)
         print(f"Saved settings to {saved_path}")
         display = validated.model_dump(mode="json")
-        display.pop("studio_token", None)
+        for secret_field in ("studio_token", "studio_api_key", "studio_client_secret"):
+            display.pop(secret_field, None)
         print(json.dumps(display, indent=2))
         return 0
     return 2
@@ -659,6 +674,24 @@ def _add_studio_auth_options(
             dest="studio_token",
             default=None,
             help="Explicit Bearer token for Docling Studio (overrides cached OIDC token)",
+        )
+        auth_group.add_argument(
+            "--studio-api-key",
+            dest="studio_api_key",
+            default=None,
+            help="Scoped Docling Studio API key (dsk_...) for headless CI/CD authentication",
+        )
+        auth_group.add_argument(
+            "--studio-client-secret",
+            dest="studio_client_secret",
+            default=None,
+            help="OAuth2 client_secret for headless client_credentials grant (pair with --studio-client-id)",
+        )
+        auth_group.add_argument(
+            "--studio-scope",
+            dest="studio_scopes",
+            default=None,
+            help="Optional space- or comma-separated OAuth2 scopes for client_credentials / OIDC auth",
         )
         auth_group.add_argument(
             "--no-browser",

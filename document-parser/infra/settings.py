@@ -212,6 +212,9 @@ class Settings:
     oidc_roles_claim: str = ""
     oidc_role_map: dict[str, str] = field(default_factory=dict)
     oidc_settings_require_superadmin: bool = False
+    # Opt-in switch to authenticate `dsk_...` / `X-API-Key` credentials even when
+    # `AUTH_MODE=disabled` (in `fake-oidc` and `oidc` modes API keys are always wired).
+    api_keys_enabled: bool = False
 
     @property
     def read_only(self) -> bool:
@@ -670,6 +673,7 @@ def _read_auth_env() -> dict[str, Any]:
             "OIDC_SETTINGS_REQUIRE_SUPERADMIN",
             "oidc_settings_require_superadmin",
         ),
+        "api_keys_enabled": _flag("API_KEYS_ENABLED", "api_keys_enabled"),
     }
 
 

@@ -17,7 +17,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from docling_studio_cli.models import (
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 DEV_PERSONA_GRANT_TYPE = "urn:docling-studio:params:oauth:grant-type:dev-persona"
+CLIENT_CREDENTIALS_GRANT_TYPE = "client_credentials"
 _EXPIRY_LEEWAY_SECONDS = 60.0
 _PKCE_TIMEOUT_SECONDS = 180.0
 
@@ -57,17 +58,21 @@ def _http_post_form_json(
     url: str,
     form: dict[str, str],
     *,
+    headers: dict[str, str] | None = None,
     timeout: int = 15,
     url_opener: Any = urlopen,
 ) -> dict[str, Any]:
     encoded = urlencode(form).encode("utf-8")
+    req_headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/x-www-form-urlencoded",
+    }
+    if headers:
+        req_headers.update(headers)
     req = Request(
         url,
         data=encoded,
-        headers={
-            "Accept": "application/json",
-            "Content-Type": "application/x-www-form-urlencoded",
-        },
+        headers=req_headers,
         method="POST",
     )
     with url_opener(req, timeout=timeout) as resp:
@@ -165,8 +170,12 @@ def _token_cache_key(
     studio_url: str,
     client_id: str | None,
     persona: str | None,
+    *,
+    grant_type: str | None = None,
 ) -> str:
     base = validate_http_url(studio_url)
+    if grant_type:
+        return f"{base}|{client_id or ''}|{persona or ''}|{grant_type}"
     return f"{base}|{client_id or ''}|{persona or ''}"
 
 
@@ -194,11 +203,12 @@ def load_cached_token(
     *,
     client_id: str | None = None,
     persona: str | None = None,
+    grant_type: str | None = None,
     tokens_path: Path | None = None,
 ) -> CachedStudioToken | None:
     path = (tokens_path or default_tokens_path()).expanduser().resolve()
     store = _read_token_store(path)
-    entry = store.get(_token_cache_key(studio_url, client_id, persona))
+    entry = store.get(_token_cache_key(studio_url, client_id, persona, grant_type=grant_type))
     if not entry:
         return None
     try:
@@ -214,7 +224,12 @@ def save_cached_token(
 ) -> Path:
     path = (tokens_path or default_tokens_path()).expanduser().resolve()
     store = _read_token_store(path)
-    key = _token_cache_key(token.studio_url, token.client_id, token.persona)
+    key = _token_cache_key(
+        token.studio_url,
+        token.client_id,
+        token.persona,
+        grant_type=token.grant_type,
+    )
     store[key] = token.model_dump(mode="json")
     _write_token_store(path, store)
     return path
@@ -260,6 +275,7 @@ def _token_entry_from_bundle(
     issuer_url: str | None,
     persona: str | None,
     bundle: dict[str, Any],
+    grant_type: str | None = None,
     fallback_refresh_token: str | None = None,
 ) -> CachedStudioToken:
     access_token = str(bundle.get("access_token") or "").strip()
@@ -274,6 +290,7 @@ def _token_entry_from_bundle(
         client_id=client_id,
         issuer_url=issuer_url,
         persona=persona,
+        grant_type=grant_type,
         access_token=access_token,
         refresh_token=str(bundle["refresh_token"])
         if bundle.get("refresh_token")
@@ -286,6 +303,75 @@ def _token_entry_from_bundle(
 def _pkce_challenge(verifier: str) -> str:
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
+def _select_client_auth_method(discovery: dict[str, Any]) -> str:
+    methods = discovery.get("token_endpoint_auth_methods_supported")
+    if isinstance(methods, list) and methods:
+        normalized = [str(m).strip() for m in methods]
+        if "client_secret_basic" in normalized:
+            return "client_secret_basic"
+        if "client_secret_post" in normalized:
+            return "client_secret_post"
+    return "client_secret_basic"
+
+
+def authenticate_with_client_credentials(
+    *,
+    studio_url: str,
+    token_endpoint: str,
+    issuer_url: str,
+    client_id: str,
+    client_secret: str,
+    scopes: list[str] | None = None,
+    audience: str | None = None,
+    auth_method: str = "client_secret_basic",
+    url_opener: Any = urlopen,
+) -> CachedStudioToken:
+    """Authenticate headlessly via OAuth 2.0 `client_credentials` grant (RFC 6749 §4.4)."""
+    clean_id = client_id.strip()
+    clean_secret = client_secret.strip()
+    if not clean_id:
+        raise ValueError("client_id must not be empty for client_credentials grant")
+    if not clean_secret:
+        raise ValueError("client_secret must not be empty for client_credentials grant")
+    if auth_method not in {"client_secret_basic", "client_secret_post"}:
+        raise ValueError(
+            "auth_method must be 'client_secret_basic' or 'client_secret_post' "
+            f"(got {auth_method!r})"
+        )
+
+    form: dict[str, str] = {"grant_type": CLIENT_CREDENTIALS_GRANT_TYPE}
+    clean_scopes = [s.strip() for s in (scopes or []) if s and s.strip()]
+    if clean_scopes:
+        form["scope"] = " ".join(clean_scopes)
+    if audience and audience.strip():
+        form["audience"] = audience.strip()
+
+    headers: dict[str, str] | None = None
+    if auth_method == "client_secret_basic":
+        # RFC 6749 §2.3.1: URL-encode client_id and client_secret before Basic base64 encoding.
+        raw_basic = f"{quote(clean_id, safe='')}:{quote(clean_secret, safe='')}"
+        encoded_basic = base64.b64encode(raw_basic.encode("utf-8")).decode("ascii")
+        headers = {"Authorization": f"Basic {encoded_basic}"}
+    else:
+        form["client_id"] = clean_id
+        form["client_secret"] = clean_secret
+
+    bundle = _http_post_form_json(
+        token_endpoint,
+        form,
+        headers=headers,
+        url_opener=url_opener,
+    )
+    return _token_entry_from_bundle(
+        studio_url=studio_url,
+        client_id=clean_id,
+        issuer_url=issuer_url,
+        persona=None,
+        grant_type=CLIENT_CREDENTIALS_GRANT_TYPE,
+        bundle=bundle,
+    )
 
 
 def authenticate_with_persona(
@@ -463,7 +549,12 @@ def resolve_studio_token(
     studio_url: str,
     *,
     explicit_token: str | None = None,
+    api_key: str | None = None,
     client_id_override: str | None = None,
+    client_secret: str | None = None,
+    scopes: list[str] | None = None,
+    audience: str | None = None,
+    client_auth_method: str | None = None,
     persona: str | None = None,
     callback_port: int = 0,
     open_browser: bool = True,
@@ -473,9 +564,19 @@ def resolve_studio_token(
     auth_config: StudioAuthConfig | None = None,
     url_opener: Any = urlopen,
 ) -> str | None:
-    """Resolve a Bearer token for `studio_url`, auto-authenticating via OIDC PKCE when needed."""
+    """Resolve a Bearer credential for `studio_url`.
+
+    Precedence:
+    1. Explicit bearer token (`explicit_token`)
+    2. Explicit scoped API key (`api_key`, e.g. `dsk_...`)
+    3. OAuth 2.0 `client_credentials` grant (when `client_secret` is provided)
+    4. `fake-oidc` headless persona grant (when `persona` is provided)
+    5. Interactive OAuth 2.0 Authorization Code + PKCE browser login
+    """
     if explicit_token and explicit_token.strip():
         return explicit_token.strip()
+    if api_key and api_key.strip():
+        return api_key.strip()
 
     config = auth_config or fetch_studio_auth_config(studio_url, url_opener=url_opener)
     if config.mode == StudioAuthMode.DISABLED:
@@ -489,6 +590,47 @@ def resolve_studio_token(
 
     raw_issuer = config.issuer_url
     issuer = resolve_issuer_url(studio_url, raw_issuer)
+    has_client_credentials = bool(client_secret and client_secret.strip())
+    if has_client_credentials:
+        m2m_client_id = (client_id_override or config.client_id or "").strip()
+        if not m2m_client_id:
+            raise ValueError(
+                "client_id is required when authenticating with client_credentials "
+                "(pass --studio-client-id or DOCLING_STUDIO_CLIENT_ID)"
+            )
+        if not force_refresh:
+            cached_m2m = load_cached_token(
+                studio_url,
+                client_id=m2m_client_id,
+                grant_type=CLIENT_CREDENTIALS_GRANT_TYPE,
+                tokens_path=tokens_path,
+            )
+            if cached_m2m is not None and _is_token_fresh(cached_m2m):
+                return cached_m2m.access_token
+
+        discovery = fetch_oidc_discovery(issuer, url_opener=url_opener)
+        token_endpoint = normalize_same_origin_endpoint(
+            str(discovery.get("token_endpoint") or f"{issuer}/token"),
+            studio_url=studio_url,
+            raw_issuer_url=raw_issuer,
+        )
+        effective_auth_method = client_auth_method or _select_client_auth_method(discovery)
+        effective_scopes = scopes if scopes is not None else (config.scopes or None)
+        assert client_secret is not None
+        entry = authenticate_with_client_credentials(
+            studio_url=studio_url,
+            token_endpoint=token_endpoint,
+            issuer_url=issuer,
+            client_id=m2m_client_id,
+            client_secret=client_secret,
+            scopes=effective_scopes,
+            audience=audience,
+            auth_method=effective_auth_method,
+            url_opener=url_opener,
+        )
+        save_cached_token(entry, tokens_path=tokens_path)
+        return entry.access_token
+
     client_id = client_id_override or config.client_id or "docling-studio"
     effective_persona = persona if config.mode == StudioAuthMode.FAKE_OIDC else None
 
@@ -542,7 +684,8 @@ def resolve_studio_token(
     if not interactive_auth:
         raise RuntimeError(
             f"Docling Studio at {studio_url} requires OIDC authentication. "
-            "Run `docling-studio login --studio-url ...` or pass `--studio-token`."
+            "Run `docling-studio login --studio-url ...`, pass `--studio-api-key` / `--studio-token`, "
+            "or configure `--studio-client-id` + `--studio-client-secret` for client_credentials."
         )
 
     authorization_endpoint = normalize_same_origin_endpoint(
@@ -556,7 +699,7 @@ def resolve_studio_token(
         token_endpoint=token_endpoint,
         issuer_url=issuer,
         client_id=client_id,
-        scopes=config.scopes or ["openid", "profile", "email"],
+        scopes=scopes or config.scopes or ["openid", "profile", "email"],
         callback_port=callback_port,
         open_browser=open_browser,
         url_opener=url_opener,
@@ -569,7 +712,11 @@ def check_studio_auth(
     studio_url: str,
     *,
     explicit_token: str | None = None,
+    api_key: str | None = None,
     client_id_override: str | None = None,
+    client_secret: str | None = None,
+    scopes: list[str] | None = None,
+    audience: str | None = None,
     persona: str | None = None,
     callback_port: int = 0,
     open_browser: bool = True,
@@ -581,7 +728,10 @@ def check_studio_auth(
     try:
         base = validate_http_url(studio_url)
         auth_config = fetch_studio_auth_config(base, url_opener=url_opener)
-        if auth_config.mode == StudioAuthMode.DISABLED:
+        has_static_credential = bool(
+            (explicit_token and explicit_token.strip()) or (api_key and api_key.strip())
+        )
+        if auth_config.mode == StudioAuthMode.DISABLED and not has_static_credential:
             return (
                 ProviderCheckResult(
                     provider="studio-auth",
@@ -595,7 +745,11 @@ def check_studio_auth(
         token = resolve_studio_token(
             base,
             explicit_token=explicit_token,
+            api_key=api_key,
             client_id_override=client_id_override,
+            client_secret=client_secret,
+            scopes=scopes,
+            audience=audience,
             persona=persona,
             callback_port=callback_port,
             open_browser=open_browser,
@@ -607,11 +761,14 @@ def check_studio_auth(
         try:
             principal = fetch_current_principal(base, bearer_token=token, url_opener=url_opener)
         except HTTPError as exc:
-            if exc.code == 401 and not explicit_token:
+            if exc.code == 401 and not has_static_credential:
                 clear_cached_tokens(studio_url=base, tokens_path=tokens_path)
                 token = resolve_studio_token(
                     base,
                     client_id_override=client_id_override,
+                    client_secret=client_secret,
+                    scopes=scopes,
+                    audience=audience,
                     persona=persona,
                     callback_port=callback_port,
                     open_browser=open_browser,

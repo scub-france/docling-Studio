@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     )
     from services.analysis_edit_service import AnalysisEditService
     from services.analysis_service import AnalysisService
+    from services.api_key_service import ApiKeyService
     from services.app_config_service import AppConfigService
     from services.ask_service import AskService
     from services.chunk_push_service import ChunkPushService
@@ -108,6 +109,7 @@ class AppState:
     request_authenticator: RequestAuthenticator | None = None
     token_verifier: TokenVerifier | None = None
     authorizer: Authorizer | None = None
+    api_key_service: ApiKeyService | None = None
     auth_config: dict[str, Any] | None = None
 
 

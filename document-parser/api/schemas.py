@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     # Only the `from_*` constructors name these — no model field does, so
     # Pydantic never resolves them.
     from domain.authorization import AccessScope
-    from domain.identity import Principal
+    from domain.identity import IssuedApiKey, Principal, ScopedApiKey
     from domain.mcp_config import McpRuntimeConfigView, McpServerStatus
     from domain.models import AnalysisJob
     from domain.value_objects import AnalysisSetup
@@ -1578,4 +1578,68 @@ class PrincipalResponse(_CamelModel):
             email=principal.email,
             display_name=principal.display_name,
             issuer=principal.issuer,
+        )
+
+
+class ApiKeyCreateRequest(_CamelModel):
+    """Request payload for `POST /api/auth/tokens`."""
+
+    name: str = Field(min_length=1, max_length=120)
+    permissions: list[str] = Field(min_length=1)
+    expires_at: datetime | None = None
+
+
+class ApiKeyMetadataResponse(_CamelModel):
+    """Non-secret API key metadata returned by list and revoke endpoints."""
+
+    id: str
+    prefix: str
+    key_prefix: str
+    org_id: str
+    created_by_user_id: str
+    allowed_permissions: list[str] = Field(default_factory=list)
+    name: str
+    expires_at: str | None = None
+    revoked_at: str | None = None
+    created_at: str
+    active: bool
+
+    @classmethod
+    def from_api_key(cls, key: ScopedApiKey) -> ApiKeyMetadataResponse:
+        return cls(
+            id=key.id,
+            prefix=key.prefix,
+            key_prefix=key.key_prefix,
+            org_id=key.org_id,
+            created_by_user_id=key.created_by_user_id,
+            allowed_permissions=sorted(p.key for p in key.allowed_permissions),
+            name=key.name,
+            expires_at=key.expires_at.isoformat() if key.expires_at is not None else None,
+            revoked_at=key.revoked_at.isoformat() if key.revoked_at is not None else None,
+            created_at=key.created_at.isoformat(),
+            active=key.is_active(),
+        )
+
+
+class ApiKeyCreateResponse(ApiKeyMetadataResponse):
+    """One-time creation response including the plaintext `token` (never stored or returned again)."""
+
+    token: str
+
+    @classmethod
+    def from_issued(cls, issued: IssuedApiKey) -> ApiKeyCreateResponse:
+        key = issued.api_key
+        return cls(
+            id=key.id,
+            prefix=key.prefix,
+            key_prefix=key.key_prefix,
+            org_id=key.org_id,
+            created_by_user_id=key.created_by_user_id,
+            allowed_permissions=sorted(p.key for p in key.allowed_permissions),
+            name=key.name,
+            expires_at=key.expires_at.isoformat() if key.expires_at is not None else None,
+            revoked_at=key.revoked_at.isoformat() if key.revoked_at is not None else None,
+            created_at=key.created_at.isoformat(),
+            active=key.is_active(),
+            token=issued.plaintext_key,
         )
