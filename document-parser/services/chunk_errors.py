@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from domain.authorization import AccessScope
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
@@ -41,6 +42,6 @@ class ChunkValidationError(ChunkServiceError):
 
 async def require_document(documents: DocumentRepository, document_id: str) -> None:
     """Raise `DocumentNotFoundError` when the document does not exist."""
-    doc = await documents.find_by_id(document_id)
+    doc = await documents.find_by_id(document_id, scope=AccessScope.system_default())
     if not doc:
         raise DocumentNotFoundError(f"Document not found: {document_id}")

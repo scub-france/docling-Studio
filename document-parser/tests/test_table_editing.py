@@ -25,6 +25,7 @@ from api.analysis_edits import router
 from api.errors import install_error_handlers
 from api.state import AppState, get_app_state
 from domain.analysis_editing import AnalysisEditError, CommandActivation, EditCommand
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob, AnalysisStatus, Document
 from infra.docling_analysis_engine import DoclingAnalysisEngine
 from infra.docling_tables import read_grid, write_grid
@@ -406,7 +407,10 @@ async def _seed_service() -> AnalysisEditService:
     documents = SqliteDocumentRepository()
     analyses = SqliteAnalysisRepository()
     state = SqliteDocumentAnalysisRepository()
-    await documents.insert(Document(id=DOC, filename="fixture.pdf", storage_path="/tmp/f.pdf"))
+    scope = AccessScope.system_default()
+    await documents.insert(
+        Document(id=DOC, filename="fixture.pdf", storage_path="/tmp/f.pdf"), scope=scope
+    )
     job = AnalysisJob(
         id=ANALYSIS,
         document_id=DOC,
@@ -416,8 +420,8 @@ async def _seed_service() -> AnalysisEditService:
         pages_json="[]",
         document_json=_document().model_dump_json(),
     )
-    await analyses.insert(job)
-    await analyses.update_status(job)
+    await analyses.insert(job, scope=scope)
+    await analyses.update_status(job, scope=scope)
     await set_selection(DOC, ANALYSIS)
     return AnalysisEditService(
         analysis_repo=analyses,

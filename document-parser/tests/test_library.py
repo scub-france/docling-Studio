@@ -15,6 +15,7 @@ from api.documents import router as documents_router
 from api.errors import install_error_handlers
 from api.library import router
 from api.state import AppState, get_app_state
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob, AnalysisStatus, Document
 from domain.page_review import PageReview
 from persistence import database
@@ -30,6 +31,7 @@ from services.library_service import (
 )
 
 T0 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+_SCOPE = AccessScope.system_default()
 
 
 async def _add_document(doc_id: str, *, minutes: int = 0) -> None:
@@ -39,7 +41,8 @@ async def _add_document(doc_id: str, *, minutes: int = 0) -> None:
             filename=f"{doc_id}.pdf",
             storage_path=f"/tmp/{doc_id}.pdf",
             created_at=T0 + timedelta(minutes=minutes),
-        )
+        ),
+        scope=_SCOPE,
     )
 
 
@@ -61,11 +64,11 @@ async def _add_analysis(
         error_message="boom" if status == AnalysisStatus.FAILED else None,
         created_at=T0 + timedelta(minutes=minutes),
     )
-    await analyses.insert(job)
+    await analyses.insert(job, scope=_SCOPE)
     if status == AnalysisStatus.COMPLETED and select:
-        await analyses.complete_and_select(job)
+        await analyses.complete_and_select(job, scope=_SCOPE)
     else:
-        await analyses.update_status(job)
+        await analyses.update_status(job, scope=_SCOPE)
 
 
 def _service(graph_writer=None, results=None) -> LibraryService:
@@ -172,7 +175,8 @@ async def test_verified_pages_are_those_of_the_current_analysis_and_unchanged(li
         ("second", 3, True),
     ]:
         await reviews.save(
-            PageReview(analysis_id, page, "hash", datetime.now(UTC), modified_since=modified)
+            PageReview(analysis_id, page, "hash", datetime.now(UTC), modified_since=modified),
+            scope=_SCOPE,
         )
 
     [entry] = await library.read_overview()

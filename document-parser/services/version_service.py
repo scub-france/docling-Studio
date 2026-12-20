@@ -17,6 +17,7 @@ import json
 import logging
 from typing import TYPE_CHECKING
 
+from domain.authorization import AccessScope
 from domain.chunk_serialization import dump_version_chunks, version_chunk_to_chunk
 from domain.exceptions import AnalysisNotSelectableError
 from domain.models import (
@@ -76,7 +77,9 @@ class VersionService:
 
     async def list_for_document(self, document_id: str) -> list[DocumentVersion]:
         await self._require_doc(document_id)
-        return await self._versions.find_for_document(document_id)
+        return await self._versions.find_for_document(
+            document_id, scope=AccessScope.system_default()
+        )
 
     async def record_on_analysis(
         self,
@@ -91,8 +94,9 @@ class VersionService:
         (first analysis of a doc), the snapshot is the literal empty
         JSON array.
         """
+        scope = AccessScope.system_default()
         chunks = await self._chunks.find_for_document(document_id)
-        state = await self._states.find_state(document_id)
+        state = await self._states.find_state(document_id, scope=scope)
         source = state.chunk_source if state else None
         version = DocumentVersion(
             id=generate_compact_id(),
@@ -105,7 +109,7 @@ class VersionService:
             summary="Analysis run",
             created_at=get_utc_now(),
         )
-        await self._versions.insert(version)
+        await self._versions.insert(version, scope=scope)
         return version
 
     async def record_on_rechunk(
@@ -129,7 +133,7 @@ class VersionService:
             summary="Chunks generated",
             created_at=get_utc_now(),
         )
-        await self._versions.insert(version)
+        await self._versions.insert(version, scope=AccessScope.system_default())
         return version
 
     async def restore(self, document_id: str, version_id: str) -> DocumentVersion:
@@ -176,11 +180,12 @@ class VersionService:
 
     async def _load_restorable_version(self, document_id: str, version_id: str) -> DocumentVersion:
         """The document's version, refused when its analysis can no longer be selected."""
-        version = await self._versions.find_by_id(version_id)
+        scope = AccessScope.system_default()
+        version = await self._versions.find_by_id(version_id, scope=scope)
         if not version or version.document_id != document_id:
             raise VersionNotFoundError(f"Version not found: {version_id}")
         if version.analysis_id is not None:
-            analysis = await self._analyses.find_by_id(version.analysis_id)
+            analysis = await self._analyses.find_by_id(version.analysis_id, scope=scope)
             if analysis is None or not analysis.can_be_current_of(document_id):
                 raise _build_version_analysis_gone_error()
         return version
@@ -190,7 +195,7 @@ class VersionService:
     ) -> str | None:
         # History restore is an aggregate operation: the backend, rather
         # than the frontend, owns which immutable analysis is current.
-        state = await self._states.find_state(document_id)
+        state = await self._states.find_state(document_id, scope=AccessScope.system_default())
         # The fallback is only read when the rule can pick it.
         fallback_id = None
         if version.analysis_id is None and state is None:
@@ -198,6 +203,6 @@ class VersionService:
         return resolve_selection_after_restore(state, version.analysis_id, fallback_id)
 
     async def _require_doc(self, document_id: str) -> None:
-        doc = await self._documents.find_by_id(document_id)
+        doc = await self._documents.find_by_id(document_id, scope=AccessScope.system_default())
         if not doc:
             raise VersionServiceError(f"Document not found: {document_id}", http_status=404)

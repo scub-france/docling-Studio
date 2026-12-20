@@ -36,6 +36,7 @@ from domain.analysis_editing import (
     ProjectedAnalysis,
     resolve_active_edit_commands,
 )
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob, AnalysisStatus, Document
 from infra.docling_analysis_engine import DoclingAnalysisEngine
 from infra.docling_editor import DoclingDocumentEditor
@@ -50,6 +51,8 @@ from services.analysis_edit_service import ENGINE_VERSION, AnalysisEditService
 from services.current_analysis import CurrentAnalysisResolver
 from services.export_service import ExportFormat, ExportService
 from tests.analysis_state_helpers import set_chunk_source, set_selection
+
+_SCOPE = AccessScope.system_default()
 
 
 def _current_analysis() -> CurrentAnalysisResolver:
@@ -592,7 +595,7 @@ async def edit_service(tmp_path: Path, monkeypatch):
     analysis_state = SqliteDocumentAnalysisRepository()
     edits = SqliteAnalysisEditRepository()
     document = Document(id="doc-1", filename="fixture.pdf", storage_path="/tmp/fixture.pdf")
-    await documents.insert(document)
+    await documents.insert(document, scope=_SCOPE)
     raw, _, _ = _document()
     job = AnalysisJob(
         id="analysis-1",
@@ -603,8 +606,8 @@ async def edit_service(tmp_path: Path, monkeypatch):
         pages_json="[]",
         document_json=raw,
     )
-    await analyses.insert(job)
-    await analyses.update_status(job)
+    await analyses.insert(job, scope=_SCOPE)
+    await analyses.update_status(job, scope=_SCOPE)
     await set_selection(document.id, job.id)
     service = AnalysisEditService(
         analysis_repo=analyses,
@@ -629,9 +632,9 @@ async def test_save_persists_commands_and_rebuilds_edited_cache(edit_service):
     )
     assert saved.applied_through_sequence == 1
     assert "Edited" in saved.job.content_markdown
-    stream = await edits.find_stream("analysis-1")
+    stream = await edits.find_stream("analysis-1", scope=_SCOPE)
     assert stream is not None
-    commands = await edits.list_commands(stream.analysis_id)
+    commands = await edits.list_commands(stream.analysis_id, scope=_SCOPE)
     assert len(commands) == 1
     assert commands[0].command.payload["text"] == "Edited"
     rebuilt = await _load_replayed(service)
@@ -649,11 +652,11 @@ async def test_edit_stream_and_cache_belong_to_one_analysis(edit_service):
         expected_sequence=0,
     )
 
-    stream = await edits.find_stream("analysis-1")
-    cache = await edits.find_cache("analysis-1")
+    stream = await edits.find_stream("analysis-1", scope=_SCOPE)
+    cache = await edits.find_cache("analysis-1", scope=_SCOPE)
     assert stream is not None and stream.analysis_id == "analysis-1"
     assert cache is not None and cache.analysis_id == "analysis-1"
-    assert len(await edits.list_commands("analysis-1")) == 1
+    assert len(await edits.list_commands("analysis-1", scope=_SCOPE)) == 1
 
     async with database.get_connection() as connection:
         with pytest.raises(sqlite3.IntegrityError):
@@ -663,10 +666,10 @@ async def test_edit_stream_and_cache_belong_to_one_analysis(edit_service):
                    VALUES ('missing-analysis', 'hash', 'v1', '2026-11-11')"""
             )
 
-    await analyses.delete("analysis-1")
-    assert await edits.find_stream("analysis-1") is None
-    assert await edits.find_cache("analysis-1") is None
-    assert await edits.list_commands("analysis-1") == []
+    await analyses.delete("analysis-1", scope=_SCOPE)
+    assert await edits.find_stream("analysis-1", scope=_SCOPE) is None
+    assert await edits.find_cache("analysis-1", scope=_SCOPE) is None
+    assert await edits.list_commands("analysis-1", scope=_SCOPE) == []
 
 
 def _service_with_chunks(chunk_count: int, engine=None) -> AnalysisEditService:
@@ -734,7 +737,7 @@ async def test_corrupt_edited_cache_is_replayed_instead_of_failing(edit_service)
     await service.save(
         "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})], 0
     )
-    assert await edits.find_cache("analysis-1") is not None
+    assert await edits.find_cache("analysis-1", scope=_SCOPE) is not None
     async with database.get_connection() as connection:
         await connection.execute(
             "UPDATE edited_analysis_cache SET document_json = ? WHERE analysis_id = ?",
@@ -798,8 +801,8 @@ async def test_empty_save_returns_the_requested_analysis(edit_service):
         pages_json="[]",
         document_json=other_doc.model_dump_json(),
     )
-    await analyses.insert(other)
-    await analyses.update_status(other)
+    await analyses.insert(other, scope=_SCOPE)
+    await analyses.update_status(other, scope=_SCOPE)
     await set_selection("doc-1", "analysis-1")
 
     snapshot = await service.save("doc-1", [], 0, "analysis-2")
@@ -817,7 +820,7 @@ async def test_current_result_always_uses_saved_edits_for_selected_analysis(edit
     await service.save(
         "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})], 0
     )
-    assert (await states.find_state("doc-1")).current_analysis_id == "analysis-1"
+    assert (await states.find_state("doc-1", scope=_SCOPE)).current_analysis_id == "analysis-1"
     assert "Edited" in (await service.load_current_edited("doc-1")).job.content_markdown
 
     await set_selection("doc-1", "analysis-1")
@@ -881,9 +884,9 @@ async def test_saved_edits_can_be_reverted_reapplied_and_rebuilt(edit_service):
         await exports.export("doc-1", ExportFormat.MD, "analysis-1")
     ).content != reverted.job.content_markdown
 
-    stream = await edits.find_stream("analysis-1")
+    stream = await edits.find_stream("analysis-1", scope=_SCOPE)
     assert stream is not None
-    records = await edits.list_commands(stream.analysis_id)
+    records = await edits.list_commands(stream.analysis_id, scope=_SCOPE)
     commands, states = resolve_active_edit_commands(records)
     assert [command.payload["text"] for command in commands] == ["Second edited"]
     assert states == {1: False, 2: True}
@@ -904,7 +907,7 @@ async def test_saved_edits_can_be_reverted_reapplied_and_rebuilt(edit_service):
         await exports.export_edited("doc-1", ExportFormat.JSON, "analysis-1")
     ).content == reapplied.job.document_json
     assert (await _load_replayed(service)).job.document_json == reapplied.job.document_json
-    assert len(await edits.list_commands(stream.analysis_id)) == 4
+    assert len(await edits.list_commands(stream.analysis_id, scope=_SCOPE)) == 4
 
 
 @pytest.mark.asyncio
@@ -920,9 +923,9 @@ async def test_saved_history_action_rejects_stale_and_invalid_targets(edit_servi
     with pytest.raises(AnalysisEditError, match="does not exist"):
         await service.set_command_active("doc-1", CommandActivation(99, False), expected_sequence=1)
 
-    stream = await edits.find_stream("analysis-1")
+    stream = await edits.find_stream("analysis-1", scope=_SCOPE)
     assert stream is not None
-    assert len(await edits.list_commands(stream.analysis_id)) == 1
+    assert len(await edits.list_commands(stream.analysis_id, scope=_SCOPE)) == 1
     assert "Edited" in (await service.load_editor("doc-1")).job.content_markdown
 
 
@@ -946,9 +949,9 @@ async def test_reverting_an_edit_needed_by_a_later_edit_keeps_history_unchanged(
     with pytest.raises(AnalysisEditError, match="Cannot revert edit #1"):
         await service.set_command_active("doc-1", CommandActivation(1, False), expected_sequence=2)
 
-    stream = await edits.find_stream("analysis-1")
+    stream = await edits.find_stream("analysis-1", scope=_SCOPE)
     assert stream is not None
-    assert len(await edits.list_commands(stream.analysis_id)) == 2
+    assert len(await edits.list_commands(stream.analysis_id, scope=_SCOPE)) == 2
     assert (await service.load_editor("doc-1")).job.document_json == saved.job.document_json
 
 
@@ -1118,7 +1121,7 @@ async def test_a_save_stamps_the_stream_with_the_current_engine_version(edit_ser
         "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Second"})], 1
     )
 
-    assert (await edits.find_stream("analysis-1")).engine_version == ENGINE_VERSION
+    assert (await edits.find_stream("analysis-1", scope=_SCOPE)).engine_version == ENGINE_VERSION
 
 
 @pytest.mark.parametrize(
@@ -1149,7 +1152,7 @@ async def test_load_replays_saved_stream_when_edited_cache_is_corrupt(
             (value, "analysis-1"),
         )
         await connection.commit()
-    assert await edits.find_cache("analysis-1") is not None  # the row is still there
+    assert await edits.find_cache("analysis-1", scope=_SCOPE) is not None  # the row is still there
 
     with caplog.at_level(logging.WARNING):
         reloaded = await service.load_editor("doc-1")
@@ -1198,11 +1201,11 @@ async def test_save_sequence_conflict_does_not_append(edit_service):
             [EditCommand("replaceText", {"elementId": text_id, "text": "Two"})],
             expected_sequence=0,
         )
-    stream = await edits.find_stream("analysis-1")
+    stream = await edits.find_stream("analysis-1", scope=_SCOPE)
     assert stream is not None
     # A second first-save request may have observed no stream before this save.
-    await edits.create_stream(stream)
-    assert len(await edits.list_commands(stream.analysis_id)) == 1
+    await edits.create_stream(stream, scope=_SCOPE)
+    assert len(await edits.list_commands(stream.analysis_id, scope=_SCOPE)) == 1
 
 
 @pytest.mark.asyncio
@@ -1219,8 +1222,8 @@ async def test_each_base_analysis_has_an_independent_edited_cache(edit_service):
         pages_json="[]",
         document_json=raw,
     )
-    await analyses.insert(second)
-    await analyses.update_status(second)
+    await analyses.insert(second, scope=_SCOPE)
+    await analyses.update_status(second, scope=_SCOPE)
     second_loaded = await service.load_editor("doc-1", "analysis-2")
     text_id = next(
         element.id for element in second_loaded.projection.elements if element.type == "text"
@@ -1246,9 +1249,10 @@ async def test_each_base_analysis_has_an_independent_edited_cache(edit_service):
 @pytest.mark.asyncio
 async def test_missing_document_or_analysis_is_not_found(edit_service):
     service, _, analyses = edit_service
-    await analyses.insert(AnalysisJob(id="analysis-pending", document_id="doc-1"))
+    await analyses.insert(AnalysisJob(id="analysis-pending", document_id="doc-1"), scope=_SCOPE)
     await SqliteDocumentRepository().insert(
-        Document(id="doc-2", filename="other.pdf", storage_path="/tmp/other.pdf")
+        Document(id="doc-2", filename="other.pdf", storage_path="/tmp/other.pdf"),
+        scope=_SCOPE,
     )
     other = AnalysisJob(
         id="analysis-other",
@@ -1256,8 +1260,8 @@ async def test_missing_document_or_analysis_is_not_found(edit_service):
         status=AnalysisStatus.COMPLETED,
         document_json=_document()[0],
     )
-    await analyses.insert(other)
-    await analyses.update_status(other)
+    await analyses.insert(other, scope=_SCOPE)
+    await analyses.update_status(other, scope=_SCOPE)
 
     with pytest.raises(AnalysisEditNotFoundError, match="Document not found: missing-doc"):
         await service.load_editor("missing-doc")
@@ -1343,8 +1347,8 @@ async def _insert_analysis(analyses, analysis_id: str, raw: str) -> None:
         pages_json="[]",
         document_json=raw,
     )
-    await analyses.insert(job)
-    await analyses.update_status(job)
+    await analyses.insert(job, scope=_SCOPE)
+    await analyses.update_status(job, scope=_SCOPE)
 
 
 class _CountingEngine:
@@ -1370,7 +1374,7 @@ class _CountingEngine:
 
 async def _replayed_projection(edits, analysis_id: str, raw: str) -> ProjectedAnalysis:
     """The stream of `analysis_id` replayed from its base, as the reference."""
-    commands, _ = resolve_active_edit_commands(await edits.list_commands(analysis_id))
+    commands, _ = resolve_active_edit_commands(await edits.list_commands(analysis_id, scope=_SCOPE))
     return DoclingAnalysisEngine().project(raw, base_analysis_id=analysis_id, commands=commands)
 
 
@@ -1412,7 +1416,7 @@ async def test_edits_on_elements_a_delete_renumbered_apply_on_the_working_copy(e
         SHIFT,
     )
     # The delete renumbered what follows it, under the same logical ids.
-    model = json.loads((await edits.find_cache(SHIFT)).editor_model_json)
+    model = json.loads((await edits.find_cache(SHIFT, scope=_SCOPE)).editor_model_json)
     refs = {element["id"]: element["selfRef"] for element in model["elements"]}
     assert ids["Four"] == f"{SHIFT}:#/texts/4" and refs[ids["Four"]] == "#/texts/3"
     assert second_table == f"{SHIFT}:#/tables/1" and refs[second_table] == "#/tables/0"
@@ -1502,7 +1506,9 @@ async def test_preview_applies_on_the_working_copy(edit_service):
     preview = await service.preview("doc-1", pending, SHIFT)
 
     assert engine.incremental == [pending]
-    commands, _ = resolve_active_edit_commands(await edits.list_commands(SHIFT), pending)
+    commands, _ = resolve_active_edit_commands(
+        await edits.list_commands(SHIFT, scope=_SCOPE), pending
+    )
     expected = DoclingAnalysisEngine().project(raw, base_analysis_id=SHIFT, commands=commands)
     assert _projected_values(preview.projection) == _projected_values(expected)
 
@@ -1577,7 +1583,7 @@ async def test_a_working_copy_that_cannot_be_applied_on_falls_back_to_the_replay
     }
     await service.save("doc-1", [EditCommand("deleteElement", {"elementId": ids["One"]})], 0, SHIFT)
     # A working copy whose model names an element its document does not have.
-    cache = await edits.find_cache(SHIFT)
+    cache = await edits.find_cache(SHIFT, scope=_SCOPE)
     model = json.loads(cache.editor_model_json)
     model["elements"][1]["selfRef"] = "#/texts/99"
     async with database.get_connection() as connection:
@@ -1879,7 +1885,7 @@ async def test_a_save_returns_the_history_it_appended_to(edit_service):
     ]
     assert reverted.history == tuple(await service.list_history_entries("doc-1"))
     assert [entry.active for entry in reverted.history] == [False, True, None]
-    assert len(await edits.list_commands("analysis-1")) == 3
+    assert len(await edits.list_commands("analysis-1", scope=_SCOPE)) == 3
 
 
 def test_projection_keeps_the_original_text_after_rendering_the_edited_one(monkeypatch):
@@ -2042,7 +2048,7 @@ async def test_a_working_copy_stored_without_its_outline_is_projected_again(
     saved = await service.save(
         "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})], 0
     )
-    model = json.loads((await edits.find_cache("analysis-1")).editor_model_json)
+    model = json.loads((await edits.find_cache("analysis-1", scope=_SCOPE)).editor_model_json)
     del model["tree"]
     async with database.get_connection() as connection:
         await connection.execute(

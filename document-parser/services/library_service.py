@@ -7,6 +7,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from domain.authorization import AccessScope
 from domain.exceptions import AnalysisNotSelectableError
 from services.errors import ServiceError
 
@@ -75,11 +76,12 @@ class LibraryService:
 
         A fixed number of queries whatever the count, and no analysis content.
         """
-        document_ids = [document.id for document in await self._documents.find_all()]
+        scope = AccessScope.system_default()
+        document_ids = [document.id for document in await self._documents.find_all(scope=scope)]
         current = await self._current.find_current_analysis_ids(document_ids)
-        counts = await self._analyses.count_by_document(document_ids)
-        latest = await self._analyses.find_latest_summaries(document_ids)
-        verified = await self._reviews.count_verified(list(current.values()))
+        counts = await self._analyses.count_by_document(document_ids, scope=scope)
+        latest = await self._analyses.find_latest_summaries(document_ids, scope=scope)
+        verified = await self._reviews.count_verified(list(current.values()), scope=scope)
         return [
             DocumentAnalysisOverview(
                 document_id=document_id,
@@ -97,16 +99,17 @@ class LibraryService:
         Only the selection changes: the chunks stay, and read as stale when
         they were made from another analysis.
         """
-        document = await self._documents.find_by_id(document_id)
+        scope = AccessScope.system_default()
+        document = await self._documents.find_by_id(document_id, scope=scope)
         if document is None:
             raise LibraryNotFoundError(f"Document not found: {document_id}")
-        analysis = await self._analyses.find_by_id(analysis_id)
+        analysis = await self._analyses.find_by_id(analysis_id, scope=scope)
         if analysis is None or analysis.document_id != document_id:
             raise LibraryNotFoundError(f"Analysis not found: {analysis_id}")
         if not analysis.can_be_current():
             raise AnalysisCannotBeCurrentError("Only a completed analysis can be made current")
         try:
-            await self._analyses.select_as_current(document_id, analysis_id)
+            await self._analyses.select_as_current(document_id, analysis_id, scope=scope)
         except AnalysisNotSelectableError as exc:
             # Deleted between the check and the write.
             raise LibraryNotFoundError(f"Analysis not found: {analysis_id}") from exc

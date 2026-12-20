@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from domain.authorization import AccessScope
 from domain.models import Document, DocumentStoreLink
 from domain.value_objects import DocumentStoreLinkState, StoreKind
 from persistence.database import init_db
@@ -184,7 +185,10 @@ class TestRead:
     async def test_list_counts_linked_documents(self, service):
         # Seed a doc + a link to the seeded default store.
         doc_repo = SqliteDocumentRepository()
-        await doc_repo.insert(Document(id="d-1", filename="t.pdf", storage_path="/tmp/t.pdf"))
+        await doc_repo.insert(
+            Document(id="d-1", filename="t.pdf", storage_path="/tmp/t.pdf"),
+            scope=AccessScope.system_default(),
+        )
         await SqliteDocumentStoreLinkRepository().upsert(
             DocumentStoreLink(
                 id="l-1",
@@ -219,11 +223,13 @@ class TestRead:
                 config={"index_name": "b"},
             )
         )
+        scope = AccessScope.system_default()
         doc_repo = SqliteDocumentRepository()
         link_repo = SqliteDocumentStoreLinkRepository()
         for i in range(3):
             await doc_repo.insert(
-                Document(id=f"a-{i}", filename=f"a{i}.pdf", storage_path=f"/tmp/a{i}.pdf")
+                Document(id=f"a-{i}", filename=f"a{i}.pdf", storage_path=f"/tmp/a{i}.pdf"),
+                scope=scope,
             )
             await link_repo.upsert(
                 DocumentStoreLink(
@@ -233,7 +239,10 @@ class TestRead:
                     state=DocumentStoreLinkState.INGESTED,
                 )
             )
-        await doc_repo.insert(Document(id="b-0", filename="b0.pdf", storage_path="/tmp/b0.pdf"))
+        await doc_repo.insert(
+            Document(id="b-0", filename="b0.pdf", storage_path="/tmp/b0.pdf"),
+            scope=scope,
+        )
         await link_repo.upsert(
             DocumentStoreLink(
                 id="lb-0",
@@ -363,7 +372,10 @@ class TestDelete:
             )
         )
         doc_repo = SqliteDocumentRepository()
-        await doc_repo.insert(Document(id="d-1", filename="t.pdf", storage_path="/tmp/t.pdf"))
+        await doc_repo.insert(
+            Document(id="d-1", filename="t.pdf", storage_path="/tmp/t.pdf"),
+            scope=AccessScope.system_default(),
+        )
         await SqliteDocumentStoreLinkRepository().upsert(
             DocumentStoreLink(
                 id="l-1",

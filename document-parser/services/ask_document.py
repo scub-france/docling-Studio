@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 from domain.analysis_editing import AnalysisEditNotFoundError, AnalysisEditUnavailableError
 from domain.ask import AskNotFoundError, AskUnavailableError
 from domain.ask_sections import AskOutline, list_sections
+from domain.authorization import AccessScope
 from domain.models import AnalysisStatus
 from domain.parse_index import build_index
 
@@ -79,7 +80,9 @@ class AskDocumentLoader:
     async def require_analysis(self, analysis_id: str) -> AnalysisJob:
         """The analysis, without its content: that it exists, whose it is
         and how far it got."""
-        job = await self._analyses.find_summary_by_id(analysis_id)
+        job = await self._analyses.find_summary_by_id(
+            analysis_id, scope=AccessScope.system_default()
+        )
         if job is None:
             raise AskNotFoundError(f"Analysis not found: {analysis_id}")
         return job
@@ -95,10 +98,11 @@ class AskDocumentLoader:
             AskNotFoundError: no such analysis.
             AskUnavailableError: nothing to read in it.
         """
+        scope = AccessScope.system_default()
         job = await self.require_analysis(analysis_id)
         if job.status != AnalysisStatus.COMPLETED:
             raise AskUnavailableError("Only a completed analysis can be asked about")
-        if await self._analyses.find_parsed_document_id(job.id) is None:
+        if await self._analyses.find_parsed_document_id(job.id, scope=scope) is None:
             raise AskUnavailableError(
                 "This analysis has no Docling document. Re-run the analysis to ask about it."
             )
@@ -122,7 +126,7 @@ class AskDocumentLoader:
                     "garbled."
                 )
             raise AskUnavailableError("This analysis has no page with text to read")
-        document = await self._documents.find_by_id(job.document_id)
+        document = await self._documents.find_by_id(job.document_id, scope=scope)
         return AskDocument(
             analysis_id=job.id,
             document_id=job.document_id,

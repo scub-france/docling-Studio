@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from domain.authorization import AccessScope
 from domain.exceptions import AnalysisNotSelectableError
 from domain.models import AnalysisJob, AnalysisOutput, AnalysisStatus, Chunk, Document, Store
 from domain.value_objects import (
@@ -43,6 +44,7 @@ from tests.current_result_fakes import UneditedResultReader
 
 # Stateless shim — safe to share across the entire test module.
 _TREE_READER = DoclingTreeReader()
+_SCOPE = AccessScope.system_default()
 
 
 def _spy(monkeypatch, repo, name: str) -> AsyncMock:
@@ -69,7 +71,7 @@ async def setup_db(monkeypatch, tmp_path):
 async def doc():
     repo = SqliteDocumentRepository()
     document = Document(id="doc-1", filename="t.pdf", storage_path="/tmp/t.pdf")
-    await repo.insert(document)
+    await repo.insert(document, scope=_SCOPE)
     return document
 
 
@@ -209,7 +211,7 @@ class TestUpdateChunk:
 
     async def test_404_on_chunk_from_other_doc(self, service, repos, doc):
         other = Document(id="doc-2", filename="o.pdf", storage_path="/tmp/o.pdf")
-        await repos["documents"].insert(other)
+        await repos["documents"].insert(other, scope=_SCOPE)
         new = await service.add_chunk(other.id, text="x")
         with pytest.raises(ChunkNotFoundError):
             await service.update_chunk(doc.id, new.id, text="y")
@@ -332,7 +334,7 @@ class TestMergeChunks:
         self, service, repos, doc, monkeypatch
     ):
         other = Document(filename="other.pdf")
-        await repos["documents"].insert(other)
+        await repos["documents"].insert(other, scope=_SCOPE)
         a = await service.add_chunk(doc.id, text="a")
         foreign = await service.add_chunk(other.id, text="b")
         bulk = _spy(monkeypatch, repos["chunks"], "soft_delete_many")
@@ -363,10 +365,10 @@ class TestRechunkDocument:
         await service.add_chunk(doc.id, text="old")
         # Seed a completed analysis with document_json
         job = AnalysisJob(document_id=doc.id, status=AnalysisStatus.COMPLETED)
-        await repos["analyses"].insert(job)
+        await repos["analyses"].insert(job, scope=_SCOPE)
         job.document_json = json.dumps({"texts": []})
         job.completed_at = datetime.now(UTC)
-        await repos["analyses"].update_status(job)
+        await repos["analyses"].update_status(job, scope=_SCOPE)
 
         chunker = MagicMock()
         chunker.chunk = AsyncMock(
@@ -390,10 +392,10 @@ class TestRechunkDocument:
         for text in ("old1", "old2", "old3"):
             await service.add_chunk(doc.id, text=text)
         job = AnalysisJob(document_id=doc.id, status=AnalysisStatus.COMPLETED)
-        await repos["analyses"].insert(job)
+        await repos["analyses"].insert(job, scope=_SCOPE)
         job.document_json = json.dumps({"texts": []})
         job.completed_at = datetime.now(UTC)
-        await repos["analyses"].update_status(job)
+        await repos["analyses"].update_status(job, scope=_SCOPE)
         chunker = MagicMock()
         chunker.chunk = AsyncMock(return_value=[ChunkResult(text="new", source_page=1)])
         service._chunker = chunker
@@ -405,7 +407,7 @@ class TestRechunkDocument:
         replace.assert_awaited_once()
         assert replace.await_args.args[0].document_id == doc.id
         single.assert_not_awaited()
-        source = (await repos["analysis_state"].find_state(doc.id)).chunk_source
+        source = (await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)).chunk_source
         assert source.analysis_id == job.id
         assert [c.text for c in await service.list_chunks(doc.id)] == ["new"]
         every = await repos["chunks"].find_for_document(doc.id, include_deleted=True)
@@ -432,10 +434,10 @@ class TestRechunkDocument:
         """
         # Seed a completed analysis.
         job = AnalysisJob(document_id=doc.id, status=AnalysisStatus.COMPLETED)
-        await repos["analyses"].insert(job)
+        await repos["analyses"].insert(job, scope=_SCOPE)
         job.document_json = json.dumps({"texts": []})
         job.completed_at = datetime.now(UTC)
-        await repos["analyses"].update_status(job)
+        await repos["analyses"].update_status(job, scope=_SCOPE)
 
         chunker = MagicMock()
         chunker.chunk = AsyncMock(
@@ -464,7 +466,7 @@ class TestRechunkDocument:
         """`older` then `newer` complete; `newer` becomes the current one."""
         for analysis_id in ("older", "newer"):
             job = AnalysisJob(id=analysis_id, document_id=doc.id)
-            await repos["analyses"].insert(job)
+            await repos["analyses"].insert(job, scope=_SCOPE)
             job.mark_running()
             job.mark_completed(
                 AnalysisOutput(
@@ -474,7 +476,7 @@ class TestRechunkDocument:
                     document_json=json.dumps({"v": analysis_id}),
                 )
             )
-            await repos["analyses"].complete_and_select(job)
+            await repos["analyses"].complete_and_select(job, scope=_SCOPE)
 
     async def test_rechunk_reads_the_current_analysis_not_the_latest(self, service, repos, doc):
         """02-2.3.1: two completed analyses, the user restored the older one."""
@@ -487,7 +489,7 @@ class TestRechunkDocument:
         await service.rechunk_document(doc.id)
 
         assert json.loads(chunker.chunk.await_args.args[0]) == {"v": "older"}
-        state = await repos["analysis_state"].find_state(doc.id)
+        state = await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
         assert state.current_analysis_id == "older"
         assert state.chunk_source.analysis_id == "older"
 
@@ -507,18 +509,18 @@ class TestRechunkDocument:
     ):
         """The row a rechunk creates selects the analysis the fallback gave, not NULL."""
         job = AnalysisJob(document_id=doc.id, status=AnalysisStatus.COMPLETED)
-        await repos["analyses"].insert(job)
+        await repos["analyses"].insert(job, scope=_SCOPE)
         job.document_json = json.dumps({"texts": []})
         job.completed_at = datetime.now(UTC)
-        await repos["analyses"].update_status(job)
-        assert await repos["analysis_state"].find_state(doc.id) is None
+        await repos["analyses"].update_status(job, scope=_SCOPE)
+        assert await repos["analysis_state"].find_state(doc.id, scope=_SCOPE) is None
         chunker = MagicMock()
         chunker.chunk = AsyncMock(return_value=[ChunkResult(text="t", source_page=1)])
         service._chunker = chunker
 
         await service.rechunk_document(doc.id)
 
-        state = await repos["analysis_state"].find_state(doc.id)
+        state = await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
         assert state.current_analysis_id == job.id
         assert state.chunk_source.analysis_id == job.id
         assert await repos["current"].find_current_analysis_id(doc.id) == job.id
@@ -528,10 +530,10 @@ class TestRechunkDocument:
     ):
         """An analysis deleted while the chunker runs is a conflict, not a 500."""
         job = AnalysisJob(document_id=doc.id, status=AnalysisStatus.COMPLETED)
-        await repos["analyses"].insert(job)
+        await repos["analyses"].insert(job, scope=_SCOPE)
         job.document_json = json.dumps({"texts": []})
         job.completed_at = datetime.now(UTC)
-        await repos["analyses"].update_status(job)
+        await repos["analyses"].update_status(job, scope=_SCOPE)
         chunker = MagicMock()
         chunker.chunk = AsyncMock(return_value=[ChunkResult(text="t", source_page=1)])
         service._chunker = chunker
@@ -928,10 +930,10 @@ class TestGetTree:
                 "groups": [],
             }
         )
-        await repos["analyses"].insert(older)
-        await repos["analyses"].insert(newer)
-        await repos["analyses"].update_status(older)
-        await repos["analyses"].update_status(newer)
+        await repos["analyses"].insert(older, scope=_SCOPE)
+        await repos["analyses"].insert(newer, scope=_SCOPE)
+        await repos["analyses"].update_status(older, scope=_SCOPE)
+        await repos["analyses"].update_status(newer, scope=_SCOPE)
 
         tree = await tree_service.get_tree(doc.id, older.id)
 
@@ -939,9 +941,9 @@ class TestGetTree:
 
     async def test_tree_rejects_analysis_from_another_document(self, tree_service, repos, doc):
         other = Document(filename="other.pdf")
-        await repos["documents"].insert(other)
+        await repos["documents"].insert(other, scope=_SCOPE)
         analysis = AnalysisJob(document_id=other.id, status=AnalysisStatus.COMPLETED)
-        await repos["analyses"].insert(analysis)
+        await repos["analyses"].insert(analysis, scope=_SCOPE)
 
         with pytest.raises(ChunkNotFoundError):
             await tree_service.get_tree(doc.id, analysis.id)
@@ -949,7 +951,7 @@ class TestGetTree:
     async def test_tree_follows_document_hierarchy(self, tree_service, repos, doc):
         """Title → H1 → H2 nest by heading level, leaves under their section."""
         job = AnalysisJob(document_id=doc.id, status=AnalysisStatus.COMPLETED)
-        await repos["analyses"].insert(job)
+        await repos["analyses"].insert(job, scope=_SCOPE)
         job.document_json = json.dumps(
             {
                 "body": {
@@ -992,7 +994,7 @@ class TestGetTree:
             }
         )
         job.completed_at = datetime.now(UTC)
-        await repos["analyses"].update_status(job)
+        await repos["analyses"].update_status(job, scope=_SCOPE)
         tree = await tree_service.get_tree(doc.id)
 
         # Single top-level title containing both chapters.
@@ -1015,7 +1017,7 @@ class TestGetTree:
     async def test_tree_keeps_list_items_under_list(self, tree_service, repos, doc):
         """`list` containers preserve their `list_item` descendants."""
         job = AnalysisJob(document_id=doc.id, status=AnalysisStatus.COMPLETED)
-        await repos["analyses"].insert(job)
+        await repos["analyses"].insert(job, scope=_SCOPE)
         job.document_json = json.dumps(
             {
                 "body": {
@@ -1041,7 +1043,7 @@ class TestGetTree:
             }
         )
         job.completed_at = datetime.now(UTC)
-        await repos["analyses"].update_status(job)
+        await repos["analyses"].update_status(job, scope=_SCOPE)
         tree = await tree_service.get_tree(doc.id)
 
         assert len(tree) == 1

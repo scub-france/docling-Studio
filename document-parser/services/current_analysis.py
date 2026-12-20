@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from domain.authorization import AccessScope
 from domain.models import resolve_current_analysis_id
 
 if TYPE_CHECKING:
@@ -41,9 +42,14 @@ class CurrentAnalysisResolver:
         """
         if not document_ids:
             return {}
-        states = await self._states.find_states(document_ids)
+        scope = AccessScope.system_default()
+        states = await self._states.find_states(document_ids, scope=scope)
         without_state = [doc_id for doc_id in document_ids if doc_id not in states]
-        latest = await self._analyses.find_latest_parsed_ids(without_state) if without_state else {}
+        latest = (
+            await self._analyses.find_latest_parsed_ids(without_state, scope=scope)
+            if without_state
+            else {}
+        )
         current: dict[str, str] = {}
         for doc_id in document_ids:
             analysis_id = resolve_current_analysis_id(states.get(doc_id), latest.get(doc_id))
@@ -63,7 +69,9 @@ class CurrentAnalysisResolver:
         current = await self.find_current_analysis_ids(document_ids)
         if not current:
             return {}
-        parsed = await self._analyses.find_parsed_ids(sorted(set(current.values())))
+        parsed = await self._analyses.find_parsed_ids(
+            sorted(set(current.values())), scope=AccessScope.system_default()
+        )
         return {doc_id: aid for doc_id, aid in current.items() if aid in parsed}
 
     async def load_current_original(self, document_id: str) -> AnalysisJob | None:
@@ -71,7 +79,7 @@ class CurrentAnalysisResolver:
         analysis_id = await self.find_current_analysis_id(document_id)
         if analysis_id is None:
             return None
-        job = await self._analyses.find_by_id(analysis_id)
+        job = await self._analyses.find_by_id(analysis_id, scope=AccessScope.system_default())
         if job is None or not job.can_be_current_of(document_id):
             return None
         return job

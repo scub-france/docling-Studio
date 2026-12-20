@@ -16,6 +16,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from domain.authorization import AccessScope
 from domain.models import Store
 from domain.value_objects import StoreKind
 from services.errors import ServiceError
@@ -394,7 +395,9 @@ class StoreService:
             ]
         # Single IN (...) lookup for all linked docs instead of one query per
         # link (N+1).
-        docs = await self._documents.find_by_ids([link.document_id for link in links])
+        docs = await self._documents.find_by_ids(
+            [link.document_id for link in links], scope=AccessScope.system_default()
+        )
         entries: list[StoreDocEntryView] = []
         for link in links:
             doc = docs.get(link.document_id)

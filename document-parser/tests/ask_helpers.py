@@ -25,6 +25,7 @@ from docling_core.types.doc import (
 
 from domain.ask import Ranking
 from domain.ask_markers import format_mark
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob, AnalysisStatus, Document
 from domain.quote_marks import Glyph
 from infra.docling_analysis_engine import DoclingAnalysisEngine
@@ -295,8 +296,12 @@ async def seed(
     documents = SqliteDocumentRepository()
     analyses = SqliteAnalysisRepository()
     state = SqliteDocumentAnalysisRepository()
+    scope = AccessScope.system_default()
     document = document or build_manual()
-    await documents.insert(Document(id=DOC, filename="manual.pdf", storage_path="/tmp/manual.pdf"))
+    await documents.insert(
+        Document(id=DOC, filename="manual.pdf", storage_path="/tmp/manual.pdf"),
+        scope=scope,
+    )
     pages, _ = extract_pages_detail(document)
     job = AnalysisJob(
         id=ANALYSIS,
@@ -307,8 +312,8 @@ async def seed(
         pages_json=json.dumps([asdict(page) for page in pages]),
         document_json=document.model_dump_json() if with_docling else None,
     )
-    await analyses.insert(job)
-    await analyses.update_status(job)
+    await analyses.insert(job, scope=scope)
+    await analyses.update_status(job, scope=scope)
     if status == AnalysisStatus.COMPLETED:
         await set_selection(DOC, ANALYSIS)
     edits = AnalysisEditService(

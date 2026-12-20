@@ -11,6 +11,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from domain.analysis_editing import AnalysisEditUnavailableError
+from domain.authorization import AccessScope
 from domain.document_tree import build_tree_nodes
 from services.chunk_errors import ChunkNotFoundError, require_document
 
@@ -53,7 +54,7 @@ class DocumentTreeService:
         """
         await require_document(self._documents, document_id)
         if analysis_id:
-            job = await self._analyses.find_by_id(analysis_id)
+            job = await self._analyses.find_by_id(analysis_id, scope=AccessScope.system_default())
             if not job or not job.can_be_current_of(document_id):
                 raise ChunkNotFoundError(f"Analysis not found: {analysis_id}")
         else:

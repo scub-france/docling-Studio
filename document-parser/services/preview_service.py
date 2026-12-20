@@ -7,6 +7,7 @@ import logging
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
+from domain.authorization import AccessScope
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
@@ -77,7 +78,7 @@ class PreviewService:
         self._cache = cache
 
     async def get_preview(self, doc_id: str, *, page: int, dpi: int, image_format: str) -> bytes:
-        document = await self._documents.find_by_id(doc_id)
+        document = await self._documents.find_by_id(doc_id, scope=AccessScope.system_default())
         if document is None:
             raise PreviewDocumentNotFoundError()
         if document.page_count and page > document.page_count:
@@ -99,7 +100,7 @@ class PreviewService:
     async def read_page_sizes(self, doc_id: str) -> list[PageDetail]:
         """Size of each page of the PDF, so the preview can lay out its pages
         before any analysis (#352)."""
-        document = await self._documents.find_by_id(doc_id)
+        document = await self._documents.find_by_id(doc_id, scope=AccessScope.system_default())
         if document is None:
             raise PreviewDocumentNotFoundError()
         with _translate_pdf_read_errors(doc_id, failure="Failed to read PDF file"):

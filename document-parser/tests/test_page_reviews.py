@@ -16,6 +16,7 @@ from api.errors import install_error_handlers
 from api.page_reviews import router
 from api.state import AppState, get_app_state
 from domain.analysis_editing import CommandActivation, EditCommand
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob, AnalysisStatus, Document
 from domain.page_review import (
     PageReviewNotFoundError,
@@ -127,7 +128,10 @@ async def _seed(*, status=AnalysisStatus.COMPLETED, with_docling=True):
     documents = SqliteDocumentRepository()
     analyses = SqliteAnalysisRepository()
     state = SqliteDocumentAnalysisRepository()
-    await documents.insert(Document(id=DOC, filename="fixture.pdf", storage_path="/tmp/f.pdf"))
+    scope = AccessScope.system_default()
+    await documents.insert(
+        Document(id=DOC, filename="fixture.pdf", storage_path="/tmp/f.pdf"), scope=scope
+    )
     document = _docling_document()
     pages, _ = extract_pages_detail(document)
     job = AnalysisJob(
@@ -139,8 +143,8 @@ async def _seed(*, status=AnalysisStatus.COMPLETED, with_docling=True):
         pages_json=json.dumps([asdict(page) for page in pages]),
         document_json=document.model_dump_json() if with_docling else None,
     )
-    await analyses.insert(job)
-    await analyses.update_status(job)
+    await analyses.insert(job, scope=scope)
+    await analyses.update_status(job, scope=scope)
     if status == AnalysisStatus.COMPLETED:
         await set_selection(DOC, ANALYSIS)
     edits = AnalysisEditService(
@@ -323,9 +327,10 @@ async def test_deleting_the_analysis_deletes_its_marks(wired):
     _, reviews, analyses = wired
     await reviews.verify(ANALYSIS, 1)
 
-    await analyses.delete_by_document(DOC)
+    scope = AccessScope.system_default()
+    await analyses.delete_by_document(DOC, scope=scope)
 
-    assert await SqlitePageReviewRepository().list_for_analysis(ANALYSIS) == []
+    assert await SqlitePageReviewRepository().list_for_analysis(ANALYSIS, scope=scope) == []
 
 
 async def test_an_analysis_that_is_not_completed_cannot_be_verified(tmp_path, monkeypatch):

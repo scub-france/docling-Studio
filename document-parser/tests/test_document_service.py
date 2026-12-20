@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pypdfium2 as pdfium
 import pytest
 
+from domain.authorization import AccessScope
 from domain.models import Document, DocumentStoreLink, Store
 from domain.value_objects import DocumentStoreLinkState
 from infra.document_file_store import LocalDocumentFileStore
@@ -395,5 +396,7 @@ class TestFilesGoThroughTheStore:
 
         assert await service.delete("doc-1") is True
 
-        service._analysis_repo.delete_by_document.assert_awaited_once_with("doc-1")
+        service._analysis_repo.delete_by_document.assert_awaited_once_with(
+            "doc-1", scope=AccessScope.system_default()
+        )
         store.delete.assert_called_once_with("/srv/uploads/x.pdf")

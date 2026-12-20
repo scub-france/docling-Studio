@@ -385,13 +385,19 @@ class FakeDocumentRepository:
     def __init__(self, documents) -> None:
         self._documents = documents
 
-    async def find_all(self, *, limit=200, offset=0, filename_like=None):
+    async def find_all(self, *, scope, limit=200, offset=0, filename_like=None):
         needle = (filename_like or "").lower()
-        matched = [d for d in self._documents if needle in (d.filename or "").lower()]
+        matched = [
+            d
+            for d in self._documents
+            if d.org_id == scope.org_id and needle in (d.filename or "").lower()
+        ]
         return matched[offset : offset + limit]
 
-    async def find_by_id(self, doc_id):
-        return next((d for d in self._documents if d.id == doc_id), None)
+    async def find_by_id(self, doc_id, *, scope):
+        return next(
+            (d for d in self._documents if d.id == doc_id and d.org_id == scope.org_id), None
+        )
 
 
 class FakeAnalysisRepository:
@@ -401,26 +407,30 @@ class FakeAnalysisRepository:
     def __init__(self, jobs) -> None:
         self._jobs = jobs
 
-    async def find_latest_parsed_ids(self, document_ids):
+    async def find_latest_parsed_ids(self, document_ids, *, scope):
         latest = {}
         for job in self._jobs:
-            if job.document_id in document_ids and job.document_json:
+            if job.org_id == scope.org_id and job.document_id in document_ids and job.document_json:
                 latest[job.document_id] = job.id
         return latest
 
-    async def find_parsed_document_id(self, job_id):
-        job = self._job(job_id)
+    async def find_parsed_document_id(self, job_id, *, scope):
+        job = self._job(job_id, scope.org_id)
         return job.document_id if job and job.document_json else None
 
-    async def find_parsed_ids(self, job_ids):
-        return {j.id for j in self._jobs if j.id in job_ids and j.document_json}
+    async def find_parsed_ids(self, job_ids, *, scope):
+        return {
+            j.id
+            for j in self._jobs
+            if j.org_id == scope.org_id and j.id in job_ids and j.document_json
+        }
 
-    async def parse_json(self, job_id):
-        job = self._job(job_id)
+    async def parse_json(self, job_id, *, scope):
+        job = self._job(job_id, scope.org_id)
         return job.document_json if job else None
 
-    def _job(self, job_id):
-        return next((j for j in self._jobs if j.id == job_id), None)
+    def _job(self, job_id, org_id):
+        return next((j for j in self._jobs if j.id == job_id and j.org_id == org_id), None)
 
 
 class FakeAnalysisStateRepository:
@@ -434,7 +444,8 @@ class FakeAnalysisStateRepository:
         # document id -> current analysis id (None: a row with no selection).
         self._current = current if current is not None else {}
 
-    async def find_states(self, document_ids):
+    async def find_states(self, document_ids, *, scope):
+        del scope
         from domain.models import DocumentAnalysisState
 
         return {

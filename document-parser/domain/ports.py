@@ -117,30 +117,41 @@ class DocumentChunker(Protocol):
 class DocumentRepository(Protocol):
     """Port for document persistence."""
 
-    async def insert(self, doc: Document) -> None: ...
+    async def insert(self, doc: Document, *, scope: AccessScope) -> None: ...
 
     async def find_all(
-        self, *, limit: int = 200, offset: int = 0, filename_like: str | None = None
+        self,
+        *,
+        scope: AccessScope,
+        limit: int = 200,
+        offset: int = 0,
+        filename_like: str | None = None,
     ) -> list[Document]: ...
 
-    async def find_by_id(self, doc_id: str) -> Document | None: ...
+    async def find_by_id(self, doc_id: str, *, scope: AccessScope) -> Document | None: ...
 
-    async def find_by_ids(self, doc_ids: list[str]) -> dict[str, Document]: ...
+    async def find_by_ids(
+        self, doc_ids: list[str], *, scope: AccessScope
+    ) -> dict[str, Document]: ...
 
-    async def find_sample(self) -> Document | None:
+    async def find_sample(self, *, scope: AccessScope) -> Document | None:
         """The sample document, or None while it has not been opened."""
         ...
 
-    async def update_page_count(self, doc_id: str, page_count: int) -> None: ...
+    async def update_page_count(
+        self, doc_id: str, page_count: int, *, scope: AccessScope
+    ) -> None: ...
 
     async def update_lifecycle(
         self,
         doc_id: str,
         state: DocumentLifecycleState,
         at: datetime,
+        *,
+        scope: AccessScope,
     ) -> None: ...
 
-    async def delete(self, doc_id: str) -> bool: ...
+    async def delete(self, doc_id: str, *, scope: AccessScope) -> bool: ...
 
 
 @runtime_checkable
@@ -258,11 +269,15 @@ class DocumentAnalysisStateRepository(Protocol):
     `ChunkRepository.replace_keeping_selection` (chunk source, on rechunk).
     """
 
-    async def find_state(self, document_id: str) -> DocumentAnalysisState | None:
+    async def find_state(
+        self, document_id: str, *, scope: AccessScope
+    ) -> DocumentAnalysisState | None:
         """The document's state, or None when it has no state row at all."""
         ...
 
-    async def find_states(self, document_ids: list[str]) -> dict[str, DocumentAnalysisState]:
+    async def find_states(
+        self, document_ids: list[str], *, scope: AccessScope
+    ) -> dict[str, DocumentAnalysisState]:
         """The states of the documents that have a row, in one query."""
         ...
 
@@ -425,84 +440,110 @@ class ChunkPushRepository(Protocol):
 class DocumentVersionRepository(Protocol):
     """Port for frozen (analysis, chunks) document versions (#267)."""
 
-    async def insert(self, version: DocumentVersion) -> None: ...
+    async def insert(self, version: DocumentVersion, *, scope: AccessScope) -> None: ...
 
-    async def find_by_id(self, version_id: str) -> DocumentVersion | None: ...
+    async def find_by_id(
+        self, version_id: str, *, scope: AccessScope
+    ) -> DocumentVersion | None: ...
 
-    async def find_for_document(self, document_id: str) -> list[DocumentVersion]: ...
+    async def find_for_document(
+        self, document_id: str, *, scope: AccessScope
+    ) -> list[DocumentVersion]: ...
 
 
 class AnalysisRepository(Protocol):
     """Port for analysis job persistence."""
 
-    async def insert(self, job: AnalysisJob) -> None: ...
+    async def insert(self, job: AnalysisJob, *, scope: AccessScope) -> None: ...
 
-    async def find_all(self, *, limit: int = 200, offset: int = 0) -> list[AnalysisJob]: ...
+    async def find_all(
+        self, *, scope: AccessScope, limit: int = 200, offset: int = 0
+    ) -> list[AnalysisJob]: ...
 
-    async def find_all_summaries(self, *, limit: int = 200, offset: int = 0) -> list[AnalysisJob]:
+    async def find_all_summaries(
+        self, *, scope: AccessScope, limit: int = 200, offset: int = 0
+    ) -> list[AnalysisJob]:
         """Like `find_all`, without the content: to follow statuses (#354)."""
         ...
 
-    async def find_summaries_by_document(self, document_id: str) -> list[AnalysisJob]:
+    async def find_summaries_by_document(
+        self, document_id: str, *, scope: AccessScope
+    ) -> list[AnalysisJob]:
         """Every analysis of one document, without the content and uncapped."""
         ...
 
-    async def find_latest_summaries(self, document_ids: list[str]) -> dict[str, AnalysisJob]:
+    async def find_latest_summaries(
+        self, document_ids: list[str], *, scope: AccessScope
+    ) -> dict[str, AnalysisJob]:
         """For each document that has any analysis, its most recent one,
         without its content, whatever its status (#460)."""
         ...
 
-    async def count_by_document(self, document_ids: list[str]) -> dict[str, int]:
+    async def count_by_document(
+        self, document_ids: list[str], *, scope: AccessScope
+    ) -> dict[str, int]:
         """How many analyses each document has; documents with none are left out."""
         ...
 
-    async def select_as_current(self, document_id: str, analysis_id: str) -> None:
+    async def select_as_current(
+        self, document_id: str, analysis_id: str, *, scope: AccessScope
+    ) -> None:
         """Make `analysis_id` the current analysis of `document_id` (#460).
 
         Raises `AnalysisNotSelectableError` when the analysis is gone or
         belongs to another document."""
         ...
 
-    async def find_by_id(self, analysis_id: str) -> AnalysisJob | None: ...
+    async def find_by_id(self, analysis_id: str, *, scope: AccessScope) -> AnalysisJob | None: ...
 
-    async def find_summary_by_id(self, analysis_id: str) -> AnalysisJob | None:
+    async def find_summary_by_id(
+        self, analysis_id: str, *, scope: AccessScope
+    ) -> AnalysisJob | None:
         """Like `find_by_id`, without the content: to know an analysis is
         there, whose it is and how far it got."""
         ...
 
     async def find_by_document(
-        self, document_id: str, *, limit: int = 200, offset: int = 0
+        self, document_id: str, *, scope: AccessScope, limit: int = 200, offset: int = 0
     ) -> list[AnalysisJob]: ...
 
     # The parse lookups below read ids and one column, never whole rows: a
     # row carries the docling JSON, the HTML and the markdown.
-    async def find_latest_parsed_ids(self, document_ids: list[str]) -> dict[str, str]:
+    async def find_latest_parsed_ids(
+        self, document_ids: list[str], *, scope: AccessScope
+    ) -> dict[str, str]:
         """Only the fallback of `resolve_current_analysis_id`: read it through
         `CurrentAnalysisReader`, never to pick a document's analysis."""
         ...
 
-    async def find_parsed_document_id(self, analysis_id: str) -> str | None: ...
+    async def find_parsed_document_id(
+        self, analysis_id: str, *, scope: AccessScope
+    ) -> str | None: ...
 
-    async def find_parsed_ids(self, analysis_ids: list[str]) -> set[str]: ...
+    async def find_parsed_ids(self, analysis_ids: list[str], *, scope: AccessScope) -> set[str]: ...
 
-    async def parse_json(self, analysis_id: str) -> str | None: ...
+    async def parse_json(self, analysis_id: str, *, scope: AccessScope) -> str | None: ...
 
-    async def update_status(self, job: AnalysisJob) -> None: ...
+    async def update_status(self, job: AnalysisJob, *, scope: AccessScope) -> None: ...
 
-    async def complete_and_select(self, job: AnalysisJob) -> None:
+    async def complete_and_select(self, job: AnalysisJob, *, scope: AccessScope) -> None:
         """Persist a completed analysis and make it the current one, atomically."""
         ...
 
-    async def update_progress(self, analysis_id: str, current: int, total: int) -> None: ...
+    async def update_progress(
+        self, analysis_id: str, current: int, total: int, *, scope: AccessScope
+    ) -> None: ...
 
-    async def update_chunks(self, analysis_id: str, chunks_json: str) -> bool: ...
+    async def update_chunks(
+        self, analysis_id: str, chunks_json: str, *, scope: AccessScope
+    ) -> bool: ...
 
-    async def delete(self, analysis_id: str) -> bool:
+    async def delete(self, analysis_id: str, *, scope: AccessScope) -> bool:
         """Delete an analysis; when it was the current one, select the latest
         remaining completed analysis with a Docling document, atomically."""
         ...
 
-    async def delete_by_document(self, document_id: str) -> int: ...
+    async def delete_by_document(self, document_id: str, *, scope: AccessScope) -> int: ...
 
 
 class AnalysisSetupRepository(Protocol):
@@ -516,18 +557,22 @@ class AnalysisSetupRepository(Protocol):
 
 
 class AnalysisEditRepository(Protocol):
-    async def find_stream(self, analysis_id: str) -> EditStream | None: ...
+    async def find_stream(self, analysis_id: str, *, scope: AccessScope) -> EditStream | None: ...
 
-    async def create_stream(self, stream: EditStream) -> None: ...
+    async def create_stream(self, stream: EditStream, *, scope: AccessScope) -> None: ...
 
-    async def list_commands(self, analysis_id: str) -> list[StoredEditCommand]: ...
+    async def list_commands(
+        self, analysis_id: str, *, scope: AccessScope
+    ) -> list[StoredEditCommand]: ...
 
-    async def find_last_sequence(self, analysis_id: str) -> int:
+    async def find_last_sequence(self, analysis_id: str, *, scope: AccessScope) -> int:
         """The sequence of the last stored command, 0 for an empty stream:
         `list_commands` without reading a command."""
         ...
 
-    async def find_cache(self, analysis_id: str) -> EditedAnalysisCache | None: ...
+    async def find_cache(
+        self, analysis_id: str, *, scope: AccessScope
+    ) -> EditedAnalysisCache | None: ...
 
     async def save_commands_and_cache(
         self,
@@ -536,6 +581,7 @@ class AnalysisEditRepository(Protocol):
         commands: list[EditCommand],
         expected_sequence: int,
         cache: EditedAnalysisCache,
+        scope: AccessScope,
     ) -> list[StoredEditCommand]:
         """Append `commands` and replace the working copy, in one transaction.
 
@@ -548,22 +594,26 @@ class AnalysisEditRepository(Protocol):
 class PageReviewRepository(Protocol):
     """Port for the verified pages of an analysis (#459)."""
 
-    async def list_for_analysis(self, analysis_id: str) -> list[PageReview]:
+    async def list_for_analysis(self, analysis_id: str, *, scope: AccessScope) -> list[PageReview]:
         """The verified pages of an analysis, by page number."""
         ...
 
-    async def save(self, review: PageReview) -> None:
+    async def save(self, review: PageReview, *, scope: AccessScope) -> None:
         """Mark a page verified, replacing an earlier mark on that page."""
         ...
 
-    async def delete(self, analysis_id: str, page_number: int) -> None: ...
+    async def delete(self, analysis_id: str, page_number: int, *, scope: AccessScope) -> None: ...
 
-    async def set_modified_since(self, analysis_id: str, modified: dict[int, bool]) -> None:
+    async def set_modified_since(
+        self, analysis_id: str, modified: dict[int, bool], *, scope: AccessScope
+    ) -> None:
         """Record, for each page number given, whether it changed since it
         was verified."""
         ...
 
-    async def count_verified(self, analysis_ids: list[str]) -> dict[str, int]:
+    async def count_verified(
+        self, analysis_ids: list[str], *, scope: AccessScope
+    ) -> dict[str, int]:
         """Pages verified and unchanged since, for each analysis that has any."""
         ...
 
@@ -1035,28 +1085,33 @@ class AskThreadRepository(Protocol):
     """Port for the conversation kept with an analysis (#462): one thread
     each, deleted with the analysis, the last `MAX_THREAD_TURNS` turns kept."""
 
-    async def open_thread(self, analysis_id: str) -> str:
-        """The id of the thread of an analysis, created when there is none.
+    async def open_thread(self, analysis_id: str, *, scope: AccessScope) -> str | None:
+        """The id of the thread of an analysis, created when there is none, or
+        None when the analysis is not in `scope`.
 
         A turn takes it before it starts and stores under it: a thread
         cleared meanwhile is another thread, and the turn is not kept."""
         ...
 
-    async def list_recent(self, analysis_id: str, limit: int) -> list[AskHistoryEntry]:
+    async def list_recent(
+        self, analysis_id: str, limit: int, *, scope: AccessScope
+    ) -> list[AskHistoryEntry]:
         """The last `limit` messages, oldest first, without what the answers
         showed: what a new turn needs of the earlier ones."""
         ...
 
-    async def list_messages(self, analysis_id: str) -> list[AskMessage]:
+    async def list_messages(self, analysis_id: str, *, scope: AccessScope) -> list[AskMessage]:
         """The messages of the thread, oldest first; empty without a thread."""
         ...
 
-    async def append(self, thread_id: str, messages: list[AskMessage]) -> bool:
+    async def append(
+        self, thread_id: str, messages: list[AskMessage], *, scope: AccessScope
+    ) -> bool:
         """Add messages at the end of the thread and drop its oldest turns
         past the cap. False, and nothing stored, when the thread is gone."""
         ...
 
-    async def clear(self, analysis_id: str) -> None:
+    async def clear(self, analysis_id: str, *, scope: AccessScope) -> None:
         """Forget the thread. Does nothing when there is none."""
         ...
 

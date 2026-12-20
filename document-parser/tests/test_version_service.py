@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from domain.authorization import AccessScope
 from domain.models import (
     AnalysisJob,
     AnalysisOutput,
@@ -31,6 +32,8 @@ from services.version_service import (
     VersionServiceError,
 )
 from tests.analysis_state_helpers import set_chunk_source, set_selection
+
+_SCOPE = AccessScope.system_default()
 
 
 async def _retire_chunks(chunks, document_id: str) -> None:
@@ -75,7 +78,7 @@ def service(repos):
 @pytest.fixture
 async def doc(repos):
     d = Document(id="doc-1", filename="a.pdf", storage_path="/tmp/a")
-    await repos["documents"].insert(d)
+    await repos["documents"].insert(d, scope=_SCOPE)
     return d
 
 
@@ -89,7 +92,8 @@ class TestRecordOnAnalysis:
     async def test_snapshot_carries_existing_chunks(self, service, repos, doc):
         await set_chunk_source(doc.id, "old", "a" * 64)
         await repos["analyses"].insert(
-            AnalysisJob(id="a2", document_id=doc.id, status=AnalysisStatus.COMPLETED)
+            AnalysisJob(id="a2", document_id=doc.id, status=AnalysisStatus.COMPLETED),
+            scope=_SCOPE,
         )
         await repos["chunks"].insert_many(
             [
@@ -114,7 +118,7 @@ class TestRecordOnAnalysis:
         assert version.chunks_source_analysis_id == "old"
         assert version.chunks_source_result_hash == "a" * 64
         await service.restore(doc.id, version.id)
-        state = await repos["analysis_state"].find_state(doc.id)
+        state = await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
         assert state.current_analysis_id == "a2"
         assert state.chunk_source.analysis_id == "old"
 
@@ -131,7 +135,8 @@ class TestRecordOnRechunk:
 class TestRestore:
     async def test_restore_overwrites_live_chunks(self, service, repos, doc):
         await repos["analyses"].insert(
-            AnalysisJob(id="a1", document_id=doc.id, status=AnalysisStatus.COMPLETED)
+            AnalysisJob(id="a1", document_id=doc.id, status=AnalysisStatus.COMPLETED),
+            scope=_SCOPE,
         )
         # V1 — two chunks
         await repos["chunks"].insert_many(
@@ -151,18 +156,19 @@ class TestRestore:
         await service.restore(doc.id, v1.id)
         live = await repos["chunks"].find_for_document(doc.id)
         assert sorted(c.text for c in live) == ["v1-a", "v1-b"]
-        state = await repos["analysis_state"].find_state(doc.id)
+        state = await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
         assert state.current_analysis_id == "a1"
         assert state.chunk_source.result_hash == "a" * 64
 
     async def test_restores_analysis_selection_and_chunk_provenance(self, service, repos, doc):
         await repos["analyses"].insert(
-            AnalysisJob(id="a1", document_id=doc.id, status=AnalysisStatus.COMPLETED)
+            AnalysisJob(id="a1", document_id=doc.id, status=AnalysisStatus.COMPLETED),
+            scope=_SCOPE,
         )
         await set_selection(doc.id, "a1")
         version = await service.record_on_rechunk(doc.id, "a1", "c" * 64)
         await service.restore(doc.id, version.id)
-        state = await repos["analysis_state"].find_state(doc.id)
+        state = await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
         assert state.current_analysis_id == "a1"
         assert state.chunk_source.analysis_id == "a1"
         assert state.chunk_source.result_hash == "c" * 64
@@ -171,18 +177,22 @@ class TestRestore:
         """02-2.3.1: two completed analyses, the user restores the older one."""
         for analysis_id in ("a1", "a2"):
             job = AnalysisJob(id=analysis_id, document_id=doc.id)
-            await repos["analyses"].insert(job)
+            await repos["analyses"].insert(job, scope=_SCOPE)
             job.mark_running()
             job.mark_completed(
                 AnalysisOutput(markdown="", html="", pages_json="[]", document_json="{}")
             )
-            await repos["analyses"].complete_and_select(job)
+            await repos["analyses"].complete_and_select(job, scope=_SCOPE)
         older = await service.record_on_rechunk(doc.id, "a1", "e" * 64)
-        assert (await repos["analysis_state"].find_state(doc.id)).current_analysis_id == "a2"
+        assert (
+            await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
+        ).current_analysis_id == "a2"
 
         await service.restore(doc.id, older.id)
 
-        assert (await repos["analysis_state"].find_state(doc.id)).current_analysis_id == "a1"
+        assert (
+            await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
+        ).current_analysis_id == "a1"
 
     async def test_restore_replaces_live_chunks_in_one_transaction(
         self, service, repos, doc, monkeypatch
@@ -190,7 +200,8 @@ class TestRestore:
         """#398 — one bulk UPDATE, not one soft-delete per live chunk; 02-2.4.3 —
         the chunks and the analysis state are written by one repository call."""
         await repos["analyses"].insert(
-            AnalysisJob(id="a1", document_id=doc.id, status=AnalysisStatus.COMPLETED)
+            AnalysisJob(id="a1", document_id=doc.id, status=AnalysisStatus.COMPLETED),
+            scope=_SCOPE,
         )
         await repos["chunks"].insert_many(
             [Chunk(document_id=doc.id, sequence=i, text=f"live-{i}") for i in range(3)]
@@ -217,7 +228,8 @@ class TestRestore:
     ):
         """02-2.4.3: restored chunks never stand recorded against the old analysis."""
         await repos["analyses"].insert(
-            AnalysisJob(id="a1", document_id=doc.id, status=AnalysisStatus.COMPLETED)
+            AnalysisJob(id="a1", document_id=doc.id, status=AnalysisStatus.COMPLETED),
+            scope=_SCOPE,
         )
         await repos["chunks"].insert_many([Chunk(document_id=doc.id, sequence=0, text="before")])
         version = await service.record_on_rechunk(doc.id, "a1", "f" * 64)
@@ -233,7 +245,7 @@ class TestRestore:
 
         live = await repos["chunks"].find_for_document(doc.id)
         assert [c.text for c in live] == ["after"]
-        assert await repos["analysis_state"].find_state(doc.id) is None
+        assert await repos["analysis_state"].find_state(doc.id, scope=_SCOPE) is None
 
     async def test_restore_on_a_document_without_state_row_keeps_its_analysis(
         self, service, repos, doc
@@ -241,10 +253,10 @@ class TestRestore:
         """A version without an analysis, restored on a document with no state
         row: the row the chunk source creates keeps the fallback analysis."""
         job = AnalysisJob(id="a1", document_id=doc.id, status=AnalysisStatus.COMPLETED)
-        await repos["analyses"].insert(job)
+        await repos["analyses"].insert(job, scope=_SCOPE)
         job.document_json = "{}"
         job.completed_at = datetime.now(UTC)
-        await repos["analyses"].update_status(job)
+        await repos["analyses"].update_status(job, scope=_SCOPE)
         version = DocumentVersion(
             id="v-no-analysis",
             document_id=doc.id,
@@ -253,12 +265,12 @@ class TestRestore:
             chunks_source_result_hash="a" * 64,
             chunks_snapshot="[]",
         )
-        await repos["versions"].insert(version)
-        assert await repos["analysis_state"].find_state(doc.id) is None
+        await repos["versions"].insert(version, scope=_SCOPE)
+        assert await repos["analysis_state"].find_state(doc.id, scope=_SCOPE) is None
 
         await service.restore(doc.id, version.id)
 
-        state = await repos["analysis_state"].find_state(doc.id)
+        state = await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
         assert state.current_analysis_id == "a1"
         assert state.chunk_source.analysis_id == "a1"
 
@@ -267,15 +279,16 @@ class TestRestore:
     ):
         """The state trigger refuses it; the caller gets the pre-check's 409, not a 500."""
         await repos["analyses"].insert(
-            AnalysisJob(id="a1", document_id=doc.id, status=AnalysisStatus.COMPLETED)
+            AnalysisJob(id="a1", document_id=doc.id, status=AnalysisStatus.COMPLETED),
+            scope=_SCOPE,
         )
         await repos["chunks"].insert_many([Chunk(document_id=doc.id, sequence=0, text="live")])
         version = await service.record_on_rechunk(doc.id, "a1", "a" * 64)
         find_by_id = repos["analyses"].find_by_id
 
-        async def find_then_delete(job_id):
-            job = await find_by_id(job_id)
-            await repos["analyses"].delete(job_id)
+        async def find_then_delete(job_id, *, scope):
+            job = await find_by_id(job_id, scope=scope)
+            await repos["analyses"].delete(job_id, scope=scope)
             return job
 
         monkeypatch.setattr(repos["analyses"], "find_by_id", find_then_delete)
@@ -292,7 +305,8 @@ class TestRestore:
     ):
         """A 0.7.3-upgraded version table has no CHECK: half a source must not fail restore."""
         await repos["analyses"].insert(
-            AnalysisJob(id="a1", document_id=doc.id, status=AnalysisStatus.COMPLETED)
+            AnalysisJob(id="a1", document_id=doc.id, status=AnalysisStatus.COMPLETED),
+            scope=_SCOPE,
         )
         await set_selection(doc.id, "a1")
         await set_chunk_source(doc.id, "a1", "a" * 64)
@@ -310,7 +324,7 @@ class TestRestore:
 
         await service.restore(doc.id, version.id)
 
-        state = await repos["analysis_state"].find_state(doc.id)
+        state = await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
         assert state.current_analysis_id == "a1"
         assert state.chunk_source is None
 
@@ -320,7 +334,7 @@ class TestRestore:
 
     async def test_restore_other_doc_version_raises(self, service, repos, doc):
         other = Document(id="doc-2", filename="b.pdf", storage_path="/tmp/b")
-        await repos["documents"].insert(other)
+        await repos["documents"].insert(other, scope=_SCOPE)
         v = await service.record_on_analysis(other.id, "a1")
         with pytest.raises(VersionNotFoundError):
             await service.restore(doc.id, v.id)

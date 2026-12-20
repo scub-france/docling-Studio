@@ -21,6 +21,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from domain.authorization import AccessScope
 from domain.parse_index import build_index
 from services.navigation_errors import (
     DocumentNotFoundError,
@@ -96,12 +97,13 @@ class ParseLoader:
         an anchor that names the wrong parse is a bug in the caller, not a
         fallback case.
         """
-        doc = await self._documents.find_by_id(document_id)
+        scope = AccessScope.system_default()
+        doc = await self._documents.find_by_id(document_id, scope=scope)
         if doc is None:
             raise DocumentNotFoundError(f"Document not found: {document_id}")
 
         if version_id:
-            if await self._analyses.find_parsed_document_id(version_id) != document_id:
+            if await self._analyses.find_parsed_document_id(version_id, scope=scope) != document_id:
                 raise NoParseError(
                     f"Version {version_id} is not a parse of document {document_id}.",
                     http_status=404,
@@ -142,7 +144,9 @@ class ParseLoader:
 
         # Only a miss reads the stored JSON — the one heavy column — and the
         # parse is CPU work, kept off the event loop.
-        raw = await self._analyses.parse_json(version_id) or "{}"
+        raw = (
+            await self._analyses.parse_json(version_id, scope=AccessScope.system_default()) or "{}"
+        )
         index = await asyncio.to_thread(self._build, version_id, raw)
         self._cache[version_id] = (index, len(raw))
         self._evict()

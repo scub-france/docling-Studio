@@ -8,6 +8,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from domain.authorization import AccessScope
 from domain.models import Document
 from services.errors import ServiceError
 
@@ -132,11 +133,11 @@ class DocumentService:
 
     async def find_sample(self) -> Document | None:
         """The sample document, or None while it has not been opened."""
-        return await self._document_repo.find_sample()
+        return await self._document_repo.find_sample(scope=AccessScope.system_default())
 
     async def _insert(self, doc: Document) -> Document:
         try:
-            await self._document_repo.insert(doc)
+            await self._document_repo.insert(doc, scope=AccessScope.system_default())
         except Exception:
             # Without its row, nothing would ever reach or delete the file.
             await asyncio.to_thread(self._file_store.discard, doc.storage_path)
@@ -174,11 +175,11 @@ class DocumentService:
 
     async def find_all(self) -> list[Document]:
         """Return all documents, newest first."""
-        return await self._document_repo.find_all()
+        return await self._document_repo.find_all(scope=AccessScope.system_default())
 
     async def find_by_id(self, doc_id: str) -> Document | None:
         """Find a document by its ID, or return None."""
-        return await self._document_repo.find_by_id(doc_id)
+        return await self._document_repo.find_by_id(doc_id, scope=AccessScope.system_default())
 
     async def find_with_store_links(
         self, doc_id: str
@@ -188,7 +189,7 @@ class DocumentService:
         Each link carries the store slug, the frontend's stable identity for a
         store, rather than the opaque store_id. No links gives an empty list.
         """
-        doc = await self._document_repo.find_by_id(doc_id)
+        doc = await self._document_repo.find_by_id(doc_id, scope=AccessScope.system_default())
         if not doc:
             return None
         links = await self._link_repo.find_for_document(doc_id)
@@ -208,17 +209,18 @@ class DocumentService:
 
     async def delete(self, doc_id: str) -> bool:
         """Delete document file, associated analyses, and database record."""
-        doc = await self._document_repo.find_by_id(doc_id)
+        scope = AccessScope.system_default()
+        doc = await self._document_repo.find_by_id(doc_id, scope=scope)
         if not doc:
             return False
 
         # Delete associated analyses first (cascade)
-        await self._analysis_repo.delete_by_document(doc_id)
+        await self._analysis_repo.delete_by_document(doc_id, scope=scope)
 
         # Delete file from disk (the store only deletes inside the upload dir)
         self._file_store.delete(doc.storage_path)
 
-        return await self._document_repo.delete(doc_id)
+        return await self._document_repo.delete(doc_id, scope=scope)
 
     def _check_save_and_count(self, content: BinaryIO) -> tuple[str, int, int | None]:
         """Validate the upload, write it to disk, and return where, with its

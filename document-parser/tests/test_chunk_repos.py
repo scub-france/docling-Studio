@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from domain.authorization import AccessScope
 from domain.models import Chunk, ChunkPush, Document
 from domain.value_objects import ChunkBbox
 from persistence.chunk_push_repo import SqliteChunkPushRepository
@@ -26,7 +27,7 @@ async def setup_db(monkeypatch, tmp_path):
 async def doc():
     repo = SqliteDocumentRepository()
     document = Document(id="doc-1", filename="t.pdf", storage_path="/tmp/t.pdf")
-    await repo.insert(document)
+    await repo.insert(document, scope=AccessScope.system_default())
     return document
 
 
@@ -105,7 +106,7 @@ class TestChunkRepo:
 
     async def test_shift_sequences_moves_live_chunks_from_the_given_sequence(self, doc, chunk_repo):
         other = Document(id="doc-2", filename="o.pdf", storage_path="/tmp/o.pdf")
-        await SqliteDocumentRepository().insert(other)
+        await SqliteDocumentRepository().insert(other, scope=AccessScope.system_default())
         await chunk_repo.insert_many(
             [
                 Chunk(id="c-0", document_id=doc.id, sequence=0, text="a"),
@@ -159,7 +160,7 @@ class TestChunkRepo:
 
     async def test_cascade_delete_with_document(self, doc, chunk_repo):
         await chunk_repo.insert(Chunk(id="c-1", document_id=doc.id, sequence=0, text="a"))
-        await SqliteDocumentRepository().delete(doc.id)
+        await SqliteDocumentRepository().delete(doc.id, scope=AccessScope.system_default())
         out = await chunk_repo.find_for_document(doc.id, include_deleted=True)
         assert out == []
 

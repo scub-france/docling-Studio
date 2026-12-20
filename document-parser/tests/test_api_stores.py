@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from domain.authorization import AccessScope
 from domain.models import Document, DocumentStoreLink
 from domain.value_objects import DocumentStoreLinkState
 from main import app
@@ -165,7 +166,8 @@ class TestDelete:
         client.post("/api/stores", json=VALID_OS)
         # Seed a link from outside (service-level access).
         await SqliteDocumentRepository().insert(
-            Document(id="d-1", filename="t.pdf", storage_path="/tmp/t.pdf")
+            Document(id="d-1", filename="t.pdf", storage_path="/tmp/t.pdf"),
+            scope=AccessScope.system_default(),
         )
         store = await SqliteStoreRepository().find_by_slug("rh")
         assert store is not None
@@ -185,7 +187,8 @@ class TestStoreDocuments:
     async def test_list_documents_for_store(self, client):
         client.post("/api/stores", json=VALID_OS)
         await SqliteDocumentRepository().insert(
-            Document(id="d-1", filename="hr.pdf", storage_path="/tmp/hr.pdf")
+            Document(id="d-1", filename="hr.pdf", storage_path="/tmp/hr.pdf"),
+            scope=AccessScope.system_default(),
         )
         store = await SqliteStoreRepository().find_by_slug("rh")
         assert store is not None
@@ -207,7 +210,8 @@ class TestStoreDocuments:
     async def test_remove_document_204(self, client):
         client.post("/api/stores", json=VALID_OS)
         await SqliteDocumentRepository().insert(
-            Document(id="d-1", filename="hr.pdf", storage_path="/tmp/hr.pdf")
+            Document(id="d-1", filename="hr.pdf", storage_path="/tmp/hr.pdf"),
+            scope=AccessScope.system_default(),
         )
         store = await SqliteStoreRepository().find_by_slug("rh")
         assert store is not None

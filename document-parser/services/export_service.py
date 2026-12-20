@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from domain.analysis_editing import AnalysisEditUnavailableError
+from domain.authorization import AccessScope
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
@@ -100,7 +101,7 @@ class ExportService:
         format: ExportFormat,
         resolve_analysis: Callable[[], Awaitable[AnalysisJob | None]],
     ) -> ExportResult:
-        doc = await self._document_repo.find_by_id(doc_id)
+        doc = await self._document_repo.find_by_id(doc_id, scope=AccessScope.system_default())
         if not doc:
             raise ExportNotFoundError("Document not found")
 
@@ -167,7 +168,9 @@ class ExportService:
 
     async def _load_requested_analysis(self, doc_id: str, analysis_id: str) -> AnalysisJob:
         """The analysis the caller asked for: it must be a completed one of `doc_id`."""
-        analysis = await self._analysis_repo.find_by_id(analysis_id)
+        analysis = await self._analysis_repo.find_by_id(
+            analysis_id, scope=AccessScope.system_default()
+        )
         if not analysis or not analysis.can_be_current_of(doc_id):
             raise ExportNotFoundError(f"Analysis not found: {analysis_id}")
         return analysis

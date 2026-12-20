@@ -12,6 +12,7 @@ import hashlib
 import logging
 from typing import TYPE_CHECKING
 
+from domain.authorization import AccessScope
 from domain.chunk_serialization import dump_ingestion_chunks
 from domain.models import ChunkPush, DocumentStoreLink, generate_id, get_utc_now
 from domain.value_objects import (
@@ -130,7 +131,7 @@ class ChunkPushService:
         ingestion = self._require_ingestion()
         store, resolved_store_id = await self._resolve_store(store_id)
 
-        doc = await self._documents.find_by_id(document_id)
+        doc = await self._documents.find_by_id(document_id, scope=AccessScope.system_default())
         canonical = await self._load_chunks_to_push(document_id)
         chunks_json_payload = dump_ingestion_chunks(canonical)
         chunkset_hash = _compute_chunkset_hash(canonical)

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from domain.authorization import AccessScope
 from domain.models import Document, DocumentStoreLink, Store
 from domain.value_objects import DocumentStoreLinkState, StoreKind
 from persistence import database
@@ -323,7 +324,7 @@ class TestStoreConnectionCredentials:
 class TestDocumentStoreLinkRepo:
     async def _seed_doc(self, document_repo, doc_id: str = "doc-1") -> Document:
         doc = Document(id=doc_id, filename="t.pdf", storage_path="/tmp/t.pdf")
-        await document_repo.insert(doc)
+        await document_repo.insert(doc, scope=AccessScope.system_default())
         return doc
 
     async def test_upsert_creates_then_updates(self, link_repo, document_repo):
@@ -386,7 +387,7 @@ class TestDocumentStoreLinkRepo:
                 state=DocumentStoreLinkState.INGESTED,
             )
         )
-        await document_repo.delete("doc-1")
+        await document_repo.delete("doc-1", scope=AccessScope.system_default())
         rows = await link_repo.find_for_document("doc-1")
         assert rows == []
 

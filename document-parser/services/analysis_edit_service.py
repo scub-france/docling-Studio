@@ -27,6 +27,7 @@ from domain.analysis_editing import (
     hash_result,
     resolve_active_edit_commands,
 )
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob, AnalysisStatus
 
 if TYPE_CHECKING:
@@ -79,17 +80,18 @@ class AnalysisEditService:
         self._result_listener = listener
 
     async def load_editor(self, document_id: str, analysis_id: str | None = None) -> EditorSnapshot:
+        scope = AccessScope.system_default()
         document = await self._require_document(document_id)
         base = await self._load_base_analysis(document, analysis_id)
-        stream = await self._edits.find_stream(base.id)
-        stored = await self._edits.list_commands(base.id) if stream else []
+        stream = await self._edits.find_stream(base.id, scope=scope)
+        stored = await self._edits.list_commands(base.id, scope=scope) if stream else []
         sequence = get_last_sequence(stored)
         if not stored:
             base_hash = hash_result(base.document_json)
             cached = self._unedited_projection
             if cached is not None and cached[0] == base.id and cached[1] == base_hash:
                 return await self._build_snapshot(document, base, cached[2], sequence)
-        cache = await self._edits.find_cache(base.id) if stream else None
+        cache = await self._edits.find_cache(base.id, scope=scope) if stream else None
         projection = None
         if _is_cache_current(stream, cache, base.id, stored, sequence):
             projection = await self._project_cache(base, cache)
@@ -103,7 +105,7 @@ class AnalysisEditService:
         """The sequence `load_editor` reports for this analysis, without
         loading or projecting it: enough to tell whether a reader of the
         edited document already holds this one."""
-        return await self._edits.find_last_sequence(analysis_id)
+        return await self._edits.find_last_sequence(analysis_id, scope=AccessScope.system_default())
 
     async def load_current_edited(self, document_id: str) -> EditorSnapshot:
         """The current analysis with its saved edits, as document features read it.
@@ -118,10 +120,11 @@ class AnalysisEditService:
 
     async def list_history(self, document_id: str, analysis_id: str | None = None) -> list:
         """Return the durable command stream for one base analysis."""
+        scope = AccessScope.system_default()
         document = await self._require_document(document_id)
         base = await self._load_base_analysis(document, analysis_id)
-        stream = await self._edits.find_stream(base.id)
-        return await self._edits.list_commands(base.id) if stream else []
+        stream = await self._edits.find_stream(base.id, scope=scope)
+        return await self._edits.list_commands(base.id, scope=scope) if stream else []
 
     async def list_history_entries(
         self, document_id: str, analysis_id: str | None = None
@@ -137,10 +140,11 @@ class AnalysisEditService:
         pending_commands: list[EditCommand],
         analysis_id: str | None = None,
     ) -> EditorSnapshot:
+        scope = AccessScope.system_default()
         document = await self._require_document(document_id)
         base = await self._load_base_analysis(document, analysis_id)
-        stream = await self._edits.find_stream(base.id)
-        stored = await self._edits.list_commands(base.id) if stream else []
+        stream = await self._edits.find_stream(base.id, scope=scope)
+        stored = await self._edits.list_commands(base.id, scope=scope) if stream else []
         commands, _ = resolve_active_edit_commands(stored, pending_commands)
         cache = await self._find_cache_for(base.id, stream, stored, pending_commands)
         projection = await self._project_edits(
@@ -158,13 +162,14 @@ class AnalysisEditService:
     ) -> EditorSnapshot:
         if not pending_commands:
             return await self.load_editor(document_id, analysis_id)
+        scope = AccessScope.system_default()
         document = await self._require_document(document_id)
         base = await self._load_base_analysis(document, analysis_id)
         if not base.document_json:
             raise AnalysisEditUnavailableError("This analysis has no canonical Docling document")
         stream = await self._ensure_stream(base)
 
-        stored = await self._edits.list_commands(base.id)
+        stored = await self._edits.list_commands(base.id, scope=scope)
         actual_sequence = get_last_sequence(stored)
         check_expected_sequence(expected_sequence, actual_sequence)
         all_commands, states = resolve_active_edit_commands(stored, pending_commands)
@@ -183,6 +188,7 @@ class AnalysisEditService:
             commands=pending_commands,
             expected_sequence=actual_sequence,
             cache=cache,
+            scope=scope,
         )
         if activate:
             await self._refresh_graph(document_id, document.filename, projection.document_json)
@@ -232,8 +238,9 @@ class AnalysisEditService:
 
         Refuses a stream whose recorded base no longer hashes like the base.
         """
+        scope = AccessScope.system_default()
         base_hash = hash_result(base.document_json)
-        stream = await self._edits.find_stream(base.id)
+        stream = await self._edits.find_stream(base.id, scope=scope)
         if stream is None:
             stream = EditStream(
                 analysis_id=base.id,
@@ -241,9 +248,9 @@ class AnalysisEditService:
                 engine_version=ENGINE_VERSION,
                 created_at=datetime.now(UTC),
             )
-            await self._edits.create_stream(stream)
+            await self._edits.create_stream(stream, scope=scope)
             # Another writer may have created this stream first.
-            stream = await self._edits.find_stream(base.id)
+            stream = await self._edits.find_stream(base.id, scope=scope)
             if stream is None:
                 raise AnalysisEditConflictError("The editor stream could not be created")
         if stream.base_document_hash != base_hash:
@@ -275,21 +282,22 @@ class AnalysisEditService:
             logger.exception("Result listener failed after analysis edit for %s", analysis_id)
 
     async def _require_document(self, document_id: str):
-        document = await self._documents.find_by_id(document_id)
+        document = await self._documents.find_by_id(document_id, scope=AccessScope.system_default())
         if document is None:
             raise AnalysisEditNotFoundError(f"Document not found: {document_id}")
         return document
 
     async def _load_base_analysis(self, document, analysis_id: str | None = None):
+        scope = AccessScope.system_default()
         if analysis_id is not None:
-            base = await self._analyses.find_by_id(analysis_id)
+            base = await self._analyses.find_by_id(analysis_id, scope=scope)
             if base is None or base.document_id != document.id:
                 raise AnalysisEditNotFoundError(f"Analysis not found: {analysis_id}")
         else:
             analysis_id = await self._current.find_current_analysis_id(document.id)
             if analysis_id is None:
                 raise AnalysisEditNotFoundError("This document has no active analysis")
-            base = await self._analyses.find_by_id(analysis_id)
+            base = await self._analyses.find_by_id(analysis_id, scope=scope)
         if base is None:
             raise AnalysisEditNotFoundError(f"Analysis not found: {analysis_id}")
         if not base.has_docling_document():
@@ -335,7 +343,7 @@ class AnalysisEditService:
         """
         if stream is None or not stored or not _are_forward_commands(pending):
             return None
-        return await self._edits.find_cache(base_id)
+        return await self._edits.find_cache(base_id, scope=AccessScope.system_default())
 
     async def _project_edits(
         self,
@@ -444,7 +452,7 @@ class AnalysisEditService:
     async def _has_stale_chunks(self, document_id: str, base_id: str, document_json: str) -> bool:
         """Whether the live chunks may not match this analysis result (the rule
         is `DocumentAnalysisState.are_chunks_stale`)."""
-        state = await self._states.find_state(document_id)
+        state = await self._states.find_state(document_id, scope=AccessScope.system_default())
         if state is not None and state.chunk_source is not None:
             # Hashing the whole result only pays when there is a hash to compare.
             return state.are_chunks_stale(base_id, hash_result(document_json), has_chunks=True)
