@@ -26,7 +26,12 @@ from domain.authorization import (
     Resource,
 )
 from domain.identity import Principal, RequestCredentials
-from domain.ports import CurrentAnalysisReader
+from domain.ports import (
+    CurrentAnalysisReader,
+    OrgMemberRepository,
+    ResourceTarget,
+    ResourceTargetKind,
+)
 from services.analysis_edit_service import AnalysisEditService
 from services.analysis_service import AnalysisService
 from services.api_key_service import ApiKeyService
@@ -35,6 +40,7 @@ from services.ask_service import AskService
 from services.chunk_push_service import ChunkPushService
 from services.chunk_service import ChunkService
 from services.document_service import DocumentService
+from services.document_share_service import DocumentShareService
 from services.document_tree_service import DocumentTreeService
 from services.export_service import ExportService
 from services.graph_service import GraphService
@@ -46,6 +52,7 @@ from services.preview_service import PreviewService
 from services.sample_document_service import SampleDocumentService
 from services.store_service import StoreService
 from services.version_service import VersionService
+from services.workspace_service import WorkspaceService
 
 if TYPE_CHECKING:
     from domain.ports import Authorizer
@@ -443,3 +450,46 @@ def get_api_key_service(state: AppStateDep) -> ApiKeyService:
 
 
 ApiKeyServiceDep = Annotated[ApiKeyService, Depends(get_api_key_service)]
+
+
+def get_org_member_repo(state: AppStateDep) -> OrgMemberRepository:
+    return require(state.org_member_repo, detail="Organization member directory not available")
+
+
+OrgMemberRepositoryDep = Annotated[OrgMemberRepository, Depends(get_org_member_repo)]
+
+
+def get_workspace_service(state: AppStateDep) -> WorkspaceService:
+    return require(state.workspace_service, detail="Workspace service not available")
+
+
+WorkspaceServiceDep = Annotated[WorkspaceService, Depends(get_workspace_service)]
+
+
+def get_document_share_service(state: AppStateDep) -> DocumentShareService:
+    return require(state.document_share_service, detail="Document share service not available")
+
+
+DocumentShareServiceDep = Annotated[DocumentShareService, Depends(get_document_share_service)]
+
+
+async def authorize_document_target(
+    request: Request,
+    state: AppState,
+    document_id: str,
+    action: Action,
+) -> AccessScope:
+    """Resolve object-level document permissions for body-targeted routes (e.g. `POST /api/analyses`)."""
+    scope = await get_access_scope(request, state)
+    authorizer = _resolve_authorizer(state)
+    if state.resource_access_resolver is not None:
+        resolved = await state.resource_access_resolver.resolve(
+            scope, ResourceTarget(ResourceTargetKind.DOCUMENT, document_id)
+        )
+        if not resolved.exists_or_visible:
+            authorizer.authorize(scope, action, Resource.DOCUMENT)
+            raise HTTPException(status_code=404, detail="Document not found")
+        scope = resolved.effective_scope
+        request.state.access_scope = scope
+    authorizer.authorize(scope, action, Resource.DOCUMENT)
+    return scope

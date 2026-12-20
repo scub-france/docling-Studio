@@ -92,6 +92,7 @@ class Principal:
     issuer: str | None = None
     allowed_permissions: frozenset[Permission] | None = None
     api_key_id: str | None = None
+    workspace_id: str | None = None
 
     @property
     def subject_key(self) -> str:
@@ -132,6 +133,7 @@ class ScopedApiKey:
     expires_at: datetime | None = None
     revoked_at: datetime | None = None
     prefix: str = API_KEY_PREFIX
+    workspace_id: str | None = None
 
     @property
     def is_revoked(self) -> bool:

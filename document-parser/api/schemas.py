@@ -146,6 +146,7 @@ class DocumentResponse(_CamelModel):
     # The sample document shipped with the application (#458).
     is_sample: bool = False
     visibility: Literal["org", "private"] = "org"
+    workspace_id: str | None = None
     created_by_user_id: str = "system"
     can_edit: bool = True
     can_delete: bool = True
@@ -153,9 +154,10 @@ class DocumentResponse(_CamelModel):
 
 
 class DocumentUpdateRequest(_CamelModel):
-    """Mutable metadata fields on a document."""
+    """Mutable metadata fields on a document (partial update)."""
 
-    visibility: Literal["org", "private"]
+    visibility: Literal["org", "private"] | None = None
+    workspace_id: str | None = None
 
 
 class SampleDocumentResponse(_CamelModel):
@@ -1604,6 +1606,7 @@ class ApiKeyCreateRequest(_CamelModel):
     name: str = Field(min_length=1, max_length=120)
     permissions: list[str] = Field(min_length=1)
     expires_at: datetime | None = None
+    workspace_id: str | None = None
 
 
 class ApiKeyMetadataResponse(_CamelModel):
@@ -1616,6 +1619,7 @@ class ApiKeyMetadataResponse(_CamelModel):
     created_by_user_id: str
     allowed_permissions: list[str] = Field(default_factory=list)
     name: str
+    workspace_id: str | None = None
     expires_at: str | None = None
     revoked_at: str | None = None
     created_at: str
@@ -1631,6 +1635,7 @@ class ApiKeyMetadataResponse(_CamelModel):
             created_by_user_id=key.created_by_user_id,
             allowed_permissions=sorted(p.key for p in key.allowed_permissions),
             name=key.name,
+            workspace_id=key.workspace_id,
             expires_at=key.expires_at.isoformat() if key.expires_at is not None else None,
             revoked_at=key.revoked_at.isoformat() if key.revoked_at is not None else None,
             created_at=key.created_at.isoformat(),
@@ -1654,9 +1659,101 @@ class ApiKeyCreateResponse(ApiKeyMetadataResponse):
             created_by_user_id=key.created_by_user_id,
             allowed_permissions=sorted(p.key for p in key.allowed_permissions),
             name=key.name,
+            workspace_id=key.workspace_id,
             expires_at=key.expires_at.isoformat() if key.expires_at is not None else None,
             revoked_at=key.revoked_at.isoformat() if key.revoked_at is not None else None,
             created_at=key.created_at.isoformat(),
             active=key.is_active(),
             token=issued.plaintext_key,
         )
+
+
+# ---------------------------------------------------------------------------
+# Intra-tenant collaboration: org directory, workspaces, and document shares
+# ---------------------------------------------------------------------------
+
+
+class OrgMemberResponse(_CamelModel):
+    """Directory entry returned by `GET /api/org/members`."""
+
+    user_id: str
+    email: str | None = None
+    display_name: str | None = None
+    roles: list[str] = Field(default_factory=list)
+    last_seen_at: str
+
+
+class WorkspaceCreateRequest(_CamelModel):
+    """Request payload for `POST /api/workspaces`."""
+
+    name: str = Field(min_length=1, max_length=120)
+    slug: str | None = None
+    description: str | None = None
+    visibility: Literal["org", "restricted"] = "org"
+
+
+class WorkspaceUpdateRequest(_CamelModel):
+    """Partial update payload for `PATCH /api/workspaces/{workspace_id}`."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    slug: str | None = None
+    description: str | None = None
+    visibility: Literal["org", "restricted"] | None = None
+
+
+class WorkspaceResponse(_CamelModel):
+    """Workspace metadata and effective caller capabilities."""
+
+    id: str
+    name: str
+    slug: str
+    description: str | None = None
+    visibility: Literal["org", "restricted"] = "org"
+    created_by_user_id: str
+    created_at: str
+    document_count: int = 0
+    member_role: Literal["viewer", "editor", "admin"] | None = None
+    can_write: bool = False
+    can_manage: bool = False
+
+
+class WorkspaceMemberUpsertRequest(_CamelModel):
+    """Request payload for `POST /api/workspaces/{workspace_id}/members`."""
+
+    user_id: str | None = None
+    email: str | None = None
+    role: Literal["viewer", "editor", "admin"]
+
+
+class WorkspaceMemberResponse(_CamelModel):
+    """Workspace membership record returned by `/api/workspaces/{workspace_id}/members`."""
+
+    id: str
+    workspace_id: str
+    user_id: str | None = None
+    email: str | None = None
+    display_name: str | None = None
+    role: Literal["viewer", "editor", "admin"]
+    added_by_user_id: str
+    created_at: str
+
+
+class DocumentShareUpsertRequest(_CamelModel):
+    """Request payload for `POST /api/documents/{doc_id}/shares`."""
+
+    user_id: str | None = None
+    email: str | None = None
+    role: Literal["viewer", "editor"]
+
+
+class DocumentShareResponse(_CamelModel):
+    """Per-document share record returned by `/api/documents/{doc_id}/shares`."""
+
+    id: str
+    document_id: str
+    user_id: str | None = None
+    email: str | None = None
+    display_name: str | None = None
+    role: Literal["viewer", "editor"]
+    granted_by_user_id: str
+    created_at: str

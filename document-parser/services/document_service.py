@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from domain.access_context import current_access_scope
-from domain.authorization import AuthorizationError
+from domain.authorization import Action, AuthorizationError, Resource
 from domain.models import Document
-from domain.value_objects import DocumentVisibility
+from domain.value_objects import DocumentVisibility, WorkspaceRole, WorkspaceVisibility
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
         DocumentStoreLinkRepository,
         PdfInspector,
         StoreRepository,
+        WorkspaceRepository,
     )
     from domain.value_objects import DocumentStoreLinkState
 
@@ -40,6 +41,12 @@ class UploadRefusedError(ServiceError):
     """An upload over the size or page limit, or one that is not a PDF."""
 
     http_status = 400
+
+
+class DocumentWorkspaceNotFoundError(ServiceError):
+    """The target workspace does not exist or is not visible to the caller."""
+
+    http_status = 404
 
 
 @dataclass
@@ -77,6 +84,7 @@ class DocumentService:
         store_repo: StoreRepository,
         pdf_inspector: PdfInspector,
         file_store: DocumentFileStore,
+        workspace_repo: WorkspaceRepository | None = None,
     ):
         self._document_repo = document_repo
         self._analysis_repo = analysis_repo
@@ -84,6 +92,7 @@ class DocumentService:
         self._store_repo = store_repo
         self._pdf_inspector = pdf_inspector
         self._file_store = file_store
+        self._workspace_repo = workspace_repo
         self._config = config
 
     @property
@@ -94,6 +103,44 @@ class DocumentService:
     def max_file_size_mb(self) -> int:
         return self._config.max_file_size_mb
 
+    async def _validate_target_workspace(
+        self, workspace_id: str, *, is_sample: bool = False
+    ) -> None:
+        if self._workspace_repo is None:
+            return
+        ws = await self._workspace_repo.find_by_id(workspace_id)
+        if ws is None:
+            raise DocumentWorkspaceNotFoundError("Workspace not found")
+        if is_sample and ws.visibility == WorkspaceVisibility.RESTRICTED.value:
+            raise UploadRefusedError(
+                "The shared sample document cannot be assigned to a restricted workspace."
+            )
+        scope = current_access_scope()
+        if scope is None or scope.auth_mode == "disabled":
+            return
+        if scope.api_key_id is not None:
+            if scope.workspace_id is not None and scope.workspace_id != workspace_id:
+                raise AuthorizationError("API key is pinned to a different workspace.")
+            if not scope.can(Action.WRITE, Resource.DOCUMENT):
+                raise AuthorizationError("API key lacks write permission.")
+            return
+        if scope.can(Action.MANAGE, Resource.ORG) or scope.can(Action.MANAGE, Resource.PLATFORM):
+            return
+        member_role = await self._workspace_repo.find_member_role_for_current_user(workspace_id)
+        is_ws_admin = (ws.created_by_user_id == scope.user_id) or (
+            member_role == WorkspaceRole.ADMIN.value
+        )
+        can_write_ws = (
+            is_ws_admin
+            or member_role == WorkspaceRole.EDITOR.value
+            or (
+                ws.visibility == WorkspaceVisibility.ORG.value
+                and scope.can(Action.WRITE, Resource.DOCUMENT)
+            )
+        )
+        if not can_write_ws:
+            raise AuthorizationError("You do not have write access to this workspace.")
+
     async def upload(
         self,
         filename: str,
@@ -101,6 +148,7 @@ class DocumentService:
         content: BinaryIO,
         *,
         visibility: str = DocumentVisibility.ORG.value,
+        workspace_id: str | None = None,
     ) -> Document:
         """Save uploaded file to disk and persist metadata.
 
@@ -112,13 +160,28 @@ class DocumentService:
         if visibility not in _VALID_VISIBILITIES:
             raise UploadRefusedError(f"Invalid visibility: {visibility!r}")
 
+        scope = current_access_scope()
+        clean_ws = workspace_id.strip() if workspace_id and workspace_id.strip() else None
+        effective_ws = (
+            clean_ws
+            if clean_ws is not None
+            else (scope.workspace_id if scope is not None else None)
+        )
+        if (
+            scope is not None
+            and scope.workspace_id is not None
+            and effective_ws != scope.workspace_id
+        ):
+            raise AuthorizationError("Cannot upload outside the pinned workspace.")
+        if effective_ws is not None:
+            await self._validate_target_workspace(effective_ws, is_sample=False)
+
         storage_path, file_size, page_count = await asyncio.to_thread(
             self._check_save_and_count, content
         )
 
         await self._check_page_count(storage_path, page_count)
 
-        scope = current_access_scope()
         return await self._insert(
             Document(
                 filename=filename,
@@ -129,6 +192,7 @@ class DocumentService:
                 org_id=scope.org_id if scope is not None else "default",
                 created_by_user_id=scope.user_id if scope is not None else "system",
                 visibility=visibility,
+                workspace_id=effective_ws,
             )
         )
 
@@ -192,8 +256,10 @@ class DocumentService:
                 f"Too many pages ({page_count}). Maximum allowed: {self._config.max_page_count}"
             )
 
-    async def find_all(self) -> list[Document]:
-        """Return all documents, newest first."""
+    async def find_all(self, *, workspace_id: str | None = None) -> list[Document]:
+        """Return all documents, newest first, optionally filtered by workspace."""
+        if workspace_id is not None:
+            return await self._document_repo.find_all(workspace_id=workspace_id)
         return await self._document_repo.find_all()
 
     async def find_by_id(self, doc_id: str) -> Document | None:
@@ -245,6 +311,43 @@ class DocumentService:
             raise UploadRefusedError("The shared sample document cannot be made private.")
 
         return await self._document_repo.update_visibility(doc_id, visibility)
+
+    async def update_access(
+        self,
+        doc_id: str,
+        *,
+        visibility: str | None = None,
+        workspace_id: str | None = None,
+        update_workspace: bool = False,
+    ) -> Document | None:
+        """Partially update a document's visibility and/or workspace assignment."""
+        if visibility is not None and visibility not in _VALID_VISIBILITIES:
+            raise UploadRefusedError(f"Invalid visibility: {visibility!r}")
+
+        doc = await self._document_repo.find_by_id(doc_id)
+        if doc is None:
+            return None
+
+        scope = current_access_scope()
+        if scope is not None and not scope.can_manage_owned(doc.created_by_user_id):
+            raise AuthorizationError(
+                "Only the document owner, workspace administrator, or organization administrator "
+                "can change document access."
+            )
+
+        if doc.is_sample and visibility is not None and visibility != DocumentVisibility.ORG.value:
+            raise UploadRefusedError("The shared sample document cannot be made private.")
+
+        clean_ws = workspace_id.strip() if workspace_id and workspace_id.strip() else None
+        if update_workspace and clean_ws is not None:
+            await self._validate_target_workspace(clean_ws, is_sample=doc.is_sample)
+
+        return await self._document_repo.update_access(
+            doc_id,
+            visibility=visibility,
+            workspace_id=clean_ws,
+            update_workspace=update_workspace,
+        )
 
     async def delete(self, doc_id: str) -> bool:
         """Delete document file, associated analyses, and database record."""

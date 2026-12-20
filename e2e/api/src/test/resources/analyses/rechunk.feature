@@ -42,8 +42,8 @@ Feature: Re-chunking a completed analysis
 
     * call read('classpath:common/helpers/cleanup.feature') { docId: '#(uploaded.docId)' }
 
-  Scenario: Rechunk non-existent analysis returns 400
+  Scenario: Rechunk non-existent analysis returns 404
     Given path '/api/analyses', 'non-existent-id', 'rechunk'
     And request { chunkingOptions: { chunkerType: 'hybrid', maxTokens: 512 } }
     When method POST
-    Then status 400
+    Then status 404

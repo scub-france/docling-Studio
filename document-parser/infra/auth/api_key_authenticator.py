@@ -96,6 +96,7 @@ class ApiKeyAuthenticator:
             issuer="api-key",
             allowed_permissions=record.allowed_permissions,
             api_key_id=record.id,
+            workspace_id=record.workspace_id,
         )
 
 

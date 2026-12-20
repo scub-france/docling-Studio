@@ -72,7 +72,7 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp, Receive, Scope, Send
 
     from api.state import AppState
-    from domain.ports import TokenVerifier
+    from domain.ports import RequestAuthenticator, TokenVerifier
     from infra.settings import Settings
     from services.document_tools import DocumentTools
 
@@ -105,6 +105,7 @@ def mount_mcp_server(
     token_verifier: TokenVerifier | None = None,
     idp_http_client: httpx.AsyncClient | None = None,
     active_settings: Settings | None = None,
+    api_key_authenticator: RequestAuthenticator | None = None,
 ) -> MountedMcpServer | None:
     """Attach `POST /mcp` to `app`; return the server and the session to enter.
 
@@ -120,7 +121,11 @@ def mount_mcp_server(
 
     server = _build_server(app, active_settings=s)
     auth = (
-        build_mcp_resource_auth(token_verifier, active_settings=s)
+        build_mcp_resource_auth(
+            token_verifier,
+            active_settings=s,
+            api_key_authenticator=api_key_authenticator,
+        )
         if s.mcp_auth_mode == "oidc"
         else None
     )
@@ -251,7 +256,14 @@ class _DefaultScopeGuard:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
-        with system_access_scope() as access_scope:
+        requested_ws: str | None = None
+        for raw_name, raw_value in scope.get("headers", ()):
+            if raw_name == b"x-docling-workspace":
+                cleaned = raw_value.decode("latin-1").strip()
+                if cleaned:
+                    requested_ws = cleaned
+                break
+        with system_access_scope(workspace_id=requested_ws) as access_scope:
             scope.setdefault("state", {})["mcp_access_scope"] = access_scope
             await self._app(scope, receive, send)
 
@@ -276,6 +288,7 @@ def build_mcp_resource_auth(
     token_verifier: TokenVerifier | None = None,
     *,
     active_settings: Settings | None = None,
+    api_key_authenticator: RequestAuthenticator | None = None,
 ) -> McpResourceAuth:
     """The oidc-mode configuration: resource URL, issuer, scopes, verifier, authorizer.
 
@@ -283,8 +296,9 @@ def build_mcp_resource_auth(
     the MCP issuer and audience — independent of `AUTH_MODE`, so `/mcp` can
     be protected while the web UI is gated elsewhere.
     """
-    from infra.auth import OidcJwksTokenVerifier
+    from infra.auth import ApiKeyAuthenticator, OidcJwksTokenVerifier
     from infra.auth.mcp_resource import McpClaimMapper
+    from persistence.api_key_repo import SqliteApiKeyRepository
 
     s = active_settings if active_settings is not None else settings
     issuer = s.mcp_effective_issuer_url.rstrip("/")
@@ -300,6 +314,8 @@ def build_mcp_resource_auth(
             ),
             audience=audience,
         )
+    if api_key_authenticator is None:
+        api_key_authenticator = ApiKeyAuthenticator(SqliteApiKeyRepository())
     authorizer = RbacAuthorizer(
         read_only=s.read_only,
         role_map=s.oidc_role_map,
@@ -313,6 +329,7 @@ def build_mcp_resource_auth(
         authorizer=authorizer,
         scopes=resolve_mcp_scopes(s.oidc_scopes, s.mcp_oidc_scopes),
         required_role=s.mcp_required_role or None,
+        api_key_authenticator=api_key_authenticator,
     )
 
 

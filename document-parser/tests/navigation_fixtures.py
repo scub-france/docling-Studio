@@ -385,19 +385,31 @@ class FakeDocumentRepository:
     def __init__(self, documents) -> None:
         self._documents = documents
 
-    async def find_all(self, *, limit=200, offset=0, filename_like=None):
+    async def find_all(self, *, limit=200, offset=0, filename_like=None, workspace_id=None):
         needle = (filename_like or "").lower()
         matched = [d for d in self._documents if needle in (d.filename or "").lower()]
+        if workspace_id == "__unassigned__":
+            matched = [d for d in matched if d.workspace_id is None]
+        elif workspace_id:
+            matched = [d for d in matched if d.workspace_id == workspace_id]
         return matched[offset : offset + limit]
 
     async def find_by_id(self, doc_id):
         return next((d for d in self._documents if d.id == doc_id), None)
 
     async def update_visibility(self, doc_id, visibility):
+        return await self.update_access(doc_id, visibility=visibility)
+
+    async def update_access(
+        self, doc_id, *, visibility=None, workspace_id=None, update_workspace=False
+    ):
         doc = await self.find_by_id(doc_id)
         if doc is None:
             return None
-        doc.visibility = visibility
+        if visibility is not None:
+            doc.visibility = visibility
+        if update_workspace:
+            doc.workspace_id = workspace_id
         return doc
 
 

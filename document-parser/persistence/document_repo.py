@@ -42,6 +42,7 @@ def _row_to_document(row) -> Document:
         org_id=row["org_id"],
         created_by_user_id=row["created_by_user_id"],
         visibility=row["visibility"],
+        workspace_id=row["workspace_id"],
     )
 
 
@@ -57,8 +58,8 @@ class SqliteDocumentRepository:
                 """INSERT INTO documents (
                        id, filename, content_type, file_size, page_count,
                        storage_path, created_at, lifecycle_state, lifecycle_state_at,
-                       is_sample, org_id, created_by_user_id, visibility
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       is_sample, org_id, created_by_user_id, visibility, workspace_id
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     doc.id,
                     doc.filename,
@@ -73,6 +74,7 @@ class SqliteDocumentRepository:
                     scope.org_id,
                     created_by,
                     doc.visibility,
+                    doc.workspace_id,
                 ),
             )
             await db.commit()
@@ -80,20 +82,31 @@ class SqliteDocumentRepository:
         doc.created_by_user_id = created_by
 
     async def find_all(
-        self, *, limit: int = 200, offset: int = 0, filename_like: str | None = None
+        self,
+        *,
+        limit: int = 200,
+        offset: int = 0,
+        filename_like: str | None = None,
+        workspace_id: str | None = None,
     ) -> list[Document]:
         """Return documents visible to the active scope ordered by creation date (newest first).
 
         `filename_like` keeps those whose filename contains it, case-folded
-        (ASCII only — SQLite's `lower`).
+        (ASCII only — SQLite's `lower`). `workspace_id="__unassigned__"` keeps
+        documents with `workspace_id IS NULL`.
         """
         scope = require_current_scope()
         access_sql, access_params = document_read_access_sql("documents", scope)
         where = f"WHERE {access_sql} "
-        params: tuple[object, ...] = access_params
+        params: list[object] = list(access_params)
         if filename_like:
             where += r"AND lower(filename) LIKE ? ESCAPE '\' "
-            params = (*access_params, f"%{_escape_like(filename_like.lower())}%")
+            params.append(f"%{_escape_like(filename_like.lower())}%")
+        if workspace_id == "__unassigned__":
+            where += "AND workspace_id IS NULL "
+        elif workspace_id:
+            where += "AND workspace_id = ? "
+            params.append(workspace_id)
         async with get_connection() as db:
             cursor = await db.execute(
                 f"SELECT * FROM documents {where}ORDER BY created_at DESC LIMIT ? OFFSET ?",
@@ -180,16 +193,36 @@ class SqliteDocumentRepository:
 
     async def update_visibility(self, doc_id: str, visibility: str) -> Document | None:
         """Update a document's visibility within the active tenant and return the updated record."""
+        return await self.update_access(doc_id, visibility=visibility)
+
+    async def update_access(
+        self,
+        doc_id: str,
+        *,
+        visibility: str | None = None,
+        workspace_id: str | None = None,
+        update_workspace: bool = False,
+    ) -> Document | None:
+        """Partially update visibility and/or workspace assignment within the active tenant."""
         scope = require_current_scope()
+        sets: list[str] = []
+        params: list[object] = []
+        if visibility is not None:
+            sets.append("visibility = ?")
+            params.append(visibility)
+        if update_workspace:
+            sets.append("workspace_id = ?")
+            params.append(workspace_id)
         async with get_connection() as db:
-            cursor = await db.execute(
-                "UPDATE documents SET visibility = ? WHERE id = ? AND org_id = ?",
-                (visibility, doc_id, scope.org_id),
-            )
-            if cursor.rowcount == 0:
+            if sets:
+                cursor = await db.execute(
+                    f"UPDATE documents SET {', '.join(sets)} WHERE id = ? AND org_id = ?",
+                    (*params, doc_id, scope.org_id),
+                )
+                if cursor.rowcount == 0:
+                    await db.commit()
+                    return None
                 await db.commit()
-                return None
-            await db.commit()
             read_cursor = await db.execute(
                 "SELECT * FROM documents WHERE id = ? AND org_id = ?",
                 (doc_id, scope.org_id),

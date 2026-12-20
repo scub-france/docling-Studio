@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.schemas import (
     AnalysisResponse,
     AnalysisSummaryResponse,
@@ -17,6 +17,8 @@ from api.schemas import (
     RechunkRequest,
     UpdateChunkTextRequest,
 )
+from domain.access_context import bind_access_scope
+from domain.authorization import Action
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/analyses", tags=["analyses"])
@@ -24,11 +26,16 @@ router = APIRouter(prefix="/api/analyses", tags=["analyses"])
 
 @router.post("", response_model=AnalysisResponse)
 async def create_analysis(
-    body: CreateAnalysisRequest, service: deps.AnalysisServiceDep
+    body: CreateAnalysisRequest,
+    request: Request,
+    state: deps.AppStateDep,
+    service: deps.AnalysisServiceDep,
 ) -> AnalysisResponse:
     """Create a new analysis job for a document."""
     if not body.documentId or not body.documentId.strip():
         raise HTTPException(status_code=400, detail="documentId is required")
+
+    scope = await deps.authorize_document_target(request, state, body.documentId, Action.WRITE)
 
     pipeline_opts = None
     if body.pipelineOptions:
@@ -38,23 +45,29 @@ async def create_analysis(
     if body.chunkingOptions:
         chunking_opts = body.chunkingOptions.model_dump()
 
-    job = await service.create(
-        body.documentId,
-        pipeline_options=pipeline_opts,
-        chunking_options=chunking_opts,
-    )
+    with bind_access_scope(scope):
+        job = await service.create(
+            body.documentId,
+            pipeline_options=pipeline_opts,
+            chunking_options=chunking_opts,
+        )
     return AnalysisResponse.from_job(job)
 
 
 @router.post("/import", response_model=AnalysisResponse)
 async def import_analysis(
-    body: ImportAnalysisRequest, service: deps.AnalysisServiceDep
+    body: ImportAnalysisRequest,
+    request: Request,
+    state: deps.AppStateDep,
+    service: deps.AnalysisServiceDep,
 ) -> AnalysisResponse:
     """Import a completed analysis from a serialized DoclingDocument."""
     if not body.documentId or not body.documentId.strip():
         raise HTTPException(status_code=400, detail="documentId is required")
 
-    job = await service.import_docling_document(body.documentId, body.document)
+    scope = await deps.authorize_document_target(request, state, body.documentId, Action.WRITE)
+    with bind_access_scope(scope):
+        job = await service.import_docling_document(body.documentId, body.document)
     return AnalysisResponse.from_job(job)
 
 

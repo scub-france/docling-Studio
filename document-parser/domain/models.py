@@ -62,6 +62,7 @@ class Document:
     org_id: str = "default"
     created_by_user_id: str = "system"
     visibility: str = "org"
+    workspace_id: str | None = None
 
     def transition_to(
         self,
@@ -492,3 +493,62 @@ class DocumentVersion:
         return DocumentChunkSource(
             self.document_id, self.chunks_source_analysis_id, self.chunks_source_result_hash
         )
+
+
+@dataclass(frozen=True)
+class OrgMember:
+    """Auto-populated member directory record for an organization."""
+
+    org_id: str
+    user_id: str
+    email: str | None = None
+    display_name: str | None = None
+    roles: tuple[str, ...] = ()
+    last_seen_at: datetime = field(default_factory=get_utc_now)
+
+
+@dataclass
+class Workspace:
+    """Team workspace grouping documents within an organization."""
+
+    id: str = field(default_factory=generate_id)
+    org_id: str = "default"
+    name: str = ""
+    slug: str = ""
+    description: str | None = None
+    visibility: str = "org"
+    created_by_user_id: str = "system"
+    created_at: datetime = field(default_factory=get_utc_now)
+    document_count: int = 0
+
+
+@dataclass(frozen=True)
+class WorkspaceMember:
+    """Direct user or pre-login email membership inside a workspace."""
+
+    id: str = field(default_factory=generate_id)
+    workspace_id: str = ""
+    org_id: str = "default"
+    grantee_user_id: str | None = None
+    grantee_email: str | None = None
+    role: str = "viewer"
+    added_by_user_id: str = "system"
+    created_at: datetime = field(default_factory=get_utc_now)
+    display_name: str | None = None
+    email: str | None = None
+
+
+@dataclass(frozen=True)
+class DocumentShare:
+    """Direct per-document share grant by user ID or case-insensitive email."""
+
+    id: str = field(default_factory=generate_id)
+    document_id: str = ""
+    org_id: str = "default"
+    grantee_user_id: str | None = None
+    grantee_email: str | None = None
+    role: str = "viewer"
+    granted_by_user_id: str = "system"
+    created_at: datetime = field(default_factory=get_utc_now)
+    display_name: str | None = None
+    email: str | None = None

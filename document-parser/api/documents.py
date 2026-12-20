@@ -19,6 +19,7 @@ from domain.authorization import Action, Resource
 from services.export_service import ExportFormat, build_content_disposition
 
 if TYPE_CHECKING:
+    from domain.ports import DocumentAccessFlags
     from services.document_service import DocumentStoreLinkView
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -37,18 +38,24 @@ def _to_response(
     *,
     store_links: list[DocStoreLinkResponse] | None = None,
     current_analysis_id: str | None = None,
+    access_flags: DocumentAccessFlags | None = None,
 ) -> DocumentResponse:
-    scope = current_access_scope()
-    if scope is None or scope.auth_mode == "disabled":
-        can_edit = True
-        can_delete = True
-        can_manage_access = not doc.is_sample
+    if access_flags is not None:
+        can_edit = access_flags.can_edit
+        can_delete = access_flags.can_delete
+        can_manage_access = access_flags.can_manage_access
     else:
-        can_edit = scope.can(Action.WRITE, Resource.DOCUMENT)
-        can_delete = scope.can(Action.DELETE, Resource.DOCUMENT) and scope.can_manage_owned(
-            doc.created_by_user_id
-        )
-        can_manage_access = scope.can_manage_owned(doc.created_by_user_id) and not doc.is_sample
+        scope = current_access_scope()
+        if scope is None or (scope.auth_mode == "disabled" and scope.api_key_id is None):
+            can_edit = True
+            can_delete = True
+            can_manage_access = not doc.is_sample
+        else:
+            can_edit = scope.can(Action.WRITE, Resource.DOCUMENT)
+            can_delete = scope.can(Action.DELETE, Resource.DOCUMENT) and scope.can_manage_owned(
+                doc.created_by_user_id
+            )
+            can_manage_access = scope.can_manage_owned(doc.created_by_user_id) and not doc.is_sample
     return DocumentResponse(
         id=doc.id,
         filename=doc.filename,
@@ -62,6 +69,7 @@ def _to_response(
         current_analysis_id=current_analysis_id,
         is_sample=doc.is_sample,
         visibility=doc.visibility,
+        workspace_id=doc.workspace_id,
         created_by_user_id=doc.created_by_user_id,
         can_edit=can_edit,
         can_delete=can_delete,
@@ -74,6 +82,7 @@ async def upload(
     file: UploadFile,
     service: deps.DocumentServiceDep,
     visibility: Literal["org", "private"] = Query("org"),
+    workspace_id: str | None = Query(None, alias="workspaceId"),
 ) -> DocumentResponse:
     """Upload a PDF document."""
     if not file.filename:
@@ -87,25 +96,51 @@ async def upload(
             status_code=413, detail=f"File too large (max {service.max_file_size_mb} MB)"
         )
 
-    doc = await service.upload(
-        filename=file.filename,
-        content_type=file.content_type or "application/pdf",
-        content=file.file,
-        visibility=visibility,
-    )
+    if workspace_id is not None:
+        doc = await service.upload(
+            filename=file.filename,
+            content_type=file.content_type or "application/pdf",
+            content=file.file,
+            visibility=visibility,
+            workspace_id=workspace_id,
+        )
+    else:
+        doc = await service.upload(
+            filename=file.filename,
+            content_type=file.content_type or "application/pdf",
+            content=file.file,
+            visibility=visibility,
+        )
     return _to_response(doc)
 
 
 @router.get("", response_model=list[DocumentResponse])
-async def list_documents(service: deps.DocumentServiceDep) -> list[DocumentResponse]:
-    """List all documents."""
-    docs = await service.find_all()
-    return [_to_response(d) for d in docs]
+async def list_documents(
+    service: deps.DocumentServiceDep,
+    state: deps.AppStateDep,
+    workspace_id: str | None = Query(None, alias="workspaceId"),
+) -> list[DocumentResponse]:
+    """List all documents visible to the caller, optionally filtered by workspace."""
+    docs = (
+        await service.find_all(workspace_id=workspace_id)
+        if workspace_id is not None
+        else await service.find_all()
+    )
+    scope = current_access_scope()
+    flags_by_id = (
+        await state.resource_access_resolver.resolve_documents_flags(scope, docs)
+        if state.resource_access_resolver is not None and scope is not None
+        else {}
+    )
+    return [_to_response(d, access_flags=flags_by_id.get(d.id)) for d in docs]
 
 
 @router.get("/{doc_id}", response_model=DocumentResponse)
 async def get_document(
-    doc_id: str, service: deps.DocumentServiceDep, current: deps.CurrentAnalysisDep
+    doc_id: str,
+    service: deps.DocumentServiceDep,
+    current: deps.CurrentAnalysisDep,
+    state: deps.AppStateDep,
 ) -> DocumentResponse:
     """Get a single document, joined with its per-store ingestion links and
     the id of its current analysis."""
@@ -113,10 +148,17 @@ async def get_document(
     if found is None:
         raise HTTPException(status_code=404, detail="Document not found")
     doc, links = found
+    scope = current_access_scope()
+    flags = (
+        (await state.resource_access_resolver.resolve_documents_flags(scope, [doc])).get(doc.id)
+        if state.resource_access_resolver is not None and scope is not None
+        else None
+    )
     return _to_response(
         doc,
         store_links=[_to_store_link_response(link) for link in links],
         current_analysis_id=await current.find_current_analysis_id(doc_id),
+        access_flags=flags,
     )
 
 
@@ -125,12 +167,28 @@ async def update_document(
     doc_id: str,
     body: DocumentUpdateRequest,
     service: deps.DocumentServiceDep,
+    state: deps.AppStateDep,
 ) -> DocumentResponse:
-    """Update a document's visibility (`org` or `private`)."""
-    updated = await service.update_visibility(doc_id, body.visibility)
+    """Partially update a document's visibility and/or workspace assignment."""
+    visibility = body.visibility if "visibility" in body.model_fields_set else None
+    update_workspace = "workspace_id" in body.model_fields_set
+    updated = await service.update_access(
+        doc_id,
+        visibility=visibility,
+        workspace_id=body.workspace_id,
+        update_workspace=update_workspace,
+    )
     if updated is None:
         raise HTTPException(status_code=404, detail="Document not found")
-    return _to_response(updated)
+    scope = current_access_scope()
+    flags = (
+        (await state.resource_access_resolver.resolve_documents_flags(scope, [updated])).get(
+            updated.id
+        )
+        if state.resource_access_resolver is not None and scope is not None
+        else None
+    )
+    return _to_response(updated, access_flags=flags)
 
 
 @router.delete("/{doc_id}", status_code=204, response_model=None)

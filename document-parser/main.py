@@ -30,6 +30,7 @@ from api.auth import router as auth_router
 from api.config import router as config_router
 from api.deps import public_endpoint
 from api.document_chunks import router as document_chunks_router
+from api.document_shares import router as document_shares_router
 from api.document_versions import router as document_versions_router
 from api.documents import router as documents_router
 from api.errors import install_error_handlers
@@ -38,11 +39,13 @@ from api.ingestion import router as ingestion_router
 from api.library import router as library_router
 from api.mcp import router as mcp_router
 from api.middleware import AccessPolicyMiddleware
+from api.org import router as org_router
 from api.page_reviews import router as page_reviews_router
 from api.sample_document import router as sample_document_router
 from api.schemas import HealthResponse
 from api.state import AppState
 from api.stores import router as stores_router
+from api.workspaces import router as workspaces_router
 from bootstrap import AppStateBuilder
 from bootstrap.factories import build_fake_oidc_provider
 from bootstrap.mcp_mount import mount_mcp_server
@@ -168,6 +171,7 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
             "Range",
             "X-Admin-Token",
             "X-API-Key",
+            "X-Docling-Workspace",
             # MCP streamable HTTP: browser-based MCP clients send these on
             # `/mcp` and must read the session id and the OAuth challenge back.
             "Mcp-Session-Id",
@@ -200,6 +204,8 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
         log_host_check(boot_settings.api_allowed_hosts)
 
     target_app.include_router(auth_router)
+    target_app.include_router(org_router)
+    target_app.include_router(workspaces_router)
     if fake_oidc_provider is not None:
         target_app.include_router(
             _public_fake_oidc_router(fake_oidc_provider),
@@ -208,6 +214,7 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
     # Before the documents router: its `/{doc_id}` would take `/analysis-overview`.
     target_app.include_router(library_router)
     target_app.include_router(documents_router)
+    target_app.include_router(document_shares_router)
     target_app.include_router(sample_document_router)
     target_app.include_router(document_chunks_router)
     target_app.include_router(analyses_router)

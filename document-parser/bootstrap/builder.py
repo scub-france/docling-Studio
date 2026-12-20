@@ -73,10 +73,14 @@ from persistence.chunk_repo import SqliteChunkRepository
 from persistence.database import configure_database, init_db
 from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
 from persistence.document_repo import SqliteDocumentRepository
+from persistence.document_share_repo import SqliteDocumentShareRepository
 from persistence.document_store_link_repo import SqliteDocumentStoreLinkRepository
 from persistence.document_version_repo import SqliteDocumentVersionRepository
+from persistence.org_member_repo import SqliteOrgMemberRepository
 from persistence.page_review_repo import SqlitePageReviewRepository
+from persistence.resource_access_resolver import SqliteResourceAccessResolver
 from persistence.store_repo import SqliteStoreRepository
+from persistence.workspace_repo import SqliteWorkspaceRepository
 from services.analysis_edit_service import AnalysisEditService
 from services.api_key_service import ApiKeyService
 from services.app_config_service import AppConfigService
@@ -85,6 +89,7 @@ from services.ask_service import AskConfig, AskService
 from services.chunk_push_service import ChunkPushService
 from services.chunk_service import ChunkService
 from services.current_analysis import CurrentAnalysisResolver
+from services.document_share_service import DocumentShareService
 from services.document_tree_service import DocumentTreeService
 from services.export_service import ExportService
 from services.graph_service import GraphService
@@ -96,6 +101,7 @@ from services.preview_service import PreviewService
 from services.sample_document_service import SampleDocumentService
 from services.store_service import StoreService
 from services.version_service import VersionService
+from services.workspace_service import WorkspaceService
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -184,10 +190,18 @@ class AppStateBuilder:
             fake_oidc_provider=self._fake_oidc_provider,
             api_key_repo=api_key_repo,
         )
-        api_key_service = ApiKeyService(repo=api_key_repo)
         self._fake_oidc_provider = auth.fake_oidc_provider
         self._auth_http_client = auth.http_client
         repos = _build_repositories()
+        assert repos.workspace_repo is not None
+        assert repos.document_share_repo is not None
+        api_key_service = ApiKeyService(repo=api_key_repo, workspace_repo=repos.workspace_repo)
+        workspace_service = WorkspaceService(workspace_repo=repos.workspace_repo)
+        document_share_service = DocumentShareService(
+            document_repo=repos.document_repo,
+            share_repo=repos.document_share_repo,
+        )
+        resource_access_resolver = SqliteResourceAccessResolver()
         graph_writer, graph_reader = await self._build_graph_adapters()
         ingestion_service = build_ingestion_service(graph_writer)
         backend_resolver = build_backend_resolver(repos.store_repo)
@@ -224,6 +238,10 @@ class AppStateBuilder:
             authorizer=auth.authorizer,
             api_key_service=api_key_service,
             auth_config=auth.auth_config,
+            resource_access_resolver=resource_access_resolver,
+            org_member_repo=repos.org_member_repo,
+            workspace_service=workspace_service,
+            document_share_service=document_share_service,
         )
         await self._wire_ask(repos, core.analysis_edit_service)
         await self._wire_mcp(repos.document_repo, repos.analysis_repo, current_analysis)
@@ -410,6 +428,9 @@ def _build_repositories() -> Repositories:
         store_repo=SqliteStoreRepository(),
         link_repo=SqliteDocumentStoreLinkRepository(),
         chunk_repo=SqliteChunkRepository(),
+        org_member_repo=SqliteOrgMemberRepository(),
+        workspace_repo=SqliteWorkspaceRepository(),
+        document_share_repo=SqliteDocumentShareRepository(),
     )
 
 

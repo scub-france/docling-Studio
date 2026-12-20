@@ -33,6 +33,7 @@ import persistence.database as db_module
 from api.access_policy import (
     API_ROUTE_POLICIES,
     AUTHENTICATED_ONLY_API_ROUTES,
+    DEFERRED_RESOURCE_CHECK_ROUTES,
     PERMISSION_API_ROUTES,
     PUBLIC_API_ROUTES,
     AuthenticatedOnlyRoutePolicy,
@@ -136,6 +137,25 @@ EXPECTED_ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", "/api/auth/tokens"): Permission(Resource.ORG, Action.MANAGE),
     ("GET", "/api/auth/tokens"): Permission(Resource.ORG, Action.MANAGE),
     ("DELETE", "/api/auth/tokens/{token_id}"): Permission(Resource.ORG, Action.MANAGE),
+    # api/org.py
+    ("GET", "/api/org/members"): Permission(Resource.DOCUMENT, Action.READ),
+    # api/workspaces.py
+    ("GET", "/api/workspaces"): Permission(Resource.DOCUMENT, Action.READ),
+    ("POST", "/api/workspaces"): Permission(Resource.DOCUMENT, Action.WRITE),
+    ("GET", "/api/workspaces/{workspace_id}"): Permission(Resource.DOCUMENT, Action.READ),
+    ("PATCH", "/api/workspaces/{workspace_id}"): Permission(Resource.DOCUMENT, Action.WRITE),
+    ("DELETE", "/api/workspaces/{workspace_id}"): Permission(Resource.DOCUMENT, Action.DELETE),
+    ("GET", "/api/workspaces/{workspace_id}/members"): Permission(Resource.DOCUMENT, Action.READ),
+    ("POST", "/api/workspaces/{workspace_id}/members"): Permission(Resource.DOCUMENT, Action.WRITE),
+    ("DELETE", "/api/workspaces/{workspace_id}/members/{member_id}"): Permission(
+        Resource.DOCUMENT, Action.WRITE
+    ),
+    # api/document_shares.py
+    ("GET", "/api/documents/{doc_id}/shares"): Permission(Resource.DOCUMENT, Action.READ),
+    ("POST", "/api/documents/{doc_id}/shares"): Permission(Resource.DOCUMENT, Action.WRITE),
+    ("DELETE", "/api/documents/{doc_id}/shares/{share_id}"): Permission(
+        Resource.DOCUMENT, Action.WRITE
+    ),
     # api/documents.py
     ("POST", "/api/documents/upload"): Permission(Resource.DOCUMENT, Action.WRITE),
     ("GET", "/api/documents"): Permission(Resource.DOCUMENT, Action.READ),
@@ -340,7 +360,10 @@ class TestRoutePermissionContract:
                 elif key in AUTHENTICATED_ONLY_API_ROUTES:
                     assert policy == AuthenticatedOnlyRoutePolicy()
                 else:
-                    assert policy == PermissionRoutePolicy(EXPECTED_ROUTE_PERMISSIONS[key])
+                    assert policy == PermissionRoutePolicy(
+                        EXPECTED_ROUTE_PERMISSIONS[key],
+                        deferred_resource_check=key in DEFERRED_RESOURCE_CHECK_ROUTES,
+                    )
 
     def test_unmapped_api_route_fails_closed_with_403(
         self,
@@ -445,8 +468,14 @@ class TestFakeOidcPersonaRbacMatrix:
             bob = _auth_headers(client, "bob")
 
             # Exhaustive sweep across every protected route in the app.
+            deferred_bodies: dict[tuple[str, str], dict[str, object]] = {
+                ("POST", "/api/analyses"): {"documentId": "1"},
+                ("POST", "/api/analyses/import"): {"documentId": "1", "document": {}},
+            }
             for (method, path), perm in EXPECTED_ROUTE_PERMISSIONS.items():
-                resp = client.request(method, _concrete(path), headers=bob)
+                body = deferred_bodies.get((method, path))
+                kwargs = {"json": body} if body is not None else {}
+                resp = client.request(method, _concrete(path), headers=bob, **kwargs)
                 if perm not in VIEWER_PERMISSIONS:
                     assert resp.status_code == 403, (
                         f"viewer (bob) expected 403 on {method} {path} ({perm.key}), "

@@ -54,6 +54,28 @@ class DocumentVisibility(StrEnum):
     PRIVATE = "private"
 
 
+class WorkspaceVisibility(StrEnum):
+    """Access visibility of a Workspace within its organization."""
+
+    ORG = "org"
+    RESTRICTED = "restricted"
+
+
+class WorkspaceRole(StrEnum):
+    """Membership role inside a Workspace."""
+
+    VIEWER = "viewer"
+    EDITOR = "editor"
+    ADMIN = "admin"
+
+
+class DocumentShareRole(StrEnum):
+    """Direct grant role on a shared Document."""
+
+    VIEWER = "viewer"
+    EDITOR = "editor"
+
+
 class StoreKind(StrEnum):
     """Backing technology of a Store. New backends plug in here without
     touching the persistence schema."""

@@ -812,3 +812,64 @@ async def test_upgrade_adds_attribution_columns_and_rebuilds_legacy_edit_command
         assert version is not None
         assert version.created_by_user_id is None
         assert version.created_by_name is None
+
+
+@pytest.mark.asyncio
+async def test_upgrade_adds_collab_wave2_tables_and_workspace_columns_idempotently(db_path):
+    """Pre-0.8.0 databases gain `documents.workspace_id`, `api_keys.workspace_id`,
+    `org_members`, `workspaces`, `workspace_members`, and `document_shares` cleanly."""
+    with sqlite3.connect(db_path) as db:
+        db.executescript(
+            """
+            CREATE TABLE api_keys (
+                id                  TEXT PRIMARY KEY,
+                prefix              TEXT NOT NULL DEFAULT 'dsk_',
+                key_prefix          TEXT NOT NULL,
+                key_hash            TEXT NOT NULL UNIQUE,
+                org_id              TEXT NOT NULL,
+                created_by_user_id  TEXT NOT NULL,
+                allowed_permissions TEXT NOT NULL,
+                name                TEXT NOT NULL,
+                expires_at          TEXT,
+                revoked_at          TEXT,
+                created_at          TEXT NOT NULL
+            );
+            INSERT INTO api_keys
+                (id, prefix, key_prefix, key_hash, org_id, created_by_user_id,
+                 allowed_permissions, name, created_at)
+            VALUES
+                ('key-legacy', 'dsk_', 'dsk_12345678', '0a', 'default', 'system',
+                 '["document:read"]', 'Legacy Key', '2026-10-02T12:00:00+00:00');
+            """
+        )
+
+    assert "workspace_id" not in _columns(db_path, "documents")
+    assert "workspace_id" not in _columns(db_path, "api_keys")
+
+    with unbind_access_scope():
+        await database.init_db()
+        await database.init_db()  # idempotent on repeated boot
+
+    assert "workspace_id" in _columns(db_path, "documents")
+    assert "workspace_id" in _columns(db_path, "api_keys")
+    assert _columns(db_path, "documents").count("workspace_id") == 1
+    assert _columns(db_path, "api_keys").count("workspace_id") == 1
+
+    with sqlite3.connect(db_path) as db:
+        tables = {
+            row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        fk_violations = db.execute("PRAGMA foreign_key_check").fetchall()
+        legacy_key = db.execute(
+            "SELECT id, workspace_id FROM api_keys WHERE id = 'key-legacy'"
+        ).fetchone()
+
+    assert {"org_members", "workspaces", "workspace_members", "document_shares"} <= tables
+    assert "idx_documents_org_workspace" in _indexes(db_path)
+    assert fk_violations == []
+    assert legacy_key == ("key-legacy", None)
+
+    with system_access_scope(org_id="default"):
+        docs = await SqliteDocumentRepository().find_all()
+        assert len(docs) == 4
+        assert all(d.workspace_id is None for d in docs)

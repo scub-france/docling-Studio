@@ -6,7 +6,9 @@ Infrastructure adapters (local Docling, Docling Serve, etc.) implement these.
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -31,9 +33,13 @@ if TYPE_CHECKING:
         ChunkReplacement,
         Document,
         DocumentAnalysisState,
+        DocumentShare,
         DocumentStoreLink,
         DocumentVersion,
+        OrgMember,
         Store,
+        Workspace,
+        WorkspaceMember,
     )
     from domain.navigation import RasterCrop
     from domain.page_review import PageReview
@@ -120,7 +126,12 @@ class DocumentRepository(Protocol):
     async def insert(self, doc: Document) -> None: ...
 
     async def find_all(
-        self, *, limit: int = 200, offset: int = 0, filename_like: str | None = None
+        self,
+        *,
+        limit: int = 200,
+        offset: int = 0,
+        filename_like: str | None = None,
+        workspace_id: str | None = None,
     ) -> list[Document]: ...
 
     async def find_by_id(self, doc_id: str) -> Document | None: ...
@@ -141,6 +152,15 @@ class DocumentRepository(Protocol):
     ) -> None: ...
 
     async def update_visibility(self, doc_id: str, visibility: str) -> Document | None: ...
+
+    async def update_access(
+        self,
+        doc_id: str,
+        *,
+        visibility: str | None = None,
+        workspace_id: str | None = None,
+        update_workspace: bool = False,
+    ) -> Document | None: ...
 
     async def delete(self, doc_id: str) -> bool: ...
 
@@ -1135,3 +1155,113 @@ class ApiKeyRepository(Protocol):
     ) -> list[ScopedApiKey]: ...
 
     async def revoke(self, key_id: str, *, revoked_at: datetime) -> bool: ...
+
+    async def revoke_by_workspace(self, workspace_id: str, *, revoked_at: datetime) -> int: ...
+
+
+@runtime_checkable
+class OrgMemberRepository(Protocol):
+    """Port for the provider-agnostic per-organization member auto-directory."""
+
+    async def record_seen(self, principal: Principal) -> None: ...
+
+    async def search(self, query: str | None = None) -> list[OrgMember]: ...
+
+
+@runtime_checkable
+class WorkspaceRepository(Protocol):
+    """Port for team workspaces and workspace membership persistence."""
+
+    async def insert(self, workspace: Workspace) -> None: ...
+
+    async def find_all(self) -> list[Workspace]: ...
+
+    async def find_by_id(self, workspace_id: str) -> Workspace | None: ...
+
+    async def find_by_slug(self, slug: str) -> Workspace | None: ...
+
+    async def exists_in_current_org(self, workspace_id: str) -> bool: ...
+
+    async def update(
+        self,
+        workspace_id: str,
+        *,
+        name: str | None = None,
+        slug: str | None = None,
+        description: str | None = None,
+        update_description: bool = False,
+        visibility: str | None = None,
+    ) -> Workspace | None: ...
+
+    async def detach_sample_documents(self, workspace_id: str) -> int: ...
+
+    async def delete(self, workspace_id: str) -> bool: ...
+
+    async def list_members(self, workspace_id: str) -> list[WorkspaceMember]: ...
+
+    async def find_member_role_for_current_user(self, workspace_id: str) -> str | None: ...
+
+    async def find_member_roles_for_current_user(
+        self, workspace_ids: Sequence[str]
+    ) -> dict[str, str]: ...
+
+    async def upsert_member(self, member: WorkspaceMember) -> WorkspaceMember: ...
+
+    async def delete_member(self, workspace_id: str, member_id: str) -> bool: ...
+
+
+@runtime_checkable
+class DocumentShareRepository(Protocol):
+    """Port for direct per-document share grants."""
+
+    async def list_for_document(self, document_id: str) -> list[DocumentShare]: ...
+
+    async def upsert(self, share: DocumentShare) -> DocumentShare: ...
+
+    async def delete(self, document_id: str, share_id: str) -> bool: ...
+
+
+class ResourceTargetKind(StrEnum):
+    """Kind of resource targeted by an HTTP request."""
+
+    DOCUMENT = "document"
+    ANALYSIS = "analysis"
+    WORKSPACE = "workspace"
+
+
+@dataclass(frozen=True)
+class ResourceTarget:
+    """Resource identifier extracted at the transport boundary."""
+
+    kind: ResourceTargetKind
+    resource_id: str
+
+
+@dataclass(frozen=True)
+class ResolvedResourceAccess:
+    """Outcome of resolving object-level visibility and effective permissions."""
+
+    exists_or_visible: bool
+    effective_scope: AccessScope
+
+
+@dataclass(frozen=True)
+class DocumentAccessFlags:
+    """Per-document UI/API capability flags computed for a caller."""
+
+    can_edit: bool
+    can_delete: bool
+    can_manage_access: bool
+
+
+@runtime_checkable
+class ResourceAccessResolver(Protocol):
+    """Boundary port computing effective per-resource capabilities for `AccessPolicyMiddleware`."""
+
+    async def resolve(
+        self, scope: AccessScope, target: ResourceTarget
+    ) -> ResolvedResourceAccess: ...
+
+    async def resolve_documents_flags(
+        self, scope: AccessScope, docs: Sequence[Document]
+    ) -> dict[str, DocumentAccessFlags]: ...

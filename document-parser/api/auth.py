@@ -53,6 +53,7 @@ async def create_api_key(
         name=payload.name,
         permissions=payload.permissions,
         expires_at=payload.expires_at,
+        workspace_id=payload.workspace_id,
     )
     return ApiKeyCreateResponse.from_issued(issued)
 

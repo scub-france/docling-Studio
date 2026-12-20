@@ -59,7 +59,10 @@ if TYPE_CHECKING:
     from persistence.chunk_repo import SqliteChunkRepository
     from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
     from persistence.document_repo import SqliteDocumentRepository
+    from persistence.document_share_repo import SqliteDocumentShareRepository
     from persistence.document_store_link_repo import SqliteDocumentStoreLinkRepository
+    from persistence.org_member_repo import SqliteOrgMemberRepository
+    from persistence.workspace_repo import SqliteWorkspaceRepository
 
 logger = logging.getLogger(__name__)
 
@@ -413,6 +416,9 @@ class Repositories:
     store_repo: SqliteStoreRepository
     link_repo: SqliteDocumentStoreLinkRepository
     chunk_repo: SqliteChunkRepository
+    org_member_repo: SqliteOrgMemberRepository | None = None
+    workspace_repo: SqliteWorkspaceRepository | None = None
+    document_share_repo: SqliteDocumentShareRepository | None = None
 
 
 def build_document_service(
@@ -433,6 +439,7 @@ def build_document_service(
         store_repo=repos.store_repo,
         pdf_inspector=_build_pdf_inspector(),
         file_store=file_store,
+        workspace_repo=repos.workspace_repo,
     )
 
 

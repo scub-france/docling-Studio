@@ -47,6 +47,7 @@ def _to_api_key(row) -> ScopedApiKey:
         expires_at=parse_iso(row["expires_at"]),
         revoked_at=parse_iso(row["revoked_at"]),
         created_at=require_iso(row["created_at"]),
+        workspace_id=row["workspace_id"],
     )
 
 
@@ -59,8 +60,8 @@ class SqliteApiKeyRepository:
             await db.execute(
                 """INSERT INTO api_keys
                        (id, prefix, key_prefix, key_hash, org_id, created_by_user_id,
-                        allowed_permissions, name, expires_at, revoked_at, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        allowed_permissions, name, workspace_id, expires_at, revoked_at, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     api_key.id,
                     api_key.prefix,
@@ -70,6 +71,7 @@ class SqliteApiKeyRepository:
                     api_key.created_by_user_id,
                     _encode_permissions(api_key.allowed_permissions),
                     api_key.name,
+                    api_key.workspace_id,
                     _encode_dt(api_key.expires_at),
                     _encode_dt(api_key.revoked_at),
                     _encode_dt(api_key.created_at),
@@ -131,3 +133,15 @@ class SqliteApiKeyRepository:
             )
             await db.commit()
             return cursor.rowcount > 0
+
+    async def revoke_by_workspace(self, workspace_id: str, *, revoked_at: datetime) -> int:
+        org_id = require_current_scope().org_id
+        async with get_connection() as db:
+            cursor = await db.execute(
+                """UPDATE api_keys
+                   SET revoked_at = ?
+                   WHERE org_id = ? AND workspace_id = ? AND revoked_at IS NULL""",
+                (_encode_dt(revoked_at), org_id, workspace_id),
+            )
+            await db.commit()
+            return max(cursor.rowcount, 0)

@@ -330,10 +330,13 @@ class TestDomainAndAccessSqlHelpers:
         )
         assert editor_scope.can_manage_owned("usr_frank") is True
         assert editor_scope.can_manage_owned("usr_eve") is False
-        assert document_read_access_sql("d", editor_scope) == (
-            "(d.org_id = ? AND (d.visibility = 'org' OR d.created_by_user_id = ?))",
-            ("org-alpha", "usr_frank"),
-        )
+        editor_sql, editor_params = document_read_access_sql("d", editor_scope)
+        assert "d.org_id = ?" in editor_sql
+        assert "d.created_by_user_id = ?" in editor_sql
+        assert "document_shares" in editor_sql
+        assert "workspaces" in editor_sql
+        assert editor_params[0] == "org-alpha"
+        assert "usr_frank" in editor_params
 
         viewer_scope = AccessScope(
             org_id="org-alpha",
@@ -344,10 +347,12 @@ class TestDomainAndAccessSqlHelpers:
             auth_mode="fake-oidc",
         )
         assert viewer_scope.can_manage_owned("usr_eve") is False
-        assert document_read_access_sql("documents", viewer_scope) == (
-            "(documents.org_id = ? AND (documents.visibility = 'org' OR documents.created_by_user_id = ?))",
-            ("org-alpha", "usr_bob"),
-        )
+        viewer_sql, viewer_params = document_read_access_sql("documents", viewer_scope)
+        assert "documents.org_id = ?" in viewer_sql
+        assert "documents.created_by_user_id = ?" in viewer_sql
+        assert "document_shares" in viewer_sql
+        assert viewer_params[0] == "org-alpha"
+        assert "usr_bob" in viewer_params
 
         mcp_scope = AccessScope(
             org_id="org-alpha",
@@ -358,10 +363,11 @@ class TestDomainAndAccessSqlHelpers:
             auth_mode="oidc",
         )
         assert mcp_scope.can_manage_owned("usr_eve") is False
-        assert document_read_access_sql("d", mcp_scope) == (
-            "(d.org_id = ? AND (d.visibility = 'org' OR d.created_by_user_id = ?))",
-            ("org-alpha", "usr_mcp"),
-        )
+        mcp_sql, mcp_params = document_read_access_sql("d", mcp_scope)
+        assert "d.org_id = ?" in mcp_sql
+        assert "d.created_by_user_id = ?" in mcp_sql
+        assert mcp_params[0] == "org-alpha"
+        assert "usr_mcp" in mcp_params
 
     async def test_service_rejects_invalid_visibility_values(self) -> None:
         service = DocumentService(

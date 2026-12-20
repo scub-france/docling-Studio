@@ -30,7 +30,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -39,8 +39,13 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from domain.access_context import bind_access_scope
-from domain.authorization import RbacAuthorizer
-from domain.identity import AuthenticationError, MissingOrganizationError
+from domain.authorization import Action, RbacAuthorizer, Resource
+from domain.identity import (
+    AuthenticationError,
+    MissingOrganizationError,
+    RequestCredentials,
+    is_api_key_token,
+)
 from infra.auth.claim_mapper import (
     DEFAULT_ROLES_CLAIMS,
     ClaimMapper,
@@ -56,7 +61,7 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp, Receive, Scope, Send
 
     from domain.identity import Principal
-    from domain.ports import Authorizer, TokenVerifier
+    from domain.ports import Authorizer, RequestAuthenticator, TokenVerifier
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +152,7 @@ class McpResourceAuth:
     authorizer: Authorizer = field(default_factory=lambda: RbacAuthorizer(auth_mode="oidc"))
     scopes: tuple[str, ...] = STANDARD_SCOPES
     required_role: str | None = None
+    api_key_authenticator: RequestAuthenticator | None = None
     _origin: str = field(init=False, repr=False)
     _resource_path: str = field(init=False, repr=False)
 
@@ -259,6 +265,18 @@ def _quote(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
+def _headers_map(scope: Scope) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for raw_name, raw_value in scope.get("headers", ()):
+        name = raw_name.decode("latin-1").lower()
+        value = raw_value.decode("latin-1")
+        if name in headers:
+            headers[name] = f"{headers[name]}, {value}"
+        else:
+            headers[name] = value
+    return headers
+
+
 def _bearer_token(scope: Scope) -> str | None:
     for name, value in scope.get("headers", ()):
         if name == b"authorization":
@@ -274,7 +292,7 @@ def _looks_like_jwt(token: str) -> bool:
 
 
 class BearerGuard:
-    """ASGI wrapper: lets a request through only with a valid Bearer JWT.
+    """ASGI wrapper: lets a request through only with a valid Bearer JWT or scoped API key.
 
     CORS preflights (`OPTIONS`) pass untouched: a browser never sends
     credentials on them, and the app's CORS middleware answers them anyway.
@@ -289,62 +307,122 @@ class BearerGuard:
             await self._app(scope, receive, send)
             return
 
+        headers = _headers_map(scope)
         token = _bearer_token(scope)
-        if token is None:
-            await self._challenge(scope, receive, send, status=401)
-            return
-        if not _looks_like_jwt(token):
-            logger.warning(
-                "MCP: rejected an opaque (non-JWT) access token. /mcp only verifies JWT "
-                "access tokens: set the client application's access token type to JWT on "
-                "the identity provider (e.g. Token Settings > Access Token Type: JWT)."
-            )
-            await self._challenge(
-                scope,
-                receive,
-                send,
-                status=401,
-                error="invalid_token",
-                description="The access token is not a JWT",
-            )
-            return
+        api_key_header = headers.get("x-api-key")
+        is_api_key_attempt = self._auth.api_key_authenticator is not None and (
+            api_key_header is not None or is_api_key_token(token)
+        )
 
-        try:
-            principal = await self._auth.verifier.verify_token(token)
-        except MissingOrganizationError as exc:
-            logger.info("MCP: token is missing required organization claim: %s", exc)
-            await self._challenge(
-                scope,
-                receive,
-                send,
-                status=403,
-                error="insufficient_scope",
-                description="The access token is missing an organization claim",
-            )
-            return
-        except AuthenticationError as exc:
-            logger.info("MCP: rejected access token: %s", exc)
-            await self._challenge(
-                scope,
-                receive,
-                send,
-                status=401,
-                error="invalid_token",
-                description="The access token is invalid or expired",
-            )
-            return
+        if is_api_key_attempt:
+            assert self._auth.api_key_authenticator is not None
+            credentials = RequestCredentials(bearer_token=token, headers=headers)
+            try:
+                principal = await self._auth.api_key_authenticator.authenticate(credentials)
+            except MissingOrganizationError as exc:
+                logger.info("MCP: API key missing organization claim: %s", exc)
+                await self._challenge(
+                    scope,
+                    receive,
+                    send,
+                    status=403,
+                    error="insufficient_scope",
+                    description="The API key is missing an organization context",
+                )
+                return
+            except AuthenticationError as exc:
+                logger.info("MCP: rejected API key: %s", exc)
+                await self._challenge(
+                    scope,
+                    receive,
+                    send,
+                    status=401,
+                    error="invalid_token",
+                    description=str(exc),
+                )
+                return
 
-        access_scope = self._auth.authorizer.resolve_scope(principal)
+            access_scope = self._auth.authorizer.resolve_scope(principal)
+            if not access_scope.can(Action.READ, Resource.DOCUMENT):
+                await self._challenge(
+                    scope,
+                    receive,
+                    send,
+                    status=403,
+                    error="insufficient_scope",
+                    description="API key lacks required permission: document:read",
+                )
+                return
+        else:
+            if token is None:
+                await self._challenge(scope, receive, send, status=401)
+                return
+            if not _looks_like_jwt(token):
+                logger.warning(
+                    "MCP: rejected an opaque (non-JWT) access token. /mcp only verifies JWT "
+                    "access tokens: set the client application's access token type to JWT on "
+                    "the identity provider (e.g. Token Settings > Access Token Type: JWT)."
+                )
+                await self._challenge(
+                    scope,
+                    receive,
+                    send,
+                    status=401,
+                    error="invalid_token",
+                    description="The access token is not a JWT",
+                )
+                return
 
-        role = self._auth.required_role
-        if role and role not in access_scope.roles and role not in principal.roles:
-            logger.info(
-                "MCP: user %s lacks the required role %r",
-                principal.user_id,
-                role,
-            )
-            await self._forbidden(scope, receive, send)
-            return
+            try:
+                principal = await self._auth.verifier.verify_token(token)
+            except MissingOrganizationError as exc:
+                logger.info("MCP: token is missing required organization claim: %s", exc)
+                await self._challenge(
+                    scope,
+                    receive,
+                    send,
+                    status=403,
+                    error="insufficient_scope",
+                    description="The access token is missing an organization claim",
+                )
+                return
+            except AuthenticationError as exc:
+                logger.info("MCP: rejected access token: %s", exc)
+                await self._challenge(
+                    scope,
+                    receive,
+                    send,
+                    status=401,
+                    error="invalid_token",
+                    description="The access token is invalid or expired",
+                )
+                return
+
+            access_scope = self._auth.authorizer.resolve_scope(principal)
+
+            role = self._auth.required_role
+            if role and role not in access_scope.roles and role not in principal.roles:
+                logger.info(
+                    "MCP: user %s lacks the required role %r",
+                    principal.user_id,
+                    role,
+                )
+                await self._forbidden(scope, receive, send)
+                return
+
+        requested_ws = (headers.get("x-docling-workspace") or "").strip()
+        if requested_ws:
+            if access_scope.workspace_id is not None and access_scope.workspace_id != requested_ws:
+                await self._challenge(
+                    scope,
+                    receive,
+                    send,
+                    status=403,
+                    error="insufficient_scope",
+                    description="X-Docling-Workspace header conflicts with pinned workspace scope",
+                )
+                return
+            access_scope = replace(access_scope, workspace_id=requested_ws)
 
         state = scope.setdefault("state", {})
         state["mcp_principal"] = principal
