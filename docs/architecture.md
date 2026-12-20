@@ -78,6 +78,38 @@ in that test until they are migrated:
 
 `main.py` creates the app, mounts the routes and, unless `MCP_ENABLED=false`, the MCP server at `/mcp`. `bootstrap/` builds the adapters and services from the settings. `mcp_adapter/` publishes the MCP tools on top of the services, as `api/` does for HTTP. See [MCP server](mcp-server.md).
 
+### Authentication, authorization, and multi-tenancy
+
+Each transport boundary authenticates the caller, enforces coarse-grained capability checks where applicable, and binds the resolved `AccessScope` into a fail-closed `ContextVar[AccessScope | None]` (`domain/access_context.py`). For HTTP `/api/*`, a pure ASGI `AccessPolicyMiddleware` (inside `CORSMiddleware`, outside `BodySizeLimitMiddleware`) checks every route against a single central policy table (`API_ROUTE_POLICIES`). Core `services/` and `domain/` remain free of `org_id` parameters; driven `persistence/` and `infra/` adapters read `require_current_scope().org_id` to enforce `404` tenant isolation.
+
+```mermaid
+flowchart TB
+    HTTP("/api/*<br/>AccessPolicyMiddleware") -->|binds scope| Ctx{{"domain/access_context.py<br/>ContextVar[AccessScope]"}}
+    MCP("/mcp<br/>BearerGuard / _DefaultScopeGuard") -->|binds scope| Ctx
+    Stdio("mcp_stdio.py<br/>local stdio") -->|binds scope| Ctx
+
+    HTTP --> Services("services/ and domain/<br/>pure, no org_id params")
+    MCP --> Services
+    Stdio --> Services
+
+    Services --> Persistence("persistence/<br/>SQLite repositories")
+    Services --> Infra("infra/<br/>files, caches, OpenSearch, Neo4j")
+
+    Persistence -.->|"require_current_scope().org_id"| Ctx
+    Infra -.->|"require_current_scope().org_id"| Ctx
+
+    classDef grey fill:#607D8B1F,stroke:#607D8B,stroke-width:1.5px
+    classDef blue fill:#2196F31F,stroke:#2196F3,stroke-width:1.5px
+    classDef orange fill:#FF57221F,stroke:#FF5722,stroke-width:2px
+    classDef teal fill:#0096881F,stroke:#009688,stroke-width:1.5px
+    class Stdio grey
+    class HTTP,MCP,Services blue
+    class Ctx orange
+    class Persistence,Infra teal
+```
+
+See [ADR-002](architecture/adrs/ADR-002-asgi-middleware-and-contextvar-tenancy.md) for the full design, guardrails, and rejected alternatives.
+
 ### API rules
 
 - JSON is camelCase; Python is snake_case. Page data from Docling keeps snake_case (`page_number`).
@@ -149,4 +181,4 @@ On start, the app reads `/api/health`. The answer decides which pages exist (`ST
 
 - [Bounding boxes](bbox-pipeline.md): how a Docling box becomes a rectangle on the page.
 - [Design docs](https://github.com/scub-france/Docling-Studio/tree/main/docs/design): one per feature, named after its issue.
-- [Architecture decisions](architecture/adr-guide.md), for example [ADR-001](architecture/adrs/ADR-001-graph-visualization-library.md) on the graph library.
+- [Architecture decisions](architecture/adr-guide.md): [ADR-001](architecture/adrs/ADR-001-graph-visualization-library.md) (graph library) and [ADR-002](architecture/adrs/ADR-002-asgi-middleware-and-contextvar-tenancy.md) (ASGI middleware and `ContextVar` multi-tenancy).
