@@ -723,7 +723,8 @@ describe('AskPanel, the scope of a question', () => {
 })
 
 describe('AskPanel, permission gating', () => {
-  it('hides ask-clear without document:write while keeping composer enabled with document:read', async () => {
+  it('shows ask-clear and keeps composer enabled for a viewer with document:read', async () => {
+    vi.mocked(deleteAskThread).mockResolvedValueOnce()
     const authStore = useAuthStore(pinia)
     authStore.mode = 'oidc'
     authStore.principal = {
@@ -735,8 +736,14 @@ describe('AskPanel, permission gating', () => {
 
     const wrapper = mountPanel([turn()])
 
-    expect(wrapper.find(hook('ask-clear')).exists()).toBe(false)
+    const clearBtn = wrapper.find(hook('ask-clear'))
+    expect(clearBtn.exists()).toBe(true)
+    expect(clearBtn.attributes('disabled')).toBeUndefined()
     expect(wrapper.get(hook('ask-composer-input')).attributes('disabled')).toBeUndefined()
+
+    await clearBtn.trigger('click')
+    await flushPromises()
+    expect(deleteAskThread).toHaveBeenCalledWith('a1')
     wrapper.unmount()
   })
 

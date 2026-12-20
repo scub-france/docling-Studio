@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+import aiosqlite
 import pytest
 
 from domain.access_context import system_access_scope, unbind_access_scope
@@ -514,6 +516,7 @@ async def test_upgrade_adds_tenant_columns_and_indexes_idempotently_with_zero_da
         "idx_documents_org_created",
         "idx_analysis_jobs_org_id",
         "idx_analysis_jobs_org_created",
+        "idx_ask_threads_lookup",
     } <= indexes
 
     # Externalized inline payloads land under artifacts/default/<analysis_id>/
@@ -548,3 +551,169 @@ async def test_upgrade_adds_tenant_columns_and_indexes_idempotently_with_zero_da
         assert await SqliteDocumentRepository().find_all() == []
         assert await SqliteAnalysisRepository().find_all_summaries() == []
         assert await SqliteAskThreadRepository().list_messages("json-new") == []
+
+
+@pytest.mark.asyncio
+async def test_upgrade_rebuilds_legacy_ask_threads_with_fk_on_and_preserves_messages(
+    tmp_path, monkeypatch
+):
+    """Legacy `ask_threads` (`analysis_id TEXT NOT NULL UNIQUE`) upgrades cleanly
+    to `UNIQUE (analysis_id, org_id, user_id)` even with `PRAGMA foreign_keys = ON`,
+    preserving every `ask_messages` row and letting another user open a thread on
+    the same analysis."""
+    path = str(tmp_path / "legacy-ask-threads.db")
+    with sqlite3.connect(path) as db:
+        db.execute("PRAGMA foreign_keys = ON")
+        db.executescript(
+            """
+            CREATE TABLE documents (
+                id                  TEXT PRIMARY KEY,
+                filename            TEXT NOT NULL,
+                content_type        TEXT,
+                file_size           INTEGER,
+                page_count          INTEGER,
+                storage_path        TEXT NOT NULL,
+                lifecycle_state     TEXT NOT NULL DEFAULT 'Uploaded'
+                                    CHECK (lifecycle_state IN
+                                        ('Uploaded','Parsed','Chunked','Ingested','Stale','Failed')),
+                lifecycle_state_at  TEXT,
+                is_sample           INTEGER NOT NULL DEFAULT 0,
+                org_id              TEXT NOT NULL DEFAULT 'default',
+                created_by_user_id  TEXT NOT NULL DEFAULT 'system',
+                visibility          TEXT NOT NULL DEFAULT 'org',
+                created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE analysis_jobs (
+                id                TEXT PRIMARY KEY,
+                document_id       TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                status            TEXT NOT NULL DEFAULT 'PENDING'
+                                  CHECK (status IN ('PENDING','RUNNING','COMPLETED','FAILED')),
+                content_markdown  TEXT,
+                content_html      TEXT,
+                pages_json        TEXT,
+                document_json     TEXT,
+                chunks_json       TEXT,
+                confidence_json   TEXT,
+                progress_current  INTEGER,
+                progress_total    INTEGER,
+                error_message     TEXT,
+                started_at        TEXT,
+                completed_at      TEXT,
+                created_at        TEXT NOT NULL DEFAULT (datetime('now')),
+                has_document_json INTEGER NOT NULL DEFAULT 0,
+                setup_hash        TEXT,
+                source_sha256     TEXT,
+                result_hash       TEXT,
+                org_id            TEXT NOT NULL DEFAULT 'default',
+                created_by_user_id TEXT NOT NULL DEFAULT 'system'
+            );
+            CREATE TABLE ask_threads (
+                id          TEXT PRIMARY KEY,
+                analysis_id TEXT NOT NULL UNIQUE REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+                org_id      TEXT NOT NULL DEFAULT 'default',
+                user_id     TEXT NOT NULL DEFAULT 'system',
+                created_at  TEXT NOT NULL
+            );
+            CREATE TABLE ask_messages (
+                id               TEXT PRIMARY KEY,
+                thread_id        TEXT NOT NULL REFERENCES ask_threads(id) ON DELETE CASCADE,
+                position         INTEGER NOT NULL,
+                role             TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+                content          TEXT NOT NULL,
+                scope_json       TEXT,
+                level            TEXT,
+                found            INTEGER,
+                confidence       TEXT,
+                section_count    INTEGER,
+                unreadable_sections INTEGER NOT NULL DEFAULT 0,
+                candidates_json  TEXT,
+                reads_json       TEXT,
+                citations_json   TEXT,
+                sources_json     TEXT,
+                applied_sequence INTEGER,
+                model_id         TEXT,
+                created_at       TEXT NOT NULL,
+                UNIQUE (thread_id, position)
+            );
+            INSERT INTO documents (id, filename, storage_path, org_id, created_by_user_id)
+            VALUES ('doc-1', 'report.pdf', '/tmp/report.pdf', 'org-alpha', 'alice');
+            INSERT INTO analysis_jobs (id, document_id, status, org_id, created_by_user_id)
+            VALUES ('ana-1', 'doc-1', 'COMPLETED', 'org-alpha', 'alice');
+            INSERT INTO ask_threads (id, analysis_id, org_id, user_id, created_at)
+            VALUES ('thread-alice', 'ana-1', 'org-alpha', 'alice', '2026-10-02T11:00:00+00:00');
+            INSERT INTO ask_messages (id, thread_id, position, role, content, created_at)
+            VALUES
+                ('msg-1', 'thread-alice', 1, 'user', 'What is the revenue?', '2026-10-02T11:00:01+00:00'),
+                ('msg-2', 'thread-alice', 2, 'assistant', 'Revenue is 10M.', '2026-10-02T11:00:02+00:00');
+            """
+        )
+
+    monkeypatch.setattr(database, "DB_PATH", path)
+    monkeypatch.setattr(database, "ARTIFACT_DIR", None)
+
+    # Enforce PRAGMA foreign_keys = ON on init_db()'s connection so the rebuild
+    # must commit and disable FK enforcement before dropping `ask_threads`, and
+    # verify PRAGMA foreign_keys is restored to ON afterwards.
+    real_connect = aiosqlite.connect
+    fk_states_after_init: list[int] = []
+
+    @asynccontextmanager
+    async def _fk_enabled_connect(*args, **kwargs):
+        async with real_connect(*args, **kwargs) as conn:
+            await conn.execute("PRAGMA foreign_keys = ON")
+            yield conn
+            cursor = await conn.execute("PRAGMA foreign_keys")
+            fk_states_after_init.append((await cursor.fetchone())[0])
+
+    with monkeypatch.context() as mp, unbind_access_scope():
+        mp.setattr(database.aiosqlite, "connect", _fk_enabled_connect)
+        await database.init_db()
+        with sqlite3.connect(path) as db:
+            ddl_after_first = db.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ask_threads'"
+            ).fetchone()[0]
+        await database.init_db()  # idempotent on repeated boot
+
+    assert fk_states_after_init == [1, 1]
+
+    with sqlite3.connect(path) as db:
+        ddl_after_second = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ask_threads'"
+        ).fetchone()[0]
+        fk_violations = db.execute("PRAGMA foreign_key_check").fetchall()
+        raw_messages = db.execute(
+            "SELECT id, thread_id, role, content FROM ask_messages ORDER BY position"
+        ).fetchall()
+
+    assert "unique (analysis_id, org_id, user_id)" in " ".join(ddl_after_first.lower().split())
+    assert ddl_after_second == ddl_after_first
+    assert fk_violations == []
+    assert "idx_ask_threads_lookup" in _indexes(path)
+    assert raw_messages == [
+        ("msg-1", "thread-alice", "user", "What is the revenue?"),
+        ("msg-2", "thread-alice", "assistant", "Revenue is 10M."),
+    ]
+
+    repo = SqliteAskThreadRepository()
+    with system_access_scope(org_id="org-alpha", user_id="alice"):
+        alice_messages = await repo.list_messages("ana-1")
+        assert [m.content for m in alice_messages] == ["What is the revenue?", "Revenue is 10M."]
+
+    # A second user in the same org opens a separate thread on the same analysis.
+    with system_access_scope(org_id="org-alpha", user_id="bob"):
+        bob_thread_id = await repo.open_thread("ana-1")
+        assert bob_thread_id is not None
+        assert bob_thread_id != "thread-alice"
+        assert await repo.list_messages("ana-1") == []
+
+    # Clearing Alice's thread cascades to Alice's messages and keeps Bob's thread intact.
+    with system_access_scope(org_id="org-alpha", user_id="alice"):
+        await repo.clear("ana-1")
+        assert await repo.list_messages("ana-1") == []
+
+    with sqlite3.connect(path) as db:
+        remaining_messages = db.execute("SELECT COUNT(*) FROM ask_messages").fetchone()[0]
+        remaining_threads = db.execute("SELECT id, user_id FROM ask_threads").fetchall()
+    assert remaining_messages == 0
+    assert remaining_threads == [(bob_thread_id, "bob")]

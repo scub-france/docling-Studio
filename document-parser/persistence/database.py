@@ -118,6 +118,27 @@ CREATE TABLE IF NOT EXISTS {table} (
 """
 
 
+def _ask_threads_ddl(table: str) -> str:
+    """The `ask_threads` table, under the name given: its own, or a temporary
+    one while a legacy database is rebuilt for per-user uniqueness."""
+    return f"""
+CREATE TABLE IF NOT EXISTS {table} (
+    id          TEXT PRIMARY KEY,
+    analysis_id TEXT NOT NULL REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+    org_id      TEXT NOT NULL DEFAULT 'default',
+    user_id     TEXT NOT NULL DEFAULT 'system',
+    created_at  TEXT NOT NULL,
+    UNIQUE (analysis_id, org_id, user_id)
+);
+"""
+
+
+_ASK_THREADS_LOOKUP_INDEX = (
+    "CREATE INDEX IF NOT EXISTS idx_ask_threads_lookup "
+    "ON ask_threads(analysis_id, org_id, user_id);"
+)
+
+
 # The current analysis of a document must be one of its own analyses. Kept
 # apart from the schema so `_rename_active_analysis_column` can recreate them.
 _ANALYSIS_STATE_TRIGGERS = {
@@ -382,18 +403,14 @@ CREATE TABLE IF NOT EXISTS analysis_page_reviews (
     PRIMARY KEY (analysis_id, page_number)
 );
 
--- The conversation kept with an analysis (#462): one thread each, gone with
--- the analysis. A turn stores two messages, the question and the answer; the
--- answer keeps what the turn showed (candidates, reads, citations, sources)
--- as JSON, and `applied_sequence`, the saved-edit sequence of the document it
--- read, against which staleness is told.
-CREATE TABLE IF NOT EXISTS ask_threads (
-    id          TEXT PRIMARY KEY,
-    analysis_id TEXT NOT NULL UNIQUE REFERENCES analysis_jobs(id) ON DELETE CASCADE,
-    org_id      TEXT NOT NULL DEFAULT 'default',
-    user_id     TEXT NOT NULL DEFAULT 'system',
-    created_at  TEXT NOT NULL
-);
+-- The conversation kept with an analysis (#462): one thread per reader per
+-- analysis, gone with the analysis. A turn stores two messages, the question
+-- and the answer; the answer keeps what the turn showed (candidates, reads,
+-- citations, sources) as JSON, and `applied_sequence`, the saved-edit sequence
+-- of the document it read, against which staleness is told.
+"""
+    + _ask_threads_ddl("ask_threads")
+    + """
 
 CREATE TABLE IF NOT EXISTS ask_messages (
     id               TEXT PRIMARY KEY,
@@ -483,6 +500,7 @@ async def init_db(artifact_store: ArtifactStore | None = None) -> None:
         await db.executescript(_LEAN_ANALYSES_INDEXES)
         await _add_missing_columns(db, _ADDED_COLUMNS_TENANT)
         await db.executescript(_TENANT_INDEXES)
+        await _rebuild_ask_threads_for_per_user_uniqueness(db)
         await _backfill_has_document_json(db)
         await _upgrade_from_0_7_3(db)
         await _rebuild_edit_commands_for_new_types(db)
@@ -550,13 +568,14 @@ _ADDED_COLUMNS_TENANT: tuple[tuple[str, str, str], ...] = (
 )
 
 # Tenant-scoped lookup indexes: created once the columns exist on every database.
-_TENANT_INDEXES = """
+_TENANT_INDEXES = f"""
 CREATE INDEX IF NOT EXISTS idx_documents_org_created
     ON documents(org_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_org_id
     ON analysis_jobs(org_id, id);
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_org_created
     ON analysis_jobs(org_id, created_at);
+{_ASK_THREADS_LOOKUP_INDEX}
 """
 
 # One current analysis per document that has none yet: the latest COMPLETED
@@ -793,6 +812,55 @@ async def _rebuild_edit_commands_for_new_types(db: aiosqlite.Connection) -> None
     await db.execute("DROP TABLE analysis_edit_commands")
     await db.execute(f"ALTER TABLE {rebuilt} RENAME TO analysis_edit_commands")
     logger.info("Upgraded database: analysis_edit_commands accepts the new command types")
+
+
+_ASK_THREADS_COLUMNS = "id, analysis_id, org_id, user_id, created_at"
+
+
+async def _rebuild_ask_threads_for_per_user_uniqueness(db: aiosqlite.Connection) -> None:
+    """Rebuild legacy `ask_threads` tables from `UNIQUE(analysis_id)` to
+    `UNIQUE (analysis_id, org_id, user_id)` so readers in the same organization
+    keep private, non-colliding Ask threads without losing `ask_messages` rows.
+
+    Idempotent: a table already carrying the composite uniqueness constraint is
+    left alone. SQLite ignores `PRAGMA foreign_keys` inside an open transaction,
+    so any pending transaction is committed first before disabling foreign keys
+    around the table rebuild and re-enabling them in `finally`.
+    """
+    cursor = await db.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ask_threads'"
+    )
+    row = await cursor.fetchone()
+    if row is None or not row[0]:
+        return
+    normalized_ddl = " ".join(row[0].lower().split())
+    if (
+        "unique (analysis_id, org_id, user_id)" in normalized_ddl
+        or "unique(analysis_id, org_id, user_id)" in normalized_ddl
+    ):
+        return
+
+    rebuilt = "ask_threads_rebuilt"
+    await db.commit()
+    await db.execute("PRAGMA foreign_keys = OFF")
+    try:
+        await db.execute("BEGIN")
+        await db.execute(f"DROP TABLE IF EXISTS {rebuilt}")
+        await db.execute(_ask_threads_ddl(rebuilt))
+        await db.execute(
+            f"INSERT INTO {rebuilt} ({_ASK_THREADS_COLUMNS}) "
+            f"SELECT {_ASK_THREADS_COLUMNS} FROM ask_threads"
+        )
+        await db.execute("DROP TABLE ask_threads")
+        await db.execute(f"ALTER TABLE {rebuilt} RENAME TO ask_threads")
+        await db.execute(_ASK_THREADS_LOOKUP_INDEX)
+        await db.commit()
+    except BaseException:
+        await db.rollback()
+        raise
+    finally:
+        await db.execute("PRAGMA foreign_keys = ON")
+    logger.info("Upgraded database: rebuilt ask_threads with UNIQUE (analysis_id, org_id, user_id)")
 
 
 async def _seed_default_store(db: aiosqlite.Connection) -> None:

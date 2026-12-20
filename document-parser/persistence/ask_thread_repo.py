@@ -221,8 +221,8 @@ class SqliteAskThreadRepository:
             cursor = await db.execute(
                 """SELECT t.id FROM ask_threads t
                    JOIN analysis_jobs aj ON aj.id = t.analysis_id
-                   WHERE t.analysis_id = ? AND t.org_id = ? AND aj.org_id = ?""",
-                (analysis_id, scope.org_id, scope.org_id),
+                   WHERE t.analysis_id = ? AND t.org_id = ? AND t.user_id = ? AND aj.org_id = ?""",
+                (analysis_id, scope.org_id, scope.user_id, scope.org_id),
             )
             row = await cursor.fetchone()
             await db.commit()
@@ -240,9 +240,9 @@ class SqliteAskThreadRepository:
                    FROM ask_messages m
                    JOIN ask_threads t ON t.id = m.thread_id
                    JOIN analysis_jobs aj ON aj.id = t.analysis_id
-                   WHERE t.analysis_id = ? AND t.org_id = ? AND aj.org_id = ?
+                   WHERE t.analysis_id = ? AND t.org_id = ? AND t.user_id = ? AND aj.org_id = ?
                    ORDER BY m.position DESC LIMIT ?""",
-                (analysis_id, scope.org_id, scope.org_id, limit),
+                (analysis_id, scope.org_id, scope.user_id, scope.org_id, limit),
             )
             rows = list(await cursor.fetchall())
         entries = (_read_entry(row) for row in reversed(rows))
@@ -255,9 +255,9 @@ class SqliteAskThreadRepository:
                 """SELECT m.* FROM ask_messages m
                    JOIN ask_threads t ON t.id = m.thread_id
                    JOIN analysis_jobs aj ON aj.id = t.analysis_id
-                   WHERE t.analysis_id = ? AND t.org_id = ? AND aj.org_id = ?
+                   WHERE t.analysis_id = ? AND t.org_id = ? AND t.user_id = ? AND aj.org_id = ?
                    ORDER BY m.position""",
-                (analysis_id, scope.org_id, scope.org_id),
+                (analysis_id, scope.org_id, scope.user_id, scope.org_id),
             )
             messages = (_read_message(row) for row in await cursor.fetchall())
             return [message for message in messages if message is not None]
@@ -274,9 +274,9 @@ class SqliteAskThreadRepository:
                        FROM ask_threads t
                        JOIN analysis_jobs aj ON aj.id = t.analysis_id
                        LEFT JOIN ask_messages m ON m.thread_id = t.id
-                       WHERE t.id = ? AND t.org_id = ? AND aj.org_id = ?
+                       WHERE t.id = ? AND t.org_id = ? AND t.user_id = ? AND aj.org_id = ?
                        GROUP BY t.id""",
-                    (thread_id, scope.org_id, scope.org_id),
+                    (thread_id, scope.org_id, scope.user_id, scope.org_id),
                 )
                 row = await cursor.fetchone()
                 if row is None:
@@ -310,11 +310,11 @@ class SqliteAskThreadRepository:
             # The messages go with their thread (ON DELETE CASCADE).
             await db.execute(
                 """DELETE FROM ask_threads
-                   WHERE analysis_id = ? AND org_id = ?
+                   WHERE analysis_id = ? AND org_id = ? AND user_id = ?
                      AND EXISTS (
                          SELECT 1 FROM analysis_jobs aj
                          WHERE aj.id = ask_threads.analysis_id AND aj.org_id = ?
                      )""",
-                (analysis_id, scope.org_id, scope.org_id),
+                (analysis_id, scope.org_id, scope.user_id, scope.org_id),
             )
             await db.commit()
