@@ -194,7 +194,7 @@ EXPECTED_ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", "/api/analyses/{analysis_id}/ask"): Permission(Resource.DOCUMENT, Action.READ),
     ("GET", "/api/analyses/{analysis_id}/ask/thread"): Permission(Resource.DOCUMENT, Action.READ),
     ("DELETE", "/api/analyses/{analysis_id}/ask/thread"): Permission(
-        Resource.DOCUMENT, Action.WRITE
+        Resource.DOCUMENT, Action.READ
     ),
     ("POST", "/api/documents/{document_id}/reasoning"): Permission(Resource.DOCUMENT, Action.READ),
     # api/document_versions.py

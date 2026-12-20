@@ -117,7 +117,7 @@ const { t } = useI18n()
 const authStore = useAuthStore()
 const store = useAskStore()
 const canUseAsk = computed(() => authStore.can('document:read'))
-const canClearAsk = computed(() => authStore.can('document:write'))
+const canClearAsk = computed(() => authStore.can('document:read'))
 const body = ref<HTMLElement | null>(null)
 const composer = ref<InstanceType<typeof AskComposer> | null>(null)
 
