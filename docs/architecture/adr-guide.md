@@ -2,7 +2,13 @@
 
 An architecture decision record (ADR) is a short page about one decision: the context, the choice, and what follows from it. ADRs tell future contributors why the code looks the way it does.
 
-ADRs live in `docs/architecture/adrs/`. Existing records cover the graph visualization library ([ADR-001](adrs/ADR-001-graph-visualization-library.md)) and multi-tenant request scoping via ASGI middleware and `ContextVar` ([ADR-002](adrs/ADR-002-asgi-middleware-and-contextvar-tenancy.md)).
+ADRs live in `docs/architecture/adrs/`:
+
+| ADR | Decision | Status |
+|-----|----------|--------|
+| [ADR-001](adrs/ADR-001-graph-visualization-library.md) | Graph visualization library for the Neo4j graph view | Proposed |
+| [ADR-002](adrs/ADR-002-asgi-middleware-and-contextvar-tenancy.md) | Pure ASGI middleware and `ContextVar` for multi-tenancy | Proposed |
+| [ADR-003](adrs/ADR-003-intra-tenant-collaboration-and-workspaces.md) | Intra-tenant collaboration, workspaces, and resource-level grants | Proposed |
 
 ## When to write one
 
