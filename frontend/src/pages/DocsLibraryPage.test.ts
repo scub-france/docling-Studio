@@ -492,4 +492,93 @@ describe('DocsLibraryPage', () => {
     expect(wrapper.find(hook('doc-version-delete')).exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('unlocks per-document edit controls for an org viewer when doc.canEdit is true', async () => {
+    const authStore = useAuthStore(pinia)
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read', 'store:read', 'settings:read'],
+    }
+    vi.mocked(fetchDocumentAnalysisSummaries).mockResolvedValue([
+      summary('new', 'd1'),
+      summary('old', 'd1'),
+    ])
+
+    const wrapper = await mountLibrary(
+      [
+        doc('d1', {
+          canEdit: true,
+          canDelete: false,
+          visibility: 'private',
+          canManageAccess: false,
+        }),
+        doc('d2', { canEdit: false, canDelete: false }),
+      ],
+      [
+        entry('d1', {
+          currentAnalysisId: 'new',
+          analysisCount: 2,
+          latestAnalysis: summary('new', 'd1'),
+        }),
+        entry('d2'),
+      ],
+    )
+
+    expect(row(wrapper, 'd1').find(hook('doc-analyze')).exists()).toBe(true)
+    expect(row(wrapper, 'd1').find(hook('doc-select')).exists()).toBe(true)
+    expect(row(wrapper, 'd1').find(hook('doc-delete-row')).exists()).toBe(false)
+    expect(row(wrapper, 'd1').find(hook('visibility-badge-private')).exists()).toBe(true)
+    expect(row(wrapper, 'd2').find(hook('doc-analyze')).exists()).toBe(false)
+    expect(row(wrapper, 'd2').find(hook('doc-select')).exists()).toBe(false)
+
+    await row(wrapper, 'd1').get(hook('doc-versions-toggle')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(hook('doc-version-make-current')).exists()).toBe(true)
+    expect(wrapper.find(hook('doc-version-delete')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('hides delete controls for a non-owner org editor when doc.canDelete is false', async () => {
+    const authStore = useAuthStore(pinia)
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_editor',
+      orgId: 'org-alpha',
+      roles: ['editor'],
+      permissions: ['document:read', 'document:write', 'document:delete'],
+    }
+    vi.mocked(fetchDocumentAnalysisSummaries).mockResolvedValue([
+      summary('new', 'd1'),
+      summary('old', 'd1'),
+    ])
+
+    const wrapper = await mountLibrary(
+      [doc('d1', { canEdit: true, canDelete: false, canManageAccess: true })],
+      [
+        entry('d1', {
+          currentAnalysisId: 'new',
+          analysisCount: 2,
+          latestAnalysis: summary('new', 'd1'),
+        }),
+      ],
+    )
+
+    expect(wrapper.find(hook('upload-visibility-toggle')).exists()).toBe(true)
+    expect(row(wrapper, 'd1').find(hook('doc-share-btn')).exists()).toBe(true)
+    expect(row(wrapper, 'd1').find(hook('doc-analyze')).exists()).toBe(true)
+    expect(row(wrapper, 'd1').find(hook('doc-delete-row')).exists()).toBe(false)
+
+    await row(wrapper, 'd1').get(hook('doc-select')).setValue(true)
+    expect(wrapper.find(hook('docs-analyze-selected')).exists()).toBe(true)
+    expect(wrapper.find(hook('docs-delete-selected')).exists()).toBe(false)
+
+    await row(wrapper, 'd1').get(hook('doc-versions-toggle')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(hook('doc-version-make-current')).exists()).toBe(true)
+    expect(wrapper.find(hook('doc-version-delete')).exists()).toBe(false)
+    wrapper.unmount()
+  })
 })

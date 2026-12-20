@@ -115,6 +115,7 @@ import { useAdminConfigStore } from '@/features/admin-config'
 import { useAnalysisStore } from '@/features/analysis'
 import { useAnalysisEditorStore } from '@/features/analysis-editor'
 import { useAskStore } from '@/features/ask'
+import { useCollaborationStore } from '@/features/collaboration'
 import { useDocumentStore } from '@/features/document'
 import { useLibraryStore } from '@/features/library'
 import { useMcpConfigStore } from '@/features/mcp-config'
@@ -182,6 +183,7 @@ function getPrincipalIdentityKey(
 
 function resetDomainStores(): void {
   useDocumentStore().reset()
+  useCollaborationStore().reset()
   useLibraryStore().reset()
   useAnalysisStore().reset()
   useAnalysisEditorStore().reset()

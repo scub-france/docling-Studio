@@ -46,10 +46,11 @@ import { useAuthStore } from '@/features/auth'
 import { useFilePicker } from '../../../shared/composables/useFilePicker'
 import { useI18n } from '../../../shared/i18n'
 import type { Document } from '../../../shared/types'
+import type { UploadDocumentOptions } from '../api'
 import { isPdf } from '../files'
 import { useDocumentStore } from '../store'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     label: string
     primary?: boolean
@@ -58,6 +59,8 @@ withDefaults(
     buttonClass?: string
     /** Which edge of the button the message lines up with: the end for a button on the right. */
     messageAlign?: 'start' | 'end'
+    /** Optional visibility / workspace assignment applied to uploaded PDFs. */
+    uploadOptions?: UploadDocumentOptions
   }>(),
   {
     primary: false,
@@ -65,6 +68,7 @@ withDefaults(
     hook: undefined,
     buttonClass: undefined,
     messageAlign: 'start',
+    uploadOptions: undefined,
   },
 )
 
@@ -122,7 +126,11 @@ async function uploadAll(pdfs: File[]): Promise<{ imported: Document[]; failed: 
   const failed: string[] = []
   for (const file of pdfs) {
     try {
-      imported.push(await docStore.upload(file))
+      imported.push(
+        props.uploadOptions
+          ? await docStore.upload(file, props.uploadOptions)
+          : await docStore.upload(file),
+      )
     } catch (e) {
       failed.push(`${file.name}: ${(e as Error).message || t('import.failed')}`)
     }

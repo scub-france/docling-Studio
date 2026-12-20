@@ -1,0 +1,7 @@
+export { useCollaborationStore } from './store'
+export * from './api'
+export * from './types'
+export { default as VisibilityBadge } from './ui/VisibilityBadge.vue'
+export { default as WorkspaceBar } from './ui/WorkspaceBar.vue'
+export { default as WorkspaceManageModal } from './ui/WorkspaceManageModal.vue'
+export { default as DocumentShareModal } from './ui/DocumentShareModal.vue'

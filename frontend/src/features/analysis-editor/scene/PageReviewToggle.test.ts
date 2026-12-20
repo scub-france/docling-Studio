@@ -94,6 +94,37 @@ describe('PageReviewToggle', () => {
     expect(wrapper.emitted('toggle')).toBeUndefined()
   })
 
+  it('respects explicit per-document canEdit prop override', async () => {
+    const authStore = useAuthStore()
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read'],
+    }
+
+    const unlocked = mount(PageReviewToggle, {
+      props: { reviews: reviews(), pageNumber: 3, canEdit: true },
+    })
+    expect(unlocked.get('button').attributes('disabled')).toBeUndefined()
+    await unlocked.get('button').trigger('click')
+    expect(unlocked.emitted('toggle')).toHaveLength(1)
+
+    authStore.principal = {
+      userId: 'usr_editor',
+      orgId: 'org-alpha',
+      roles: ['editor'],
+      permissions: ['document:read', 'document:write'],
+    }
+    const capped = mount(PageReviewToggle, {
+      props: { reviews: reviews(), pageNumber: 3, canEdit: false },
+    })
+    expect(capped.get('button').attributes('disabled')).toBeDefined()
+    await capped.get('button').trigger('click')
+    expect(capped.emitted('toggle')).toBeUndefined()
+  })
+
   it('appends verifier name to the verified tooltip only when present', () => {
     const withAuthor = mountToggle(
       reviews({
@@ -114,7 +145,9 @@ describe('PageReviewToggle', () => {
       2,
     ).get('button')
 
-    expect(withAuthor.attributes('title')).toBe(`${withoutAuthor.attributes('title')} · Alice Admin`)
+    expect(withAuthor.attributes('title')).toBe(
+      `${withoutAuthor.attributes('title')} · Alice Admin`,
+    )
     expect(withoutAuthor.attributes('title')).not.toContain('·')
     expect(modified.attributes('title')).not.toContain('Alice Admin')
   })
@@ -155,8 +188,39 @@ describe('SceneDock review tooltip attribution', () => {
       reviewVerifiedByName: 'Alice Admin',
     }).get('[data-e2e="analysis-page-review-toggle"]')
 
-    expect(withAuthor.attributes('title')).toBe(`${withoutAuthor.attributes('title')} · Alice Admin`)
+    expect(withAuthor.attributes('title')).toBe(
+      `${withoutAuthor.attributes('title')} · Alice Admin`,
+    )
     expect(withoutAuthor.attributes('title')).not.toContain('·')
     expect(modified.attributes('title')).not.toContain('Alice Admin')
+  })
+
+  it('respects explicit per-document canEdit override on SceneDock review toggle', async () => {
+    const authStore = useAuthStore()
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read'],
+    }
+
+    const unlocked = mountDock({ canEdit: true })
+    const btn = unlocked.get('[data-e2e="analysis-page-review-toggle"]')
+    expect(btn.attributes('disabled')).toBeUndefined()
+    await btn.trigger('click')
+    expect(unlocked.emitted('toggle-review')).toHaveLength(1)
+
+    authStore.principal = {
+      userId: 'usr_editor',
+      orgId: 'org-alpha',
+      roles: ['editor'],
+      permissions: ['document:read', 'document:write'],
+    }
+    const capped = mountDock({ canEdit: false })
+    const cappedBtn = capped.get('[data-e2e="analysis-page-review-toggle"]')
+    expect(cappedBtn.attributes('disabled')).toBeDefined()
+    await cappedBtn.trigger('click')
+    expect(capped.emitted('toggle-review')).toBeUndefined()
   })
 })

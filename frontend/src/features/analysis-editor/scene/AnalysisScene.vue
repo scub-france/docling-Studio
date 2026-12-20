@@ -7,6 +7,7 @@
       :elements="elements"
       :current-page="currentPage"
       :reviews="reviews"
+      :can-edit="canEdit"
       @open-page="openPage"
       @open-element="pickFromOverview"
       @toggle-review="(pageNumber: number) => emit('toggle-review', pageNumber)"
@@ -71,6 +72,7 @@
       :review-unsaved="currentReview?.unsaved ?? false"
       :review-busy="currentReview?.busy ?? false"
       :review-verified-by-name="currentReview?.verifiedByName ?? null"
+      :can-edit="canEdit"
       @step="stepPage"
       @zoom="setZoom"
       @toggle-review="currentReview && emit('toggle-review', currentReview.pageNumber)"
@@ -159,6 +161,8 @@ const props = withDefaults(
     confidence?: SceneConfidence | null
     /** No text fields, no additive selection. */
     readonly?: boolean
+    /** Per-document edit capability override for page review toggles. */
+    canEdit?: boolean
     loading?: boolean
     /** A structure drawer can open beside the scene: the dock shows its button. */
     hasStructure?: boolean
@@ -174,6 +178,7 @@ const props = withDefaults(
     reviews: null,
     confidence: null,
     readonly: false,
+    canEdit: undefined,
     loading: false,
     hasStructure: false,
   },

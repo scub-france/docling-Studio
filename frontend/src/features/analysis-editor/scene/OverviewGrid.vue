@@ -27,6 +27,7 @@
             class="thumb-review"
             :reviews="reviews"
             :page-number="page.page_number"
+            :can-edit="canEdit"
             @toggle="emit('toggle-review', page.page_number)"
           />
         </div>
@@ -80,13 +81,18 @@ import { headingsByPage } from './sceneModel'
 import PageReviewToggle from './PageReviewToggle.vue'
 import { reviewMarkOf, type SceneElement, type ScenePageReviews } from './types'
 
-const props = defineProps<{
-  pages: readonly Page[]
-  elements: readonly SceneElement[]
-  currentPage: number
-  /** The verified state of the pages; null when the analysis has none to show. */
-  reviews?: ScenePageReviews | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    pages: readonly Page[]
+    elements: readonly SceneElement[]
+    currentPage: number
+    /** The verified state of the pages; null when the analysis has none to show. */
+    reviews?: ScenePageReviews | null
+    /** Per-document edit capability override for page review toggles. */
+    canEdit?: boolean
+  }>(),
+  { reviews: null, canEdit: undefined },
+)
 const emit = defineEmits<{
   'open-page': [index: number]
   'open-element': [id: string]

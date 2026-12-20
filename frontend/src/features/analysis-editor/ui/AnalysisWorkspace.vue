@@ -61,10 +61,11 @@
           :markdown="sceneLoading ? null : active.markdown"
           :loading="sceneLoading"
           :readonly="!draftReady"
+          :can-edit="canEditDocument"
           :reviews="reviews"
           :confidence="sceneConfidence"
           @page-change="(pageNumber) => (pageInView = pageNumber)"
-          @toggle-review="(pageNumber) => pageReviews.toggle(pageNumber)"
+          @toggle-review="(pageNumber) => canEditDocument && pageReviews.toggle(pageNumber)"
           @pick="pick"
           @clear="active.clear"
           @edit-text="editText"
@@ -202,6 +203,7 @@ import { STORAGE_KEYS } from '../../../shared/storage/keys'
 import { TableModal } from '../../document'
 import { appLocale } from '@/shared/appConfig'
 import { AskPanel, useAskStore } from '@/features/ask'
+import { useAuthStore } from '@/features/auth'
 import {
   ConfidenceDrawer,
   UNCERTAIN_BELOW,
@@ -238,13 +240,15 @@ const props = withDefaults(
   defineProps<{
     analysis: Analysis
     editing: boolean
+    /** Per-document edit capability override (ADR-003 Phase B). */
+    canEdit?: boolean
     /** From a deep link: the element to select, the page to open (read mode). */
     focusRef?: string
     page?: number
     /** The analysis is a frame (page sizes only) until its content arrives. */
     loading?: boolean
   }>(),
-  { focusRef: undefined, page: undefined, loading: false },
+  { canEdit: undefined, focusRef: undefined, page: undefined, loading: false },
 )
 /** The Ask panel, shared with the header's Ask button. */
 const askOpen = defineModel<boolean>('askOpen', { default: false })
@@ -253,6 +257,8 @@ const historyOpen = defineModel<boolean>('historyOpen', { default: false })
 /** The confidence panel, shared with the header's confidence chip. */
 const confidenceOpen = defineModel<boolean>('confidenceOpen', { default: false })
 const { t } = useI18n()
+const authStore = useAuthStore()
+const canEditDocument = computed(() => props.canEdit ?? authStore.can('document:write'))
 const store = useAnalysisEditorStore()
 const scene = ref<SceneHandle | null>(null)
 const view = ref<SceneView>('page')

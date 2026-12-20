@@ -32,7 +32,7 @@ export const useDocumentStore = defineStore('document', () => {
     }
   }
 
-  async function upload(file: File): Promise<Document> {
+  async function upload(file: File, options?: api.UploadDocumentOptions): Promise<Document> {
     const maxMb = appMaxFileSizeMb.value
     if (maxMb > 0 && file.size > maxMb * 1024 * 1024) {
       error.value = `File too large (max ${maxMb} MB)`
@@ -41,7 +41,7 @@ export const useDocumentStore = defineStore('document', () => {
     uploading.value = true
     error.value = null
     try {
-      const doc = await api.uploadDocument(file)
+      const doc = options ? await api.uploadDocument(file, options) : await api.uploadDocument(file)
       documents.value.unshift(doc)
       selectedId.value = doc.id
       return doc
@@ -52,6 +52,11 @@ export const useDocumentStore = defineStore('document', () => {
     } finally {
       uploading.value = false
     }
+  }
+
+  function replaceDocument(updated: Document): void {
+    const index = documents.value.findIndex((d) => d.id === updated.id)
+    if (index >= 0) documents.value[index] = updated
   }
 
   async function remove(id: string): Promise<void> {
@@ -88,6 +93,7 @@ export const useDocumentStore = defineStore('document', () => {
     clearError,
     load,
     upload,
+    replaceDocument,
     remove,
     select,
     reset,

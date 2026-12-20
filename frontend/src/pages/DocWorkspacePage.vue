@@ -19,7 +19,7 @@
     </div>
 
     <template v-else-if="doc">
-      <DocWorkspaceHeader :doc="doc">
+      <DocWorkspaceHeader :doc="doc" @updated="(updated) => (doc = updated)">
         <template #actions>
           <p
             v-if="launchError"
@@ -33,6 +33,8 @@
           <DocumentActionsMenu
             :document-id="id"
             :start-disabled="analysisStore.running"
+            :can-edit="doc.canEdit"
+            :can-delete="doc.canDelete"
             @start="onLaunchAnalysis"
             @imported="onAnalysisImported"
             @delete="onDeleteDocument"
@@ -67,6 +69,7 @@ import type { Document, Page } from '../shared/types'
 import { deleteDocument, fetchDocument, fetchDocumentPages } from '../features/document/api'
 import { useAnalysisStore } from '../features/analysis/store'
 import { useAuthStore } from '../features/auth'
+import { useCollaborationStore } from '../features/collaboration'
 import { DocumentActionsMenu } from '../features/document'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
@@ -83,6 +86,7 @@ const props = defineProps<{ id: string }>()
 const { t } = useI18n()
 const router = useRouter()
 const authStore = useAuthStore()
+const collabStore = useCollaborationStore()
 const analysisStore = useAnalysisStore()
 
 const doc = ref<Document | null>(null)
@@ -93,8 +97,11 @@ const launchError = ref<string | null>(null)
 const pages = ref<Page[]>([])
 const pagesFailed = ref(false)
 
+const canEditDoc = computed(() => doc.value?.canEdit ?? authStore.can('document:write'))
+const canDeleteDoc = computed(() => doc.value?.canDelete ?? authStore.can('document:delete'))
+
 async function onLaunchAnalysis(): Promise<void> {
-  if (!authStore.can('document:write') || analysisStore.running) return
+  if (!canEditDoc.value || analysisStore.running) return
   launchError.value = null
   try {
     await analysisStore.run(props.id)
@@ -108,7 +115,7 @@ function onAnalysisImported(analysisId: string): void {
 }
 
 async function onDeleteDocument(): Promise<void> {
-  if (!authStore.can('document:delete')) return
+  if (!canDeleteDoc.value) return
   if (!window.confirm(`${t('docs.delete')} "${doc.value?.filename ?? props.id}"?`)) return
   await deleteDocument(props.id)
   router.push({ name: ROUTES.DOCS_LIBRARY })
@@ -169,7 +176,11 @@ async function loadPages(): Promise<void> {
 }
 
 onMounted(async () => {
-  await Promise.all([loadDoc(), loadPages()])
+  await Promise.all([
+    loadDoc(),
+    loadPages(),
+    collabStore.workspacesLoaded ? Promise.resolve() : collabStore.loadWorkspaces(),
+  ])
 })
 
 watch(

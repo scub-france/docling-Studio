@@ -5,14 +5,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AnalysisDetailPage from './AnalysisDetailPage.vue'
 import { fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis/api'
 import { useAskStore } from '../features/ask/store'
-import { fetchDocumentPages } from '../features/document/api'
+import { useAuthStore } from '../features/auth'
+import { fetchDocument, fetchDocumentPages } from '../features/document/api'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 
 vi.mock('../features/analysis/api', () => ({
   fetchAnalysis: vi.fn(),
   fetchAnalysisSummaries: vi.fn(),
 }))
-vi.mock('../features/document/api', () => ({ fetchDocumentPages: vi.fn() }))
+vi.mock('../features/document/api', () => ({
+  fetchDocument: vi.fn(),
+  fetchDocumentPages: vi.fn(),
+}))
 vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
   onBeforeRouteLeave: vi.fn(),
@@ -23,6 +27,7 @@ describe('AnalysisDetailPage', () => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
     vi.mocked(fetchAnalysisSummaries).mockResolvedValue([])
+    vi.mocked(fetchDocument).mockRejectedValue(new Error('not mocked'))
     vi.mocked(fetchDocumentPages).mockResolvedValue([])
     vi.mocked(fetchAnalysis).mockResolvedValue({
       id: 'analysis-1',
@@ -300,5 +305,69 @@ describe('AnalysisDetailPage', () => {
     const off = await render()
     expect(off.find('[data-e2e="ask-tab"]').exists()).toBe(false)
     off.unmount()
+  })
+
+  it('unlocks editing for an org viewer when the document grants canEdit: true', async () => {
+    const authStore = useAuthStore()
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read'],
+    }
+    const flags = useFeatureFlagStore()
+    flags.loaded = true
+    flags.analysisEditorEnabled = true
+    vi.mocked(fetchDocument).mockResolvedValue({
+      id: 'doc-1',
+      filename: 'fixture.pdf',
+      contentType: 'application/pdf',
+      fileSize: 100,
+      pageCount: 1,
+      createdAt: '2025-01-01T00:00:00Z',
+      lifecycleState: 'Parsed',
+      lifecycleStateAt: null,
+      canEdit: true,
+    })
+
+    const wrapper = await render()
+    const workspace = wrapper.findComponent({ name: 'AnalysisWorkspace' })
+    expect(workspace.props('editing')).toBe(true)
+    expect(workspace.props('canEdit')).toBe(true)
+    expect(wrapper.find('[data-e2e="analysis-editor-toolbar"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('forces read-only mode for an org editor when the document sets canEdit: false', async () => {
+    const authStore = useAuthStore()
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_editor',
+      orgId: 'org-alpha',
+      roles: ['editor'],
+      permissions: ['document:read', 'document:write'],
+    }
+    const flags = useFeatureFlagStore()
+    flags.loaded = true
+    flags.analysisEditorEnabled = true
+    vi.mocked(fetchDocument).mockResolvedValue({
+      id: 'doc-1',
+      filename: 'fixture.pdf',
+      contentType: 'application/pdf',
+      fileSize: 100,
+      pageCount: 1,
+      createdAt: '2025-01-01T00:00:00Z',
+      lifecycleState: 'Parsed',
+      lifecycleStateAt: null,
+      canEdit: false,
+    })
+
+    const wrapper = await render()
+    const workspace = wrapper.findComponent({ name: 'AnalysisWorkspace' })
+    expect(workspace.props('editing')).toBe(false)
+    expect(workspace.props('canEdit')).toBe(false)
+    expect(wrapper.find('[data-e2e="analysis-editor-toolbar"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 })

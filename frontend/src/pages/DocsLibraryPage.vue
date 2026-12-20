@@ -20,7 +20,45 @@
         </svg>
         <input v-model="searchInput" type="search" :placeholder="t('docs.filterSearch')" />
       </label>
-      <ImportButton :label="t('docs.import')" primary icon hook="docs-import" message-align="end" />
+      <div
+        v-if="showUploadVisibilityToggle"
+        class="ui-segmented upload-visibility-toggle"
+        role="group"
+        :aria-label="t('collab.uploadVisibility.label')"
+        data-e2e="upload-visibility-toggle"
+      >
+        <button
+          type="button"
+          :aria-pressed="uploadVisibility === 'org'"
+          :title="t('collab.uploadVisibility.orgHint')"
+          data-e2e="upload-visibility-org"
+          @click="uploadVisibility = 'org'"
+        >
+          {{ t('collab.uploadVisibility.org') }}
+        </button>
+        <button
+          type="button"
+          :aria-pressed="uploadVisibility === 'private'"
+          :title="t('collab.uploadVisibility.privateHint')"
+          data-e2e="upload-visibility-private"
+          @click="uploadVisibility = 'private'"
+        >
+          <svg class="ui-icon ui-icon--12 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="5" y="11" width="14" height="10" rx="2" />
+            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+          </svg>
+          {{ t('collab.uploadVisibility.private') }}
+        </button>
+      </div>
+      <ImportButton
+        :label="t('docs.import')"
+        primary
+        icon
+        hook="docs-import"
+        message-align="end"
+        :upload-options="uploadOptions"
+        @imported="onDocumentsImported"
+      />
     </header>
 
     <!-- Flash: redirected here because all workspace modes are disabled (#210) -->
@@ -29,6 +67,17 @@
     </div>
 
     <div class="content-wrapper">
+      <WorkspaceBar
+        v-if="showWorkspaceBar"
+        :workspaces="collabStore.workspaces"
+        :active-filter="collabStore.activeWorkspaceFilter"
+        :total-count="docStore.documents.length"
+        :unassigned-count="unassignedDocCount"
+        @select="collabStore.setActiveWorkspaceFilter"
+        @create="openCreateWorkspace"
+        @manage="openManageWorkspace"
+      />
+
       <!-- Loading skeleton -->
       <div v-if="docStore.loading" class="loading-state">
         <span class="ui-spinner spinner" />
@@ -93,7 +142,7 @@
                 >
                   <td class="col-select" @click.stop>
                     <input
-                      v-if="canBulkAct"
+                      v-if="canSelectDoc(doc)"
                       type="checkbox"
                       class="select-box"
                       :checked="selected.has(doc.id)"
@@ -149,6 +198,10 @@
                       >
                         {{ t('sample.chip') }}
                       </span>
+                      <VisibilityBadge
+                        :visibility="doc.visibility"
+                        :workspace-name="rowWorkspaceName(doc)"
+                      />
                       <span v-if="doc.pageCount" class="ui-mono doc-pages">
                         {{ t('library.pages', { n: doc.pageCount }) }}
                       </span>
@@ -206,14 +259,31 @@
                     <div class="row-actions">
                       <DownloadDropdown :doc-id="doc.id" icon-only pdf-only />
                       <button
-                        v-if="canRunAnalysis"
+                        v-if="canManageDocAccess(doc)"
+                        class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                        type="button"
+                        :disabled="deleting"
+                        :title="t('share.button')"
+                        :aria-label="t('share.button')"
+                        data-e2e="doc-share-btn"
+                        @click="openShareModal(doc)"
+                      >
+                        <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
+                          <circle cx="18" cy="5" r="3" />
+                          <circle cx="6" cy="12" r="3" />
+                          <circle cx="18" cy="19" r="3" />
+                          <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
+                        </svg>
+                      </button>
+                      <button
+                        v-if="canEditDoc(doc)"
                         class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
                         type="button"
                         :disabled="analysisStore.running || deleting"
                         :title="t('newAnalysis.title')"
                         :aria-label="t('newAnalysis.title')"
                         data-e2e="doc-analyze"
-                        @click="startAnalysis(doc.id)"
+                        @click="startAnalysis(doc)"
                       >
                         <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
                           <circle cx="11" cy="11" r="6" />
@@ -221,20 +291,21 @@
                         </svg>
                       </button>
                       <AnalysisImportButton
-                        v-if="canImportAnalysis"
+                        v-if="canEditDoc(doc)"
                         icon-only
                         :document-id="doc.id"
+                        :can-import="canEditDoc(doc)"
                         @imported="onAnalysisImported"
                       />
                       <button
-                        v-if="canDeleteDocument"
+                        v-if="canDeleteDoc(doc)"
                         class="icon-button ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
                         type="button"
                         :disabled="deleting"
                         :title="t('docs.delete')"
                         :aria-label="t('docs.delete')"
                         data-e2e="doc-delete-row"
-                        @click="deleteDoc(doc.id, doc.filename)"
+                        @click="deleteDoc(doc)"
                       >
                         <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
                           <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
@@ -252,6 +323,8 @@
                       :current-analysis-id="library.overview.get(doc.id)?.currentAnalysisId ?? null"
                       :failed="library.versionsFailed.has(doc.id)"
                       :busy="changing"
+                      :can-edit="canEditDoc(doc)"
+                      :can-delete="canDeleteDoc(doc)"
                       @make-current="(analysisId) => makeCurrent(doc.id, analysisId)"
                       @delete="(analysisId) => deleteVersion(doc.id, analysisId)"
                     />
@@ -293,7 +366,12 @@
           </span>
           <p class="ui-empty__title">{{ t('docs.emptyTitle') }}</p>
           <p>{{ t('docs.emptySubtitle') }}</p>
-          <ImportButton :label="t('docs.emptyAction')" hook="docs-empty-import" />
+          <ImportButton
+            :label="t('docs.emptyAction')"
+            hook="docs-empty-import"
+            :upload-options="uploadOptions"
+            @imported="onDocumentsImported"
+          />
         </div>
       </div>
     </div>
@@ -319,7 +397,7 @@
           {{ t('docs.clearSelection') }}
         </button>
         <button
-          v-if="canDeleteDocument"
+          v-if="selectedDeletableIds.length"
           type="button"
           class="ui-glass__btn bulk-delete"
           :disabled="launching || deleting"
@@ -329,7 +407,7 @@
           {{ deleting ? t('docs.deleting') : t('docs.deleteSelected') }}
         </button>
         <button
-          v-if="canRunAnalysis"
+          v-if="selectedEditableIds.length"
           type="button"
           class="ui-glass__btn bulk-go"
           :disabled="launching || deleting"
@@ -340,6 +418,22 @@
         </button>
       </div>
     </Transition>
+
+    <WorkspaceManageModal
+      v-if="workspaceModalOpen"
+      :workspace="editingWorkspace"
+      @close="closeWorkspaceModal"
+      @created="onWorkspaceCreated"
+      @updated="onWorkspaceUpdated"
+      @deleted="onWorkspaceDeleted"
+    />
+
+    <DocumentShareModal
+      v-if="shareModalDoc"
+      :doc="shareModalDoc"
+      @close="shareModalDoc = null"
+      @updated="onDocumentShareUpdated"
+    />
   </div>
 </template>
 
@@ -353,8 +447,18 @@ import {
   SampleDocumentCard,
   useDocumentStore,
   useSampleOffer,
+  type UploadDocumentOptions,
 } from '../features/document'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
+import {
+  DocumentShareModal,
+  useCollaborationStore,
+  VisibilityBadge,
+  WorkspaceBar,
+  WorkspaceManageModal,
+  type DocumentVisibility,
+  type Workspace,
+} from '../features/collaboration'
 import { AnalysisImportButton } from '../features/analysis'
 import { fetchDocumentAnalysisSummaries } from '../features/analysis/api'
 import {
@@ -376,6 +480,7 @@ import { formatRelativeTime } from '../shared/format'
 import { appLocale } from '../shared/appConfig'
 
 const authStore = useAuthStore()
+const collabStore = useCollaborationStore()
 const docStore = useDocumentStore()
 const library = useLibraryStore()
 const sampleOffer = useSampleOffer()
@@ -385,12 +490,103 @@ const router = useRouter()
 const { t } = useI18n()
 
 const canWriteDocument = computed(() => authStore.can('document:write'))
-const canDeleteDocument = computed(() => authStore.can('document:delete'))
-const canRunAnalysis = computed(() => authStore.can('document:write'))
-const canImportAnalysis = computed(() => authStore.can('document:write'))
-const canDeleteAnalysis = computed(() => authStore.can('document:delete'))
-const canBulkAct = computed(() => canDeleteDocument.value || canRunAnalysis.value)
 const showSampleOffer = computed(() => sampleOffer.offered.value && canWriteDocument.value)
+
+function canEditDoc(doc: Document): boolean {
+  return doc.canEdit ?? authStore.can('document:write')
+}
+
+function canDeleteDoc(doc: Document): boolean {
+  return doc.canDelete ?? authStore.can('document:delete')
+}
+
+function canSelectDoc(doc: Document): boolean {
+  return canEditDoc(doc) || canDeleteDoc(doc)
+}
+
+function canManageDocAccess(doc: Document): boolean {
+  return !doc.isSample && Boolean(doc.canManageAccess)
+}
+
+// ---------------------------------------------------------------------------
+// Collaboration: workspaces, upload visibility, document sharing
+// ---------------------------------------------------------------------------
+const uploadVisibility = ref<DocumentVisibility>('org')
+const showUploadVisibilityToggle = computed(
+  () => authStore.mode !== 'disabled' && canWriteDocument.value,
+)
+const showWorkspaceBar = computed(
+  () => authStore.mode !== 'disabled' || collabStore.workspaces.length > 0,
+)
+const unassignedDocCount = computed(
+  () => docStore.documents.filter((doc) => !doc.workspaceId).length,
+)
+const activeWritableWorkspaceId = computed<string | null>(() => {
+  const ws = collabStore.activeWorkspace
+  return ws && ws.canWrite ? ws.id : null
+})
+const uploadOptions = computed<UploadDocumentOptions | undefined>(() => {
+  if (authStore.mode === 'disabled' && !activeWritableWorkspaceId.value) return undefined
+  return {
+    visibility: uploadVisibility.value,
+    workspaceId: activeWritableWorkspaceId.value,
+  }
+})
+
+function rowWorkspaceName(doc: Document): string | null {
+  if (collabStore.activeWorkspaceFilter !== 'all' || !doc.workspaceId) return null
+  return collabStore.workspaceById.get(doc.workspaceId)?.name ?? null
+}
+
+const workspaceModalOpen = ref(false)
+const editingWorkspace = ref<Workspace | null>(null)
+const shareModalDoc = ref<Document | null>(null)
+
+function openCreateWorkspace(): void {
+  editingWorkspace.value = null
+  workspaceModalOpen.value = true
+}
+
+function openManageWorkspace(workspace: Workspace): void {
+  editingWorkspace.value = workspace
+  workspaceModalOpen.value = true
+}
+
+function closeWorkspaceModal(): void {
+  workspaceModalOpen.value = false
+  editingWorkspace.value = null
+}
+
+function onWorkspaceCreated(workspace: Workspace): void {
+  collabStore.setActiveWorkspaceFilter(workspace.id)
+}
+
+function onWorkspaceUpdated(workspace: Workspace): void {
+  editingWorkspace.value = workspace
+}
+
+function onWorkspaceDeleted(workspaceId: string): void {
+  for (const doc of docStore.documents) {
+    if (doc.workspaceId === workspaceId) {
+      docStore.replaceDocument({ ...doc, workspaceId: null })
+    }
+  }
+}
+
+function openShareModal(doc: Document): void {
+  if (!canManageDocAccess(doc)) return
+  shareModalDoc.value = doc
+}
+
+function onDocumentShareUpdated(updated: Document): void {
+  docStore.replaceDocument(updated)
+  shareModalDoc.value = updated
+  void collabStore.loadWorkspaces()
+}
+
+function onDocumentsImported(): void {
+  if (collabStore.workspaces.length > 0) void collabStore.loadWorkspaces()
+}
 
 // ---------------------------------------------------------------------------
 // Flash for "no-mode-enabled" redirect (#210)
@@ -421,6 +617,7 @@ function syncUrl(): void {
 function clearFilters(): void {
   searchInput.value = ''
   debouncedSearch.value = ''
+  collabStore.setActiveWorkspaceFilter('all')
   router.replace({ query: {} })
 }
 
@@ -428,7 +625,13 @@ function clearFilters(): void {
 // Filtered documents
 // ---------------------------------------------------------------------------
 const filteredDocs = computed(() =>
-  docStore.documents.filter((doc) => matchesFilename(doc, debouncedSearch.value)),
+  docStore.documents.filter((doc) => {
+    if (!matchesFilename(doc, debouncedSearch.value)) return false
+    const wsFilter = collabStore.activeWorkspaceFilter
+    if (wsFilter === 'unassigned') return !doc.workspaceId
+    if (wsFilter !== 'all') return doc.workspaceId === wsFilter
+    return true
+  }),
 )
 
 // ---------------------------------------------------------------------------
@@ -438,16 +641,29 @@ const selected = ref<Set<string>>(new Set())
 const launching = ref(false)
 const launchFailures = ref<BatchLaunch['failed']>([])
 
-const listedIds = computed(() => filteredDocs.value.map((doc) => doc.id))
-const selection = computed(() => getSelectionState(selected.value, listedIds.value))
+const selectableIds = computed(() =>
+  filteredDocs.value.filter((doc) => canSelectDoc(doc)).map((doc) => doc.id),
+)
+const canBulkAct = computed(() => selectableIds.value.length > 0)
+const selectedEditableIds = computed(() =>
+  filteredDocs.value
+    .filter((doc) => selected.value.has(doc.id) && canEditDoc(doc))
+    .map((doc) => doc.id),
+)
+const selectedDeletableIds = computed(() =>
+  filteredDocs.value
+    .filter((doc) => selected.value.has(doc.id) && canDeleteDoc(doc))
+    .map((doc) => doc.id),
+)
+const selection = computed(() => getSelectionState(selected.value, selectableIds.value))
 
-// Only listed documents stay selected, so the count and Analyze match the rows shown.
-watch(listedIds, (ids) => {
+// Only listed selectable documents stay selected, so the count and actions match the rows shown.
+watch(selectableIds, (ids) => {
   selected.value = keepListed(selected.value, ids)
 })
 
 function onToggleListed(): void {
-  selected.value = toggleListed(selected.value, listedIds.value)
+  selected.value = toggleListed(selected.value, selectableIds.value)
 }
 
 function onToggleOne(id: string): void {
@@ -466,11 +682,11 @@ function findFilename(id: string): string {
 // Start one analysis per selected document and follow them here, on their
 // rows. Those that cannot start stay selected.
 async function analyzeSelected(): Promise<void> {
-  if (!canRunAnalysis.value) return
+  const ids = selectedEditableIds.value
+  if (!ids.length) return
   launching.value = true
   launchFailures.value = []
   try {
-    const ids = listedIds.value.filter((id) => selected.value.has(id))
     const launch = await analysisStore.runBatch(ids)
     selected.value = new Set(launch.failed.map((failure) => failure.documentId))
     launchFailures.value = launch.failed
@@ -528,7 +744,8 @@ function toggleVersions(documentId: string): void {
 }
 
 async function makeCurrent(documentId: string, analysisId: string): Promise<void> {
-  if (!canWriteDocument.value) return
+  const doc = docStore.documents.find((d) => d.id === documentId)
+  if (!(doc ? canEditDoc(doc) : canWriteDocument.value)) return
   changing.value = true
   try {
     await library.makeCurrent(documentId, analysisId)
@@ -541,7 +758,8 @@ async function makeCurrent(documentId: string, analysisId: string): Promise<void
 }
 
 async function deleteVersion(documentId: string, analysisId: string): Promise<void> {
-  if (!canDeleteAnalysis.value) return
+  const doc = docStore.documents.find((d) => d.id === documentId)
+  if (!(doc ? canDeleteDoc(doc) : authStore.can('document:delete'))) return
   if (!window.confirm(t('analyses.deleteConfirm'))) return
   changing.value = true
   try {
@@ -554,9 +772,9 @@ async function deleteVersion(documentId: string, analysisId: string): Promise<vo
   }
 }
 
-async function startAnalysis(documentId: string): Promise<void> {
-  if (!canRunAnalysis.value) return
-  const analysis = await analysisStore.run(documentId)
+async function startAnalysis(doc: Document): Promise<void> {
+  if (!canEditDoc(doc)) return
+  const analysis = await analysisStore.run(doc.id)
   router.push({ name: ROUTES.ANALYSIS_DETAIL, params: { id: analysis.id } })
 }
 
@@ -569,22 +787,25 @@ function onSampleOpened(sample: OpenedSample): void {
   router.push({ name: ROUTES.ANALYSIS_DETAIL, params: { id: sample.analysisId } })
 }
 
-async function deleteDoc(id: string, filename: string): Promise<void> {
-  if (!canDeleteDocument.value) return
+async function deleteDoc(doc: Document): Promise<void> {
+  if (!canDeleteDoc(doc)) return
   let analysisCount = 0
   try {
-    analysisCount = (await fetchDocumentAnalysisSummaries(id)).length
+    analysisCount = (await fetchDocumentAnalysisSummaries(doc.id)).length
   } catch (error) {
     console.error('Failed to load analyses before document deletion', error)
     window.alert(t('docs.deleteAnalysisLookupFailed'))
     return
   }
 
-  if (!window.confirm(t('docs.deleteConfirm', { n: 1, name: filename, analyses: analysisCount })))
+  if (
+    !window.confirm(t('docs.deleteConfirm', { n: 1, name: doc.filename, analyses: analysisCount }))
+  )
     return
-  await docStore.remove(id)
-  expanded.value = new Set([...expanded.value].filter((docId) => docId !== id))
+  await docStore.remove(doc.id)
+  expanded.value = new Set([...expanded.value].filter((docId) => docId !== doc.id))
   await library.load()
+  if (collabStore.workspaces.length > 0) void collabStore.loadWorkspaces()
 }
 
 // Delete the selected documents, one confirmation for all. Those that could
@@ -592,8 +813,7 @@ async function deleteDoc(id: string, filename: string): Promise<void> {
 const deleting = ref(false)
 
 async function deleteSelected(): Promise<void> {
-  if (!canDeleteDocument.value) return
-  const ids = listedIds.value.filter((id) => selected.value.has(id))
+  const ids = selectedDeletableIds.value
   if (!ids.length) return
 
   let analyses = 0
@@ -619,6 +839,7 @@ async function deleteSelected(): Promise<void> {
     for (const id of gone) library.forgetVersions(id)
     if (left.length) window.alert(t('docs.deleteSelectedFailed', { n: left.length }))
     await library.load()
+    if (collabStore.workspaces.length > 0) void collabStore.loadWorkspaces()
   } finally {
     deleting.value = false
   }
@@ -628,7 +849,7 @@ async function deleteSelected(): Promise<void> {
 // Lifecycle
 // ---------------------------------------------------------------------------
 onMounted(async () => {
-  await Promise.all([docStore.load(), library.load()])
+  await Promise.all([docStore.load(), library.load(), collabStore.loadWorkspaces()])
   // An analysis left running, here or from another page, is followed to its end.
   library.follow()
 })
@@ -651,6 +872,11 @@ onBeforeUnmount(() => library.stopFollowing())
 /* Filter bar (#212): a search field beside the call to action. */
 .filter-field {
   width: min(260px, 100%);
+}
+
+.upload-visibility-toggle > button {
+  padding: 0 9px;
+  font-size: 12px;
 }
 
 /* Banners */
@@ -897,7 +1123,7 @@ onBeforeUnmount(() => library.stopFollowing())
 }
 
 .col-actions {
-  width: 148px;
+  width: 178px;
   padding-right: 10px !important;
   text-align: right !important;
 }

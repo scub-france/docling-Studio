@@ -1,0 +1,229 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount } from '@vue/test-utils'
+import type { Document } from '@/shared/types'
+import { useCollaborationStore } from '../store'
+import type { DocumentShare, OrgMember, Workspace } from '../types'
+import DocumentShareModal from './DocumentShareModal.vue'
+
+vi.mock('../api', () => ({
+  fetchWorkspaces: vi.fn(),
+  createWorkspace: vi.fn(),
+  updateWorkspace: vi.fn(),
+  deleteWorkspace: vi.fn(),
+  fetchWorkspaceMembers: vi.fn(),
+  addWorkspaceMember: vi.fn(),
+  removeWorkspaceMember: vi.fn(),
+  fetchDocumentShares: vi.fn(),
+  upsertDocumentShare: vi.fn(),
+  revokeDocumentShare: vi.fn(),
+  updateDocumentAccess: vi.fn(),
+  searchOrgMembers: vi.fn(),
+}))
+
+import * as api from '../api'
+
+function makeDoc(overrides: Partial<Document> = {}): Document {
+  return {
+    id: 'doc-1',
+    filename: 'contract.pdf',
+    contentType: 'application/pdf',
+    fileSize: 2048,
+    pageCount: 5,
+    createdAt: '2026-12-01T10:00:00Z',
+    lifecycleState: 'Parsed',
+    lifecycleStateAt: null,
+    visibility: 'org',
+    workspaceId: null,
+    canEdit: true,
+    canDelete: true,
+    canManageAccess: true,
+    ...overrides,
+  }
+}
+
+const workspacesFixture: Workspace[] = [
+  {
+    id: 'ws-legal',
+    name: 'Legal',
+    slug: 'legal',
+    description: null,
+    visibility: 'restricted',
+    createdByUserId: 'usr_alice',
+    createdAt: '2026-12-01T10:00:00Z',
+    documentCount: 3,
+    memberRole: 'admin',
+    canWrite: true,
+    canManage: true,
+  },
+]
+
+const orgMembersFixture: OrgMember[] = [
+  {
+    userId: 'usr_claire',
+    email: 'claire@acme.test',
+    displayName: 'Claire Viewer',
+    roles: ['viewer'],
+    lastSeenAt: '2026-12-01T10:00:00Z',
+  },
+]
+
+const existingShare: DocumentShare = {
+  id: 'sh-1',
+  documentId: 'doc-1',
+  userId: 'usr_bob',
+  email: 'bob@acme.test',
+  displayName: 'Bob Editor',
+  role: 'viewer',
+  grantedByUserId: 'usr_alice',
+  createdAt: '2026-12-01T10:00:00Z',
+}
+
+const q = (selector: string) => document.body.querySelector(selector) as HTMLElement | null
+
+describe('DocumentShareModal', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    vi.mocked(api.fetchWorkspaces).mockResolvedValue(workspacesFixture)
+    vi.mocked(api.fetchDocumentShares).mockResolvedValue([existingShare])
+    vi.mocked(api.searchOrgMembers).mockResolvedValue(orgMembersFixture)
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('toggles visibility, moves workspace, and emits updated documents', async () => {
+    const doc = makeDoc()
+    vi.mocked(api.updateDocumentAccess)
+      .mockResolvedValueOnce(makeDoc({ visibility: 'private' }))
+      .mockResolvedValueOnce(makeDoc({ visibility: 'private', workspaceId: 'ws-legal' }))
+
+    const wrapper = mount(DocumentShareModal, {
+      props: { doc },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    q('[data-e2e="doc-visibility-private"]')?.click()
+    await flushPromises()
+
+    expect(api.updateDocumentAccess).toHaveBeenCalledWith('doc-1', { visibility: 'private' })
+    expect(wrapper.emitted('updated')?.[0][0]).toMatchObject({ visibility: 'private' })
+
+    const select = q('[data-e2e="doc-workspace-select"]') as HTMLSelectElement
+    select.value = 'ws-legal'
+    select.dispatchEvent(new Event('change'))
+    await flushPromises()
+
+    expect(api.updateDocumentAccess).toHaveBeenCalledWith('doc-1', { workspaceId: 'ws-legal' })
+    expect(wrapper.emitted('updated')?.[1][0]).toMatchObject({ workspaceId: 'ws-legal' })
+    wrapper.unmount()
+  })
+
+  it('picks a teammate from autocomplete, invites an arbitrary email, changes role, and revokes', async () => {
+    const claireShare: DocumentShare = {
+      id: 'sh-2',
+      documentId: 'doc-1',
+      userId: 'usr_claire',
+      email: 'claire@acme.test',
+      displayName: 'Claire Viewer',
+      role: 'editor',
+      grantedByUserId: 'usr_alice',
+      createdAt: '2026-12-01T11:00:00Z',
+    }
+    const pendingShare: DocumentShare = {
+      id: 'sh-3',
+      documentId: 'doc-1',
+      userId: null,
+      email: 'external@partner.test',
+      displayName: null,
+      role: 'viewer',
+      grantedByUserId: 'usr_alice',
+      createdAt: '2026-12-01T11:05:00Z',
+    }
+    vi.mocked(api.upsertDocumentShare)
+      .mockResolvedValueOnce(claireShare)
+      .mockResolvedValueOnce(pendingShare)
+      .mockResolvedValueOnce({ ...existingShare, role: 'editor' })
+    vi.mocked(api.revokeDocumentShare).mockResolvedValue(undefined)
+
+    const wrapper = mount(DocumentShareModal, {
+      props: { doc: makeDoc() },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    // Focus input -> autocomplete suggestions appear
+    const input = q('[data-e2e="share-member-input"]') as HTMLInputElement
+    input.dispatchEvent(new Event('focus'))
+    await flushPromises()
+
+    expect(api.searchOrgMembers).toHaveBeenCalled()
+    q('[data-e2e="share-org-member-option"]')?.click()
+    q('[data-e2e="share-role-editor"]')?.click()
+    await flushPromises()
+
+    q('[data-e2e="share-add-btn"]')?.click()
+    await flushPromises()
+
+    expect(api.upsertDocumentShare).toHaveBeenCalledWith('doc-1', {
+      userId: 'usr_claire',
+      role: 'editor',
+    })
+
+    // Arbitrary email invite with viewer role
+    input.value = 'external@partner.test'
+    input.dispatchEvent(new Event('input'))
+    q('[data-e2e="share-role-viewer"]')?.click()
+    await flushPromises()
+
+    q('[data-e2e="share-add-btn"]')?.click()
+    await flushPromises()
+
+    expect(api.upsertDocumentShare).toHaveBeenCalledWith('doc-1', {
+      email: 'external@partner.test',
+      role: 'viewer',
+    })
+
+    // Change existing share role
+    const roleSelect = q(
+      '[data-e2e="doc-share-row"][data-share-id="sh-1"] [data-e2e="doc-share-role-select"]',
+    ) as HTMLSelectElement
+    roleSelect.value = 'editor'
+    roleSelect.dispatchEvent(new Event('change'))
+    await flushPromises()
+
+    expect(api.upsertDocumentShare).toHaveBeenCalledWith('doc-1', {
+      userId: 'usr_bob',
+      role: 'editor',
+    })
+
+    // Revoke share
+    q('[data-e2e="doc-share-row"][data-share-id="sh-1"] [data-e2e="doc-share-revoke-btn"]')?.click()
+    await flushPromises()
+
+    expect(api.revokeDocumentShare).toHaveBeenCalledWith('doc-1', 'sh-1')
+    expect(useCollaborationStore().documentShares['doc-1'].some((s) => s.id === 'sh-1')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('hides sharing controls for sample documents and closes on Escape', async () => {
+    const wrapper = mount(DocumentShareModal, {
+      props: { doc: makeDoc({ isSample: true }) },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    expect(q('[data-e2e="share-sample-notice"]')).not.toBeNull()
+    expect(q('[data-e2e="doc-visibility-toggle"]')).toBeNull()
+    expect(q('[data-e2e="doc-shares-section"]')).toBeNull()
+    expect(api.fetchDocumentShares).not.toHaveBeenCalled()
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})
