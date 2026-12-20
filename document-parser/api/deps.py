@@ -10,11 +10,18 @@ from __future__ import annotations
 import hmac
 import inspect
 from collections.abc import Callable
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Depends, Header, HTTPException, Query, Request
 
 from api.state import AppState, get_app_state, require
+from domain.authorization import (
+    SETTINGS_LOCKED_MESSAGE,
+    STORES_READ_ONLY_MESSAGE,
+    AccessScope,
+    LocalAuthorizer,
+    Permission,
+)
 from domain.identity import Principal, RequestCredentials
 from domain.ports import CurrentAnalysisReader
 from services.analysis_edit_service import AnalysisEditService
@@ -36,6 +43,9 @@ from services.sample_document_service import SampleDocumentService
 from services.store_service import StoreService
 from services.version_service import VersionService
 
+if TYPE_CHECKING:
+    from domain.ports import Authorizer
+
 # `?analysisId=` on a document route: the analysis to read, or None for the
 # document's current one.
 AnalysisIdQuery = Annotated[str | None, Query(alias="analysisId")]
@@ -43,43 +53,27 @@ AnalysisIdQuery = Annotated[str | None, Query(alias="analysisId")]
 AppStateDep = Annotated[AppState, Depends(get_app_state)]
 
 # Said when a write to the runtime settings lacks the admin token (#466).
-SETTINGS_LOCKED = (
-    "Settings are locked: this server has an admin token. Unlock Settings with it to change them."
-)
-
-
-def is_settings_admin(
-    state: AppStateDep,
-    admin_token: Annotated[str | None, Header(alias="X-Admin-Token")] = None,
-) -> bool:
-    """Whether the request may change the runtime settings (#466): always
-    when the server has no admin token, otherwise only with that token,
-    compared in constant time."""
-    expected = state.admin_token
-    if not expected:
-        return True
-    return admin_token is not None and hmac.compare_digest(admin_token.encode(), expected.encode())
-
-
-SettingsAdminDep = Annotated[bool, Depends(is_settings_admin)]
+SETTINGS_LOCKED = SETTINGS_LOCKED_MESSAGE
 
 # Said when a store is changed on a deployment that allows no configuration.
-STORES_READ_ONLY = "Stores are read-only on this deployment."
+STORES_READ_ONLY = STORES_READ_ONLY_MESSAGE
 
 
-def require_settings_admin(admin: SettingsAdminDep) -> None:
-    """Refuse a write to the runtime settings without the admin token (401)."""
-    if not admin:
-        raise HTTPException(status_code=401, detail=SETTINGS_LOCKED)
+def _resolve_authorizer(state: AppState) -> Authorizer:
+    """Return the wired `Authorizer`, falling back to `LocalAuthorizer` for partial test state."""
+    if state.authorizer is not None:
+        return state.authorizer
+    return LocalAuthorizer(
+        read_only=state.read_only,
+        admin_token_configured=bool(state.admin_token),
+    )
 
 
-def require_store_admin(state: AppStateDep, admin: SettingsAdminDep) -> None:
-    """Guard what changes a store or connects to its backend: refused on a
-    read-only deployment (403), and without the admin token when the server
-    has one (401), as the runtime settings are."""
-    if state.read_only:
-        raise HTTPException(status_code=403, detail=STORES_READ_ONLY)
-    require_settings_admin(admin)
+def _is_admin_token_valid(state: AppState, admin_token: str | None) -> bool:
+    expected = state.admin_token
+    if not expected or admin_token is None:
+        return False
+    return hmac.compare_digest(admin_token.encode(), expected.encode())
 
 
 def get_optional_app_state(request: Request) -> AppState:
@@ -135,6 +129,8 @@ def _extract_request_credentials(request: Request) -> RequestCredentials:
 # The MCP transport (`/mcp`) is a plain Starlette route, not a FastAPI route,
 # so this dependency never wraps it.
 _PUBLIC_ENDPOINT_ATTR = "__docling_public_endpoint__"
+_AUTHENTICATED_ONLY_ENDPOINT_ATTR = "__docling_authenticated_only_endpoint__"
+_REQUIRED_PERMISSION_ATTR = "__docling_required_permission__"
 
 
 def public_endpoint[F: Callable[..., Any]](endpoint: F) -> F:
@@ -151,6 +147,42 @@ def is_public_endpoint(endpoint: object) -> bool:
         return True
     unwrapped = inspect.unwrap(endpoint) if callable(endpoint) else None
     return bool(unwrapped is not None and getattr(unwrapped, _PUBLIC_ENDPOINT_ATTR, False))
+
+
+def authenticated_only_endpoint[F: Callable[..., Any]](endpoint: F) -> F:
+    """Mark `endpoint` as requiring authentication only (no specific RBAC permission)."""
+    setattr(endpoint, _AUTHENTICATED_ONLY_ENDPOINT_ATTR, True)
+    return endpoint
+
+
+def is_authenticated_only_endpoint(endpoint: object) -> bool:
+    """True when `endpoint` (or its unwrapped callable) was marked `authenticated_only_endpoint`."""
+    if endpoint is None:
+        return False
+    if getattr(endpoint, _AUTHENTICATED_ONLY_ENDPOINT_ATTR, False):
+        return True
+    unwrapped = inspect.unwrap(endpoint) if callable(endpoint) else None
+    return bool(
+        unwrapped is not None and getattr(unwrapped, _AUTHENTICATED_ONLY_ENDPOINT_ATTR, False)
+    )
+
+
+def get_required_permission(dependency: object) -> Permission | None:
+    """Return the `Permission` stamped on a `require_permission(...)` dependency, if any."""
+    if dependency is None:
+        return None
+    perm = getattr(dependency, _REQUIRED_PERMISSION_ATTR, None)
+    if isinstance(perm, Permission):
+        return perm
+    if callable(dependency):
+        unwrapped = inspect.unwrap(dependency)
+        perm = getattr(unwrapped, _REQUIRED_PERMISSION_ATTR, None)
+        if isinstance(perm, Permission):
+            return perm
+    inner = getattr(dependency, "dependency", None)
+    if inner is not None and inner is not dependency:
+        return get_required_permission(inner)
+    return None
 
 
 async def _verify_principal(request: Request, state: AppState) -> Principal:
@@ -190,6 +222,55 @@ async def get_current_principal(request: Request, state: AppStateDep) -> Princip
 
 
 CurrentPrincipalDep = Annotated[Principal, Depends(get_current_principal)]
+
+
+async def get_access_scope(
+    request: Request,
+    state: AppStateDep,
+    admin_token: Annotated[str | None, Header(alias="X-Admin-Token")] = None,
+) -> AccessScope:
+    """Resolve the caller's `AccessScope` for this request via the wired `Authorizer`."""
+    principal = await _verify_principal(request, state)
+    authorizer = _resolve_authorizer(state)
+    scope = authorizer.resolve_scope(
+        principal,
+        admin_token_valid=_is_admin_token_valid(state, admin_token),
+    )
+    request.state.access_scope = scope
+    return scope
+
+
+CurrentAccessScopeDep = Annotated[AccessScope, Depends(get_access_scope)]
+CurrentAccessContextDep = CurrentAccessScopeDep
+
+
+def require_permission(permission: Permission) -> Callable[..., Any]:
+    """Build a FastAPI dependency that enforces `permission` and returns `AccessScope`."""
+
+    async def _require_permission(
+        scope: CurrentAccessScopeDep,
+        state: AppStateDep,
+    ) -> AccessScope:
+        _resolve_authorizer(state).authorize(scope, permission)
+        return scope
+
+    _require_permission.__name__ = f"require_{permission.name.lower()}"
+    setattr(_require_permission, _REQUIRED_PERMISSION_ATTR, permission)
+    return _require_permission
+
+
+RequirePermission = require_permission
+
+
+async def is_settings_admin(scope: CurrentAccessScopeDep) -> bool:
+    """Whether the caller may change runtime settings (`Permission.SETTINGS_WRITE`)."""
+    return scope.has(Permission.SETTINGS_WRITE)
+
+
+SettingsAdminDep = Annotated[bool, Depends(is_settings_admin)]
+
+require_settings_admin = require_permission(Permission.SETTINGS_WRITE)
+require_store_admin = require_permission(Permission.STORE_MANAGE)
 
 
 def get_document_service(state: AppStateDep) -> DocumentService:

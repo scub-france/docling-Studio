@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     )
     from domain.app_config import LLMHostProbeResult, PullProgress
     from domain.ask import AskHistoryEntry, AskMessage, ChatMessage, Ranking
+    from domain.authorization import AccessScope, Permission
     from domain.identity import Principal, RequestCredentials
     from domain.models import (
         AnalysisJob,
@@ -1082,3 +1083,22 @@ class RequestAuthenticator(Protocol):
     """
 
     async def authenticate(self, credentials: RequestCredentials) -> Principal: ...
+
+
+@runtime_checkable
+class Authorizer(Protocol):
+    """Port for resolving a caller's `AccessScope` and enforcing `Permission` checks.
+
+    Decouples policy evaluation (`LocalAuthorizer` in disabled mode vs
+    `RbacAuthorizer` in OIDC modes, or future external policy engines) from
+    FastAPI dependencies and services.
+    """
+
+    def resolve_scope(
+        self,
+        principal: Principal,
+        *,
+        admin_token_valid: bool = False,
+    ) -> AccessScope: ...
+
+    def authorize(self, scope: AccessScope, permission: Permission) -> None: ...

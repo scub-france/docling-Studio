@@ -22,6 +22,10 @@ async def get_auth_config(state: deps.OptionalAppStateDep) -> AuthConfigResponse
 
 
 @router.get("/me", response_model=PrincipalResponse)
-async def get_current_user(principal: deps.CurrentPrincipalDep) -> PrincipalResponse:
-    """Return the authenticated caller's `Principal` (or system default when disabled)."""
-    return PrincipalResponse.from_principal(principal)
+@deps.authenticated_only_endpoint
+async def get_current_user(
+    principal: deps.CurrentPrincipalDep,
+    scope: deps.CurrentAccessScopeDep,
+) -> PrincipalResponse:
+    """Return the authenticated caller's `Principal` and effective permissions."""
+    return PrincipalResponse.from_principal(principal, scope=scope)

@@ -46,7 +46,13 @@ from services.store_backend_resolver import StoreBackendResolver
 if TYPE_CHECKING:
     import httpx
 
-    from domain.ports import ChatModel, RequestAuthenticator, SectionRanker, TokenVerifier
+    from domain.ports import (
+        Authorizer,
+        ChatModel,
+        RequestAuthenticator,
+        SectionRanker,
+        TokenVerifier,
+    )
     from infra.auth import FakeOidcProvider
     from persistence.analysis_repo import SqliteAnalysisRepository
     from persistence.chunk_repo import SqliteChunkRepository
@@ -563,13 +569,38 @@ _DEFAULT_OIDC_SCOPES: tuple[str, ...] = ("openid", "profile", "email")
 
 @dataclass(frozen=True)
 class AuthComponents:
-    """Wired `RequestAuthenticator`, `TokenVerifier`, `/api/auth/config`, and Fake OIDC handles."""
+    """Wired authn/authz ports, `/api/auth/config`, and Fake OIDC handles."""
 
     request_authenticator: RequestAuthenticator
     token_verifier: TokenVerifier
+    authorizer: Authorizer
     auth_config: dict[str, Any]
     fake_oidc_provider: FakeOidcProvider | None = None
     http_client: httpx.AsyncClient | None = None
+
+
+def build_authorizer(active_settings: Settings | None = None) -> Authorizer:
+    """Build the authorization strategy for `auth_mode` (`LocalAuthorizer` vs `RbacAuthorizer`)."""
+    from domain.authorization import LocalAuthorizer, RbacAuthorizer
+
+    s = active_settings if active_settings is not None else settings
+    if s.auth_mode == "disabled":
+        return LocalAuthorizer(
+            read_only=s.read_only,
+            admin_token_configured=bool(s.admin_token),
+        )
+    if s.admin_token:
+        logger.warning(
+            "ADMIN_TOKEN is set while AUTH_MODE=%s; ignoring ADMIN_TOKEN and enforcing "
+            "OIDC RBAC roles instead.",
+            s.auth_mode,
+        )
+    return RbacAuthorizer(
+        read_only=s.read_only,
+        role_map=s.oidc_role_map,
+        allow_org_admin_settings=not s.oidc_settings_require_superadmin,
+        auth_mode=s.auth_mode,  # type: ignore[arg-type]
+    )
 
 
 def build_fake_oidc_provider(
@@ -607,12 +638,14 @@ def build_auth_components(
     )
 
     s = active_settings if active_settings is not None else settings
+    authorizer = build_authorizer(s)
 
     if s.auth_mode == "disabled":
         verifier: TokenVerifier = DisabledTokenVerifier()
         return AuthComponents(
             request_authenticator=BearerTokenAuthenticator(verifier),
             token_verifier=verifier,
+            authorizer=authorizer,
             auth_config={
                 "mode": "disabled",
                 "issuer_url": None,
@@ -625,6 +658,7 @@ def build_auth_components(
     claim_mapper = ClaimMapper(
         org_id_claim=s.oidc_org_id_claim,
         roles_claim=s.oidc_roles_claim,
+        role_map=s.oidc_role_map,
     )
 
     if s.auth_mode == "fake-oidc":
@@ -654,6 +688,7 @@ def build_auth_components(
         return AuthComponents(
             request_authenticator=BearerTokenAuthenticator(verifier),
             token_verifier=verifier,
+            authorizer=authorizer,
             auth_config={
                 "mode": "fake-oidc",
                 "issuer_url": s.oidc_issuer_url or "/api/fake-oidc",
@@ -673,6 +708,7 @@ def build_auth_components(
     return AuthComponents(
         request_authenticator=BearerTokenAuthenticator(verifier),
         token_verifier=verifier,
+        authorizer=authorizer,
         auth_config={
             "mode": "oidc",
             "issuer_url": s.oidc_issuer_url,

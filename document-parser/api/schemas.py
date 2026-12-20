@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 
     # Only the `from_*` constructors name these — no model field does, so
     # Pydantic never resolves them.
+    from domain.authorization import AccessScope
     from domain.identity import Principal
     from domain.mcp_config import McpRuntimeConfigView, McpServerStatus
     from domain.models import AnalysisJob
@@ -1555,16 +1556,25 @@ class PrincipalResponse(_CamelModel):
     user_id: str
     org_id: str
     roles: list[str] = Field(default_factory=list)
+    permissions: list[str] = Field(default_factory=list)
     email: str | None = None
     display_name: str | None = None
     issuer: str | None = None
 
     @classmethod
-    def from_principal(cls, principal: Principal) -> PrincipalResponse:
+    def from_principal(
+        cls,
+        principal: Principal,
+        *,
+        scope: AccessScope | None = None,
+    ) -> PrincipalResponse:
+        roles = scope.roles if scope is not None else principal.roles
+        permissions = sorted(p.value for p in scope.permissions) if scope is not None else []
         return cls(
             user_id=principal.user_id,
             org_id=principal.org_id,
-            roles=sorted(principal.roles),
+            roles=sorted(roles),
+            permissions=permissions,
             email=principal.email,
             display_name=principal.display_name,
             issuer=principal.issuer,

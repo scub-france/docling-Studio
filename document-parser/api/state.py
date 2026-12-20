@@ -26,7 +26,12 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException, Request
 
 if TYPE_CHECKING:
-    from domain.ports import CurrentAnalysisReader, RequestAuthenticator, TokenVerifier
+    from domain.ports import (
+        Authorizer,
+        CurrentAnalysisReader,
+        RequestAuthenticator,
+        TokenVerifier,
+    )
     from services.analysis_edit_service import AnalysisEditService
     from services.analysis_service import AnalysisService
     from services.app_config_service import AppConfigService
@@ -99,9 +104,10 @@ class AppState:
     # 503; True until the MCP config is wired, so boot order changes nothing.
     mcp_serving: bool = True
 
-    # Authentication and caller identity resolution.
+    # Authentication, authorization, and caller identity resolution.
     request_authenticator: RequestAuthenticator | None = None
     token_verifier: TokenVerifier | None = None
+    authorizer: Authorizer | None = None
     auth_config: dict[str, Any] | None = None
 
 
