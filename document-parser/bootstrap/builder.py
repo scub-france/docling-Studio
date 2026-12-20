@@ -18,6 +18,7 @@ the layer packages, and a composition root is by definition outside them.
 from __future__ import annotations
 
 import logging
+import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
@@ -62,7 +63,9 @@ from infra.secrets.app_secret_box import build_app_secret_box
 from infra.settings import Settings, settings
 from persistence.analysis_edit_repo import SqliteAnalysisEditRepository
 from persistence.analysis_repo import SqliteAnalysisRepository
+from persistence.analysis_setup_repo import SqliteAnalysisSetupRepository
 from persistence.app_settings_repo import SqliteAppSettingsRepository
+from persistence.artifact_store import LocalFileArtifactStore
 from persistence.ask_thread_repo import SqliteAskThreadRepository
 from persistence.chunk_push_repo import SqliteChunkPushRepository
 from persistence.chunk_repo import SqliteChunkRepository
@@ -165,7 +168,11 @@ class AppStateBuilder:
 
     async def build(self) -> AppState:
         s = self._settings
-        configure_database(s.db_path, s.default_embedder)
+        configure_database(
+            s.db_path,
+            s.default_embedder,
+            os.environ.get("ARTIFACT_DIR") or None,
+        )
         await init_db()
         await check_store_secret_key()
         auth = build_auth_components(
@@ -390,7 +397,8 @@ def _build_repositories() -> Repositories:
     return Repositories(
         document_repo=SqliteDocumentRepository(),
         document_analysis_repo=SqliteDocumentAnalysisRepository(),
-        analysis_repo=SqliteAnalysisRepository(),
+        # The payloads of analyses live beside the database (#451).
+        analysis_repo=SqliteAnalysisRepository(artifact_store=LocalFileArtifactStore()),
         store_repo=SqliteStoreRepository(),
         link_repo=SqliteDocumentStoreLinkRepository(),
         chunk_repo=SqliteChunkRepository(),
@@ -430,6 +438,10 @@ def _build_analysis_services(
         repos.analysis_repo,
         graph_writer,
         active_settings=active_settings,
+        # Reproducible runs (#451): the setups they recorded, and the hash
+        # of the file each one read.
+        setup_repo=SqliteAnalysisSetupRepository(),
+        file_store=build_document_file_store(active_settings),
     )
     analysis_edit_service = _build_analysis_edit_service(repos, current_analysis, graph_writer)
     # Verified pages (#459) read the edited result, and hear of every saved edit.

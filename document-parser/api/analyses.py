@@ -115,7 +115,26 @@ async def get_analysis(analysis_id: str, service: deps.AnalysisServiceDep) -> An
     job = await service.find_by_id(analysis_id)
     if not job:
         raise HTTPException(status_code=404, detail="Analysis not found")
-    return AnalysisResponse.from_job(job)
+    setup = await service.find_setup(job.setup_hash) if job.setup_hash else None
+    return AnalysisResponse.from_job(job, setup)
+
+
+@router.post("/{analysis_id}/reproduce", response_model=AnalysisResponse)
+async def reproduce_analysis(
+    analysis_id: str, service: deps.AnalysisServiceDep
+) -> AnalysisResponse:
+    """Start a new analysis of the same document with the same setup (#451).
+
+    404 when the analysis does not exist or recorded no setup; 409 when it
+    was imported rather than converted.
+    """
+    job = await service.reproduce(analysis_id)
+    setup = (
+        job.setup
+        if job.setup is not None
+        else (await service.find_setup(job.setup_hash) if job.setup_hash else None)
+    )
+    return AnalysisResponse.from_job(job, setup)
 
 
 @router.post("/{analysis_id}/rechunk", response_model=list[ChunkResponse])
