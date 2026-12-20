@@ -1,4 +1,4 @@
-"""Unit and HTTP tests for domain authorization, RBAC policy, settings, and API deps."""
+"""Unit and HTTP tests for domain `(Resource, Action)` authorization, RBAC, and API deps."""
 
 from __future__ import annotations
 
@@ -22,11 +22,14 @@ from domain.authorization import (
     STORES_READ_ONLY_MESSAGE,
     VIEWER_PERMISSIONS,
     AccessScope,
+    Action,
     AdminTokenRequiredError,
     AuthorizationError,
     LocalAuthorizer,
     Permission,
     RbacAuthorizer,
+    Resource,
+    ResourceContext,
 )
 from domain.identity import AuthenticationError, Principal
 from domain.ports import Authorizer
@@ -34,52 +37,41 @@ from infra.auth.claim_mapper import ClaimMapper
 from infra.settings import Settings
 from tests.app_state import wire_state
 
-EXPECTED_PERMISSIONS: set[str] = {
+EXPECTED_RESOURCES: set[str] = {"document", "store", "settings", "mcp", "org", "platform"}
+EXPECTED_ACTIONS: set[str] = {"read", "write", "delete", "manage"}
+EXPECTED_PERMISSION_KEYS: set[str] = {
     "document:read",
     "document:write",
     "document:delete",
-    "document:export",
-    "analysis:read",
-    "analysis:run",
-    "analysis:import",
-    "analysis:edit",
-    "analysis:delete",
-    "page_review:write",
-    "ask:read",
-    "ask:use",
-    "ask:clear",
-    "version:read",
-    "version:restore",
-    "chunk:write",
-    "ingestion:run",
-    "search:read",
-    "settings:read",
-    "settings:write",
     "store:read",
+    "store:write",
     "store:manage",
-    "mcp:use",
+    "settings:read",
+    "settings:manage",
+    "mcp:read",
     "org:manage",
-    "platform:admin",
+    "platform:manage",
 }
 
 
-class TestPermissionCatalogAndAccessScope:
-    def test_permission_enum_has_exact_25_canonical_values(self) -> None:
-        assert len(Permission) == 25
-        assert {p.value for p in Permission} == EXPECTED_PERMISSIONS
-        assert frozenset(Permission) == ALL_PERMISSIONS
+class TestResourceActionModelAndAccessScope:
+    def test_resources_actions_and_canonical_permission_catalog(self) -> None:
+        assert {r.value for r in Resource} == EXPECTED_RESOURCES
+        assert {a.value for a in Action} == EXPECTED_ACTIONS
+        assert {p.key for p in ALL_PERMISSIONS} == EXPECTED_PERMISSION_KEYS
+        assert str(Permission(Resource.DOCUMENT, Action.WRITE)) == "document:write"
         assert (
             frozenset(
                 {
-                    Permission.SETTINGS_WRITE,
-                    Permission.STORE_MANAGE,
-                    Permission.PLATFORM_ADMIN,
+                    Permission(Resource.SETTINGS, Action.MANAGE),
+                    Permission(Resource.STORE, Action.MANAGE),
+                    Permission(Resource.PLATFORM, Action.MANAGE),
                 }
             )
             == ADMIN_WRITE_PERMISSIONS
         )
 
-    def test_access_scope_immutability_has_and_can_access_private(self) -> None:
+    def test_access_scope_immutability_can_has_and_can_access_private(self) -> None:
         viewer_scope = AccessScope(
             org_id="org-a",
             user_id="usr-1",
@@ -88,8 +80,9 @@ class TestPermissionCatalogAndAccessScope:
             permissions=VIEWER_PERMISSIONS,
             auth_mode="oidc",
         )
-        assert viewer_scope.has(Permission.DOCUMENT_READ) is True
-        assert viewer_scope.has(Permission.DOCUMENT_WRITE) is False
+        assert viewer_scope.can(Action.READ, Resource.DOCUMENT) is True
+        assert viewer_scope.can(Action.WRITE, Resource.DOCUMENT) is False
+        assert viewer_scope.has(Permission(Resource.DOCUMENT, Action.READ)) is True
         assert viewer_scope.can_access_private("usr-1") is True
         assert viewer_scope.can_access_private("usr-2") is False
         assert viewer_scope.can_access_private("") is False
@@ -99,7 +92,7 @@ class TestPermissionCatalogAndAccessScope:
             user_id="usr-admin",
             subject_key="usr-admin",
             roles=frozenset({"admin"}),
-            permissions=frozenset({Permission.ORG_MANAGE}),
+            permissions=frozenset({Permission(Resource.ORG, Action.MANAGE)}),
             auth_mode="oidc",
         )
         assert org_admin_scope.can_access_private("usr-other") is True
@@ -109,7 +102,7 @@ class TestPermissionCatalogAndAccessScope:
             user_id="usr-super",
             subject_key="usr-super",
             roles=frozenset({"superadmin"}),
-            permissions=frozenset({Permission.PLATFORM_ADMIN}),
+            permissions=frozenset({Permission(Resource.PLATFORM, Action.MANAGE)}),
             auth_mode="oidc",
         )
         assert platform_admin_scope.can_access_private("usr-other") is True
@@ -129,12 +122,12 @@ class TestPermissionCatalogAndAccessScope:
         restricted = AccessScope.system_default(
             org_id="org-cli",
             user_id="cli-bot",
-            permissions=frozenset({Permission.DOCUMENT_READ}),
+            permissions=frozenset({Permission(Resource.DOCUMENT, Action.READ)}),
         )
         assert restricted.org_id == "org-cli"
         assert restricted.user_id == "cli-bot"
         assert restricted.subject_key == "cli-bot"
-        assert restricted.permissions == frozenset({Permission.DOCUMENT_READ})
+        assert restricted.permissions == frozenset({Permission(Resource.DOCUMENT, Action.READ)})
 
     def test_authorizer_port_is_runtime_checkable(self) -> None:
         assert isinstance(LocalAuthorizer(), Authorizer)
@@ -147,8 +140,8 @@ class TestLocalAuthorizer:
         scope = authorizer.resolve_scope(Principal.system_default())
         assert scope.auth_mode == "disabled"
         assert scope.permissions == ALL_PERMISSIONS
-        for perm in Permission:
-            authorizer.authorize(scope, perm)
+        for perm in ALL_PERMISSIONS:
+            authorizer.authorize(scope, perm.action, perm.resource)
 
     def test_admin_token_configured_locks_admin_writes_until_valid(self) -> None:
         authorizer = LocalAuthorizer(read_only=False, admin_token_configured=True)
@@ -157,17 +150,17 @@ class TestLocalAuthorizer:
 
         for perm in ADMIN_WRITE_PERMISSIONS:
             with pytest.raises(AdminTokenRequiredError) as exc_info:
-                authorizer.authorize(locked, perm)
+                authorizer.authorize(locked, perm.action, perm.resource)
             assert str(exc_info.value) == SETTINGS_LOCKED_MESSAGE
             assert exc_info.value.http_status == 401
 
         for perm in ALL_PERMISSIONS - ADMIN_WRITE_PERMISSIONS:
-            authorizer.authorize(locked, perm)
+            authorizer.authorize(locked, perm.action, perm.resource)
 
         unlocked = authorizer.resolve_scope(Principal.system_default(), admin_token_valid=True)
         assert unlocked.permissions == ALL_PERMISSIONS
-        for perm in Permission:
-            authorizer.authorize(unlocked, perm)
+        for perm in ALL_PERMISSIONS:
+            authorizer.authorize(unlocked, perm.action, perm.resource)
 
     @pytest.mark.parametrize("admin_token_configured", [False, True])
     @pytest.mark.parametrize("admin_token_valid", [False, True])
@@ -185,17 +178,17 @@ class TestLocalAuthorizer:
         assert scope.permissions == ALL_PERMISSIONS - ADMIN_WRITE_PERMISSIONS
 
         with pytest.raises(AuthorizationError, match=STORES_READ_ONLY_MESSAGE):
-            authorizer.authorize(scope, Permission.STORE_MANAGE)
+            authorizer.authorize(scope, Action.MANAGE, Resource.STORE)
         with pytest.raises(AuthorizationError, match="read-only"):
-            authorizer.authorize(scope, Permission.SETTINGS_WRITE)
+            authorizer.authorize(scope, Action.MANAGE, Resource.SETTINGS)
         with pytest.raises(AuthorizationError, match="read-only"):
-            authorizer.authorize(scope, Permission.PLATFORM_ADMIN)
+            authorizer.authorize(scope, Action.MANAGE, Resource.PLATFORM)
 
     def test_missing_non_admin_permission_raises_authorization_error(self) -> None:
         authorizer = LocalAuthorizer()
         empty_scope = AccessScope.system_default(permissions=frozenset())
         with pytest.raises(AuthorizationError, match="document:read"):
-            authorizer.authorize(empty_scope, Permission.DOCUMENT_READ)
+            authorizer.authorize(empty_scope, Action.READ, Resource.DOCUMENT)
 
 
 class TestRbacAuthorizer:
@@ -219,13 +212,13 @@ class TestRbacAuthorizer:
         assert admin.permissions == (
             EDITOR_PERMISSIONS
             | {
-                Permission.ORG_MANAGE,
-                Permission.SETTINGS_WRITE,
-                Permission.STORE_MANAGE,
+                Permission(Resource.ORG, Action.MANAGE),
+                Permission(Resource.SETTINGS, Action.MANAGE),
+                Permission(Resource.STORE, Action.MANAGE),
             }
         )
-        assert not admin.has(Permission.PLATFORM_ADMIN)
-        assert not admin.has(Permission.MCP_USE)
+        assert not admin.can(Action.MANAGE, Resource.PLATFORM)
+        assert not admin.can(Action.READ, Resource.MCP)
 
         superadmin = authorizer.resolve_scope(
             Principal(user_id="u4", org_id="org-1", roles=frozenset({"superadmin"}))
@@ -233,13 +226,13 @@ class TestRbacAuthorizer:
         assert superadmin.permissions == (
             EDITOR_PERMISSIONS
             | {
-                Permission.ORG_MANAGE,
-                Permission.SETTINGS_WRITE,
-                Permission.STORE_MANAGE,
-                Permission.PLATFORM_ADMIN,
+                Permission(Resource.ORG, Action.MANAGE),
+                Permission(Resource.SETTINGS, Action.MANAGE),
+                Permission(Resource.STORE, Action.MANAGE),
+                Permission(Resource.PLATFORM, Action.MANAGE),
             }
         )
-        assert not superadmin.has(Permission.MCP_USE)
+        assert not superadmin.can(Action.READ, Resource.MCP)
 
         mcp = authorizer.resolve_scope(
             Principal(user_id="u5", org_id="org-1", roles=frozenset({"mcp"}))
@@ -258,19 +251,19 @@ class TestRbacAuthorizer:
             Principal(user_id="u-admin", org_id="org-1", roles=frozenset({"admin"}))
         )
         assert admin.auth_mode == "fake-oidc"
-        assert admin.has(Permission.ORG_MANAGE)
-        assert not admin.has(Permission.SETTINGS_WRITE)
-        assert not admin.has(Permission.STORE_MANAGE)
+        assert admin.can(Action.MANAGE, Resource.ORG)
+        assert not admin.can(Action.MANAGE, Resource.SETTINGS)
+        assert not admin.can(Action.MANAGE, Resource.STORE)
         with pytest.raises(AuthorizationError):
-            authorizer.authorize(admin, Permission.SETTINGS_WRITE)
+            authorizer.authorize(admin, Action.MANAGE, Resource.SETTINGS)
 
         superadmin = authorizer.resolve_scope(
             Principal(user_id="u-super", org_id="org-1", roles=frozenset({"superadmin"}))
         )
-        assert superadmin.has(Permission.SETTINGS_WRITE)
-        assert superadmin.has(Permission.STORE_MANAGE)
-        assert superadmin.has(Permission.PLATFORM_ADMIN)
-        authorizer.authorize(superadmin, Permission.SETTINGS_WRITE)
+        assert superadmin.can(Action.MANAGE, Resource.SETTINGS)
+        assert superadmin.can(Action.MANAGE, Resource.STORE)
+        assert superadmin.can(Action.MANAGE, Resource.PLATFORM)
+        authorizer.authorize(superadmin, Action.MANAGE, Resource.SETTINGS)
 
     def test_role_map_aliases_and_case_sensitivity(self) -> None:
         authorizer = RbacAuthorizer(
@@ -280,8 +273,8 @@ class TestRbacAuthorizer:
             Principal(user_id="u1", org_id="org-1", roles=frozenset({"corp-admins", "extra"}))
         )
         assert mapped.roles == frozenset({"admin", "extra"})
-        assert mapped.has(Permission.SETTINGS_WRITE)
-        assert mapped.has(Permission.ORG_MANAGE)
+        assert mapped.can(Action.MANAGE, Resource.SETTINGS)
+        assert mapped.can(Action.MANAGE, Resource.ORG)
 
         wrong_case = authorizer.resolve_scope(
             Principal(user_id="u2", org_id="org-1", roles=frozenset({"CORP-ADMINS"}))
@@ -296,11 +289,11 @@ class TestRbacAuthorizer:
         )
         for perm in ADMIN_WRITE_PERMISSIONS:
             assert not superadmin.has(perm)
-        assert superadmin.has(Permission.ORG_MANAGE)
-        assert superadmin.has(Permission.DOCUMENT_WRITE)
+        assert superadmin.can(Action.MANAGE, Resource.ORG)
+        assert superadmin.can(Action.WRITE, Resource.DOCUMENT)
 
         with pytest.raises(AuthorizationError, match=STORES_READ_ONLY_MESSAGE):
-            authorizer.authorize(superadmin, Permission.STORE_MANAGE)
+            authorizer.authorize(superadmin, Action.MANAGE, Resource.STORE)
 
     def test_ignores_admin_token_valid_flag(self) -> None:
         authorizer = RbacAuthorizer()
@@ -310,7 +303,55 @@ class TestRbacAuthorizer:
         )
         assert viewer.permissions == VIEWER_PERMISSIONS
         with pytest.raises(AuthorizationError):
-            authorizer.authorize(viewer, Permission.SETTINGS_WRITE)
+            authorizer.authorize(viewer, Action.MANAGE, Resource.SETTINGS)
+
+    def test_resource_context_enforces_tenant_isolation_and_private_ownership(self) -> None:
+        authorizer = RbacAuthorizer()
+        alice_admin = authorizer.resolve_scope(
+            Principal(user_id="u-alice", org_id="org-alpha", roles=frozenset({"admin"}))
+        )
+        bob_editor = authorizer.resolve_scope(
+            Principal(user_id="u-bob", org_id="org-alpha", roles=frozenset({"editor"}))
+        )
+        dana_super = authorizer.resolve_scope(
+            Principal(user_id="u-dana", org_id="org-platform", roles=frozenset({"superadmin"}))
+        )
+
+        # Same-org public document: allowed for editor
+        authorizer.authorize(
+            bob_editor,
+            Action.READ,
+            Resource.DOCUMENT,
+            resource_context=ResourceContext(org_id="org-alpha", owner_user_id="u-alice"),
+        )
+
+        # Cross-org document: denied for editor and org admin, allowed for platform superadmin
+        beta_doc = ResourceContext(org_id="org-beta", owner_user_id="u-charlie")
+        with pytest.raises(AuthorizationError, match="Cross-organization"):
+            authorizer.authorize(
+                bob_editor, Action.READ, Resource.DOCUMENT, resource_context=beta_doc
+            )
+        with pytest.raises(AuthorizationError, match="Cross-organization"):
+            authorizer.authorize(
+                alice_admin, Action.READ, Resource.DOCUMENT, resource_context=beta_doc
+            )
+        authorizer.authorize(dana_super, Action.READ, Resource.DOCUMENT, resource_context=beta_doc)
+
+        # Private document in same org: allowed for owner & org admin, denied for another editor
+        alice_private = ResourceContext(
+            org_id="org-alpha", owner_user_id="u-alice", is_private=True
+        )
+        bob_private = ResourceContext(org_id="org-alpha", owner_user_id="u-bob", is_private=True)
+        authorizer.authorize(
+            bob_editor, Action.READ, Resource.DOCUMENT, resource_context=bob_private
+        )
+        authorizer.authorize(
+            alice_admin, Action.READ, Resource.DOCUMENT, resource_context=bob_private
+        )
+        with pytest.raises(AuthorizationError, match="private resource"):
+            authorizer.authorize(
+                bob_editor, Action.READ, Resource.DOCUMENT, resource_context=alice_private
+            )
 
 
 class TestErrorMapping:
@@ -459,13 +500,16 @@ class TestDepsRequirePermissionAndIntrospection:
         assert deps.RequirePermission is deps.require_permission
         assert deps.CurrentAccessContextDep is deps.CurrentAccessScopeDep
 
-        doc_write_dep = deps.require_permission(Permission.DOCUMENT_WRITE)
-        assert deps.get_required_permission(doc_write_dep) is Permission.DOCUMENT_WRITE
-        assert deps.get_required_permission(Depends(doc_write_dep)) is Permission.DOCUMENT_WRITE
-        assert (
-            deps.get_required_permission(deps.require_settings_admin) is Permission.SETTINGS_WRITE
+        doc_write_dep = deps.require_permission(Action.WRITE, Resource.DOCUMENT)
+        expected_doc_write = Permission(Resource.DOCUMENT, Action.WRITE)
+        assert deps.get_required_permission(doc_write_dep) == expected_doc_write
+        assert deps.get_required_permission(Depends(doc_write_dep)) == expected_doc_write
+        assert deps.get_required_permission(deps.require_settings_admin) == Permission(
+            Resource.SETTINGS, Action.MANAGE
         )
-        assert deps.get_required_permission(deps.require_store_admin) is Permission.STORE_MANAGE
+        assert deps.get_required_permission(deps.require_store_admin) == Permission(
+            Resource.STORE, Action.MANAGE
+        )
         assert deps.get_required_permission(deps.get_current_principal) is None
         assert deps.get_required_permission(None) is None
 
@@ -489,13 +533,13 @@ class TestDepsRequirePermissionAndIntrospection:
         async def create_doc(
             scope: Annotated[
                 AccessScope,
-                Depends(deps.RequirePermission(Permission.DOCUMENT_WRITE)),
+                Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT)),
             ],
         ) -> dict[str, object]:
             return {
                 "orgId": scope.org_id,
                 "userId": scope.user_id,
-                "canWrite": scope.has(Permission.DOCUMENT_WRITE),
+                "canWrite": scope.can(Action.WRITE, Resource.DOCUMENT),
             }
 
         class _StaticVerifier:

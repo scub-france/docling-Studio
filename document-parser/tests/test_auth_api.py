@@ -21,7 +21,9 @@ from domain.authorization import (
     ALL_PERMISSIONS,
     EDITOR_PERMISSIONS,
     VIEWER_PERMISSIONS,
+    Action,
     Permission,
+    Resource,
 )
 from domain.identity import (
     AuthenticationError,
@@ -111,7 +113,7 @@ class TestDisabledAuthMode:
                 "userId": "system",
                 "orgId": "default",
                 "roles": [],
-                "permissions": sorted(p.value for p in ALL_PERMISSIONS),
+                "permissions": sorted(p.key for p in ALL_PERMISSIONS),
                 "email": None,
                 "displayName": None,
                 "issuer": None,
@@ -136,7 +138,7 @@ class TestDisabledAuthMode:
                 "userId": "system",
                 "orgId": "default",
                 "roles": [],
-                "permissions": sorted(p.value for p in ALL_PERMISSIONS),
+                "permissions": sorted(p.key for p in ALL_PERMISSIONS),
                 "email": None,
                 "displayName": None,
                 "issuer": None,
@@ -208,13 +210,13 @@ class TestFakeOidcEndToEnd:
                 headers={"Authorization": f"Bearer {access_token}"},
             )
             expected_admin_perms = sorted(
-                p.value
+                p.key
                 for p in (
                     EDITOR_PERMISSIONS
                     | {
-                        Permission.ORG_MANAGE,
-                        Permission.SETTINGS_WRITE,
-                        Permission.STORE_MANAGE,
+                        Permission(Resource.ORG, Action.MANAGE),
+                        Permission(Resource.SETTINGS, Action.MANAGE),
+                        Permission(Resource.STORE, Action.MANAGE),
                     }
                 )
             )
@@ -288,7 +290,7 @@ class TestFakeOidcEndToEnd:
             assert me_resp.json()["userId"] == "usr_bob"
             assert me_resp.json()["orgId"] == "org-alpha"
             assert me_resp.json()["roles"] == ["viewer"]
-            assert me_resp.json()["permissions"] == sorted(p.value for p in VIEWER_PERMISSIONS)
+            assert me_resp.json()["permissions"] == sorted(p.key for p in VIEWER_PERMISSIONS)
 
 
 class TestExternalOidcModeAndErrorMapping:
@@ -407,7 +409,7 @@ class TestExternalOidcModeAndErrorMapping:
                 "userId": "alice",
                 "orgId": "org-proxy",
                 "roles": ["reader"],
-                "permissions": sorted(p.value for p in ALL_PERMISSIONS),
+                "permissions": sorted(p.key for p in ALL_PERMISSIONS),
                 "email": None,
                 "displayName": None,
                 "issuer": None,
@@ -431,12 +433,12 @@ class TestAuthMePermissionsAndAdminPolicyUnification:
             locked_me = client.get("/api/auth/me")
             assert locked_me.status_code == 200
             assert locked_me.json()["permissions"] == sorted(
-                p.value for p in (ALL_PERMISSIONS - ADMIN_WRITE_PERMISSIONS)
+                p.key for p in (ALL_PERMISSIONS - ADMIN_WRITE_PERMISSIONS)
             )
 
             unlocked_me = client.get("/api/auth/me", headers={"X-Admin-Token": token})
             assert unlocked_me.status_code == 200
-            assert unlocked_me.json()["permissions"] == sorted(p.value for p in ALL_PERMISSIONS)
+            assert unlocked_me.json()["permissions"] == sorted(p.key for p in ALL_PERMISSIONS)
 
             denied = client.post("/api/config/unlock")
             assert denied.status_code == 401
@@ -523,9 +525,9 @@ class TestAuthMePermissionsAndAdminPolicyUnification:
             alice_me = client.get(
                 "/api/auth/me", headers={"Authorization": f"Bearer {alice_jwt}"}
             ).json()
-            assert Permission.SETTINGS_WRITE.value not in alice_me["permissions"]
-            assert Permission.STORE_MANAGE.value not in alice_me["permissions"]
-            assert Permission.ORG_MANAGE.value in alice_me["permissions"]
+            assert Permission(Resource.SETTINGS, Action.MANAGE).key not in alice_me["permissions"]
+            assert Permission(Resource.STORE, Action.MANAGE).key not in alice_me["permissions"]
+            assert Permission(Resource.ORG, Action.MANAGE).key in alice_me["permissions"]
             assert (
                 client.post(
                     "/api/config/unlock",
@@ -537,8 +539,8 @@ class TestAuthMePermissionsAndAdminPolicyUnification:
             dana_me = client.get(
                 "/api/auth/me", headers={"Authorization": f"Bearer {dana_jwt}"}
             ).json()
-            assert Permission.SETTINGS_WRITE.value in dana_me["permissions"]
-            assert Permission.PLATFORM_ADMIN.value in dana_me["permissions"]
+            assert Permission(Resource.SETTINGS, Action.MANAGE).key in dana_me["permissions"]
+            assert Permission(Resource.PLATFORM, Action.MANAGE).key in dana_me["permissions"]
             assert (
                 client.post(
                     "/api/config/unlock",
@@ -563,7 +565,7 @@ class TestAuthMePermissionsAndAdminPolicyUnification:
                 "/api/auth/me", headers={"Authorization": f"Bearer {dana_jwt}"}
             ).json()
             for perm in ADMIN_WRITE_PERMISSIONS:
-                assert perm.value not in dana_me["permissions"]
+                assert perm.key not in dana_me["permissions"]
             store_resp = client.post(
                 "/api/stores",
                 headers={"Authorization": f"Bearer {dana_jwt}"},
@@ -595,4 +597,4 @@ class TestAuthMePermissionsAndAdminPolicyUnification:
                 "/api/auth/me", headers={"Authorization": f"Bearer {bob_jwt}"}
             ).json()
             assert bob_me["roles"] == ["editor"]
-            assert bob_me["permissions"] == sorted(p.value for p in EDITOR_PERMISSIONS)
+            assert bob_me["permissions"] == sorted(p.key for p in EDITOR_PERMISSIONS)

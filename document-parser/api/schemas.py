@@ -1569,7 +1569,7 @@ class PrincipalResponse(_CamelModel):
         scope: AccessScope | None = None,
     ) -> PrincipalResponse:
         roles = scope.roles if scope is not None else principal.roles
-        permissions = sorted(p.value for p in scope.permissions) if scope is not None else []
+        permissions = sorted(p.key for p in scope.permissions) if scope is not None else []
         return cls(
             user_id=principal.user_id,
             org_id=principal.org_id,

@@ -19,8 +19,10 @@ from domain.authorization import (
     SETTINGS_LOCKED_MESSAGE,
     STORES_READ_ONLY_MESSAGE,
     AccessScope,
+    Action,
     LocalAuthorizer,
     Permission,
+    Resource,
 )
 from domain.identity import Principal, RequestCredentials
 from domain.ports import CurrentAnalysisReader
@@ -244,18 +246,19 @@ CurrentAccessScopeDep = Annotated[AccessScope, Depends(get_access_scope)]
 CurrentAccessContextDep = CurrentAccessScopeDep
 
 
-def require_permission(permission: Permission) -> Callable[..., Any]:
-    """Build a FastAPI dependency that enforces `permission` and returns `AccessScope`."""
+def require_permission(action: Action, resource: Resource) -> Callable[..., Any]:
+    """Build a FastAPI dependency that enforces `(action, resource)` and returns `AccessScope`."""
+    required = Permission(resource, action)
 
     async def _require_permission(
         scope: CurrentAccessScopeDep,
         state: AppStateDep,
     ) -> AccessScope:
-        _resolve_authorizer(state).authorize(scope, permission)
+        _resolve_authorizer(state).authorize(scope, action, resource)
         return scope
 
-    _require_permission.__name__ = f"require_{permission.name.lower()}"
-    setattr(_require_permission, _REQUIRED_PERMISSION_ATTR, permission)
+    _require_permission.__name__ = f"require_{resource.value}_{action.value}"
+    setattr(_require_permission, _REQUIRED_PERMISSION_ATTR, required)
     return _require_permission
 
 
@@ -263,14 +266,14 @@ RequirePermission = require_permission
 
 
 async def is_settings_admin(scope: CurrentAccessScopeDep) -> bool:
-    """Whether the caller may change runtime settings (`Permission.SETTINGS_WRITE`)."""
-    return scope.has(Permission.SETTINGS_WRITE)
+    """Whether the caller may manage runtime settings (`settings:manage`)."""
+    return scope.can(Action.MANAGE, Resource.SETTINGS)
 
 
 SettingsAdminDep = Annotated[bool, Depends(is_settings_admin)]
 
-require_settings_admin = require_permission(Permission.SETTINGS_WRITE)
-require_store_admin = require_permission(Permission.STORE_MANAGE)
+require_settings_admin = require_permission(Action.MANAGE, Resource.SETTINGS)
+require_store_admin = require_permission(Action.MANAGE, Resource.STORE)
 
 
 def get_document_service(state: AppStateDep) -> DocumentService:

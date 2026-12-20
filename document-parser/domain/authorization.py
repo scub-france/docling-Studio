@@ -1,9 +1,10 @@
-"""Domain authorization primitives — permission catalog, access scopes, and authorizer strategies.
+"""Domain authorization primitives — `(Resource, Action)` capabilities, scopes, and strategies.
 
 Pure standard-library module (zero third-party imports) defining the canonical
-`Permission` catalog, the resolved per-request `AccessScope`, domain authorization
-errors (`AuthorizationError`, `AdminTokenRequiredError`), and the two strategy
-implementations of `domain.ports.Authorizer`:
+`Resource` and `Action` enums, structured `Permission(resource, action)` grants,
+optional object-level `ResourceContext`, the resolved per-request `AccessScope`,
+domain authorization errors (`AuthorizationError`, `AdminTokenRequiredError`),
+and the two strategy implementations of `domain.ports.Authorizer`:
 
 - `LocalAuthorizer` (`AUTH_MODE=disabled`): preserves single-node and
   `ADMIN_TOKEN` / `read_only` semantics.
@@ -25,82 +26,87 @@ if TYPE_CHECKING:
     from domain.identity import Principal
 
 
-class Permission(StrEnum):
-    """Canonical fine-grained capability catalog across Docling Studio."""
+class Resource(StrEnum):
+    """Domain resource families subject to authorization."""
 
-    DOCUMENT_READ = "document:read"
-    DOCUMENT_WRITE = "document:write"
-    DOCUMENT_DELETE = "document:delete"
-    DOCUMENT_EXPORT = "document:export"
-    ANALYSIS_READ = "analysis:read"
-    ANALYSIS_RUN = "analysis:run"
-    ANALYSIS_IMPORT = "analysis:import"
-    ANALYSIS_EDIT = "analysis:edit"
-    ANALYSIS_DELETE = "analysis:delete"
-    PAGE_REVIEW_WRITE = "page_review:write"
-    ASK_READ = "ask:read"
-    ASK_USE = "ask:use"
-    ASK_CLEAR = "ask:clear"
-    VERSION_READ = "version:read"
-    VERSION_RESTORE = "version:restore"
-    CHUNK_WRITE = "chunk:write"
-    INGESTION_RUN = "ingestion:run"
-    SEARCH_READ = "search:read"
-    SETTINGS_READ = "settings:read"
-    SETTINGS_WRITE = "settings:write"
-    STORE_READ = "store:read"
-    STORE_MANAGE = "store:manage"
-    MCP_USE = "mcp:use"
-    ORG_MANAGE = "org:manage"
-    PLATFORM_ADMIN = "platform:admin"
+    DOCUMENT = "document"
+    STORE = "store"
+    SETTINGS = "settings"
+    MCP = "mcp"
+    ORG = "org"
+    PLATFORM = "platform"
 
 
-ALL_PERMISSIONS: frozenset[Permission] = frozenset(Permission)
+class Action(StrEnum):
+    """Canonical operations performed on a `Resource`."""
 
-ADMIN_WRITE_PERMISSIONS: frozenset[Permission] = frozenset(
-    {
-        Permission.SETTINGS_WRITE,
-        Permission.STORE_MANAGE,
-        Permission.PLATFORM_ADMIN,
-    }
-)
+    READ = "read"
+    WRITE = "write"
+    DELETE = "delete"
+    MANAGE = "manage"
+
+
+@dataclass(frozen=True, order=True)
+class Permission:
+    """Structured `(resource, action)` capability pair, serialized as `"resource:action"`."""
+
+    resource: Resource
+    action: Action
+
+    @property
+    def key(self) -> str:
+        """Wire representation (`"<resource>:<action>"`)."""
+        return f"{self.resource.value}:{self.action.value}"
+
+    def __str__(self) -> str:
+        return self.key
+
+
+@dataclass(frozen=True)
+class ResourceContext:
+    """Optional object-level context for tenant isolation and private-resource checks."""
+
+    org_id: str | None = None
+    owner_user_id: str | None = None
+    is_private: bool = False
+
 
 VIEWER_PERMISSIONS: frozenset[Permission] = frozenset(
     {
-        Permission.DOCUMENT_READ,
-        Permission.DOCUMENT_EXPORT,
-        Permission.ANALYSIS_READ,
-        Permission.ASK_READ,
-        Permission.ASK_USE,
-        Permission.VERSION_READ,
-        Permission.SEARCH_READ,
-        Permission.SETTINGS_READ,
-        Permission.STORE_READ,
+        Permission(Resource.DOCUMENT, Action.READ),
+        Permission(Resource.STORE, Action.READ),
+        Permission(Resource.SETTINGS, Action.READ),
     }
 )
 
 EDITOR_PERMISSIONS: frozenset[Permission] = VIEWER_PERMISSIONS | frozenset(
     {
-        Permission.DOCUMENT_WRITE,
-        Permission.DOCUMENT_DELETE,
-        Permission.ANALYSIS_RUN,
-        Permission.ANALYSIS_IMPORT,
-        Permission.ANALYSIS_EDIT,
-        Permission.ANALYSIS_DELETE,
-        Permission.PAGE_REVIEW_WRITE,
-        Permission.ASK_CLEAR,
-        Permission.VERSION_RESTORE,
-        Permission.CHUNK_WRITE,
-        Permission.INGESTION_RUN,
+        Permission(Resource.DOCUMENT, Action.WRITE),
+        Permission(Resource.DOCUMENT, Action.DELETE),
+        Permission(Resource.STORE, Action.WRITE),
     }
 )
 
 MCP_PERMISSIONS: frozenset[Permission] = frozenset(
     {
-        Permission.MCP_USE,
-        Permission.DOCUMENT_READ,
-        Permission.ANALYSIS_READ,
+        Permission(Resource.MCP, Action.READ),
+        Permission(Resource.DOCUMENT, Action.READ),
     }
+)
+
+ADMIN_WRITE_PERMISSIONS: frozenset[Permission] = frozenset(
+    {
+        Permission(Resource.SETTINGS, Action.MANAGE),
+        Permission(Resource.STORE, Action.MANAGE),
+        Permission(Resource.PLATFORM, Action.MANAGE),
+    }
+)
+
+ALL_PERMISSIONS: frozenset[Permission] = (
+    EDITOR_PERMISSIONS
+    | MCP_PERMISSIONS
+    | ADMIN_WRITE_PERMISSIONS
+    | frozenset({Permission(Resource.ORG, Action.MANAGE)})
 )
 
 SETTINGS_LOCKED_MESSAGE = (
@@ -139,6 +145,10 @@ class AccessScope:
     permissions: frozenset[Permission] = frozenset()
     auth_mode: AuthMode = "disabled"
 
+    def can(self, action: Action, resource: Resource) -> bool:
+        """Return `True` iff this scope may perform `action` on `resource`."""
+        return Permission(resource, action) in self.permissions
+
     def has(self, permission: Permission) -> bool:
         """Return `True` iff this scope holds `permission`."""
         return permission in self.permissions
@@ -147,8 +157,8 @@ class AccessScope:
         """Return `True` for the resource creator or an org/platform administrator."""
         return (
             (bool(owner_user_id) and self.user_id == owner_user_id)
-            or self.has(Permission.ORG_MANAGE)
-            or self.has(Permission.PLATFORM_ADMIN)
+            or self.can(Action.MANAGE, Resource.ORG)
+            or self.can(Action.MANAGE, Resource.PLATFORM)
         )
 
     @classmethod
@@ -170,12 +180,26 @@ class AccessScope:
         )
 
 
-def _read_only_message(permission: Permission) -> str:
-    if permission is Permission.STORE_MANAGE:
+def _read_only_message(resource: Resource) -> str:
+    if resource is Resource.STORE:
         return STORES_READ_ONLY_MESSAGE
-    if permission is Permission.SETTINGS_WRITE:
+    if resource is Resource.SETTINGS:
         return SETTINGS_READ_ONLY_MESSAGE
     return DEPLOYMENT_READ_ONLY_MESSAGE
+
+
+def _authorize_resource_context(scope: AccessScope, resource_context: ResourceContext) -> None:
+    """Enforce tenant isolation and private-resource ownership when object context is supplied."""
+    if (
+        resource_context.org_id is not None
+        and resource_context.org_id != scope.org_id
+        and not scope.can(Action.MANAGE, Resource.PLATFORM)
+    ):
+        raise AuthorizationError("Cross-organization access denied.")
+    if resource_context.is_private and not scope.can_access_private(
+        resource_context.owner_user_id or ""
+    ):
+        raise AuthorizationError("Access to private resource denied.")
 
 
 @dataclass(frozen=True)
@@ -204,26 +228,35 @@ class LocalAuthorizer:
             auth_mode="disabled",
         )
 
-    def authorize(self, scope: AccessScope, permission: Permission) -> None:
-        """Verify `scope` holds `permission`, raising 403 on read-only or 401 when token-locked."""
-        if scope.has(permission):
-            return
-        if self.read_only and permission in ADMIN_WRITE_PERMISSIONS:
-            raise AuthorizationError(_read_only_message(permission))
-        if (
-            not self.read_only
-            and self.admin_token_configured
-            and permission in ADMIN_WRITE_PERMISSIONS
-        ):
-            raise AdminTokenRequiredError(SETTINGS_LOCKED_MESSAGE)
-        raise AuthorizationError(f"Missing required permission: {permission.value}")
+    def authorize(
+        self,
+        scope: AccessScope,
+        action: Action,
+        resource: Resource,
+        *,
+        resource_context: ResourceContext | None = None,
+    ) -> None:
+        """Verify `scope` may perform `action` on `resource`, plus optional object context."""
+        required = Permission(resource, action)
+        if not scope.has(required):
+            if self.read_only and required in ADMIN_WRITE_PERMISSIONS:
+                raise AuthorizationError(_read_only_message(resource))
+            if (
+                not self.read_only
+                and self.admin_token_configured
+                and required in ADMIN_WRITE_PERMISSIONS
+            ):
+                raise AdminTokenRequiredError(SETTINGS_LOCKED_MESSAGE)
+            raise AuthorizationError(f"Missing required permission: {required.key}")
+        if resource_context is not None:
+            _authorize_resource_context(scope, resource_context)
 
 
 class RbacAuthorizer:
     """Role-based authorization strategy for `AUTH_MODE=fake-oidc` and `AUTH_MODE=oidc`.
 
-    Maps OIDC roles (via optional `role_map` aliases) to canonical permission sets,
-    intersects with `read_only`, and intentionally ignores `admin_token_valid`.
+    Maps OIDC roles (via optional `role_map` aliases) to canonical `(Resource, Action)`
+    permission sets, intersects with `read_only`, and intentionally ignores `admin_token_valid`.
     """
 
     def __init__(
@@ -244,17 +277,17 @@ class RbacAuthorizer:
         self._allow_org_admin_settings = allow_org_admin_settings
         self._auth_mode: AuthMode = auth_mode
 
-        admin_permissions = EDITOR_PERMISSIONS | {Permission.ORG_MANAGE}
+        admin_permissions = EDITOR_PERMISSIONS | {Permission(Resource.ORG, Action.MANAGE)}
         if allow_org_admin_settings:
             admin_permissions = admin_permissions | {
-                Permission.SETTINGS_WRITE,
-                Permission.STORE_MANAGE,
+                Permission(Resource.SETTINGS, Action.MANAGE),
+                Permission(Resource.STORE, Action.MANAGE),
             }
         superadmin_permissions = EDITOR_PERMISSIONS | {
-            Permission.ORG_MANAGE,
-            Permission.SETTINGS_WRITE,
-            Permission.STORE_MANAGE,
-            Permission.PLATFORM_ADMIN,
+            Permission(Resource.ORG, Action.MANAGE),
+            Permission(Resource.SETTINGS, Action.MANAGE),
+            Permission(Resource.STORE, Action.MANAGE),
+            Permission(Resource.PLATFORM, Action.MANAGE),
         }
         self._role_permissions: dict[str, frozenset[Permission]] = {
             "viewer": VIEWER_PERMISSIONS,
@@ -312,10 +345,19 @@ class RbacAuthorizer:
             auth_mode=self._auth_mode,
         )
 
-    def authorize(self, scope: AccessScope, permission: Permission) -> None:
-        """Raise `AuthorizationError` (403) when `scope` lacks `permission`."""
-        if scope.has(permission):
-            return
-        if self._read_only and permission in ADMIN_WRITE_PERMISSIONS:
-            raise AuthorizationError(_read_only_message(permission))
-        raise AuthorizationError(f"Missing required permission: {permission.value}")
+    def authorize(
+        self,
+        scope: AccessScope,
+        action: Action,
+        resource: Resource,
+        *,
+        resource_context: ResourceContext | None = None,
+    ) -> None:
+        """Raise `AuthorizationError` (403) when `scope` cannot perform `action` on `resource`."""
+        required = Permission(resource, action)
+        if not scope.has(required):
+            if self._read_only and required in ADMIN_WRITE_PERMISSIONS:
+                raise AuthorizationError(_read_only_message(resource))
+            raise AuthorizationError(f"Missing required permission: {required.key}")
+        if resource_context is not None:
+            _authorize_resource_context(scope, resource_context)

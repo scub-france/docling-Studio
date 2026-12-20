@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     )
     from domain.app_config import LLMHostProbeResult, PullProgress
     from domain.ask import AskHistoryEntry, AskMessage, ChatMessage, Ranking
-    from domain.authorization import AccessScope, Permission
+    from domain.authorization import AccessScope, Action, Resource, ResourceContext
     from domain.identity import Principal, RequestCredentials
     from domain.models import (
         AnalysisJob,
@@ -1087,7 +1087,7 @@ class RequestAuthenticator(Protocol):
 
 @runtime_checkable
 class Authorizer(Protocol):
-    """Port for resolving a caller's `AccessScope` and enforcing `Permission` checks.
+    """Port for resolving a caller's `AccessScope` and enforcing `(Action, Resource)` checks.
 
     Decouples policy evaluation (`LocalAuthorizer` in disabled mode vs
     `RbacAuthorizer` in OIDC modes, or future external policy engines) from
@@ -1101,4 +1101,11 @@ class Authorizer(Protocol):
         admin_token_valid: bool = False,
     ) -> AccessScope: ...
 
-    def authorize(self, scope: AccessScope, permission: Permission) -> None: ...
+    def authorize(
+        self,
+        scope: AccessScope,
+        action: Action,
+        resource: Resource,
+        *,
+        resource_context: ResourceContext | None = None,
+    ) -> None: ...
