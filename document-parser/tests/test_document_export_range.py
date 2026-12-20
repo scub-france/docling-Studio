@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from api.documents import router
 from api.errors import install_error_handlers
 from api.state import AppState, get_app_state
+from domain.authorization import AccessScope
 from domain.models import Document
 from infra.document_file_store import LocalDocumentFileStore
 from persistence import database
@@ -54,7 +55,10 @@ def pdf_bytes(tmp_path) -> bytes:
 async def _seed(storage_path: str, upload_dir: str) -> ExportService:
     await database.init_db()
     documents = SqliteDocumentRepository()
-    await documents.insert(Document(id="doc-1", filename="source.pdf", storage_path=storage_path))
+    await documents.insert(
+        Document(id="doc-1", filename="source.pdf", storage_path=storage_path),
+        scope=AccessScope.system_default(),
+    )
     analyses = SqliteAnalysisRepository()
     return ExportService(
         document_repo=documents,

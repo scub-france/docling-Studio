@@ -8,6 +8,7 @@ import pytest
 from docling_core.types.doc import DocItemLabel, DoclingDocument
 
 from domain.analysis_editing import AnalysisEditUnavailableError
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob, AnalysisStatus, Document
 from infra.docling_doclang import DoclingDocLangSerializer
 from infra.document_file_store import LocalDocumentFileStore
@@ -120,7 +121,9 @@ class TestExportAnalysisSelection:
         result = await service.export("d1", format, "older")
 
         assert result.content == expected
-        service._analysis_repo.find_by_id.assert_awaited_once_with("older")
+        service._analysis_repo.find_by_id.assert_awaited_once_with(
+            "older", scope=AccessScope.system_default()
+        )
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

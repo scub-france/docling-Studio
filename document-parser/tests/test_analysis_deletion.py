@@ -14,6 +14,7 @@ from api.analyses import router as analyses_router
 from api.documents import router as documents_router
 from api.errors import install_error_handlers
 from api.state import AppState, get_app_state
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob, AnalysisStatus, Document, DocumentAnalysisState
 from persistence import database
 from persistence.analysis_repo import SqliteAnalysisRepository
@@ -27,6 +28,7 @@ from services.document_service import DocumentConfig, DocumentService
 from tests.analysis_state_helpers import set_chunk_source, set_selection
 
 _T0 = datetime(2026, 11, 1, tzinfo=UTC)
+_SCOPE = AccessScope.system_default()
 
 
 async def _seed_analysis(
@@ -39,12 +41,12 @@ async def _seed_analysis(
 ) -> None:
     analyses = SqliteAnalysisRepository()
     job = AnalysisJob(id=analysis_id, document_id=document_id, status=status)
-    await analyses.insert(job)
+    await analyses.insert(job, scope=_SCOPE)
     job.document_json = '{"v": 1}' if parsed else None
     job.completed_at = (
         _T0 + timedelta(minutes=minutes) if status is AnalysisStatus.COMPLETED else None
     )
-    await analyses.update_status(job)
+    await analyses.update_status(job, scope=_SCOPE)
 
 
 @pytest.fixture
@@ -53,11 +55,13 @@ async def db(tmp_path, monkeypatch):
     await database.init_db()
     documents = SqliteDocumentRepository()
     for document_id in ("doc-1", "doc-2"):
-        await documents.insert(Document(id=document_id, filename="a.pdf", storage_path="/tmp/a"))
+        await documents.insert(
+            Document(id=document_id, filename="a.pdf", storage_path="/tmp/a"), scope=_SCOPE
+        )
 
 
 async def _current(document_id: str = "doc-1") -> str | None:
-    state = await SqliteDocumentAnalysisRepository().find_state(document_id)
+    state = await SqliteDocumentAnalysisRepository().find_state(document_id, scope=_SCOPE)
     return state.current_analysis_id if state else None
 
 
@@ -73,7 +77,7 @@ class TestRepositoryDelete:
         await _seed_analysis("active", minutes=6)
         await set_selection("doc-1", "active")
 
-        assert await SqliteAnalysisRepository().delete("active")
+        assert await SqliteAnalysisRepository().delete("active", scope=_SCOPE)
 
         assert await _current() == "older"
 
@@ -82,9 +86,9 @@ class TestRepositoryDelete:
         await _seed_analysis("active", minutes=2)
         await set_selection("doc-1", "active")
 
-        await SqliteAnalysisRepository().delete("active")
+        await SqliteAnalysisRepository().delete("active", scope=_SCOPE)
 
-        state = await SqliteDocumentAnalysisRepository().find_state("doc-1")
+        state = await SqliteDocumentAnalysisRepository().find_state("doc-1", scope=_SCOPE)
         assert state is not None
         assert state.current_analysis_id is None
 
@@ -93,7 +97,7 @@ class TestRepositoryDelete:
         await _seed_analysis("newer", minutes=2)
         await set_selection("doc-1", "older")
 
-        await SqliteAnalysisRepository().delete("newer")
+        await SqliteAnalysisRepository().delete("newer", scope=_SCOPE)
 
         assert await _current() == "older"
 
@@ -103,7 +107,7 @@ class TestRepositoryDelete:
         await set_selection("doc-1", "kept")
         await set_selection("doc-1", None)
 
-        await SqliteAnalysisRepository().delete("deleted")
+        await SqliteAnalysisRepository().delete("deleted", scope=_SCOPE)
 
         assert await _current() is None
 
@@ -113,9 +117,9 @@ class TestRepositoryDelete:
         await set_selection("doc-1", "active")
         await set_chunk_source("doc-1", "active", "a" * 64)
 
-        await SqliteAnalysisRepository().delete("active")
+        await SqliteAnalysisRepository().delete("active", scope=_SCOPE)
 
-        state = await SqliteDocumentAnalysisRepository().find_state("doc-1")
+        state = await SqliteDocumentAnalysisRepository().find_state("doc-1", scope=_SCOPE)
         assert state.current_analysis_id == "older"
         assert state.chunk_source.analysis_id == "active"
 
@@ -123,7 +127,7 @@ class TestRepositoryDelete:
         await _seed_analysis("active", minutes=1)
         await set_selection("doc-1", "active")
 
-        assert not await SqliteAnalysisRepository().delete("missing")
+        assert not await SqliteAnalysisRepository().delete("missing", scope=_SCOPE)
 
         assert await _current() == "active"
 
@@ -143,7 +147,8 @@ def client(tmp_path, monkeypatch):
     async def seed() -> None:
         await database.init_db()
         await SqliteDocumentRepository().insert(
-            Document(id="doc-1", filename="a.pdf", storage_path="/tmp/a")
+            Document(id="doc-1", filename="a.pdf", storage_path="/tmp/a"),
+            scope=_SCOPE,
         )
         await _seed_analysis("older", minutes=1)
         await _seed_analysis("active", minutes=2)

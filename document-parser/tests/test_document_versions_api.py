@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from api.document_versions import router
 from api.errors import install_error_handlers
 from api.state import AppState, get_app_state
+from domain.authorization import AccessScope
 from domain.models import (
     AnalysisJob,
     AnalysisStatus,
@@ -60,24 +61,33 @@ async def _seed() -> VersionService:
     state = SqliteDocumentAnalysisRepository()
     chunks = SqliteChunkRepository()
     versions = SqliteDocumentVersionRepository()
+    scope = AccessScope.system_default()
     for doc_id in ("doc-1", "doc-2", "doc-empty"):
         await documents.insert(
-            Document(id=doc_id, filename=f"{doc_id}.pdf", storage_path=f"/tmp/{doc_id}.pdf")
+            Document(id=doc_id, filename=f"{doc_id}.pdf", storage_path=f"/tmp/{doc_id}.pdf"),
+            scope=scope,
         )
     await analyses.insert(
-        AnalysisJob(id="analysis-1", document_id="doc-1", status=AnalysisStatus.COMPLETED)
+        AnalysisJob(id="analysis-1", document_id="doc-1", status=AnalysisStatus.COMPLETED),
+        scope=scope,
     )
     await analyses.insert(
-        AnalysisJob(id="analysis-running", document_id="doc-1", status=AnalysisStatus.RUNNING)
+        AnalysisJob(id="analysis-running", document_id="doc-1", status=AnalysisStatus.RUNNING),
+        scope=scope,
     )
     await chunks.insert_many([Chunk(document_id="doc-1", sequence=0, text="live")])
-    await versions.insert(_version("v-old", analysis_id="analysis-1", day=1, texts=("a", "b")))
-    await versions.insert(_version("v-new", analysis_id="analysis-1", day=2, texts=("c",)))
     await versions.insert(
-        _version("v-running", analysis_id="analysis-running", day=3, texts=("r",))
+        _version("v-old", analysis_id="analysis-1", day=1, texts=("a", "b")), scope=scope
     )
     await versions.insert(
-        DocumentVersion(id="v-other", document_id="doc-2", analysis_id=None, chunks_snapshot="[]")
+        _version("v-new", analysis_id="analysis-1", day=2, texts=("c",)), scope=scope
+    )
+    await versions.insert(
+        _version("v-running", analysis_id="analysis-running", day=3, texts=("r",)), scope=scope
+    )
+    await versions.insert(
+        DocumentVersion(id="v-other", document_id="doc-2", analysis_id=None, chunks_snapshot="[]"),
+        scope=scope,
     )
     return VersionService(
         version_repo=versions,
@@ -91,7 +101,9 @@ async def _seed() -> VersionService:
 
 async def _live_state(document_id: str) -> tuple[list[str], str | None]:
     live = await SqliteChunkRepository().find_for_document(document_id)
-    state = await SqliteDocumentAnalysisRepository().find_state(document_id)
+    state = await SqliteDocumentAnalysisRepository().find_state(
+        document_id, scope=AccessScope.system_default()
+    )
     texts = [chunk.text for chunk in sorted(live, key=lambda chunk: chunk.sequence)]
     return texts, state.current_analysis_id if state else None
 
@@ -161,7 +173,9 @@ def test_restore_replaces_live_chunks_and_selects_the_version_analysis(client):
 def test_restore_records_where_the_restored_chunks_came_from(client):
     client.post(f"{BASE}/versions/v-old/restore")
 
-    state = asyncio.run(SqliteDocumentAnalysisRepository().find_state("doc-1"))
+    state = asyncio.run(
+        SqliteDocumentAnalysisRepository().find_state("doc-1", scope=AccessScope.system_default())
+    )
     assert state.chunk_source is not None
     assert (state.chunk_source.analysis_id, state.chunk_source.result_hash) == (
         "analysis-1",

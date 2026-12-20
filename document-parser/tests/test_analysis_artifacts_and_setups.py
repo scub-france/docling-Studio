@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from api.analyses import router as analyses_router
 from api.errors import install_error_handlers
 from api.state import AppState
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob, AnalysisOutput, AnalysisStatus, Document
 from domain.value_objects import (
     AnalysisSetup,
@@ -41,6 +42,7 @@ from services.analysis_service import (
 
 _PDF_BYTES = b"%PDF-1.4 a document that is only ever hashed\n"
 _INLINE_COLUMNS = [column for column, _ in database.INLINE_PAYLOAD_COLUMNS]
+_SCOPE = AccessScope.system_default()
 
 
 @pytest.fixture
@@ -52,7 +54,8 @@ async def db(tmp_path, monkeypatch) -> Path:
     pdf.parent.mkdir()
     pdf.write_bytes(_PDF_BYTES)
     await SqliteDocumentRepository().insert(
-        Document(id="doc-1", filename="a.pdf", storage_path=str(pdf))
+        Document(id="doc-1", filename="a.pdf", storage_path=str(pdf)),
+        scope=_SCOPE,
     )
     return tmp_path
 
@@ -78,7 +81,7 @@ def _artifact_rows(tmp_path: Path, analysis_id: str) -> dict[str, tuple]:
 
 async def _completed(repo: SqliteAnalysisRepository, analysis_id: str = "a-1") -> AnalysisJob:
     job = AnalysisJob(id=analysis_id, document_id="doc-1")
-    await repo.insert(job)
+    await repo.insert(job, scope=_SCOPE)
     job.mark_running()
     job.mark_completed(
         AnalysisOutput(
@@ -90,7 +93,7 @@ async def _completed(repo: SqliteAnalysisRepository, analysis_id: str = "a-1") -
             confidence_json='{"mean": 0.9}',
         )
     )
-    await repo.complete_and_select(job)
+    await repo.complete_and_select(job, scope=_SCOPE)
     return job
 
 
@@ -175,17 +178,17 @@ class TestLeanAnalysisRows:
         await _completed(repo)
         store.reads = 0
 
-        summaries = await repo.find_all_summaries()
-        summaries += await repo.find_summaries_by_document("doc-1")
-        summary = await repo.find_summary_by_id("a-1")
-        assert await repo.find_latest_parsed_ids(["doc-1"]) == {"doc-1": "a-1"}
-        assert await repo.find_parsed_ids(["a-1"]) == {"a-1"}
-        assert await repo.find_parsed_document_id("a-1") == "doc-1"
+        summaries = await repo.find_all_summaries(scope=_SCOPE)
+        summaries += await repo.find_summaries_by_document("doc-1", scope=_SCOPE)
+        summary = await repo.find_summary_by_id("a-1", scope=_SCOPE)
+        assert await repo.find_latest_parsed_ids(["doc-1"], scope=_SCOPE) == {"doc-1": "a-1"}
+        assert await repo.find_parsed_ids(["a-1"], scope=_SCOPE) == {"a-1"}
+        assert await repo.find_parsed_document_id("a-1", scope=_SCOPE) == "doc-1"
         assert store.reads == 0
         assert all(s.has_document_json and s.document_json is None for s in summaries)
         assert summary.has_docling_document()
 
-        full = await repo.find_by_id("a-1")
+        full = await repo.find_by_id("a-1", scope=_SCOPE)
         assert full.content_markdown == "# Title"
         assert full.content_html == "<h1>Title</h1>"
         assert full.pages_json == "[]"
@@ -193,19 +196,21 @@ class TestLeanAnalysisRows:
         assert full.chunks_json == "[]"
         assert full.confidence_json == '{"mean": 0.9}'
         assert full.has_document_json
-        assert [j.document_json for j in await repo.find_all()] == ['{"name": "a"}']
-        assert [j.content_markdown for j in await repo.find_by_document("doc-1")] == ["# Title"]
-        assert await repo.parse_json("a-1") == '{"name": "a"}'
+        assert [j.document_json for j in await repo.find_all(scope=_SCOPE)] == ['{"name": "a"}']
+        assert [j.content_markdown for j in await repo.find_by_document("doc-1", scope=_SCOPE)] == [
+            "# Title"
+        ]
+        assert await repo.parse_json("a-1", scope=_SCOPE) == '{"name": "a"}'
 
     async def test_a_status_write_without_payloads_keeps_the_stored_ones(self, db):
         repo = SqliteAnalysisRepository()
         await _completed(repo)
-        summary = await repo.find_summary_by_id("a-1")
+        summary = await repo.find_summary_by_id("a-1", scope=_SCOPE)
         summary.error_message = "noted"
 
-        await repo.update_status(summary)
+        await repo.update_status(summary, scope=_SCOPE)
 
-        full = await repo.find_by_id("a-1")
+        full = await repo.find_by_id("a-1", scope=_SCOPE)
         assert full.document_json == '{"name": "a"}'
         assert full.has_document_json
 
@@ -213,10 +218,10 @@ class TestLeanAnalysisRows:
         repo = SqliteAnalysisRepository()
         await _completed(repo)
 
-        assert await repo.update_chunks("a-1", '[{"text": "x"}]')
-        assert not await repo.update_chunks("missing", "[]")
+        assert await repo.update_chunks("a-1", '[{"text": "x"}]', scope=_SCOPE)
+        assert not await repo.update_chunks("missing", "[]", scope=_SCOPE)
 
-        assert (await repo.find_by_id("a-1")).chunks_json == '[{"text": "x"}]'
+        assert (await repo.find_by_id("a-1", scope=_SCOPE)).chunks_json == '[{"text": "x"}]'
         assert _inline_values(db, "a-1")[_INLINE_COLUMNS.index("chunks_json")] is None
 
     async def test_delete_removes_the_artifact_files(self, db):
@@ -225,23 +230,23 @@ class TestLeanAnalysisRows:
         await _completed(repo, "a-2")
         assert (db / "artifacts" / "a-1").is_dir()
 
-        assert await repo.delete("a-1")
+        assert await repo.delete("a-1", scope=_SCOPE)
 
         assert not (db / "artifacts" / "a-1").exists()
         assert _artifact_rows(db, "a-1") == {}
         assert (db / "artifacts" / "a-2").is_dir()
-        assert await repo.delete_by_document("doc-1") == 1
+        assert await repo.delete_by_document("doc-1", scope=_SCOPE) == 1
         assert not (db / "artifacts" / "a-2").exists()
 
     async def test_a_job_deleted_while_running_leaves_no_files(self, db):
         repo = SqliteAnalysisRepository()
         job = AnalysisJob(id="gone", document_id="doc-1")
-        await repo.insert(job)
+        await repo.insert(job, scope=_SCOPE)
         job.mark_running()
-        await repo.delete("gone")
+        await repo.delete("gone", scope=_SCOPE)
         job.mark_completed(AnalysisOutput(markdown="m", html="h", pages_json="[]"))
 
-        await repo.update_status(job)
+        await repo.update_status(job, scope=_SCOPE)
 
         assert not (db / "artifacts" / "gone").exists()
 
@@ -372,7 +377,7 @@ class TestRecordedProvenance:
     async def test_reproduce_refuses_what_it_cannot_reproduce(self, db):
         service = _service(db)
         legacy = AnalysisJob(id="legacy", document_id="doc-1")
-        await service._analysis_repo.insert(legacy)
+        await service._analysis_repo.insert(legacy, scope=_SCOPE)
 
         with pytest.raises(AnalysisNotFoundError):
             await service.reproduce("missing")

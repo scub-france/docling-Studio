@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob, AnalysisStatus, Document
 from domain.services import extract_html_body, merge_results
 from domain.value_objects import (
@@ -185,11 +186,14 @@ class TestDoclingDocumentImport:
         stored: dict[str, AnalysisJob] = {}
         analysis_repo = MagicMock()
 
-        async def insert(job: AnalysisJob) -> None:
+        async def insert(job: AnalysisJob, *, scope: AccessScope) -> None:
+            del scope
             stored[job.id] = job
 
         analysis_repo.insert = AsyncMock(side_effect=insert)
-        analysis_repo.find_by_id = AsyncMock(side_effect=lambda job_id: stored.get(job_id))
+        analysis_repo.find_by_id = AsyncMock(
+            side_effect=lambda job_id, *, scope: stored.get(job_id)
+        )
         analysis_repo.update_status = AsyncMock()
         analysis_repo.complete_and_select = AsyncMock()
         document_repo = MagicMock()
@@ -606,10 +610,12 @@ class TestBatchedConversion:
 
         saved_jobs: list[AnalysisJob] = []
 
-        async def capture_update_status(job):
+        async def capture_update_status(job, *, scope):
+            del scope
             saved_jobs.append(job)
 
-        async def capture_completion(job):
+        async def capture_completion(job, *, scope):
+            del scope
             assert job.status == AnalysisStatus.COMPLETED
             saved_jobs.append(job)
 
@@ -904,7 +910,9 @@ class TestFindAllSummaries:
         service = _make_service(analysis_repo=analysis_repo)
 
         assert await service.find_summaries_by_document("doc-1") == ["summary"]
-        analysis_repo.find_summaries_by_document.assert_awaited_once_with("doc-1")
+        analysis_repo.find_summaries_by_document.assert_awaited_once_with(
+            "doc-1", scope=AccessScope.system_default()
+        )
 
 
 class TestReproduceUnit:

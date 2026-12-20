@@ -4,9 +4,15 @@ pairs (#267).
 
 from __future__ import annotations
 
+import sqlite3
+from typing import TYPE_CHECKING
+
 from domain.models import DocumentVersion, DocumentVersionKind
 from persistence.database import get_connection
 from persistence.iso_datetime import require_iso
+
+if TYPE_CHECKING:
+    from domain.authorization import AccessScope
 
 
 def _row_to_version(row) -> DocumentVersion:
@@ -32,8 +38,14 @@ _INSERT_SQL = """INSERT INTO document_versions
 class SqliteDocumentVersionRepository:
     """Persists `DocumentVersion` rows ordered newest-first per document."""
 
-    async def insert(self, version: DocumentVersion) -> None:
+    async def insert(self, version: DocumentVersion, *, scope: AccessScope) -> None:
         async with get_connection() as conn:
+            cur = await conn.execute(
+                "SELECT 1 FROM documents WHERE id = ? AND org_id = ?",
+                (version.document_id, scope.org_id),
+            )
+            if await cur.fetchone() is None:
+                raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
             await conn.execute(
                 _INSERT_SQL,
                 (
@@ -50,21 +62,28 @@ class SqliteDocumentVersionRepository:
             )
             await conn.commit()
 
-    async def find_by_id(self, version_id: str) -> DocumentVersion | None:
+    async def find_by_id(self, version_id: str, *, scope: AccessScope) -> DocumentVersion | None:
         async with get_connection() as conn:
             cur = await conn.execute(
-                "SELECT * FROM document_versions WHERE id = ?",
-                (version_id,),
+                """SELECT v.* FROM document_versions v
+                   JOIN documents d ON d.id = v.document_id
+                   WHERE v.id = ? AND d.org_id = ?""",
+                (version_id, scope.org_id),
             )
             row = await cur.fetchone()
             return _row_to_version(row) if row else None
 
-    async def find_for_document(self, document_id: str) -> list[DocumentVersion]:
-        """Returns all versions for the document, newest-first."""
+    async def find_for_document(
+        self, document_id: str, *, scope: AccessScope
+    ) -> list[DocumentVersion]:
+        """Returns all versions for the document in `scope.org_id`, newest-first."""
         async with get_connection() as conn:
             cur = await conn.execute(
-                "SELECT * FROM document_versions WHERE document_id = ? ORDER BY created_at DESC",
-                (document_id,),
+                """SELECT v.* FROM document_versions v
+                   JOIN documents d ON d.id = v.document_id
+                   WHERE v.document_id = ? AND d.org_id = ?
+                   ORDER BY v.created_at DESC""",
+                (document_id, scope.org_id),
             )
             rows = await cur.fetchall()
             return [_row_to_version(r) for r in rows]

@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from domain.authorization import AccessScope
 from domain.models import AnalysisStatus
 from domain.page_review import (
     PageReview,
@@ -63,7 +64,8 @@ class PageReviewService:
                 page_number=page_number,
                 content_hash=hashes[page_number],
                 verified_at=datetime.now(UTC),
-            )
+            ),
+            scope=AccessScope.system_default(),
         )
         return await self._sync(job.id, hashes)
 
@@ -72,12 +74,12 @@ class PageReviewService:
         hashes = await self._hash_current_pages(job)
         if page_number not in hashes:
             raise PageReviewNotFoundError(f"This analysis has no page {page_number}")
-        await self._reviews.delete(job.id, page_number)
+        await self._reviews.delete(job.id, page_number, scope=AccessScope.system_default())
         return await self._sync(job.id, hashes)
 
     async def count_verified(self, analysis_ids: list[str]) -> dict[str, int]:
         """Pages verified and unchanged since, for each analysis that has any."""
-        return await self._reviews.count_verified(analysis_ids)
+        return await self._reviews.count_verified(analysis_ids, scope=AccessScope.system_default())
 
     async def on_result_saved(self, analysis_id: str, pages_json: str) -> None:
         """A saved edit changed the result of `analysis_id`: bring the flags of
@@ -87,7 +89,8 @@ class PageReviewService:
     async def _sync(self, analysis_id: str, hashes: dict[int, str]) -> PageReviewState:
         """The reviews of an analysis against the pages it holds now, with the
         stored flags corrected where they no longer say the truth."""
-        stored = await self._reviews.list_for_analysis(analysis_id)
+        scope = AccessScope.system_default()
+        stored = await self._reviews.list_for_analysis(analysis_id, scope=scope)
         current = [
             replace(review, modified_since=hashes.get(review.page_number) != review.content_hash)
             for review in stored
@@ -97,7 +100,7 @@ class PageReviewService:
             for before, now in zip(stored, current, strict=True)
             if before.modified_since != now.modified_since
         }
-        await self._reviews.set_modified_since(analysis_id, changed)
+        await self._reviews.set_modified_since(analysis_id, changed, scope=scope)
         return PageReviewState(
             analysis_id=analysis_id, page_count=len(hashes), reviews=tuple(current)
         )
@@ -114,7 +117,7 @@ class PageReviewService:
         return hash_pages(snapshot.projection.pages_json)
 
     async def _require_analysis(self, analysis_id: str) -> AnalysisJob:
-        job = await self._analyses.find_by_id(analysis_id)
+        job = await self._analyses.find_by_id(analysis_id, scope=AccessScope.system_default())
         if job is None:
             raise PageReviewNotFoundError(f"Analysis not found: {analysis_id}")
         return job

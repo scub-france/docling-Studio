@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from domain.anchors import DocumentAnchor
+from domain.authorization import AccessScope
 from domain.element_reader import (
     list_section_refs,
     pick_within_budget,
@@ -91,7 +92,9 @@ class NavigationService:
         """
         limit = max(1, min(limit, self._config.max_documents))
         docs = await self._parses.documents.find_all(
-            limit=limit + 1, filename_like=(query or "").strip() or None
+            scope=AccessScope.system_default(),
+            limit=limit + 1,
+            filename_like=(query or "").strip() or None,
         )
         truncated = len(docs) > limit
         docs = docs[:limit]

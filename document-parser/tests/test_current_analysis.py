@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from api.documents import router
 from api.errors import install_error_handlers
 from api.state import AppState, get_app_state
+from domain.authorization import AccessScope
 from domain.models import (
     AnalysisJob,
     AnalysisOutput,
@@ -73,6 +74,9 @@ def test_a_restored_version_without_an_analysis_keeps_the_fallback_without_a_row
 # --- The resolver on SQLite -------------------------------------------------
 
 
+_SCOPE = AccessScope.system_default()
+
+
 @pytest.fixture
 async def repos(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "current.db"))
@@ -80,7 +84,8 @@ async def repos(tmp_path, monkeypatch):
     documents = SqliteDocumentRepository()
     for doc_id in ("doc-1", "doc-2", "doc-3"):
         await documents.insert(
-            Document(id=doc_id, filename=f"{doc_id}.pdf", storage_path=f"/tmp/{doc_id}.pdf")
+            Document(id=doc_id, filename=f"{doc_id}.pdf", storage_path=f"/tmp/{doc_id}.pdf"),
+            scope=_SCOPE,
         )
     analyses = SqliteAnalysisRepository()
     states = SqliteDocumentAnalysisRepository()
@@ -95,7 +100,7 @@ async def repos(tmp_path, monkeypatch):
 async def _complete(repos, analysis_id: str, doc_id: str = "doc-1", *, parsed: bool = True):
     """Run an analysis to completion the way `AnalysisService` does: it becomes current."""
     job = AnalysisJob(id=analysis_id, document_id=doc_id)
-    await repos["analyses"].insert(job)
+    await repos["analyses"].insert(job, scope=_SCOPE)
     job.mark_running()
     job.mark_completed(
         AnalysisOutput(
@@ -105,7 +110,7 @@ async def _complete(repos, analysis_id: str, doc_id: str = "doc-1", *, parsed: b
             document_json=f'{{"v": "{analysis_id}"}}' if parsed else None,
         )
     )
-    await repos["analyses"].complete_and_select(job)
+    await repos["analyses"].complete_and_select(job, scope=_SCOPE)
 
 
 async def _restore(repos, analysis_id: str | None, doc_id: str = "doc-1") -> None:
@@ -129,7 +134,8 @@ async def test_two_analyses_with_the_older_one_restored(repos):
 async def test_a_newer_analysis_still_running(repos):
     await _complete(repos, "done")
     await repos["analyses"].insert(
-        AnalysisJob(id="running", document_id="doc-1", status=AnalysisStatus.RUNNING)
+        AnalysisJob(id="running", document_id="doc-1", status=AnalysisStatus.RUNNING),
+        scope=_SCOPE,
     )
     assert await repos["current"].find_current_analysis_id("doc-1") == "done"
 
@@ -149,12 +155,12 @@ async def test_a_document_without_a_state_row_reads_its_latest_parse(repos):
     # A row-less database: the jobs exist, nothing selected them.
     for analysis_id in ("old", "new"):
         job = AnalysisJob(id=analysis_id, document_id="doc-1")
-        await repos["analyses"].insert(job)
+        await repos["analyses"].insert(job, scope=_SCOPE)
         job.mark_running()
         job.mark_completed(
             AnalysisOutput(markdown="", html="", pages_json="[]", document_json="{}")
         )
-        await repos["analyses"].update_status(job)
+        await repos["analyses"].update_status(job, scope=_SCOPE)
     assert await repos["current"].find_current_analysis_id("doc-1") == "new"
 
 
@@ -165,9 +171,9 @@ async def test_the_parse_lookup_is_batched_and_skips_an_unparsed_selection(repos
     calls = []
     find_states = states.find_states
 
-    async def count(document_ids):
+    async def count(document_ids, *, scope):
         calls.append(list(document_ids))
-        return await find_states(document_ids)
+        return await find_states(document_ids, scope=scope)
 
     monkeypatch.setattr(states, "find_states", count)
 
@@ -221,7 +227,8 @@ def test_the_document_names_its_current_analysis(tmp_path, monkeypatch):
     async def seed():
         await database.init_db()
         await SqliteDocumentRepository().insert(
-            Document(id="doc-1", filename="doc-1.pdf", storage_path="/tmp/doc-1.pdf")
+            Document(id="doc-1", filename="doc-1.pdf", storage_path="/tmp/doc-1.pdf"),
+            scope=_SCOPE,
         )
         analyses = SqliteAnalysisRepository()
         states = SqliteDocumentAnalysisRepository()

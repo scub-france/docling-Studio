@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from domain.analysis_editing import AnalysisEditNotFoundError, EditorSnapshot
+from domain.authorization import AccessScope
 
 if TYPE_CHECKING:
     from domain.models import AnalysisJob
@@ -34,7 +35,7 @@ class UneditedResultReader:
     async def load_editor(self, document_id: str, analysis_id: str | None = None) -> EditorSnapshot:
         if analysis_id is None:
             return await self.load_current_edited(document_id)
-        job = await self._analyses.find_by_id(analysis_id)
+        job = await self._analyses.find_by_id(analysis_id, scope=AccessScope.system_default())
         if job is None or job.document_id != document_id:
             raise AnalysisEditNotFoundError(f"Analysis not found: {analysis_id}")
         return _snapshot(job)

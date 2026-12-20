@@ -15,6 +15,7 @@ from api.documents import router as documents_router
 from api.errors import install_error_handlers
 from api.sample_document import router
 from api.state import AppState, get_app_state
+from domain.authorization import AccessScope
 from infra.docling_importer import DoclingDocumentImporter
 from infra.document_file_store import LocalDocumentFileStore
 from infra.pdf_inspector import PdfiumInspector
@@ -129,7 +130,7 @@ async def test_opening_creates_the_document_and_its_analysis_without_converting(
     assert document.content_type == "application/pdf"
     assert len(list(wired["uploads"].iterdir())) == 1
 
-    job = await wired["analyses"].find_by_id(opened.analysis_id)
+    job = await wired["analyses"].find_by_id(opened.analysis_id, scope=AccessScope.system_default())
     assert job.status.value == "COMPLETED"
     assert job.document_id == document.id
     assert job.document_json is not None
@@ -200,14 +201,17 @@ async def test_a_deleted_sample_is_created_again(wired):
 async def test_a_sample_that_lost_its_analysis_gets_it_back(wired):
     service = wired["build"]()
     first = await service.open()
-    await wired["analyses"].delete_by_document(first.document.id)
+    scope = AccessScope.system_default()
+    await wired["analyses"].delete_by_document(first.document.id, scope=scope)
 
     second = await service.open()
 
     assert second.created is False
     assert second.document.id == first.document.id
     assert second.analysis_id != first.analysis_id
-    assert (await wired["analyses"].find_by_id(second.analysis_id)).status.value == "COMPLETED"
+    assert (
+        await wired["analyses"].find_by_id(second.analysis_id, scope=scope)
+    ).status.value == "COMPLETED"
 
 
 async def test_a_broken_analysis_leaves_no_document_behind(wired):

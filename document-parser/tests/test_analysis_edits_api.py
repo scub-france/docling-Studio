@@ -17,6 +17,7 @@ from api.schemas import (
     AnalysisEditHistoryEntryResponse,
 )
 from api.state import AppState, get_app_state
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob, AnalysisStatus, Document
 from infra.docling_analysis_engine import DoclingAnalysisEngine
 from persistence import database
@@ -45,8 +46,10 @@ async def _seed_service() -> AnalysisEditService:
     documents = SqliteDocumentRepository()
     analyses = SqliteAnalysisRepository()
     state = SqliteDocumentAnalysisRepository()
+    scope = AccessScope.system_default()
     await documents.insert(
-        Document(id="doc-1", filename="fixture.pdf", storage_path="/tmp/fixture.pdf")
+        Document(id="doc-1", filename="fixture.pdf", storage_path="/tmp/fixture.pdf"),
+        scope=scope,
     )
     job = AnalysisJob(
         id="analysis-1",
@@ -57,8 +60,8 @@ async def _seed_service() -> AnalysisEditService:
         pages_json="[]",
         document_json=_docling_json(),
     )
-    await analyses.insert(job)
-    await analyses.update_status(job)
+    await analyses.insert(job, scope=scope)
+    await analyses.update_status(job, scope=scope)
     await set_selection("doc-1", "analysis-1")
     return AnalysisEditService(
         analysis_repo=analyses,
