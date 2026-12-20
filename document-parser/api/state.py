@@ -29,7 +29,9 @@ if TYPE_CHECKING:
     from domain.ports import (
         Authorizer,
         CurrentAnalysisReader,
+        OrgMemberRepository,
         RequestAuthenticator,
+        ResourceAccessResolver,
         TokenVerifier,
     )
     from services.analysis_edit_service import AnalysisEditService
@@ -40,6 +42,7 @@ if TYPE_CHECKING:
     from services.chunk_push_service import ChunkPushService
     from services.chunk_service import ChunkService
     from services.document_service import DocumentService
+    from services.document_share_service import DocumentShareService
     from services.document_tools import DocumentTools
     from services.document_tree_service import DocumentTreeService
     from services.export_service import ExportService
@@ -52,6 +55,7 @@ if TYPE_CHECKING:
     from services.sample_document_service import SampleDocumentService
     from services.store_service import StoreService
     from services.version_service import VersionService
+    from services.workspace_service import WorkspaceService
 
 
 @dataclass(frozen=True)
@@ -111,6 +115,10 @@ class AppState:
     authorizer: Authorizer | None = None
     api_key_service: ApiKeyService | None = None
     auth_config: dict[str, Any] | None = None
+    resource_access_resolver: ResourceAccessResolver | None = None
+    org_member_repo: OrgMemberRepository | None = None
+    workspace_service: WorkspaceService | None = None
+    document_share_service: DocumentShareService | None = None
 
 
 def get_app_state(request: Request) -> AppState:

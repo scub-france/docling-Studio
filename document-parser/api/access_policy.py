@@ -32,6 +32,7 @@ class PermissionRoutePolicy:
     """Route requiring both a verified caller and a specific `(Resource, Action)` permission."""
 
     permission: Permission
+    deferred_resource_check: bool = False
 
 
 RouteAccessPolicy = PublicRoutePolicy | AuthenticatedOnlyRoutePolicy | PermissionRoutePolicy
@@ -58,11 +59,35 @@ AUTHENTICATED_ONLY_API_ROUTES: set[tuple[str, str]] = {
     ("GET", "/api/auth/me"),
 }
 
+DEFERRED_RESOURCE_CHECK_ROUTES: set[tuple[str, str]] = {
+    ("POST", "/api/analyses"),
+    ("POST", "/api/analyses/import"),
+}
+
 PERMISSION_API_ROUTES: dict[tuple[str, str], Permission] = {
     # api/auth.py
     ("POST", "/api/auth/tokens"): Permission(Resource.ORG, Action.MANAGE),
     ("GET", "/api/auth/tokens"): Permission(Resource.ORG, Action.MANAGE),
     ("DELETE", "/api/auth/tokens/{token_id}"): Permission(Resource.ORG, Action.MANAGE),
+    # api/org.py
+    ("GET", "/api/org/members"): Permission(Resource.DOCUMENT, Action.READ),
+    # api/workspaces.py
+    ("GET", "/api/workspaces"): Permission(Resource.DOCUMENT, Action.READ),
+    ("POST", "/api/workspaces"): Permission(Resource.DOCUMENT, Action.WRITE),
+    ("GET", "/api/workspaces/{workspace_id}"): Permission(Resource.DOCUMENT, Action.READ),
+    ("PATCH", "/api/workspaces/{workspace_id}"): Permission(Resource.DOCUMENT, Action.WRITE),
+    ("DELETE", "/api/workspaces/{workspace_id}"): Permission(Resource.DOCUMENT, Action.DELETE),
+    ("GET", "/api/workspaces/{workspace_id}/members"): Permission(Resource.DOCUMENT, Action.READ),
+    ("POST", "/api/workspaces/{workspace_id}/members"): Permission(Resource.DOCUMENT, Action.WRITE),
+    ("DELETE", "/api/workspaces/{workspace_id}/members/{member_id}"): Permission(
+        Resource.DOCUMENT, Action.WRITE
+    ),
+    # api/document_shares.py
+    ("GET", "/api/documents/{doc_id}/shares"): Permission(Resource.DOCUMENT, Action.READ),
+    ("POST", "/api/documents/{doc_id}/shares"): Permission(Resource.DOCUMENT, Action.WRITE),
+    ("DELETE", "/api/documents/{doc_id}/shares/{share_id}"): Permission(
+        Resource.DOCUMENT, Action.WRITE
+    ),
     # api/documents.py
     ("POST", "/api/documents/upload"): Permission(Resource.DOCUMENT, Action.WRITE),
     ("GET", "/api/documents"): Permission(Resource.DOCUMENT, Action.READ),
@@ -191,7 +216,10 @@ def _build_policy_table() -> Mapping[tuple[str, str], RouteAccessPolicy]:
     for route_key, permission in PERMISSION_API_ROUTES.items():
         if route_key in policies:
             raise ValueError(f"Duplicate API route policy entry: {route_key}")
-        policies[route_key] = PermissionRoutePolicy(permission)
+        policies[route_key] = PermissionRoutePolicy(
+            permission,
+            deferred_resource_check=route_key in DEFERRED_RESOURCE_CHECK_ROUTES,
+        )
     return MappingProxyType(policies)
 
 

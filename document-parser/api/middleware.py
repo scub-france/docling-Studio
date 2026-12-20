@@ -8,7 +8,9 @@ Zero imports from `infra` or `persistence`.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs
 
 from fastapi.routing import APIRoute, iter_route_contexts
 from starlette.responses import JSONResponse
@@ -23,13 +25,19 @@ from api.deps import _is_admin_token_valid, _resolve_authorizer, is_public_endpo
 from api.errors import to_http_error
 from api.state import AppState, get_app_state
 from domain.access_context import bind_access_scope, unbind_access_scope
-from domain.authorization import AuthorizationError
+from domain.authorization import Action, AuthorizationError, Resource
 from domain.identity import AuthenticationError, Principal, RequestCredentials
+from domain.ports import ResourceTarget, ResourceTargetKind
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from fastapi import FastAPI
     from fastapi.routing import RouteContext
     from starlette.types import ASGIApp, Receive, Scope, Send
+
+_WORKSPACE_HEADER = "x-docling-workspace"
+_RETIRED_SKIP_RESOLUTION_PATHS = frozenset({"/api/documents/{document_id}/reasoning"})
 
 
 def _resolve_app_state(fastapi_app: FastAPI | None) -> AppState:
@@ -45,8 +53,8 @@ def _match_api_route(
     fastapi_app: FastAPI | None,
     scope: Scope,
     method: str,
-) -> RouteContext | None:
-    """Return the first `APIRoute` context with `Match.FULL` (ignoring `Match.PARTIAL`).
+) -> tuple[RouteContext, dict[str, Any]] | None:
+    """Return `(RouteContext, path_params)` for the first `APIRoute` with `Match.FULL`.
 
     Uses `iter_route_contexts` so routes inside included sub-routers (and routers
     mounted dynamically during lifespan) resolve with their full prefixed `path`.
@@ -56,17 +64,47 @@ def _match_api_route(
     for ctx in iter_route_contexts(fastapi_app.router.routes):
         if not isinstance(ctx.original_route, APIRoute):
             continue
-        match, _ = ctx.matches(scope)
+        match, child_scope = ctx.matches(scope)
         if match is Match.FULL:
-            return ctx
+            return ctx, dict(child_scope.get("path_params") or {})
     if method == "HEAD":
         get_scope: Scope = {**scope, "method": "GET"}
         for ctx in iter_route_contexts(fastapi_app.router.routes):
             if not isinstance(ctx.original_route, APIRoute):
                 continue
-            match, _ = ctx.matches(get_scope)
+            match, child_scope = ctx.matches(get_scope)
             if match is Match.FULL:
-                return ctx
+                return ctx, dict(child_scope.get("path_params") or {})
+    return None
+
+
+def _resolve_resource_target(
+    route_path: str,
+    method: str,
+    path_params: Mapping[str, Any],
+    scope: Scope,
+) -> ResourceTarget | None:
+    """Extract the target resource (document, analysis, or workspace) from route params or query."""
+    if route_path in _RETIRED_SKIP_RESOLUTION_PATHS:
+        return None
+    if route_path == "/api/documents/upload" and method == "POST":
+        raw_qs = scope.get("query_string") or b""
+        if raw_qs:
+            parsed = parse_qs(raw_qs.decode("latin-1"), keep_blank_values=False)
+            for key in ("workspaceId", "workspace_id"):
+                values = parsed.get(key)
+                if values and values[0].strip():
+                    return ResourceTarget(ResourceTargetKind.WORKSPACE, values[0].strip())
+        return None
+    doc_id = path_params.get("doc_id") or path_params.get("document_id")
+    if doc_id is not None and str(doc_id).strip():
+        return ResourceTarget(ResourceTargetKind.DOCUMENT, str(doc_id))
+    analysis_id = path_params.get("analysis_id")
+    if analysis_id is not None and str(analysis_id).strip():
+        return ResourceTarget(ResourceTargetKind.ANALYSIS, str(analysis_id))
+    workspace_id = path_params.get("workspace_id")
+    if workspace_id is not None and str(workspace_id).strip():
+        return ResourceTarget(ResourceTargetKind.WORKSPACE, str(workspace_id))
     return None
 
 
@@ -144,11 +182,11 @@ class AccessPolicyMiddleware:
 
         fastapi_app = scope.get("app")
         state = _resolve_app_state(fastapi_app)
-        matched_route = _match_api_route(fastapi_app, scope, method)
+        matched = _match_api_route(fastapi_app, scope, method)
 
         effective_method = "GET" if method == "HEAD" else method
 
-        if matched_route is None:
+        if matched is None:
             unmounted_policy = API_ROUTE_POLICIES.get((effective_method, path))
             if not isinstance(unmounted_policy, PublicRoutePolicy) and (
                 state.request_authenticator is not None or state.token_verifier is not None
@@ -163,6 +201,7 @@ class AccessPolicyMiddleware:
                 await self._app(scope, receive, send)
             return
 
+        matched_route, path_params = matched
         route_path = matched_route.path or ""
         policy = API_ROUTE_POLICIES.get((effective_method, route_path))
         if policy is None and is_public_endpoint(matched_route.endpoint):
@@ -185,15 +224,66 @@ class AccessPolicyMiddleware:
                 principal,
                 admin_token_valid=_is_admin_token_valid(state, admin_token),
             )
+            requested_ws = credentials.header(_WORKSPACE_HEADER)
+            if requested_ws is not None and requested_ws.strip():
+                clean_ws = requested_ws.strip()
+                if access_scope.workspace_id is not None and access_scope.workspace_id != clean_ws:
+                    raise AuthorizationError(
+                        "X-Docling-Workspace header conflicts with pinned workspace scope."
+                    )
+                access_scope = replace(access_scope, workspace_id=clean_ws)
+
+            if (
+                state.org_member_repo is not None
+                and principal.api_key_id is None
+                and access_scope.auth_mode != "disabled"
+            ):
+                await state.org_member_repo.record_seen(principal)
+
             state_dict = scope.setdefault("state", {})
             state_dict["principal"] = principal
             state_dict["access_scope"] = access_scope
+
+            target = _resolve_resource_target(route_path, effective_method, path_params, scope)
+            if state.resource_access_resolver is not None and target is not None:
+                if not access_scope.can(Action.READ, Resource.DOCUMENT) and isinstance(
+                    policy, PermissionRoutePolicy
+                ):
+                    authorizer.authorize(
+                        access_scope,
+                        policy.permission.action,
+                        policy.permission.resource,
+                    )
+                resolved = await state.resource_access_resolver.resolve(access_scope, target)
+                if not resolved.exists_or_visible:
+                    if isinstance(policy, PermissionRoutePolicy):
+                        authorizer.authorize(
+                            access_scope,
+                            policy.permission.action,
+                            policy.permission.resource,
+                        )
+                    not_found = JSONResponse(
+                        {"detail": f"{target.kind.value.capitalize()} not found"},
+                        status_code=404,
+                    )
+                    await not_found(scope, receive, send)
+                    return
+                access_scope = resolved.effective_scope
+                state_dict["access_scope"] = access_scope
+
             if isinstance(policy, PermissionRoutePolicy):
-                authorizer.authorize(
-                    access_scope,
-                    policy.permission.action,
-                    policy.permission.resource,
-                )
+                if (
+                    policy.deferred_resource_check
+                    and state.resource_access_resolver is not None
+                    and access_scope.api_key_id is None
+                ):
+                    authorizer.authorize(access_scope, Action.READ, Resource.DOCUMENT)
+                else:
+                    authorizer.authorize(
+                        access_scope,
+                        policy.permission.action,
+                        policy.permission.resource,
+                    )
         except (AuthenticationError, AuthorizationError) as exc:
             await _send_auth_error(exc, scope, receive, send)
             return

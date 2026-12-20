@@ -183,6 +183,7 @@ CREATE TABLE IF NOT EXISTS documents (
     org_id              TEXT NOT NULL DEFAULT 'default',
     created_by_user_id  TEXT NOT NULL DEFAULT 'system',
     visibility          TEXT NOT NULL DEFAULT 'org',
+    workspace_id        TEXT,
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -477,12 +478,79 @@ CREATE TABLE IF NOT EXISTS api_keys (
     created_by_user_id  TEXT NOT NULL,
     allowed_permissions TEXT NOT NULL,
     name                TEXT NOT NULL,
+    workspace_id        TEXT,
     expires_at          TEXT,
     revoked_at          TEXT,
     created_at          TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_api_keys_org_created
     ON api_keys(org_id, created_at DESC);
+
+-- Provider-agnostic per-organization member auto-directory (ADR-003).
+CREATE TABLE IF NOT EXISTS org_members (
+    org_id       TEXT NOT NULL,
+    user_id      TEXT NOT NULL,
+    email        TEXT,
+    display_name TEXT,
+    roles_json   TEXT NOT NULL DEFAULT '[]',
+    last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (org_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_org_members_org_email
+    ON org_members(org_id, email);
+
+-- Team workspaces grouping documents within an organization (ADR-003).
+CREATE TABLE IF NOT EXISTS workspaces (
+    id                 TEXT PRIMARY KEY,
+    org_id             TEXT NOT NULL,
+    name               TEXT NOT NULL,
+    slug               TEXT NOT NULL,
+    description        TEXT,
+    visibility         TEXT NOT NULL DEFAULT 'org' CHECK (visibility IN ('org', 'restricted')),
+    created_by_user_id TEXT NOT NULL,
+    created_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (org_id, slug)
+);
+CREATE INDEX IF NOT EXISTS idx_workspaces_org_visibility
+    ON workspaces(org_id, visibility);
+
+-- Direct workspace memberships (by user_id or pre-login case-insensitive email).
+CREATE TABLE IF NOT EXISTS workspace_members (
+    id               TEXT PRIMARY KEY,
+    workspace_id     TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    org_id           TEXT NOT NULL,
+    grantee_user_id  TEXT,
+    grantee_email    TEXT,
+    role             TEXT NOT NULL CHECK (role IN ('viewer', 'editor', 'admin')),
+    added_by_user_id TEXT NOT NULL,
+    created_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CHECK (grantee_user_id IS NOT NULL OR grantee_email IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_workspace_members_workspace
+    ON workspace_members(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_members_org_user
+    ON workspace_members(org_id, grantee_user_id);
+CREATE INDEX IF NOT EXISTS idx_workspace_members_org_email
+    ON workspace_members(org_id, grantee_email);
+
+-- Targeted per-document shares (by user_id or pre-login case-insensitive email).
+CREATE TABLE IF NOT EXISTS document_shares (
+    id                 TEXT PRIMARY KEY,
+    document_id        TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    org_id             TEXT NOT NULL,
+    grantee_user_id    TEXT,
+    grantee_email      TEXT,
+    role               TEXT NOT NULL CHECK (role IN ('viewer', 'editor')),
+    granted_by_user_id TEXT NOT NULL,
+    created_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CHECK (grantee_user_id IS NOT NULL OR grantee_email IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS idx_document_shares_document
+    ON document_shares(document_id);
+CREATE INDEX IF NOT EXISTS idx_document_shares_org_user
+    ON document_shares(org_id, grantee_user_id);
+CREATE INDEX IF NOT EXISTS idx_document_shares_org_email
+    ON document_shares(org_id, grantee_email);
 """
 )
 
@@ -506,6 +574,8 @@ async def init_db(artifact_store: ArtifactStore | None = None) -> None:
         await db.executescript(_LEAN_ANALYSES_INDEXES)
         await _add_missing_columns(db, _ADDED_COLUMNS_TENANT)
         await db.executescript(_TENANT_INDEXES)
+        await _add_missing_columns(db, _ADDED_COLUMNS_COLLAB_WAVE2)
+        await db.executescript(_COLLAB_WAVE2_INDEXES)
         await _rebuild_ask_threads_for_per_user_uniqueness(db)
         await _backfill_has_document_json(db)
         await _upgrade_from_0_7_3(db)
@@ -573,6 +643,17 @@ _ADDED_COLUMNS_TENANT: tuple[tuple[str, str, str], ...] = (
     ("ask_threads", "org_id", "TEXT NOT NULL DEFAULT 'default'"),
     ("ask_threads", "user_id", "TEXT NOT NULL DEFAULT 'system'"),
 )
+
+# Collaboration wave 2 (ADR-003 Phase B): optional workspace scoping on documents and API keys.
+_ADDED_COLUMNS_COLLAB_WAVE2: tuple[tuple[str, str, str], ...] = (
+    ("documents", "workspace_id", "TEXT"),
+    ("api_keys", "workspace_id", "TEXT"),
+)
+
+_COLLAB_WAVE2_INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_documents_org_workspace
+    ON documents(org_id, workspace_id);
+"""
 
 # Nullable user attribution columns on edits, page reviews, and document versions.
 # Added before `_rebuild_edit_commands_for_new_types` so older edit-command tables

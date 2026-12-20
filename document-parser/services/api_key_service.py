@@ -31,7 +31,7 @@ from services.errors import ServiceError
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from domain.ports import ApiKeyRepository
+    from domain.ports import ApiKeyRepository, WorkspaceRepository
 
 logger = logging.getLogger(__name__)
 
@@ -86,9 +86,11 @@ class ApiKeyService:
         self,
         repo: ApiKeyRepository,
         *,
+        workspace_repo: WorkspaceRepository | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._repo = repo
+        self._workspace_repo = workspace_repo
         self._clock = clock
 
     def _now(self) -> datetime:
@@ -100,6 +102,7 @@ class ApiKeyService:
         name: str,
         permissions: Iterable[Permission | str],
         expires_at: datetime | None = None,
+        workspace_id: str | None = None,
     ) -> IssuedApiKey:
         """Mint a new scoped API key bound to the active `AccessScope` and return its secret once."""
         scope = require_current_scope()
@@ -126,6 +129,14 @@ class ApiKeyService:
             if normalized_expiry <= now:
                 raise ApiKeyValidationError("expires_at must be in the future")
 
+        clean_workspace_id = (
+            workspace_id.strip() if workspace_id is not None and workspace_id.strip() else None
+        )
+        if clean_workspace_id is not None and self._workspace_repo is not None:
+            exists = await self._workspace_repo.exists_in_current_org(clean_workspace_id)
+            if not exists:
+                raise ApiKeyNotFoundError(f"Workspace '{clean_workspace_id}' not found")
+
         plaintext_key, key_prefix, key_hash = generate_api_key_secret(prefix=API_KEY_PREFIX)
         api_key = ScopedApiKey(
             id=f"key_{uuid.uuid4().hex}",
@@ -139,6 +150,7 @@ class ApiKeyService:
             expires_at=normalized_expiry,
             revoked_at=None,
             created_at=now,
+            workspace_id=clean_workspace_id,
         )
         await self._repo.insert(api_key)
         logger.info(

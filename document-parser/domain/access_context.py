@@ -83,12 +83,14 @@ def system_access_scope(
     org_id: str = "default",
     user_id: str = "system",
     permissions: frozenset[Permission] | None = None,
+    workspace_id: str | None = None,
 ) -> Iterator[AccessScope]:
     """Bind `AccessScope.system_default(...)` for internal tasks, CLI, or tests."""
     scope = AccessScope.system_default(
         org_id=org_id,
         user_id=user_id,
         permissions=permissions,
+        workspace_id=workspace_id,
     )
     with bind_access_scope(scope) as bound:
         yield bound

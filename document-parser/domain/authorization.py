@@ -157,6 +157,10 @@ class AccessScope:
     auth_mode: AuthMode = "disabled"
     email: str | None = None
     display_name: str | None = None
+    workspace_id: str | None = None
+    allowed_permissions: frozenset[Permission] | None = None
+    api_key_id: str | None = None
+    can_manage_target: bool = False
 
     @property
     def actor_name(self) -> str | None:
@@ -185,6 +189,10 @@ class AccessScope:
 
     def can_manage_owned(self, owner_user_id: str) -> bool:
         """Return `True` when this scope may delete or change visibility of an owned resource."""
+        if self.api_key_id is not None:
+            return False
+        if self.can_manage_target:
+            return True
         return self.auth_mode == "disabled" or self.can_access_private(owner_user_id)
 
     @classmethod
@@ -194,6 +202,7 @@ class AccessScope:
         org_id: str = "default",
         user_id: str = "system",
         permissions: frozenset[Permission] | None = None,
+        workspace_id: str | None = None,
     ) -> AccessScope:
         """Default scope for `AUTH_MODE=disabled` or internal background/CLI tasks."""
         return cls(
@@ -203,6 +212,7 @@ class AccessScope:
             roles=frozenset(),
             permissions=ALL_PERMISSIONS if permissions is None else permissions,
             auth_mode="disabled",
+            workspace_id=workspace_id,
         )
 
 
@@ -256,6 +266,9 @@ class LocalAuthorizer:
             auth_mode="disabled",
             email=principal.email,
             display_name=principal.display_name,
+            workspace_id=principal.workspace_id,
+            allowed_permissions=principal.allowed_permissions,
+            api_key_id=principal.api_key_id,
         )
 
     def authorize(
@@ -381,6 +394,9 @@ class RbacAuthorizer:
             auth_mode=self._auth_mode,
             email=principal.email,
             display_name=principal.display_name,
+            workspace_id=principal.workspace_id,
+            allowed_permissions=principal.allowed_permissions,
+            api_key_id=principal.api_key_id,
         )
 
     def authorize(

@@ -52,11 +52,12 @@ def resolve_db_path() -> Path:
 
 
 def resolve_stdio_scope() -> AccessScope:
-    """Resolve the tenant scope for local stdio MCP (`DOCLING_ORG_ID` or `'default'`)."""
+    """Resolve the tenant and optional workspace scope for local stdio MCP."""
     from domain.authorization import AccessScope
 
     org_id = (os.environ.get("DOCLING_ORG_ID") or "").strip() or "default"
-    return AccessScope.system_default(org_id=org_id)
+    workspace_id = (os.environ.get("DOCLING_WORKSPACE_ID") or "").strip() or None
+    return AccessScope.system_default(org_id=org_id, workspace_id=workspace_id)
 
 
 async def _serve() -> None:

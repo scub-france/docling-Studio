@@ -1,0 +1,145 @@
+"""SQLite adapter for targeted per-document shares (`document_shares`)."""
+
+from __future__ import annotations
+
+from domain.access_context import require_current_scope
+from domain.models import DocumentShare
+from persistence.database import get_connection
+from persistence.iso_datetime import require_iso
+
+
+def _row_to_share(row) -> DocumentShare:
+    keys = set(row.keys())
+    member_name = row["member_display_name"] if "member_display_name" in keys else None
+    member_email = row["member_email"] if "member_email" in keys else None
+    return DocumentShare(
+        id=row["id"],
+        document_id=row["document_id"],
+        org_id=row["org_id"],
+        grantee_user_id=row["grantee_user_id"],
+        grantee_email=row["grantee_email"],
+        role=row["role"],
+        granted_by_user_id=row["granted_by_user_id"],
+        created_at=require_iso(row["created_at"]),
+        display_name=member_name,
+        email=row["grantee_email"] or member_email,
+    )
+
+
+_HYDRATE_SELECT = """
+SELECT ds.*,
+       om.display_name AS member_display_name,
+       om.email AS member_email
+FROM document_shares ds
+LEFT JOIN org_members om
+  ON om.org_id = ds.org_id
+ AND (
+     (ds.grantee_user_id IS NOT NULL AND om.user_id = ds.grantee_user_id)
+     OR (ds.grantee_user_id IS NULL AND ds.grantee_email IS NOT NULL AND om.email = ds.grantee_email)
+ )
+"""
+
+
+class SqliteDocumentShareRepository:
+    """SQLite implementation of `DocumentShareRepository`."""
+
+    async def list_for_document(self, document_id: str) -> list[DocumentShare]:
+        org_id = require_current_scope().org_id
+        async with get_connection() as db:
+            cursor = await db.execute(
+                f"{_HYDRATE_SELECT} WHERE ds.document_id = ? AND ds.org_id = ? "
+                "ORDER BY ds.created_at ASC, ds.id ASC",
+                (document_id, org_id),
+            )
+            return [_row_to_share(row) for row in await cursor.fetchall()]
+
+    async def upsert(self, share: DocumentShare) -> DocumentShare:
+        scope = require_current_scope()
+        grantee_user_id = (
+            share.grantee_user_id.strip()
+            if share.grantee_user_id and share.grantee_user_id.strip()
+            else None
+        )
+        grantee_email = (
+            share.grantee_email.strip().lower()
+            if share.grantee_email and share.grantee_email.strip()
+            else None
+        )
+        granted_by = (
+            scope.user_id if share.granted_by_user_id == "system" else share.granted_by_user_id
+        )
+        async with get_connection() as db:
+            existing_id: str | None = None
+            if grantee_user_id is not None:
+                cur = await db.execute(
+                    "SELECT id FROM document_shares "
+                    "WHERE document_id = ? AND org_id = ? AND grantee_user_id = ?",
+                    (share.document_id, scope.org_id, grantee_user_id),
+                )
+                row = await cur.fetchone()
+                if row:
+                    existing_id = row["id"]
+            if existing_id is None and grantee_email is not None:
+                cur = await db.execute(
+                    "SELECT id FROM document_shares "
+                    "WHERE document_id = ? AND org_id = ? AND grantee_email = ?",
+                    (share.document_id, scope.org_id, grantee_email),
+                )
+                row = await cur.fetchone()
+                if row:
+                    existing_id = row["id"]
+
+            if existing_id is not None:
+                await db.execute(
+                    """UPDATE document_shares
+                       SET role = ?, granted_by_user_id = ?,
+                           grantee_user_id = COALESCE(grantee_user_id, ?),
+                           grantee_email = COALESCE(grantee_email, ?)
+                       WHERE id = ? AND org_id = ?""",
+                    (
+                        share.role,
+                        granted_by,
+                        grantee_user_id,
+                        grantee_email,
+                        existing_id,
+                        scope.org_id,
+                    ),
+                )
+                target_id = existing_id
+            else:
+                await db.execute(
+                    """INSERT INTO document_shares
+                           (id, document_id, org_id, grantee_user_id, grantee_email,
+                            role, granted_by_user_id, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        share.id,
+                        share.document_id,
+                        scope.org_id,
+                        grantee_user_id,
+                        grantee_email,
+                        share.role,
+                        granted_by,
+                        share.created_at.isoformat(),
+                    ),
+                )
+                target_id = share.id
+            await db.commit()
+
+            read_cur = await db.execute(
+                f"{_HYDRATE_SELECT} WHERE ds.id = ? AND ds.org_id = ?",
+                (target_id, scope.org_id),
+            )
+            hydrated = await read_cur.fetchone()
+            assert hydrated is not None
+            return _row_to_share(hydrated)
+
+    async def delete(self, document_id: str, share_id: str) -> bool:
+        org_id = require_current_scope().org_id
+        async with get_connection() as db:
+            cursor = await db.execute(
+                "DELETE FROM document_shares WHERE id = ? AND document_id = ? AND org_id = ?",
+                (share_id, document_id, org_id),
+            )
+            await db.commit()
+            return cursor.rowcount > 0
