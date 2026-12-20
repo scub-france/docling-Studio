@@ -72,6 +72,35 @@ describe('document API', () => {
     expect(result).toEqual(response)
   })
 
+  it('uploadDocument omits query string for default org visibility and appends non-default options', async () => {
+    const file = new File(['content'], 'test.pdf', { type: 'application/pdf' })
+    apiFetch.mockResolvedValue({ id: '1', filename: 'test.pdf' })
+
+    await uploadDocument(file, { visibility: 'org', workspaceId: null })
+    expect(apiFetch).toHaveBeenLastCalledWith('/api/documents/upload', {
+      method: 'POST',
+      body: expect.any(FormData),
+      skipContentType: true,
+    })
+
+    await uploadDocument(file, { visibility: 'private' })
+    expect(apiFetch).toHaveBeenLastCalledWith('/api/documents/upload?visibility=private', {
+      method: 'POST',
+      body: expect.any(FormData),
+      skipContentType: true,
+    })
+
+    await uploadDocument(file, { visibility: 'private', workspaceId: 'ws-legal' })
+    expect(apiFetch).toHaveBeenLastCalledWith(
+      '/api/documents/upload?visibility=private&workspaceId=ws-legal',
+      {
+        method: 'POST',
+        body: expect.any(FormData),
+        skipContentType: true,
+      },
+    )
+  })
+
   it('deleteDocument calls DELETE /api/documents/:id', async () => {
     apiFetch.mockResolvedValue(null)
 

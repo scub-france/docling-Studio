@@ -1,0 +1,80 @@
+export type DocumentVisibility = 'org' | 'private'
+export type WorkspaceVisibility = 'org' | 'restricted'
+export type WorkspaceRole = 'viewer' | 'editor' | 'admin'
+export type DocumentShareRole = 'viewer' | 'editor'
+
+export interface OrgMember {
+  userId: string
+  email: string | null
+  displayName: string | null
+  roles: string[]
+  lastSeenAt: string
+}
+
+export interface Workspace {
+  id: string
+  name: string
+  slug: string
+  description: string | null
+  visibility: WorkspaceVisibility
+  createdByUserId: string
+  createdAt: string
+  documentCount: number
+  memberRole: WorkspaceRole | null
+  canWrite: boolean
+  canManage: boolean
+}
+
+export interface CreateWorkspaceInput {
+  name: string
+  description?: string | null
+  visibility: WorkspaceVisibility
+}
+
+export interface UpdateWorkspaceInput {
+  name?: string
+  description?: string | null
+  visibility?: WorkspaceVisibility
+}
+
+export interface WorkspaceMember {
+  id: string
+  workspaceId: string
+  userId: string | null
+  email: string | null
+  displayName: string | null
+  role: WorkspaceRole
+  addedByUserId: string
+  createdAt: string
+}
+
+export interface AddWorkspaceMemberInput {
+  userId?: string
+  email?: string
+  role: WorkspaceRole
+}
+
+export interface DocumentShare {
+  id: string
+  documentId: string
+  userId: string | null
+  email: string | null
+  displayName: string | null
+  role: DocumentShareRole
+  grantedByUserId: string
+  createdAt: string
+}
+
+export interface CreateDocumentShareInput {
+  userId?: string
+  email?: string
+  role: DocumentShareRole
+}
+
+export interface UpdateDocumentAccessInput {
+  visibility?: DocumentVisibility
+  workspaceId?: string | null
+}
+
+/** Active filter in the library workspace bar: all docs, unassigned docs, or a workspace ID. */
+export type WorkspaceFilter = 'all' | 'unassigned' | string

@@ -99,21 +99,31 @@ import { ROUTES } from '@/shared/routing/names'
 import type { AnalysisSummary } from '@/shared/types'
 import AnalysisStatusChip from './AnalysisStatusChip.vue'
 
-defineProps<{
-  documentId: string
-  /** Null while they load. */
-  analyses: readonly AnalysisSummary[] | null
-  currentAnalysisId: string | null
-  failed?: boolean
-  /** A change is being written: the buttons wait. */
-  busy?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    documentId: string
+    /** Null while they load. */
+    analyses: readonly AnalysisSummary[] | null
+    currentAnalysisId: string | null
+    failed?: boolean
+    /** A change is being written: the buttons wait. */
+    busy?: boolean
+    /** Per-document edit capability override (ADR-003 Phase B). */
+    canEdit?: boolean
+    /** Per-document delete capability override (ADR-003 Phase B). */
+    canDelete?: boolean
+  }>(),
+  {
+    canEdit: undefined,
+    canDelete: undefined,
+  },
+)
 const emit = defineEmits<{ 'make-current': [analysisId: string]; delete: [analysisId: string] }>()
 
 const { t } = useI18n()
 const authStore = useAuthStore()
-const canMakeCurrent = computed(() => authStore.can('document:write'))
-const canDeleteAnalysis = computed(() => authStore.can('document:delete'))
+const canMakeCurrent = computed(() => props.canEdit ?? authStore.can('document:write'))
+const canDeleteAnalysis = computed(() => props.canDelete ?? authStore.can('document:delete'))
 
 function formatDate(value: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(

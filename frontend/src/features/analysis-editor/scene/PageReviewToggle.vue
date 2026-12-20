@@ -32,12 +32,15 @@ import { useAuthStore } from '@/features/auth'
 import { useI18n } from '../../../shared/i18n'
 import { reviewMarkOf, type ScenePageReviews } from './types'
 
-const props = defineProps<{ reviews: ScenePageReviews; pageNumber: number }>()
+const props = withDefaults(
+  defineProps<{ reviews: ScenePageReviews; pageNumber: number; canEdit?: boolean }>(),
+  { canEdit: undefined },
+)
 const emit = defineEmits<{ toggle: [] }>()
 
 const { t } = useI18n()
 const authStore = useAuthStore()
-const canWriteReview = computed(() => authStore.can('document:write'))
+const canWriteReview = computed(() => props.canEdit ?? authStore.can('document:write'))
 const mark = computed(() => reviewMarkOf(props.reviews, props.pageNumber))
 const unsaved = computed(() => props.reviews.unsaved.has(props.pageNumber))
 const label = computed(() => t(`pageReview.mark.${mark.value}`))

@@ -10,10 +10,27 @@ export function fetchDocument(id: string): Promise<Document> {
   return apiFetch<Document>(`/api/documents/${id}`)
 }
 
-export async function uploadDocument(file: File): Promise<Document> {
+export interface UploadDocumentOptions {
+  visibility?: 'org' | 'private'
+  workspaceId?: string | null
+}
+
+export async function uploadDocument(
+  file: File,
+  options?: UploadDocumentOptions,
+): Promise<Document> {
   const formData = new FormData()
   formData.append('file', file)
-  return apiFetch<Document>('/api/documents/upload', {
+  const params = new URLSearchParams()
+  if (options?.visibility && options.visibility !== 'org') {
+    params.set('visibility', options.visibility)
+  }
+  if (options?.workspaceId) {
+    params.set('workspaceId', options.workspaceId)
+  }
+  const query = params.toString()
+  const url = query ? `/api/documents/upload?${query}` : '/api/documents/upload'
+  return apiFetch<Document>(url, {
     method: 'POST',
     body: formData,
     skipContentType: true,

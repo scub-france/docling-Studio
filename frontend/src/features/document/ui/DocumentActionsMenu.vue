@@ -67,7 +67,18 @@ import { useAuthStore } from '@/features/auth'
 import { useFilePicker } from '@/shared/composables/useFilePicker'
 import { useI18n } from '@/shared/i18n'
 
-const props = defineProps<{ documentId: string; startDisabled?: boolean }>()
+const props = withDefaults(
+  defineProps<{
+    documentId: string
+    startDisabled?: boolean
+    canEdit?: boolean
+    canDelete?: boolean
+  }>(),
+  {
+    canEdit: undefined,
+    canDelete: undefined,
+  },
+)
 const emit = defineEmits<{
   start: []
   imported: [analysisId: string]
@@ -75,9 +86,9 @@ const emit = defineEmits<{
 }>()
 const { t } = useI18n()
 const authStore = useAuthStore()
-const canRunAnalysis = computed(() => authStore.can('document:write'))
-const canImportAnalysis = computed(() => authStore.can('document:write'))
-const canDeleteDocument = computed(() => authStore.can('document:delete'))
+const canRunAnalysis = computed(() => props.canEdit ?? authStore.can('document:write'))
+const canImportAnalysis = computed(() => props.canEdit ?? authStore.can('document:write'))
+const canDeleteDocument = computed(() => props.canDelete ?? authStore.can('document:delete'))
 const hasAnyAction = computed(
   () => canRunAnalysis.value || canImportAnalysis.value || canDeleteDocument.value,
 )

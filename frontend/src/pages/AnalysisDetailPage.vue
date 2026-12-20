@@ -66,6 +66,7 @@
           <AnalysisEditorToolbar
             v-if="editing"
             :history-open="historyOpen"
+            :can-edit="canEditDocument"
             @toggle-history="historyOpen = !historyOpen"
           >
             <DownloadDropdown
@@ -88,6 +89,7 @@
         v-model:confidence-open="confidenceOpen"
         :analysis="analysis"
         :editing="editing"
+        :can-edit="canEditDocument"
         :focus-ref="focusRef"
         :page="page"
         :loading="contentLoading"
@@ -100,8 +102,9 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis'
-import { fetchDocumentPages } from '../features/document'
-import type { Analysis, AnalysisStatus, AnalysisSummary, Page } from '../shared/types'
+import { useAuthStore } from '../features/auth'
+import { fetchDocument, fetchDocumentPages } from '../features/document'
+import type { Analysis, AnalysisStatus, AnalysisSummary, Document, Page } from '../shared/types'
 import { useI18n } from '../shared/i18n'
 import { PageReviewProgress } from '@/features/page-review'
 import { ROUTES } from '../shared/routing/names'
@@ -125,23 +128,28 @@ const STATUS_CHIP: Readonly<Record<AnalysisStatus, string>> = {
 
 const props = defineProps<{ id: string; focusRef?: string; page?: number }>()
 const { t } = useI18n()
+const authStore = useAuthStore()
 const analysis = ref<Analysis | null>(null)
+const doc = ref<Document | null>(null)
 const loading = ref(true)
 /** Only the frame (page sizes) is on screen: the content is still downloading. */
 const contentLoading = ref(true)
 const error = ref(false)
 const askThread = useAskStore()
 const featureFlags = useFeatureFlagStore()
+const canEditDocument = computed(() => doc.value?.canEdit ?? authStore.can('document:write'))
 /**
  * There is no edit mode to enter: an analysis that can be edited (the editor
- * is on, the analysis is complete and kept its Docling document) is editable
- * as soon as it is on screen. Any other is shown read only.
+ * is on, the analysis is complete, kept its Docling document, and the caller
+ * has write capability on the document) is editable as soon as it is on
+ * screen. Any other is shown read only.
  */
 const editing = computed(
   () =>
     featureFlags.isEnabled('analysisEditor') &&
     analysis.value?.status === 'COMPLETED' &&
-    Boolean(analysis.value.hasDocumentJson),
+    Boolean(analysis.value.hasDocumentJson) &&
+    canEditDocument.value,
 )
 /** Ask is shown, and the backend can at least say where the document speaks of a question. */
 const askAvailable = computed(() => featureFlags.isEnabled('askPanel'))
@@ -192,6 +200,15 @@ async function loadFullAnalysis(id: string): Promise<Analysis | null> {
   }
 }
 
+async function loadDocument(documentId: string): Promise<Document | null> {
+  try {
+    if (typeof fetchDocument !== 'function') return null
+    return await fetchDocument(documentId)
+  } catch {
+    return null
+  }
+}
+
 async function showFrame(id: string): Promise<void> {
   analysis.value = await loadAnalysisFrame(id)
   if (!analysis.value) return
@@ -201,8 +218,19 @@ async function showFrame(id: string): Promise<void> {
 
 onMounted(async () => {
   await showFrame(props.id)
+  const frameDocId = analysis.value?.documentId ?? null
+  const frameDocPromise = frameDocId ? loadDocument(frameDocId) : null
   // A failed full request must not leave the frame posing as a saved analysis.
-  analysis.value = await loadFullAnalysis(props.id)
+  const full = await loadFullAnalysis(props.id)
+  if (full) {
+    doc.value =
+      frameDocPromise && full.documentId === frameDocId
+        ? await frameDocPromise
+        : await loadDocument(full.documentId)
+  } else {
+    doc.value = null
+  }
+  analysis.value = full
   error.value = analysis.value === null
   loading.value = false
   contentLoading.value = false

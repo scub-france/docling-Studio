@@ -199,8 +199,16 @@ const props = withDefaults(
     reviewBusy?: boolean
     /** Human-readable verifier name of the page in view, when provided. */
     reviewVerifiedByName?: string | null
+    /** Per-document edit capability override for page review toggle. */
+    canEdit?: boolean
   }>(),
-  { reviewMark: null, reviewUnsaved: false, reviewBusy: false, reviewVerifiedByName: null },
+  {
+    reviewMark: null,
+    reviewUnsaved: false,
+    reviewBusy: false,
+    reviewVerifiedByName: null,
+    canEdit: undefined,
+  },
 )
 const emit = defineEmits<{
   step: [delta: 1 | -1]
@@ -217,7 +225,7 @@ const legendOpen = defineModel<boolean>('legendOpen', { required: true })
 
 const { t } = useI18n()
 const authStore = useAuthStore()
-const canWriteReview = computed(() => authStore.can('document:write'))
+const canWriteReview = computed(() => props.canEdit ?? authStore.can('document:write'))
 const reviewTitle = computed(() => {
   if (!props.reviewMark) return undefined
   if (props.reviewUnsaved) return t('pageReview.saveFirst')

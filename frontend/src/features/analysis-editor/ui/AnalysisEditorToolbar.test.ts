@@ -46,4 +46,35 @@ describe('AnalysisEditorToolbar', () => {
     expect(wrapper.find(hook('analysis-editor-save')).exists()).toBe(false)
     expect(wrapper.find(hook('analysis-editor-history')).exists()).toBe(true)
   })
+
+  it('respects explicit per-document canEdit prop override', () => {
+    const authStore = useAuthStore()
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read'],
+    }
+    const editorStore = useAnalysisEditorStore()
+    editorStore.pendingCommands = [{ type: 'replaceText', elementId: 'e1', text: 'Updated' }]
+
+    const unlocked = mount(AnalysisEditorToolbar, {
+      props: { historyOpen: false, canEdit: true },
+    })
+    expect(unlocked.find(hook('analysis-editor-undo')).exists()).toBe(true)
+    expect(unlocked.find(hook('analysis-editor-save')).exists()).toBe(true)
+
+    authStore.principal = {
+      userId: 'usr_editor',
+      orgId: 'org-alpha',
+      roles: ['editor'],
+      permissions: ['document:read', 'document:write'],
+    }
+    const capped = mount(AnalysisEditorToolbar, {
+      props: { historyOpen: false, canEdit: false },
+    })
+    expect(capped.find(hook('analysis-editor-undo')).exists()).toBe(false)
+    expect(capped.find(hook('analysis-editor-save')).exists()).toBe(false)
+  })
 })

@@ -30,13 +30,17 @@ import { useFilePicker } from '@/shared/composables/useFilePicker'
 import { useAnalysisImport } from '../useAnalysisImport'
 import { useI18n } from '@/shared/i18n'
 
-const props = withDefaults(defineProps<{ documentId: string; iconOnly?: boolean }>(), {
-  iconOnly: false,
-})
+const props = withDefaults(
+  defineProps<{ documentId: string; iconOnly?: boolean; canImport?: boolean }>(),
+  {
+    iconOnly: false,
+    canImport: undefined,
+  },
+)
 const emit = defineEmits<{ imported: [analysisId: string] }>()
 const { t } = useI18n()
 const authStore = useAuthStore()
-const canImport = computed(() => authStore.can('document:write'))
+const canImport = computed(() => props.canImport ?? authStore.can('document:write'))
 const { input: fileInput, open: openPicker, takeFiles } = useFilePicker()
 const { importing, error, importFile } = useAnalysisImport()
 

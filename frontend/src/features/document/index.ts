@@ -1,5 +1,11 @@
 export { useDocumentStore } from './store'
-export { fetchDocumentPages, fetchDocumentTree, getPreviewUrl } from './api'
+export {
+  fetchDocument,
+  fetchDocumentPages,
+  fetchDocumentTree,
+  getPreviewUrl,
+  type UploadDocumentOptions,
+} from './api'
 export { isPdf, matchesFilename } from './files'
 export { default as DocumentUpload } from './ui/DocumentUpload.vue'
 export { default as ImportButton } from './ui/ImportButton.vue'

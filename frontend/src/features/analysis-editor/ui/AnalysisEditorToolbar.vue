@@ -113,13 +113,19 @@ import { useAuthStore } from '@/features/auth'
 import { useI18n } from '../../../shared/i18n'
 import { useAnalysisEditorStore } from '../store'
 
-defineProps<{ historyOpen: boolean }>()
+const props = withDefaults(
+  defineProps<{
+    historyOpen: boolean
+    canEdit?: boolean
+  }>(),
+  { canEdit: undefined },
+)
 const emit = defineEmits<{ 'toggle-history': []; saved: []; discard: [] }>()
 
 const authStore = useAuthStore()
 const store = useAnalysisEditorStore()
 const { t } = useI18n()
-const canEdit = computed(() => authStore.can('document:write'))
+const canEdit = computed(() => props.canEdit ?? authStore.can('document:write'))
 const justSaved = ref(false)
 let savedTimer: ReturnType<typeof setTimeout> | null = null
 const pendingCount = computed(() => store.pendingCommands.length)

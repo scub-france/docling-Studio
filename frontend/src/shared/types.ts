@@ -54,6 +54,13 @@ export interface Document {
   currentAnalysisId?: string | null
   /** The sample document shipped with the application (#458). */
   isSample?: boolean
+  /** Collaboration visibility and capability flags (ADR-003 Phase B). */
+  visibility?: 'org' | 'private'
+  workspaceId?: string | null
+  createdByUserId?: string
+  canEdit?: boolean
+  canDelete?: boolean
+  canManageAccess?: boolean
 }
 
 /** The sample document as the empty library offers it (#458). */
