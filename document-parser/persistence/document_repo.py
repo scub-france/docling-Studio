@@ -7,6 +7,7 @@ from datetime import datetime
 from domain.access_context import require_current_scope
 from domain.models import Document
 from domain.value_objects import DocumentLifecycleState
+from persistence.access_sql import document_read_access_sql
 from persistence.database import get_connection
 from persistence.iso_datetime import parse_iso, require_iso
 
@@ -75,21 +76,24 @@ class SqliteDocumentRepository:
                 ),
             )
             await db.commit()
+        doc.org_id = scope.org_id
+        doc.created_by_user_id = created_by
 
     async def find_all(
         self, *, limit: int = 200, offset: int = 0, filename_like: str | None = None
     ) -> list[Document]:
-        """Return documents in the active tenant ordered by creation date (newest first).
+        """Return documents visible to the active scope ordered by creation date (newest first).
 
         `filename_like` keeps those whose filename contains it, case-folded
         (ASCII only — SQLite's `lower`).
         """
         scope = require_current_scope()
-        where = "WHERE org_id = ? "
-        params: tuple[object, ...] = (scope.org_id,)
+        access_sql, access_params = document_read_access_sql("documents", scope)
+        where = f"WHERE {access_sql} "
+        params: tuple[object, ...] = access_params
         if filename_like:
             where += r"AND lower(filename) LIKE ? ESCAPE '\' "
-            params = (scope.org_id, f"%{_escape_like(filename_like.lower())}%")
+            params = (*access_params, f"%{_escape_like(filename_like.lower())}%")
         async with get_connection() as db:
             cursor = await db.execute(
                 f"SELECT * FROM documents {where}ORDER BY created_at DESC LIMIT ? OFFSET ?",
@@ -99,43 +103,46 @@ class SqliteDocumentRepository:
             return [_row_to_document(r) for r in rows]
 
     async def find_by_id(self, doc_id: str) -> Document | None:
-        """Find a document by its ID within the active tenant, or return None."""
+        """Find a document by its ID visible to the active scope, or return None."""
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("documents", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT * FROM documents WHERE id = ? AND org_id = ?",
-                (doc_id, scope.org_id),
+                f"SELECT * FROM documents WHERE id = ? AND {access_sql}",
+                (doc_id, *access_params),
             )
             row = await cursor.fetchone()
             return _row_to_document(row) if row else None
 
     async def find_sample(self) -> Document | None:
-        """The sample document in the active tenant, or None while it has not been opened."""
+        """The sample document visible to the active scope, or None while unopened."""
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("documents", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT * FROM documents WHERE is_sample = 1 AND org_id = ? "
+                f"SELECT * FROM documents WHERE is_sample = 1 AND {access_sql} "
                 "ORDER BY created_at LIMIT 1",
-                (scope.org_id,),
+                access_params,
             )
             row = await cursor.fetchone()
             return _row_to_document(row) if row else None
 
     async def find_by_ids(self, doc_ids: list[str]) -> dict[str, Document]:
-        """Return the requested documents in the active tenant keyed by id, in a single query.
+        """Return the requested documents visible to the active scope keyed by id.
 
         Batches what would otherwise be one `find_by_id` per id (N+1) into a
-        single `WHERE org_id = ? AND id IN (...)`. Missing or cross-tenant ids
-        are simply absent from the mapping — callers default accordingly.
+        single query. Missing, cross-tenant, or unshared private ids are simply
+        absent from the mapping — callers default accordingly.
         """
         scope = require_current_scope()
         if not doc_ids:
             return {}
+        access_sql, access_params = document_read_access_sql("documents", scope)
         placeholders = ",".join("?" for _ in doc_ids)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"SELECT * FROM documents WHERE org_id = ? AND id IN ({placeholders})",
-                (scope.org_id, *doc_ids),
+                f"SELECT * FROM documents WHERE {access_sql} AND id IN ({placeholders})",
+                (*access_params, *doc_ids),
             )
             rows = await cursor.fetchall()
             return {row["id"]: _row_to_document(row) for row in rows}
@@ -171,13 +178,33 @@ class SqliteDocumentRepository:
             )
             await db.commit()
 
-    async def delete(self, doc_id: str) -> bool:
-        """Delete a document by ID within the active tenant. Returns True if removed."""
+    async def update_visibility(self, doc_id: str, visibility: str) -> Document | None:
+        """Update a document's visibility within the active tenant and return the updated record."""
         scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                "DELETE FROM documents WHERE id = ? AND org_id = ?",
+                "UPDATE documents SET visibility = ? WHERE id = ? AND org_id = ?",
+                (visibility, doc_id, scope.org_id),
+            )
+            if cursor.rowcount == 0:
+                await db.commit()
+                return None
+            await db.commit()
+            read_cursor = await db.execute(
+                "SELECT * FROM documents WHERE id = ? AND org_id = ?",
                 (doc_id, scope.org_id),
+            )
+            row = await read_cursor.fetchone()
+            return _row_to_document(row) if row else None
+
+    async def delete(self, doc_id: str) -> bool:
+        """Delete a document by ID visible to the active scope. Returns True if removed."""
+        scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("documents", scope)
+        async with get_connection() as db:
+            cursor = await db.execute(
+                f"DELETE FROM documents WHERE id = ? AND {access_sql}",
+                (doc_id, *access_params),
             )
             await db.commit()
             return cursor.rowcount > 0

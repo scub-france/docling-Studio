@@ -8,7 +8,14 @@ from fastapi import APIRouter, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from api import deps
-from api.schemas import DocStoreLinkResponse, DocumentResponse, PageSizeResponse
+from api.schemas import (
+    DocStoreLinkResponse,
+    DocumentResponse,
+    DocumentUpdateRequest,
+    PageSizeResponse,
+)
+from domain.access_context import current_access_scope
+from domain.authorization import Action, Resource
 from services.export_service import ExportFormat, build_content_disposition
 
 if TYPE_CHECKING:
@@ -31,6 +38,17 @@ def _to_response(
     store_links: list[DocStoreLinkResponse] | None = None,
     current_analysis_id: str | None = None,
 ) -> DocumentResponse:
+    scope = current_access_scope()
+    if scope is None or scope.auth_mode == "disabled":
+        can_edit = True
+        can_delete = True
+        can_manage_access = not doc.is_sample
+    else:
+        can_edit = scope.can(Action.WRITE, Resource.DOCUMENT)
+        can_delete = scope.can(Action.DELETE, Resource.DOCUMENT) and scope.can_manage_owned(
+            doc.created_by_user_id
+        )
+        can_manage_access = scope.can_manage_owned(doc.created_by_user_id) and not doc.is_sample
     return DocumentResponse(
         id=doc.id,
         filename=doc.filename,
@@ -43,11 +61,20 @@ def _to_response(
         store_links=store_links,
         current_analysis_id=current_analysis_id,
         is_sample=doc.is_sample,
+        visibility=doc.visibility,
+        created_by_user_id=doc.created_by_user_id,
+        can_edit=can_edit,
+        can_delete=can_delete,
+        can_manage_access=can_manage_access,
     )
 
 
 @router.post("/upload", response_model=DocumentResponse, status_code=200)
-async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> DocumentResponse:
+async def upload(
+    file: UploadFile,
+    service: deps.DocumentServiceDep,
+    visibility: Literal["org", "private"] = Query("org"),
+) -> DocumentResponse:
     """Upload a PDF document."""
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
@@ -64,6 +91,7 @@ async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> Document
         filename=file.filename,
         content_type=file.content_type or "application/pdf",
         content=file.file,
+        visibility=visibility,
     )
     return _to_response(doc)
 
@@ -90,6 +118,19 @@ async def get_document(
         store_links=[_to_store_link_response(link) for link in links],
         current_analysis_id=await current.find_current_analysis_id(doc_id),
     )
+
+
+@router.patch("/{doc_id}", response_model=DocumentResponse)
+async def update_document(
+    doc_id: str,
+    body: DocumentUpdateRequest,
+    service: deps.DocumentServiceDep,
+) -> DocumentResponse:
+    """Update a document's visibility (`org` or `private`)."""
+    updated = await service.update_visibility(doc_id, body.visibility)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return _to_response(updated)
 
 
 @router.delete("/{doc_id}", status_code=204, response_model=None)

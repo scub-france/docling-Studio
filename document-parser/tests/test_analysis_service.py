@@ -133,6 +133,9 @@ class TestAnalysisServiceCancellation:
     async def test_delete_cancels_running_task(self):
         """Deleting a job while running should cancel its task."""
         mock_analysis_repo = MagicMock()
+        mock_analysis_repo.find_summary_by_id = AsyncMock(
+            return_value=AnalysisJob(id="j1", document_id="d1")
+        )
         mock_analysis_repo.delete = AsyncMock(return_value=True)
         service = _make_service(analysis_repo=mock_analysis_repo)
 
@@ -154,6 +157,9 @@ class TestAnalysisServiceCancellation:
     async def test_delete_completed_job_no_error(self):
         """Deleting a completed job should not raise even if no task tracked."""
         mock_analysis_repo = MagicMock()
+        mock_analysis_repo.find_summary_by_id = AsyncMock(
+            return_value=AnalysisJob(id="j-gone", document_id="d1")
+        )
         mock_analysis_repo.delete = AsyncMock(return_value=True)
         service = _make_service(analysis_repo=mock_analysis_repo)
 

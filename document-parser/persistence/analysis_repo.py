@@ -20,6 +20,7 @@ from domain.access_context import require_current_scope
 from domain.exceptions import AnalysisNotSelectableError
 from domain.models import AnalysisJob, AnalysisStatus
 from domain.value_objects import ArtifactKind
+from persistence.access_sql import document_read_access_sql
 from persistence.analysis_setup_repo import insert_setup
 from persistence.artifact_store import LocalFileArtifactStore
 from persistence.database import (
@@ -34,6 +35,7 @@ from persistence.iso_datetime import parse_iso
 if TYPE_CHECKING:
     import aiosqlite
 
+    from domain.authorization import AccessScope
     from domain.ports import ArtifactStore
 
 logger = logging.getLogger(__name__)
@@ -141,11 +143,12 @@ class SqliteAnalysisRepository:
     async def insert(self, job: AnalysisJob) -> None:
         """Persist a new analysis job record scoped to the active tenant, with its setup."""
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         created_by = scope.user_id if job.created_by_user_id == "system" else job.created_by_user_id
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT 1 FROM documents WHERE id = ? AND org_id = ?",
-                (job.document_id, scope.org_id),
+                f"SELECT 1 FROM documents d WHERE d.id = ? AND {access_sql}",
+                (job.document_id, *access_params),
             )
             if await cursor.fetchone() is None:
                 raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
@@ -168,45 +171,50 @@ class SqliteAnalysisRepository:
                 ),
             )
             await db.commit()
+        job.org_id = scope.org_id
+        job.created_by_user_id = created_by
 
     async def find_all(self, *, limit: int = 200, offset: int = 0) -> list[AnalysisJob]:
-        """Return analysis jobs in the active tenant with document info and payloads."""
+        """Return analysis jobs visible to the active scope with document info and payloads."""
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"{_SELECT_WITH_DOC} WHERE aj.org_id = ? AND d.org_id = ? "
+                f"{_SELECT_WITH_DOC} WHERE aj.org_id = ? AND {access_sql} "
                 "ORDER BY aj.created_at DESC LIMIT ? OFFSET ?",
-                (scope.org_id, scope.org_id, limit, offset),
+                (scope.org_id, *access_params, limit, offset),
             )
             jobs = [_row_to_job(r) for r in await cursor.fetchall()]
             await self._hydrate(db, jobs)
             return jobs
 
     async def find_all_summaries(self, *, limit: int = 200, offset: int = 0) -> list[AnalysisJob]:
-        """Return analysis jobs in the active tenant without their content (#354)."""
+        """Return analysis jobs visible to the active scope without their content (#354)."""
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"{_SELECT_SUMMARY} WHERE aj.org_id = ? AND d.org_id = ? "
+                f"{_SELECT_SUMMARY} WHERE aj.org_id = ? AND {access_sql} "
                 "ORDER BY aj.created_at DESC LIMIT ? OFFSET ?",
-                (scope.org_id, scope.org_id, limit, offset),
+                (scope.org_id, *access_params, limit, offset),
             )
             rows = await cursor.fetchall()
             return [_row_to_job(r) for r in rows]
 
     async def find_summaries_by_document(self, document_id: str) -> list[AnalysisJob]:
-        """Every analysis of one document in the active tenant without its content.
+        """Every analysis of one document visible to the active scope without its content.
 
         No cap: the 200-row cap bounds the cross-document listing, and one
         document's analyses are what a user ran on it — a count that must not
         come out short.
         """
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"{_SELECT_SUMMARY} WHERE aj.document_id = ? AND aj.org_id = ? AND d.org_id = ? "
+                f"{_SELECT_SUMMARY} WHERE aj.document_id = ? AND aj.org_id = ? AND {access_sql} "
                 "ORDER BY aj.created_at DESC",
-                (document_id, scope.org_id, scope.org_id),
+                (document_id, scope.org_id, *access_params),
             )
             rows = await cursor.fetchall()
             return [_row_to_job(r) for r in rows]
@@ -214,25 +222,27 @@ class SqliteAnalysisRepository:
     async def find_by_document(
         self, document_id: str, *, limit: int = 200, offset: int = 0
     ) -> list[AnalysisJob]:
-        """Return analysis jobs for a given document in the active tenant with payloads."""
+        """Return analysis jobs for a given document visible to the active scope with payloads."""
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"{_SELECT_WITH_DOC} WHERE aj.document_id = ? AND aj.org_id = ? AND d.org_id = ? "
+                f"{_SELECT_WITH_DOC} WHERE aj.document_id = ? AND aj.org_id = ? AND {access_sql} "
                 "ORDER BY aj.created_at DESC LIMIT ? OFFSET ?",
-                (document_id, scope.org_id, scope.org_id, limit, offset),
+                (document_id, scope.org_id, *access_params, limit, offset),
             )
             jobs = [_row_to_job(r) for r in await cursor.fetchall()]
             await self._hydrate(db, jobs)
             return jobs
 
     async def find_by_id(self, analysis_id: str) -> AnalysisJob | None:
-        """Find an analysis job by ID within the active tenant, or None."""
+        """Find an analysis job by ID visible to the active scope, or None."""
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"{_SELECT_WITH_DOC} WHERE aj.id = ? AND aj.org_id = ? AND d.org_id = ?",
-                (analysis_id, scope.org_id, scope.org_id),
+                f"{_SELECT_WITH_DOC} WHERE aj.id = ? AND aj.org_id = ? AND {access_sql}",
+                (analysis_id, scope.org_id, *access_params),
             )
             row = await cursor.fetchone()
             if row is None:
@@ -244,16 +254,17 @@ class SqliteAnalysisRepository:
     async def find_summary_by_id(self, analysis_id: str) -> AnalysisJob | None:
         """Like `find_by_id`, without the content: the lean row alone."""
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"{_SELECT_SUMMARY} WHERE aj.id = ? AND aj.org_id = ? AND d.org_id = ?",
-                (analysis_id, scope.org_id, scope.org_id),
+                f"{_SELECT_SUMMARY} WHERE aj.id = ? AND aj.org_id = ? AND {access_sql}",
+                (analysis_id, scope.org_id, *access_params),
             )
             row = await cursor.fetchone()
             return _row_to_job(row) if row else None
 
     async def find_latest_parsed_ids(self, document_ids: list[str]) -> dict[str, str]:
-        """For each document in the active tenant, the id of its latest completed parse.
+        """For each document visible to the active scope, the id of its latest completed parse.
 
         The fallback of `resolve_current_analysis_id` for documents with no
         state row; `CurrentAnalysisResolver` is its only caller.
@@ -262,57 +273,62 @@ class SqliteAnalysisRepository:
         if not document_ids:
             return {}
         async with get_connection() as db:
-            return await _find_latest_parsed_ids(db, document_ids, org_id=scope.org_id)
+            return await _find_latest_parsed_ids(db, document_ids, scope=scope)
 
     async def find_latest_summaries(self, document_ids: list[str]) -> dict[str, AnalysisJob]:
-        """For each document in the active tenant that has any analysis, its most recent one,
+        """For each document visible to the active scope that has any analysis, its most recent one,
         without its content, whatever its status (#460)."""
         scope = require_current_scope()
         if not document_ids:
             return {}
+        access_sql, access_params = document_read_access_sql("d", scope)
         placeholders = ",".join("?" for _ in document_ids)
         async with get_connection() as db:
             cursor = await db.execute(
                 f"""{_SELECT_SUMMARY}
-                    WHERE aj.org_id = ? AND d.org_id = ?
+                    WHERE aj.org_id = ? AND {access_sql}
                       AND aj.document_id IN ({placeholders})
                       AND aj.rowid = (
                           SELECT l.rowid FROM analysis_jobs l
                           WHERE l.document_id = aj.document_id AND l.org_id = aj.org_id
                           ORDER BY l.created_at DESC, l.rowid DESC LIMIT 1)""",
-                (scope.org_id, scope.org_id, *document_ids),
+                (scope.org_id, *access_params, *document_ids),
             )
             return {row["document_id"]: _row_to_job(row) for row in await cursor.fetchall()}
 
     async def count_by_document(self, document_ids: list[str]) -> dict[str, int]:
-        """How many analyses each document in the active tenant has; none are left out (#460)."""
+        """How many analyses each document visible to the active scope has (#460)."""
         scope = require_current_scope()
         if not document_ids:
             return {}
+        access_sql, access_params = document_read_access_sql("d", scope)
         placeholders = ",".join("?" for _ in document_ids)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"""SELECT document_id, COUNT(*) AS analyses FROM analysis_jobs
-                    WHERE org_id = ? AND document_id IN ({placeholders})
-                    GROUP BY document_id""",
-                (scope.org_id, *document_ids),
+                f"""SELECT aj.document_id, COUNT(*) AS analyses
+                    FROM analysis_jobs aj
+                    JOIN documents d ON d.id = aj.document_id
+                    WHERE aj.org_id = ? AND {access_sql} AND aj.document_id IN ({placeholders})
+                    GROUP BY aj.document_id""",
+                (scope.org_id, *access_params, *document_ids),
             )
             return {row["document_id"]: row["analyses"] for row in await cursor.fetchall()}
 
     async def select_as_current(self, document_id: str, analysis_id: str) -> None:
-        """Make `analysis_id` the current analysis of `document_id` within the active tenant.
+        """Make `analysis_id` the current analysis of `document_id` within the active scope.
 
         Raises:
             AnalysisNotSelectableError: the analysis is gone, belongs to another
-                document, or is outside the active tenant.
+                document, or is outside the active scope.
         """
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                """SELECT 1 FROM analysis_jobs aj
-                   JOIN documents d ON d.id = aj.document_id
-                   WHERE aj.id = ? AND aj.document_id = ? AND aj.org_id = ? AND d.org_id = ?""",
-                (analysis_id, document_id, scope.org_id, scope.org_id),
+                f"""SELECT 1 FROM analysis_jobs aj
+                    JOIN documents d ON d.id = aj.document_id
+                    WHERE aj.id = ? AND aj.document_id = ? AND aj.org_id = ? AND {access_sql}""",
+                (analysis_id, document_id, scope.org_id, *access_params),
             )
             if await cursor.fetchone() is None:
                 raise AnalysisNotSelectableError(f"Analysis {analysis_id} cannot be selected")
@@ -325,42 +341,50 @@ class SqliteAnalysisRepository:
             await db.commit()
 
     async def find_parsed_document_id(self, analysis_id: str) -> str | None:
-        """The document an analysis with a parse in the active tenant belongs to, or None."""
+        """The document an analysis with a parse visible to the active scope belongs to, or None."""
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT document_id FROM analysis_jobs "
-                "WHERE id = ? AND org_id = ? AND has_document_json = 1",
-                (analysis_id, scope.org_id),
+                f"""SELECT aj.document_id FROM analysis_jobs aj
+                    JOIN documents d ON d.id = aj.document_id
+                    WHERE aj.id = ? AND aj.org_id = ? AND {access_sql}
+                      AND aj.has_document_json = 1""",
+                (analysis_id, scope.org_id, *access_params),
             )
             row = await cursor.fetchone()
             return row["document_id"] if row else None
 
     async def find_parsed_ids(self, analysis_ids: list[str]) -> set[str]:
-        """The ids among `analysis_ids` in the active tenant of analyses that kept a parse."""
+        """The ids among `analysis_ids` visible to the active scope of analyses that kept a parse."""
         scope = require_current_scope()
         if not analysis_ids:
             return set()
+        access_sql, access_params = document_read_access_sql("d", scope)
         placeholders = ",".join("?" for _ in analysis_ids)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"SELECT id FROM analysis_jobs WHERE org_id = ? AND id IN ({placeholders}) "
-                "AND has_document_json = 1",
-                (scope.org_id, *analysis_ids),
+                f"""SELECT aj.id FROM analysis_jobs aj
+                    JOIN documents d ON d.id = aj.document_id
+                    WHERE aj.org_id = ? AND {access_sql} AND aj.id IN ({placeholders})
+                      AND aj.has_document_json = 1""",
+                (scope.org_id, *access_params, *analysis_ids),
             )
             return {row["id"] for row in await cursor.fetchall()}
 
     async def parse_json(self, analysis_id: str) -> str | None:
-        """The stored docling JSON of an analysis in the active tenant."""
+        """The stored docling JSON of an analysis visible to the active scope."""
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                """SELECT aj.document_json, art.storage_uri
-                   FROM analysis_jobs aj
-                   LEFT JOIN analysis_artifacts art
-                     ON art.analysis_id = aj.id AND art.kind = ?
-                   WHERE aj.id = ? AND aj.org_id = ?""",
-                (ArtifactKind.CANONICAL_DOCUMENT.value, analysis_id, scope.org_id),
+                f"""SELECT aj.document_json, art.storage_uri
+                    FROM analysis_jobs aj
+                    JOIN documents d ON d.id = aj.document_id
+                    LEFT JOIN analysis_artifacts art
+                      ON art.analysis_id = aj.id AND art.kind = ?
+                    WHERE aj.id = ? AND aj.org_id = ? AND {access_sql}""",
+                (ArtifactKind.CANONICAL_DOCUMENT.value, analysis_id, scope.org_id, *access_params),
             )
             row = await cursor.fetchone()
         if row is None:
@@ -414,12 +438,15 @@ class SqliteAnalysisRepository:
             await db.commit()
 
     async def update_chunks(self, analysis_id: str, chunks_json: str) -> bool:
-        """Replace only the chunks payload of an analysis in the active tenant."""
+        """Replace only the chunks payload of an analysis visible to the active scope."""
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT 1 FROM analysis_jobs WHERE id = ? AND org_id = ?",
-                (analysis_id, scope.org_id),
+                f"""SELECT 1 FROM analysis_jobs aj
+                    JOIN documents d ON d.id = aj.document_id
+                    WHERE aj.id = ? AND aj.org_id = ? AND {access_sql}""",
+                (analysis_id, scope.org_id, *access_params),
             )
             if await cursor.fetchone() is None:
                 return False
@@ -437,7 +464,7 @@ class SqliteAnalysisRepository:
             return True
 
     async def delete(self, analysis_id: str) -> bool:
-        """Delete an analysis job by ID within the active tenant. Returns True if removed.
+        """Delete an analysis job by ID visible to the active scope. Returns True if removed.
 
         Deleting the document's current analysis hands the selection to the
         latest remaining completed analysis with a Docling document
@@ -447,26 +474,29 @@ class SqliteAnalysisRepository:
         with the job (cascade); their files are removed once it is committed.
         """
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             # Take the write lock first: the state read below must still hold
             # when the delete and the new selection are written.
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
-                "SELECT document_id FROM analysis_jobs WHERE id = ? AND org_id = ?",
-                (analysis_id, scope.org_id),
+                f"""SELECT aj.document_id FROM analysis_jobs aj
+                    JOIN documents d ON d.id = aj.document_id
+                    WHERE aj.id = ? AND aj.org_id = ? AND {access_sql}""",
+                (analysis_id, scope.org_id, *access_params),
             )
             row = await cursor.fetchone()
             if row is None:
                 await db.rollback()
                 return False
             document_id = row["document_id"]
-            state = await read_document_analysis_state(db, document_id, org_id=scope.org_id)
+            state = await read_document_analysis_state(db, document_id, scope=scope)
             await db.execute(
                 "DELETE FROM analysis_jobs WHERE id = ? AND org_id = ?",
                 (analysis_id, scope.org_id),
             )
             if state is not None and state.current_analysis_id == analysis_id:
-                latest = await _find_latest_parsed_ids(db, [document_id], org_id=scope.org_id)
+                latest = await _find_latest_parsed_ids(db, [document_id], scope=scope)
                 await write_selection(
                     db,
                     document_id,
@@ -477,19 +507,27 @@ class SqliteAnalysisRepository:
         return True
 
     async def delete_by_document(self, document_id: str) -> int:
-        """Delete all analysis jobs for a given document in the active tenant, and their
+        """Delete all analysis jobs for a given document visible to the active scope, and their
         artifact files. Returns count deleted."""
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
-                "SELECT id FROM analysis_jobs WHERE document_id = ? AND org_id = ?",
-                (document_id, scope.org_id),
+                f"""SELECT aj.id FROM analysis_jobs aj
+                    JOIN documents d ON d.id = aj.document_id
+                    WHERE aj.document_id = ? AND aj.org_id = ? AND {access_sql}""",
+                (document_id, scope.org_id, *access_params),
             )
             analysis_ids = [row["id"] for row in await cursor.fetchall()]
             cursor = await db.execute(
-                "DELETE FROM analysis_jobs WHERE document_id = ? AND org_id = ?",
-                (document_id, scope.org_id),
+                f"""DELETE FROM analysis_jobs
+                    WHERE document_id = ? AND org_id = ?
+                      AND EXISTS (
+                          SELECT 1 FROM documents d
+                          WHERE d.id = analysis_jobs.document_id AND {access_sql}
+                      )""",
+                (document_id, scope.org_id, *access_params),
             )
             deleted = cursor.rowcount
             await db.commit()
@@ -594,22 +632,24 @@ class SqliteAnalysisRepository:
 
 
 async def _find_latest_parsed_ids(
-    db: aiosqlite.Connection, document_ids: list[str], *, org_id: str
+    db: aiosqlite.Connection, document_ids: list[str], *, scope: AccessScope
 ) -> dict[str, str]:
-    """Each document's latest completed analysis with a Docling document in `org_id`.
+    """Each document's latest completed analysis with a Docling document visible to `scope`.
 
     The SQL form of `AnalysisJob.has_docling_document`, ranked by completion.
     """
+    access_sql, access_params = document_read_access_sql("d", scope)
     placeholders = ",".join("?" for _ in document_ids)
     cursor = await db.execute(
         f"""SELECT document_id, id FROM (
-                SELECT document_id, id, ROW_NUMBER() OVER (
-                    PARTITION BY document_id ORDER BY completed_at DESC
+                SELECT aj.document_id, aj.id, ROW_NUMBER() OVER (
+                    PARTITION BY aj.document_id ORDER BY aj.completed_at DESC
                 ) AS rank
-                FROM analysis_jobs
-                WHERE org_id = ? AND document_id IN ({placeholders})
-                  AND status = 'COMPLETED' AND has_document_json = 1
+                FROM analysis_jobs aj
+                JOIN documents d ON d.id = aj.document_id
+                WHERE aj.org_id = ? AND {access_sql} AND aj.document_id IN ({placeholders})
+                  AND aj.status = 'COMPLETED' AND aj.has_document_json = 1
             ) WHERE rank = 1""",
-        (org_id, *document_ids),
+        (scope.org_id, *access_params, *document_ids),
     )
     return {row["document_id"]: row["id"] for row in await cursor.fetchall()}

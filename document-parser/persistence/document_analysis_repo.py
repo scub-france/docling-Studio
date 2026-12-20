@@ -14,10 +14,13 @@ from typing import TYPE_CHECKING
 
 from domain.access_context import require_current_scope
 from domain.models import DocumentAnalysisState, DocumentChunkSource
+from persistence.access_sql import document_read_access_sql
 from persistence.database import get_connection
 
 if TYPE_CHECKING:
     import aiosqlite
+
+    from domain.authorization import AccessScope
 
 _SELECT_SQL = """INSERT INTO document_analysis_state
    (document_id, current_analysis_id) VALUES (?, ?)
@@ -63,15 +66,16 @@ def _row_to_state(row) -> DocumentAnalysisState:
 
 
 async def read_document_analysis_state(
-    db: aiosqlite.Connection, document_id: str, *, org_id: str | None = None
+    db: aiosqlite.Connection, document_id: str, *, scope: AccessScope | None = None
 ) -> DocumentAnalysisState | None:
-    """The document's state on the caller's connection, or None without a row in `org_id`."""
-    effective_org_id = org_id if org_id is not None else require_current_scope().org_id
+    """The document's state on the caller's connection, or None without a visible row."""
+    effective_scope = scope if scope is not None else require_current_scope()
+    access_sql, access_params = document_read_access_sql("d", effective_scope)
     cursor = await db.execute(
-        """SELECT s.* FROM document_analysis_state s
-           JOIN documents d ON d.id = s.document_id
-           WHERE s.document_id = ? AND d.org_id = ?""",
-        (document_id, effective_org_id),
+        f"""SELECT s.* FROM document_analysis_state s
+            JOIN documents d ON d.id = s.document_id
+            WHERE s.document_id = ? AND {access_sql}""",
+        (document_id, *access_params),
     )
     row = await cursor.fetchone()
     return _row_to_state(row) if row else None
@@ -158,18 +162,19 @@ class SqliteDocumentAnalysisRepository:
     async def find_state(self, document_id: str) -> DocumentAnalysisState | None:
         scope = require_current_scope()
         async with get_connection() as db:
-            return await read_document_analysis_state(db, document_id, org_id=scope.org_id)
+            return await read_document_analysis_state(db, document_id, scope=scope)
 
     async def find_states(self, document_ids: list[str]) -> dict[str, DocumentAnalysisState]:
         scope = require_current_scope()
         if not document_ids:
             return {}
+        access_sql, access_params = document_read_access_sql("d", scope)
         placeholders = ",".join("?" for _ in document_ids)
         async with get_connection() as db:
             cursor = await db.execute(
                 f"""SELECT s.* FROM document_analysis_state s
                     JOIN documents d ON d.id = s.document_id
-                    WHERE d.org_id = ? AND s.document_id IN ({placeholders})""",
-                (scope.org_id, *document_ids),
+                    WHERE {access_sql} AND s.document_id IN ({placeholders})""",
+                (*access_params, *document_ids),
             )
             return {row["document_id"]: _row_to_state(row) for row in await cursor.fetchall()}

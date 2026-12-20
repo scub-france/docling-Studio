@@ -47,6 +47,13 @@ class DocumentLifecycleState(StrEnum):
     FAILED = "Failed"
 
 
+class DocumentVisibility(StrEnum):
+    """Access visibility of a Document within its organization."""
+
+    ORG = "org"
+    PRIVATE = "private"
+
+
 class StoreKind(StrEnum):
     """Backing technology of a Store. New backends plug in here without
     touching the persistence schema."""

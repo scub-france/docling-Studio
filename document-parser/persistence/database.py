@@ -590,6 +590,8 @@ _ADDED_COLUMNS_ATTRIBUTION: tuple[tuple[str, str, str], ...] = (
 _TENANT_INDEXES = f"""
 CREATE INDEX IF NOT EXISTS idx_documents_org_created
     ON documents(org_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_documents_org_visibility
+    ON documents(org_id, visibility, created_by_user_id);
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_org_id
     ON analysis_jobs(org_id, id);
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_org_created

@@ -393,6 +393,13 @@ class FakeDocumentRepository:
     async def find_by_id(self, doc_id):
         return next((d for d in self._documents if d.id == doc_id), None)
 
+    async def update_visibility(self, doc_id, visibility):
+        doc = await self.find_by_id(doc_id)
+        if doc is None:
+            return None
+        doc.visibility = visibility
+        return doc
+
 
 class FakeAnalysisRepository:
     """The parse lookups, over jobs read live: the last parsed job of a

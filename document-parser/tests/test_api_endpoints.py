@@ -360,9 +360,9 @@ class TestDocumentEndpoints:
         """The route never builds the body in memory: it passes the file on."""
         received: list[bytes] = []
 
-        async def upload(*, filename, content_type, content):
+        async def upload(*, filename, content_type, content, visibility="org"):
             received.append(content.read())
-            return Document(id="d", filename=filename, storage_path="/tmp/d")
+            return Document(id="d", filename=filename, storage_path="/tmp/d", visibility=visibility)
 
         mock_document_service.upload = upload
         body = b"%PDF" + b"x" * (2 * 1024 * 1024)

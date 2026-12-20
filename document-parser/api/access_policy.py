@@ -67,6 +67,7 @@ PERMISSION_API_ROUTES: dict[tuple[str, str], Permission] = {
     ("POST", "/api/documents/upload"): Permission(Resource.DOCUMENT, Action.WRITE),
     ("GET", "/api/documents"): Permission(Resource.DOCUMENT, Action.READ),
     ("GET", "/api/documents/{doc_id}"): Permission(Resource.DOCUMENT, Action.READ),
+    ("PATCH", "/api/documents/{doc_id}"): Permission(Resource.DOCUMENT, Action.WRITE),
     ("DELETE", "/api/documents/{doc_id}"): Permission(Resource.DOCUMENT, Action.DELETE),
     ("GET", "/api/documents/{doc_id}/export"): Permission(Resource.DOCUMENT, Action.READ),
     ("GET", "/api/documents/{doc_id}/preview"): Permission(Resource.DOCUMENT, Action.READ),
