@@ -79,7 +79,7 @@ class TestUploadValidation:
             await service.upload("big.pdf", "application/pdf", io.BytesIO(content))
 
         # Verify temp file was cleaned up
-        assert len(os.listdir(tmp_path)) == 0
+        assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
 
     @pytest.mark.asyncio
     async def test_allows_pdf_under_page_limit(self, tmp_path):
@@ -138,7 +138,7 @@ class TestUploadNeverLoadsTheWholeFile:
         with pytest.raises(RuntimeError, match="locked"):
             await service.upload("a.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4"))
 
-        assert os.listdir(tmp_path) == []
+        assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
 
     async def test_copies_the_file_in_bounded_reads(self, tmp_path):
         service = _make_service(upload_dir=str(tmp_path), pdf_inspector=_counting(1))
@@ -203,7 +203,7 @@ class TestUploadThroughTheRealInspector:
                 "three.pdf", "application/pdf", io.BytesIO(pdf_with_pages(*[(612, 792)] * 3))
             )
 
-        assert os.listdir(tmp_path) == []
+        assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
         service._document_repo.insert.assert_not_called()
 
     async def test_accepts_a_damaged_pdf_without_a_page_count(self, tmp_path):

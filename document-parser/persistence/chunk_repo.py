@@ -8,6 +8,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from domain.access_context import require_current_scope
 from domain.exceptions import AnalysisNotSelectableError
 from domain.models import Chunk
 from domain.value_objects import ChunkBbox, ChunkDocItem
@@ -70,32 +71,55 @@ _INSERT_SQL = """INSERT INTO chunks
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
 
 _SOFT_DELETE_FOR_DOCUMENT_SQL = """UPDATE chunks SET deleted_at = ?, updated_at = ?
-    WHERE document_id = ? AND deleted_at IS NULL"""
+    WHERE document_id = ? AND deleted_at IS NULL
+      AND EXISTS (SELECT 1 FROM documents d WHERE d.id = chunks.document_id AND d.org_id = ?)"""
 
 
 class SqliteChunkRepository:
     """SQLite implementation of the ChunkRepository port."""
 
     async def insert(self, chunk: Chunk) -> None:
+        scope = require_current_scope()
         async with get_connection() as db:
+            cursor = await db.execute(
+                "SELECT 1 FROM documents WHERE id = ? AND org_id = ?",
+                (chunk.document_id, scope.org_id),
+            )
+            if await cursor.fetchone() is None:
+                raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
             await db.execute(_INSERT_SQL, _chunk_to_params(chunk))
             await db.commit()
 
     async def insert_many(self, chunks: list[Chunk]) -> None:
+        scope = require_current_scope()
         if not chunks:
             return
+        doc_ids = sorted({c.document_id for c in chunks})
+        placeholders = ",".join("?" for _ in doc_ids)
         async with get_connection() as db:
+            cursor = await db.execute(
+                f"SELECT COUNT(*) AS n FROM documents WHERE org_id = ? AND id IN ({placeholders})",
+                (scope.org_id, *doc_ids),
+            )
+            row = await cursor.fetchone()
+            if row is None or int(row["n"]) != len(doc_ids):
+                raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
             await db.executemany(_INSERT_SQL, [_chunk_to_params(c) for c in chunks])
             await db.commit()
 
     async def update(self, chunk: Chunk) -> None:
+        scope = require_current_scope()
         async with get_connection() as db:
             await db.execute(
                 """UPDATE chunks SET
                        sequence = ?, text = ?, headings = ?, source_page = ?,
                        bboxes = ?, doc_items = ?, token_count = ?,
                        updated_at = ?, deleted_at = ?
-                   WHERE id = ?""",
+                   WHERE id = ?
+                     AND EXISTS (
+                         SELECT 1 FROM documents d
+                         WHERE d.id = chunks.document_id AND d.org_id = ?
+                     )""",
                 (
                     chunk.sequence,
                     chunk.text,
@@ -107,28 +131,41 @@ class SqliteChunkRepository:
                     str(chunk.updated_at),
                     str(chunk.deleted_at) if chunk.deleted_at else None,
                     chunk.id,
+                    scope.org_id,
                 ),
             )
             await db.commit()
 
     async def soft_delete(self, chunk_id: str, *, at: datetime) -> bool:
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                "UPDATE chunks SET deleted_at = ?, updated_at = ? WHERE id = ?",
-                (str(at), str(at), chunk_id),
+                """UPDATE chunks SET deleted_at = ?, updated_at = ?
+                   WHERE id = ?
+                     AND EXISTS (
+                         SELECT 1 FROM documents d
+                         WHERE d.id = chunks.document_id AND d.org_id = ?
+                     )""",
+                (str(at), str(at), chunk_id, scope.org_id),
             )
             await db.commit()
             return cursor.rowcount > 0
 
     async def soft_delete_many(self, chunk_ids: list[str], *, at: datetime) -> int:
         """Soft-delete the given chunks in one statement; returns how many were hit."""
+        scope = require_current_scope()
         if not chunk_ids:
             return 0
         placeholders = ", ".join("?" for _ in chunk_ids)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"UPDATE chunks SET deleted_at = ?, updated_at = ? WHERE id IN ({placeholders})",
-                (str(at), str(at), *chunk_ids),
+                f"""UPDATE chunks SET deleted_at = ?, updated_at = ?
+                    WHERE id IN ({placeholders})
+                      AND EXISTS (
+                          SELECT 1 FROM documents d
+                          WHERE d.id = chunks.document_id AND d.org_id = ?
+                      )""",
+                (str(at), str(at), *chunk_ids, scope.org_id),
             )
             await db.commit()
             return cursor.rowcount
@@ -157,13 +194,22 @@ class SqliteChunkRepository:
         came from never disagree after a failure. Returns how many chunks were
         soft-deleted.
         """
+        scope = require_current_scope()
         document_id = replacement.document_id
         chunk_source = replacement.chunk_source
         if chunk_source is not None and chunk_source.document_id != document_id:
             raise ValueError("The chunk source must belong to the document")
         at = str(replacement.at)
         async with get_connection() as db:
-            cursor = await db.execute(_SOFT_DELETE_FOR_DOCUMENT_SQL, (at, at, document_id))
+            cursor = await db.execute(
+                "SELECT 1 FROM documents WHERE id = ? AND org_id = ?",
+                (document_id, scope.org_id),
+            )
+            if await cursor.fetchone() is None:
+                raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
+            cursor = await db.execute(
+                _SOFT_DELETE_FOR_DOCUMENT_SQL, (at, at, document_id, scope.org_id)
+            )
             deleted = cursor.rowcount
             if replacement.chunks:
                 await db.executemany(_INSERT_SQL, [_chunk_to_params(c) for c in replacement.chunks])
@@ -190,11 +236,16 @@ class SqliteChunkRepository:
         `chunks` has no UNIQUE constraint on (document_id, sequence), so the
         rows can be shifted in place without a temporary offset.
         """
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
                 """UPDATE chunks SET sequence = sequence + ?, updated_at = ?
-                   WHERE document_id = ? AND sequence >= ? AND deleted_at IS NULL""",
-                (by, str(at), document_id, from_sequence),
+                   WHERE document_id = ? AND sequence >= ? AND deleted_at IS NULL
+                     AND EXISTS (
+                         SELECT 1 FROM documents d
+                         WHERE d.id = chunks.document_id AND d.org_id = ?
+                     )""",
+                (by, str(at), document_id, from_sequence, scope.org_id),
             )
             await db.commit()
             return cursor.rowcount
@@ -205,28 +256,45 @@ class SqliteChunkRepository:
         *,
         include_deleted: bool = False,
     ) -> list[Chunk]:
-        clause = "" if include_deleted else " AND deleted_at IS NULL"
+        scope = require_current_scope()
+        clause = "" if include_deleted else " AND c.deleted_at IS NULL"
         async with get_connection() as db:
             cursor = await db.execute(
-                f"""SELECT * FROM chunks
-                    WHERE document_id = ?{clause}
-                    ORDER BY sequence ASC""",
-                (document_id,),
+                f"""SELECT c.* FROM chunks c
+                    WHERE c.document_id = ?{clause}
+                      AND EXISTS (
+                          SELECT 1 FROM documents d WHERE d.id = c.document_id AND d.org_id = ?
+                      )
+                    ORDER BY c.sequence ASC""",
+                (document_id, scope.org_id),
             )
             rows = await cursor.fetchall()
             return [_row_to_chunk(r) for r in rows]
 
     async def find_by_id(self, chunk_id: str) -> Chunk | None:
+        scope = require_current_scope()
         async with get_connection() as db:
-            cursor = await db.execute("SELECT * FROM chunks WHERE id = ?", (chunk_id,))
+            cursor = await db.execute(
+                """SELECT c.* FROM chunks c
+                   WHERE c.id = ?
+                     AND EXISTS (
+                         SELECT 1 FROM documents d WHERE d.id = c.document_id AND d.org_id = ?
+                     )""",
+                (chunk_id, scope.org_id),
+            )
             row = await cursor.fetchone()
             return _row_to_chunk(row) if row else None
 
     async def count_for_document(self, document_id: str) -> int:
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT COUNT(*) AS n FROM chunks WHERE document_id = ? AND deleted_at IS NULL",
-                (document_id,),
+                """SELECT COUNT(*) AS n FROM chunks c
+                   WHERE c.document_id = ? AND c.deleted_at IS NULL
+                     AND EXISTS (
+                         SELECT 1 FROM documents d WHERE d.id = c.document_id AND d.org_id = ?
+                     )""",
+                (document_id, scope.org_id),
             )
             row = await cursor.fetchone()
             return int(row["n"]) if row else 0

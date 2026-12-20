@@ -16,6 +16,7 @@ import sqlite3
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from domain.access_context import require_current_scope
 from domain.exceptions import AnalysisNotSelectableError
 from domain.models import AnalysisJob, AnalysisStatus
 from domain.value_objects import ArtifactKind
@@ -62,6 +63,8 @@ def _row_to_job(row) -> AnalysisJob:
         setup_hash=_optional(row, keys, "setup_hash"),
         source_sha256=_optional(row, keys, "source_sha256"),
         result_hash=_optional(row, keys, "result_hash"),
+        org_id=_optional(row, keys, "org_id") or "default",
+        created_by_user_id=_optional(row, keys, "created_by_user_id") or "system",
         document_filename=_optional(row, keys, "filename"),
     )
     # Legacy inline payloads, NULL on every row written or upgraded since #451.
@@ -121,7 +124,8 @@ _SELECT_WITH_DOC = """
 _SELECT_SUMMARY = """
     SELECT aj.id, aj.document_id, aj.status, aj.error_message, aj.progress_current,
            aj.progress_total, aj.started_at, aj.completed_at, aj.created_at,
-           aj.has_document_json, aj.setup_hash, aj.source_sha256, aj.result_hash, d.filename
+           aj.has_document_json, aj.setup_hash, aj.source_sha256, aj.result_hash,
+           aj.org_id, aj.created_by_user_id, d.filename
     FROM analysis_jobs aj
     JOIN documents d ON d.id = aj.document_id
 """
@@ -135,14 +139,23 @@ class SqliteAnalysisRepository:
         self._artifacts: ArtifactStore = artifact_store or LocalFileArtifactStore()
 
     async def insert(self, job: AnalysisJob) -> None:
-        """Persist a new analysis job record, with the setup it records."""
+        """Persist a new analysis job record scoped to the active tenant, with its setup."""
+        scope = require_current_scope()
+        created_by = scope.user_id if job.created_by_user_id == "system" else job.created_by_user_id
         async with get_connection() as db:
+            cursor = await db.execute(
+                "SELECT 1 FROM documents WHERE id = ? AND org_id = ?",
+                (job.document_id, scope.org_id),
+            )
+            if await cursor.fetchone() is None:
+                raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
             if job.setup is not None:
                 await insert_setup(db, job.setup)
             await db.execute(
                 """INSERT INTO analysis_jobs
-                       (id, document_id, status, created_at, setup_hash, source_sha256)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
+                       (id, document_id, status, created_at, setup_hash, source_sha256,
+                        org_id, created_by_user_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     job.id,
                     job.document_id,
@@ -150,42 +163,50 @@ class SqliteAnalysisRepository:
                     str(job.created_at),
                     job.setup_hash,
                     job.source_sha256,
+                    scope.org_id,
+                    created_by,
                 ),
             )
             await db.commit()
 
     async def find_all(self, *, limit: int = 200, offset: int = 0) -> list[AnalysisJob]:
-        """Return analysis jobs with document info and payloads, newest first."""
+        """Return analysis jobs in the active tenant with document info and payloads."""
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                f"{_SELECT_WITH_DOC} ORDER BY aj.created_at DESC LIMIT ? OFFSET ?",
-                (limit, offset),
+                f"{_SELECT_WITH_DOC} WHERE aj.org_id = ? AND d.org_id = ? "
+                "ORDER BY aj.created_at DESC LIMIT ? OFFSET ?",
+                (scope.org_id, scope.org_id, limit, offset),
             )
             jobs = [_row_to_job(r) for r in await cursor.fetchall()]
             await self._hydrate(db, jobs)
             return jobs
 
     async def find_all_summaries(self, *, limit: int = 200, offset: int = 0) -> list[AnalysisJob]:
-        """Return analysis jobs without their content, newest first (#354)."""
+        """Return analysis jobs in the active tenant without their content (#354)."""
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                f"{_SELECT_SUMMARY} ORDER BY aj.created_at DESC LIMIT ? OFFSET ?",
-                (limit, offset),
+                f"{_SELECT_SUMMARY} WHERE aj.org_id = ? AND d.org_id = ? "
+                "ORDER BY aj.created_at DESC LIMIT ? OFFSET ?",
+                (scope.org_id, scope.org_id, limit, offset),
             )
             rows = await cursor.fetchall()
             return [_row_to_job(r) for r in rows]
 
     async def find_summaries_by_document(self, document_id: str) -> list[AnalysisJob]:
-        """Every analysis of one document without its content, newest first.
+        """Every analysis of one document in the active tenant without its content.
 
         No cap: the 200-row cap bounds the cross-document listing, and one
         document's analyses are what a user ran on it — a count that must not
         come out short.
         """
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                f"{_SELECT_SUMMARY} WHERE aj.document_id = ? ORDER BY aj.created_at DESC",
-                (document_id,),
+                f"{_SELECT_SUMMARY} WHERE aj.document_id = ? AND aj.org_id = ? AND d.org_id = ? "
+                "ORDER BY aj.created_at DESC",
+                (document_id, scope.org_id, scope.org_id),
             )
             rows = await cursor.fetchall()
             return [_row_to_job(r) for r in rows]
@@ -193,21 +214,26 @@ class SqliteAnalysisRepository:
     async def find_by_document(
         self, document_id: str, *, limit: int = 200, offset: int = 0
     ) -> list[AnalysisJob]:
-        """Return analysis jobs for a given document with payloads, newest first."""
+        """Return analysis jobs for a given document in the active tenant with payloads."""
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                f"{_SELECT_WITH_DOC} WHERE aj.document_id = ? "
+                f"{_SELECT_WITH_DOC} WHERE aj.document_id = ? AND aj.org_id = ? AND d.org_id = ? "
                 "ORDER BY aj.created_at DESC LIMIT ? OFFSET ?",
-                (document_id, limit, offset),
+                (document_id, scope.org_id, scope.org_id, limit, offset),
             )
             jobs = [_row_to_job(r) for r in await cursor.fetchall()]
             await self._hydrate(db, jobs)
             return jobs
 
     async def find_by_id(self, analysis_id: str) -> AnalysisJob | None:
-        """Find an analysis job by ID (with document filename and payloads), or None."""
+        """Find an analysis job by ID within the active tenant, or None."""
+        scope = require_current_scope()
         async with get_connection() as db:
-            cursor = await db.execute(f"{_SELECT_WITH_DOC} WHERE aj.id = ?", (analysis_id,))
+            cursor = await db.execute(
+                f"{_SELECT_WITH_DOC} WHERE aj.id = ? AND aj.org_id = ? AND d.org_id = ?",
+                (analysis_id, scope.org_id, scope.org_id),
+            )
             row = await cursor.fetchone()
             if row is None:
                 return None
@@ -217,61 +243,79 @@ class SqliteAnalysisRepository:
 
     async def find_summary_by_id(self, analysis_id: str) -> AnalysisJob | None:
         """Like `find_by_id`, without the content: the lean row alone."""
+        scope = require_current_scope()
         async with get_connection() as db:
-            cursor = await db.execute(f"{_SELECT_SUMMARY} WHERE aj.id = ?", (analysis_id,))
+            cursor = await db.execute(
+                f"{_SELECT_SUMMARY} WHERE aj.id = ? AND aj.org_id = ? AND d.org_id = ?",
+                (analysis_id, scope.org_id, scope.org_id),
+            )
             row = await cursor.fetchone()
             return _row_to_job(row) if row else None
 
     async def find_latest_parsed_ids(self, document_ids: list[str]) -> dict[str, str]:
-        """For each document, the id of its latest completed analysis with a parse.
+        """For each document in the active tenant, the id of its latest completed parse.
 
         The fallback of `resolve_current_analysis_id` for documents with no
         state row; `CurrentAnalysisResolver` is its only caller.
         """
+        scope = require_current_scope()
         if not document_ids:
             return {}
         async with get_connection() as db:
-            return await _find_latest_parsed_ids(db, document_ids)
+            return await _find_latest_parsed_ids(db, document_ids, org_id=scope.org_id)
 
     async def find_latest_summaries(self, document_ids: list[str]) -> dict[str, AnalysisJob]:
-        """For each document that has any analysis, its most recent one,
+        """For each document in the active tenant that has any analysis, its most recent one,
         without its content, whatever its status (#460)."""
+        scope = require_current_scope()
         if not document_ids:
             return {}
         placeholders = ",".join("?" for _ in document_ids)
         async with get_connection() as db:
             cursor = await db.execute(
                 f"""{_SELECT_SUMMARY}
-                    WHERE aj.document_id IN ({placeholders})
+                    WHERE aj.org_id = ? AND d.org_id = ?
+                      AND aj.document_id IN ({placeholders})
                       AND aj.rowid = (
                           SELECT l.rowid FROM analysis_jobs l
-                          WHERE l.document_id = aj.document_id
+                          WHERE l.document_id = aj.document_id AND l.org_id = aj.org_id
                           ORDER BY l.created_at DESC, l.rowid DESC LIMIT 1)""",
-                tuple(document_ids),
+                (scope.org_id, scope.org_id, *document_ids),
             )
             return {row["document_id"]: _row_to_job(row) for row in await cursor.fetchall()}
 
     async def count_by_document(self, document_ids: list[str]) -> dict[str, int]:
-        """How many analyses each document has; documents with none are left out (#460)."""
+        """How many analyses each document in the active tenant has; none are left out (#460)."""
+        scope = require_current_scope()
         if not document_ids:
             return {}
         placeholders = ",".join("?" for _ in document_ids)
         async with get_connection() as db:
             cursor = await db.execute(
                 f"""SELECT document_id, COUNT(*) AS analyses FROM analysis_jobs
-                    WHERE document_id IN ({placeholders}) GROUP BY document_id""",
-                tuple(document_ids),
+                    WHERE org_id = ? AND document_id IN ({placeholders})
+                    GROUP BY document_id""",
+                (scope.org_id, *document_ids),
             )
             return {row["document_id"]: row["analyses"] for row in await cursor.fetchall()}
 
     async def select_as_current(self, document_id: str, analysis_id: str) -> None:
-        """Make `analysis_id` the current analysis of `document_id` (#460).
+        """Make `analysis_id` the current analysis of `document_id` within the active tenant.
 
         Raises:
-            AnalysisNotSelectableError: the analysis is gone or belongs to
-                another document (the state triggers refuse it).
+            AnalysisNotSelectableError: the analysis is gone, belongs to another
+                document, or is outside the active tenant.
         """
+        scope = require_current_scope()
         async with get_connection() as db:
+            cursor = await db.execute(
+                """SELECT 1 FROM analysis_jobs aj
+                   JOIN documents d ON d.id = aj.document_id
+                   WHERE aj.id = ? AND aj.document_id = ? AND aj.org_id = ? AND d.org_id = ?""",
+                (analysis_id, document_id, scope.org_id, scope.org_id),
+            )
+            if await cursor.fetchone() is None:
+                raise AnalysisNotSelectableError(f"Analysis {analysis_id} cannot be selected")
             try:
                 await write_selection(db, document_id, analysis_id)
             except sqlite3.IntegrityError as exc:
@@ -281,38 +325,42 @@ class SqliteAnalysisRepository:
             await db.commit()
 
     async def find_parsed_document_id(self, analysis_id: str) -> str | None:
-        """The document an analysis with a parse belongs to, or None."""
+        """The document an analysis with a parse in the active tenant belongs to, or None."""
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT document_id FROM analysis_jobs WHERE id = ? AND has_document_json = 1",
-                (analysis_id,),
+                "SELECT document_id FROM analysis_jobs "
+                "WHERE id = ? AND org_id = ? AND has_document_json = 1",
+                (analysis_id, scope.org_id),
             )
             row = await cursor.fetchone()
             return row["document_id"] if row else None
 
     async def find_parsed_ids(self, analysis_ids: list[str]) -> set[str]:
-        """The ids among `analysis_ids` of analyses that kept a parse."""
+        """The ids among `analysis_ids` in the active tenant of analyses that kept a parse."""
+        scope = require_current_scope()
         if not analysis_ids:
             return set()
         placeholders = ",".join("?" for _ in analysis_ids)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"SELECT id FROM analysis_jobs WHERE id IN ({placeholders}) "
+                f"SELECT id FROM analysis_jobs WHERE org_id = ? AND id IN ({placeholders}) "
                 "AND has_document_json = 1",
-                tuple(analysis_ids),
+                (scope.org_id, *analysis_ids),
             )
             return {row["id"] for row in await cursor.fetchall()}
 
     async def parse_json(self, analysis_id: str) -> str | None:
-        """The stored docling JSON of an analysis — the one heavy payload, alone."""
+        """The stored docling JSON of an analysis in the active tenant."""
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
                 """SELECT aj.document_json, art.storage_uri
                    FROM analysis_jobs aj
                    LEFT JOIN analysis_artifacts art
                      ON art.analysis_id = aj.id AND art.kind = ?
-                   WHERE aj.id = ?""",
-                (ArtifactKind.CANONICAL_DOCUMENT.value, analysis_id),
+                   WHERE aj.id = ? AND aj.org_id = ?""",
+                (ArtifactKind.CANONICAL_DOCUMENT.value, analysis_id, scope.org_id),
             )
             row = await cursor.fetchone()
         if row is None:
@@ -324,11 +372,12 @@ class SqliteAnalysisRepository:
         return row["document_json"]
 
     async def update_status(self, job: AnalysisJob) -> None:
-        """Persist all mutable fields of an analysis job (status, results, timestamps)."""
+        """Persist all mutable fields of an analysis job within the active tenant."""
+        scope = require_current_scope()
         async with get_connection() as db:
-            written = await self._write_job_state(db, job)
+            written, wrote_artifacts = await self._write_job_state(db, job, org_id=scope.org_id)
             await db.commit()
-        if not written:
+        if not written and wrote_artifacts:
             await self._discard_orphan_artifacts(job.id)
 
     async def complete_and_select(self, job: AnalysisJob) -> None:
@@ -337,13 +386,16 @@ class SqliteAnalysisRepository:
         Both writes share one transaction: a completed job never exists
         without its selection, and a failed selection rolls the job back.
         """
+        scope = require_current_scope()
         if not job.can_be_current():
             raise ValueError("Only a completed analysis can become current")
         async with get_connection() as db:
-            written = await self._write_job_state(db, job)
+            written, wrote_artifacts = await self._write_job_state(db, job, org_id=scope.org_id)
             if not written:
-                # Deleted while it ran: the selection below refuses it, as before.
-                await self._discard_orphan_artifacts(job.id)
+                await db.rollback()
+                if wrote_artifacts:
+                    await self._discard_orphan_artifacts(job.id)
+                raise sqlite3.IntegrityError("Analysis job is not selectable in this scope")
             # Only the selection: the chunk source stays as the last rechunk
             # left it. The state SQL lives in the state repository; it joins
             # this transaction through the shared connection.
@@ -351,25 +403,32 @@ class SqliteAnalysisRepository:
             await db.commit()
 
     async def update_progress(self, analysis_id: str, current: int, total: int) -> None:
-        """Update only the progress columns for a running analysis."""
+        """Update only the progress columns for a running analysis in the active tenant."""
+        scope = require_current_scope()
         async with get_connection() as db:
             await db.execute(
-                "UPDATE analysis_jobs SET progress_current = ?, progress_total = ? WHERE id = ?",
-                (current, total, analysis_id),
+                "UPDATE analysis_jobs SET progress_current = ?, progress_total = ? "
+                "WHERE id = ? AND org_id = ?",
+                (current, total, analysis_id, scope.org_id),
             )
             await db.commit()
 
     async def update_chunks(self, analysis_id: str, chunks_json: str) -> bool:
-        """Replace only the chunks payload of an analysis."""
+        """Replace only the chunks payload of an analysis in the active tenant."""
+        scope = require_current_scope()
         async with get_connection() as db:
-            cursor = await db.execute("SELECT 1 FROM analysis_jobs WHERE id = ?", (analysis_id,))
+            cursor = await db.execute(
+                "SELECT 1 FROM analysis_jobs WHERE id = ? AND org_id = ?",
+                (analysis_id, scope.org_id),
+            )
             if await cursor.fetchone() is None:
                 return False
             stored = await asyncio.to_thread(
                 put_payloads, self._artifacts, analysis_id, {ArtifactKind.CHUNKS: chunks_json}
             )
             cursor = await db.execute(
-                "UPDATE analysis_jobs SET chunks_json = NULL WHERE id = ?", (analysis_id,)
+                "UPDATE analysis_jobs SET chunks_json = NULL WHERE id = ? AND org_id = ?",
+                (analysis_id, scope.org_id),
             )
             if cursor.rowcount == 0:
                 return False
@@ -378,7 +437,7 @@ class SqliteAnalysisRepository:
             return True
 
     async def delete(self, analysis_id: str) -> bool:
-        """Delete an analysis job by ID. Returns True if a row was removed.
+        """Delete an analysis job by ID within the active tenant. Returns True if removed.
 
         Deleting the document's current analysis hands the selection to the
         latest remaining completed analysis with a Docling document
@@ -387,22 +446,27 @@ class SqliteAnalysisRepository:
         a current analysis while a usable one remains. The artifact rows go
         with the job (cascade); their files are removed once it is committed.
         """
+        scope = require_current_scope()
         async with get_connection() as db:
             # Take the write lock first: the state read below must still hold
             # when the delete and the new selection are written.
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
-                "SELECT document_id FROM analysis_jobs WHERE id = ?", (analysis_id,)
+                "SELECT document_id FROM analysis_jobs WHERE id = ? AND org_id = ?",
+                (analysis_id, scope.org_id),
             )
             row = await cursor.fetchone()
             if row is None:
                 await db.rollback()
                 return False
             document_id = row["document_id"]
-            state = await read_document_analysis_state(db, document_id)
-            await db.execute("DELETE FROM analysis_jobs WHERE id = ?", (analysis_id,))
+            state = await read_document_analysis_state(db, document_id, org_id=scope.org_id)
+            await db.execute(
+                "DELETE FROM analysis_jobs WHERE id = ? AND org_id = ?",
+                (analysis_id, scope.org_id),
+            )
             if state is not None and state.current_analysis_id == analysis_id:
-                latest = await _find_latest_parsed_ids(db, [document_id])
+                latest = await _find_latest_parsed_ids(db, [document_id], org_id=scope.org_id)
                 await write_selection(
                     db,
                     document_id,
@@ -413,20 +477,24 @@ class SqliteAnalysisRepository:
         return True
 
     async def delete_by_document(self, document_id: str) -> int:
-        """Delete all analysis jobs for a given document, and their artifact
-        files. Returns count deleted."""
+        """Delete all analysis jobs for a given document in the active tenant, and their
+        artifact files. Returns count deleted."""
+        scope = require_current_scope()
         async with get_connection() as db:
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
-                "SELECT id FROM analysis_jobs WHERE document_id = ?", (document_id,)
+                "SELECT id FROM analysis_jobs WHERE document_id = ? AND org_id = ?",
+                (document_id, scope.org_id),
             )
             analysis_ids = [row["id"] for row in await cursor.fetchall()]
             cursor = await db.execute(
-                "DELETE FROM analysis_jobs WHERE document_id = ?", (document_id,)
+                "DELETE FROM analysis_jobs WHERE document_id = ? AND org_id = ?",
+                (document_id, scope.org_id),
             )
             deleted = cursor.rowcount
             await db.commit()
-        await asyncio.to_thread(self._delete_artifacts_of, analysis_ids)
+        if analysis_ids:
+            await asyncio.to_thread(self._delete_artifacts_of, analysis_ids)
         return deleted
 
     # ------------------------------------------------------------------
@@ -467,14 +535,21 @@ class SqliteAnalysisRepository:
         for job in jobs:
             job.has_document_json = job.document_json is not None
 
-    async def _write_job_state(self, db: aiosqlite.Connection, job: AnalysisJob) -> bool:
-        """Write a job's payloads to the store and its lean row, in the
-        caller's transaction. False when the row is gone.
+    async def _write_job_state(
+        self, db: aiosqlite.Connection, job: AnalysisJob, *, org_id: str
+    ) -> tuple[bool, bool]:
+        """Write a job's payloads to the store and its lean row within `org_id`.
 
-        A payload the job carries replaces the stored one (unchanged ones are
-        not rewritten); a None one is left as stored. The legacy inline
-        columns are always cleared, and `has_document_json` is never unset.
+        Returns `(row_updated, wrote_artifacts)`. Ownership is verified before
+        writing any artifact files so a cross-tenant call never touches or
+        deletes another tenant's payloads on disk.
         """
+        cursor = await db.execute(
+            "SELECT 1 FROM analysis_jobs WHERE id = ? AND org_id = ?",
+            (job.id, org_id),
+        )
+        if await cursor.fetchone() is None:
+            return False, False
         payloads = _job_payloads(job)
         stored = []
         if payloads:
@@ -496,7 +571,7 @@ class SqliteAnalysisRepository:
                    result_hash = COALESCE(?, result_hash),
                    error_message = ?, progress_current = ?, progress_total = ?,
                    started_at = ?, completed_at = ?
-               WHERE id = ?""",
+               WHERE id = ? AND org_id = ?""",
             (
                 job.status.value,
                 int(job.has_document_json or job.document_json is not None),
@@ -509,18 +584,19 @@ class SqliteAnalysisRepository:
                 str(job.started_at) if job.started_at else None,
                 str(job.completed_at) if job.completed_at else None,
                 job.id,
+                org_id,
             ),
         )
         if cursor.rowcount == 0:
-            return False
+            return False, bool(stored)
         await upsert_artifacts(db, job.id, stored)
-        return True
+        return True, bool(stored)
 
 
 async def _find_latest_parsed_ids(
-    db: aiosqlite.Connection, document_ids: list[str]
+    db: aiosqlite.Connection, document_ids: list[str], *, org_id: str
 ) -> dict[str, str]:
-    """Each document's latest completed analysis with a Docling document, on `db`.
+    """Each document's latest completed analysis with a Docling document in `org_id`.
 
     The SQL form of `AnalysisJob.has_docling_document`, ranked by completion.
     """
@@ -531,9 +607,9 @@ async def _find_latest_parsed_ids(
                     PARTITION BY document_id ORDER BY completed_at DESC
                 ) AS rank
                 FROM analysis_jobs
-                WHERE document_id IN ({placeholders})
+                WHERE org_id = ? AND document_id IN ({placeholders})
                   AND status = 'COMPLETED' AND has_document_json = 1
             ) WHERE rank = 1""",
-        tuple(document_ids),
+        (org_id, *document_ids),
     )
     return {row["document_id"]: row["id"] for row in await cursor.fetchall()}

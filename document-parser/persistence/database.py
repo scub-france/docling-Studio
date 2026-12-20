@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 
 import aiosqlite
 
+from domain.access_context import system_access_scope
 from domain.models import AnalysisOutput
 from domain.value_objects import ArtifactKind
 
@@ -156,6 +157,9 @@ CREATE TABLE IF NOT EXISTS documents (
                             ('Uploaded','Parsed','Chunked','Ingested','Stale','Failed')),
     lifecycle_state_at  TEXT,
     is_sample           INTEGER NOT NULL DEFAULT 0,
+    org_id              TEXT NOT NULL DEFAULT 'default',
+    created_by_user_id  TEXT NOT NULL DEFAULT 'system',
+    visibility          TEXT NOT NULL DEFAULT 'org',
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -209,7 +213,9 @@ CREATE TABLE IF NOT EXISTS analysis_jobs (
     has_document_json INTEGER NOT NULL DEFAULT 0,
     setup_hash        TEXT REFERENCES analysis_setups(setup_hash),
     source_sha256     TEXT,
-    result_hash       TEXT
+    result_hash       TEXT,
+    org_id            TEXT NOT NULL DEFAULT 'default',
+    created_by_user_id TEXT NOT NULL DEFAULT 'system'
 );
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_status     ON analysis_jobs(status);
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_created_at ON analysis_jobs(created_at);
@@ -384,6 +390,8 @@ CREATE TABLE IF NOT EXISTS analysis_page_reviews (
 CREATE TABLE IF NOT EXISTS ask_threads (
     id          TEXT PRIMARY KEY,
     analysis_id TEXT NOT NULL UNIQUE REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+    org_id      TEXT NOT NULL DEFAULT 'default',
+    user_id     TEXT NOT NULL DEFAULT 'system',
     created_at  TEXT NOT NULL
 );
 
@@ -455,6 +463,8 @@ async def init_db(artifact_store: ArtifactStore | None = None) -> None:
         await _add_missing_columns(db, _ADDED_COLUMNS_ASK)
         await _add_missing_columns(db, _ADDED_COLUMNS_LEAN_ANALYSES)
         await db.executescript(_LEAN_ANALYSES_INDEXES)
+        await _add_missing_columns(db, _ADDED_COLUMNS_TENANT)
+        await db.executescript(_TENANT_INDEXES)
         await _backfill_has_document_json(db)
         await _upgrade_from_0_7_3(db)
         await _rebuild_edit_commands_for_new_types(db)
@@ -506,6 +516,29 @@ _ADDED_COLUMNS_LEAN_ANALYSES: tuple[tuple[str, str, str], ...] = (
 # Indexes on the columns above: created once they exist on every database.
 _LEAN_ANALYSES_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_analysis_jobs_setup_hash ON analysis_jobs(setup_hash);
+"""
+
+# Multi-tenant ownership columns (Issue 449): added idempotently so existing
+# single-tenant databases upgrade in place with `org_id='default'` and zero
+# data loss. Kept minimal and SQLite/PostgreSQL compatible for Issue 499.
+_ADDED_COLUMNS_TENANT: tuple[tuple[str, str, str], ...] = (
+    ("documents", "org_id", "TEXT NOT NULL DEFAULT 'default'"),
+    ("documents", "created_by_user_id", "TEXT NOT NULL DEFAULT 'system'"),
+    ("documents", "visibility", "TEXT NOT NULL DEFAULT 'org'"),
+    ("analysis_jobs", "org_id", "TEXT NOT NULL DEFAULT 'default'"),
+    ("analysis_jobs", "created_by_user_id", "TEXT NOT NULL DEFAULT 'system'"),
+    ("ask_threads", "org_id", "TEXT NOT NULL DEFAULT 'default'"),
+    ("ask_threads", "user_id", "TEXT NOT NULL DEFAULT 'system'"),
+)
+
+# Tenant-scoped lookup indexes: created once the columns exist on every database.
+_TENANT_INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_documents_org_created
+    ON documents(org_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_analysis_jobs_org_id
+    ON analysis_jobs(org_id, id);
+CREATE INDEX IF NOT EXISTS idx_analysis_jobs_org_created
+    ON analysis_jobs(org_id, created_at);
 """
 
 # One current analysis per document that has none yet: the latest COMPLETED
@@ -645,7 +678,8 @@ async def _externalize_inline_payloads(db: aiosqlite.Connection, store: Artifact
     analysis_ids = [row[0] for row in await cursor.fetchall()]
     for analysis_id in analysis_ids:
         cursor = await db.execute(
-            f"SELECT {columns}, result_hash FROM analysis_jobs WHERE id = ?", (analysis_id,)
+            f"SELECT {columns}, result_hash, org_id FROM analysis_jobs WHERE id = ?",
+            (analysis_id,),
         )
         row = await cursor.fetchone()
         payloads = {
@@ -653,7 +687,9 @@ async def _externalize_inline_payloads(db: aiosqlite.Connection, store: Artifact
             for index, (_, kind) in enumerate(INLINE_PAYLOAD_COLUMNS)
             if row[index] is not None
         }
-        stored = await asyncio.to_thread(put_payloads, store, analysis_id, payloads)
+        row_org_id = row[len(INLINE_PAYLOAD_COLUMNS) + 1] or "default"
+        with system_access_scope(org_id=row_org_id):
+            stored = await asyncio.to_thread(put_payloads, store, analysis_id, payloads)
         await upsert_artifacts(db, analysis_id, stored)
         document_json = payloads.get(ArtifactKind.CANONICAL_DOCUMENT)
         result_hash = row[len(INLINE_PAYLOAD_COLUMNS)]
