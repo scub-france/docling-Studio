@@ -21,6 +21,7 @@ request, so the HTTP layer answers 404, 409 or 422 before any stream opens;
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import time
 import uuid
@@ -419,8 +420,9 @@ class AskService:
     async def _score(self, question: str, passages: list[str]) -> Ranking:
         """One call of the ranker, off the event loop."""
         loop = asyncio.get_running_loop()
+        ctx = contextvars.copy_context()
         return await loop.run_in_executor(
-            self._rank_executor, self._ranker.rank, question, passages
+            self._rank_executor, ctx.run, self._ranker.rank, question, passages
         )
 
     async def _make_standalone(self, turn: AskTurn) -> str:

@@ -19,7 +19,7 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.analyses import router as analyses_router
@@ -28,7 +28,7 @@ from api.ask import retired_router as reasoning_retired_router
 from api.ask import router as ask_router
 from api.auth import router as auth_router
 from api.config import router as config_router
-from api.deps import public_endpoint, require_authenticated_caller
+from api.deps import public_endpoint
 from api.document_chunks import router as document_chunks_router
 from api.document_versions import router as document_versions_router
 from api.documents import router as documents_router
@@ -37,6 +37,7 @@ from api.graph import router as graph_router
 from api.ingestion import router as ingestion_router
 from api.library import router as library_router
 from api.mcp import router as mcp_router
+from api.middleware import AccessPolicyMiddleware
 from api.page_reviews import router as page_reviews_router
 from api.sample_document import router as sample_document_router
 from api.schemas import HealthResponse
@@ -140,23 +141,22 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
         title="Docling Studio",
         description="Document analysis studio powered by Docling",
         lifespan=_app_lifespan,
-        # Authenticated by default: every FastAPI route — including routers
-        # mounted later in the lifespan — needs verified credentials when an
-        # authenticator is wired, except the explicit allow-list in `api.deps`.
-        dependencies=[Depends(require_authenticated_caller)],
     )
     # Service and domain errors become HTTP answers here, for every router.
     install_error_handlers(target_app)
 
     # Middlewares run outermost-last-added: the Host check, then the rate limiter,
-    # then CORS, then the import body limit (inside CORS, so its 413 carries the
-    # CORS headers the browser needs to read it).
+    # then CORS, then centralized `/api/*` RBAC & `AccessScope` binding (inside
+    # CORS so 401/403 answers carry CORS headers, and outside the import body
+    # limit so unauthorized uploads are refused before buffering), then the import
+    # body limit.
     target_app.add_middleware(
         BodySizeLimitMiddleware,
         path="/api/analyses/import",  # `import_analysis` in api/analyses.py
         max_bytes=MAX_IMPORT_SIZE_MB * 1024 * 1024,
         detail=f"Docling JSON too large (max {MAX_IMPORT_SIZE_MB} MB)",
     )
+    target_app.add_middleware(AccessPolicyMiddleware)
     target_app.add_middleware(
         CORSMiddleware,
         allow_origins=boot_settings.cors_origins,

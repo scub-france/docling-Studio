@@ -160,7 +160,9 @@ def test_no_router_translates_errors_itself():
     api = Path(__file__).resolve().parent.parent / "api"
     offenders = []
     for path in sorted(api.glob("*.py")):
-        if path.name == "errors.py":
+        if path.name in {"errors.py", "middleware.py"}:
+            # `errors.py` owns the mapping; `middleware.py` runs outside FastAPI's
+            # exception handlers and reuses `to_http_error` for AuthN/AuthZ refusals.
             continue
         source = path.read_text()
         if "to_http_error" in source:

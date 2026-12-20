@@ -17,10 +17,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
-from api import deps
+from api import deps  # noqa: TC001
 from api.schemas import (
     AskModelConfigResponse,
     AskModelConfigUpdateRequest,
@@ -43,12 +43,8 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 
-# Every write to the runtime settings, and the buttons that make the server
-# call out, need the admin token when the server has one (#466).
-_ADMIN_ONLY = [Depends(deps.require_settings_admin)]
 
-
-@router.post("/unlock", status_code=204, dependencies=_ADMIN_ONLY)
+@router.post("/unlock", status_code=204)
 async def unlock_settings() -> None:
     """Check an admin token (#466): 204 when it unlocks Settings, 401 when
     it does not. A server without a token unlocks for anyone."""
@@ -61,7 +57,7 @@ async def get_ask_model_config(
     return AskModelConfigResponse.from_view(await service.get_ask_model(), locked=not admin)
 
 
-@router.put("/ask", response_model=AskModelConfigResponse, dependencies=_ADMIN_ONLY)
+@router.put("/ask", response_model=AskModelConfigResponse)
 async def put_ask_model_config(
     body: AskModelConfigUpdateRequest, service: deps.AppConfigServiceDep
 ) -> AskModelConfigResponse:
@@ -84,13 +80,13 @@ async def put_ask_model_config(
     return AskModelConfigResponse.from_view(view)
 
 
-@router.delete("/ask", response_model=AskModelConfigResponse, dependencies=_ADMIN_ONLY)
+@router.delete("/ask", response_model=AskModelConfigResponse)
 async def reset_ask_model_config(service: deps.AppConfigServiceDep) -> AskModelConfigResponse:
     view = await service.reset_ask_model()
     return AskModelConfigResponse.from_view(view)
 
 
-@router.post("/ask/test", response_model=AskModelProbeResponse, dependencies=_ADMIN_ONLY)
+@router.post("/ask/test", response_model=AskModelProbeResponse)
 async def test_local_runtime(
     body: AskModelProbeRequest, service: deps.AppConfigServiceDep
 ) -> AskModelProbeResponse:
@@ -98,7 +94,7 @@ async def test_local_runtime(
     return AskModelProbeResponse.from_result(result)
 
 
-@router.post("/ask/test-key", response_model=AskModelProbeResponse, dependencies=_ADMIN_ONLY)
+@router.post("/ask/test-key", response_model=AskModelProbeResponse)
 async def test_provider_key(
     body: KeyProbeRequest, service: deps.AppConfigServiceDep
 ) -> AskModelProbeResponse:
@@ -108,7 +104,7 @@ async def test_provider_key(
     return AskModelProbeResponse.from_result(result)
 
 
-@router.post("/ask/pull", dependencies=_ADMIN_ONLY)
+@router.post("/ask/pull")
 async def pull_model(
     body: ModelPullRequest, service: deps.AppConfigServiceDep
 ) -> StreamingResponse:
@@ -137,7 +133,7 @@ async def get_mcp_config(
     return McpConfigResponse.from_view(await service.get_config(), locked=not admin)
 
 
-@router.put("/mcp", response_model=McpConfigResponse, dependencies=_ADMIN_ONLY)
+@router.put("/mcp", response_model=McpConfigResponse)
 async def put_mcp_config(
     body: McpConfigUpdateRequest, service: deps.McpConfigServiceDep
 ) -> McpConfigResponse:
@@ -151,7 +147,7 @@ async def put_mcp_config(
     return McpConfigResponse.from_view(view)
 
 
-@router.delete("/mcp", response_model=McpConfigResponse, dependencies=_ADMIN_ONLY)
+@router.delete("/mcp", response_model=McpConfigResponse)
 async def reset_mcp_config(service: deps.McpConfigServiceDep) -> McpConfigResponse:
     view = await service.reset_config()
     return McpConfigResponse.from_view(view)
