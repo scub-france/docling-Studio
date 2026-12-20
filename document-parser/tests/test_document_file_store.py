@@ -13,6 +13,12 @@ from unittest.mock import patch
 
 import pytest
 
+from domain.access_context import (
+    UnboundAccessScopeError,
+    safe_org_segment,
+    system_access_scope,
+    unbind_access_scope,
+)
 from domain.ports import DocumentFileStore
 from infra.document_file_store import LocalDocumentFileStore
 
@@ -34,7 +40,7 @@ class TestSave:
 
         stored = LocalDocumentFileStore(str(uploads)).save("abc.pdf", io.BytesIO(content))
 
-        assert stored == os.path.abspath(uploads / "abc.pdf")
+        assert stored == os.path.abspath(uploads / "default" / "abc.pdf")
         with open(stored, "rb") as f:
             assert f.read() == content
 
@@ -43,7 +49,7 @@ class TestSave:
 
         stored = LocalDocumentFileStore("uploads").save("abc.pdf", io.BytesIO(b"%PDF"))
 
-        assert stored == str(tmp_path / "uploads" / "abc.pdf")
+        assert stored == str(tmp_path / "uploads" / "default" / "abc.pdf")
 
     def test_a_failed_copy_leaves_no_file(self, tmp_path):
         class Broken(io.BytesIO):
@@ -56,7 +62,25 @@ class TestSave:
         with pytest.raises(OSError, match="disk full"):
             LocalDocumentFileStore(str(tmp_path)).save("abc.pdf", Broken(b"%PDF-1.4"))
 
-        assert list(tmp_path.iterdir()) == []
+        assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
+
+    def test_namespaces_uploads_per_org_and_sanitizes_unsafe_org_ids(self, tmp_path):
+        store = LocalDocumentFileStore(str(tmp_path))
+        with system_access_scope(org_id="org-acme"):
+            acme_path = store.save("doc.pdf", io.BytesIO(b"%PDF-acme"))
+        with system_access_scope(org_id="../evil/org"):
+            evil_path = store.save("doc.pdf", io.BytesIO(b"%PDF-evil"))
+
+        evil_seg = safe_org_segment("../evil/org")
+        assert acme_path == os.path.abspath(tmp_path / "org-acme" / "doc.pdf")
+        assert evil_path == os.path.abspath(tmp_path / evil_seg / "doc.pdf")
+        assert (tmp_path / "org-acme" / "doc.pdf").read_bytes() == b"%PDF-acme"
+        assert (tmp_path / evil_seg / "doc.pdf").read_bytes() == b"%PDF-evil"
+
+    @pytest.mark.parametrize("bad_name", ["", ".", "..", "../escape.pdf", "sub/a.pdf", r"a\b.pdf"])
+    def test_refuses_traversal_file_names(self, tmp_path, bad_name):
+        with pytest.raises(ValueError):
+            LocalDocumentFileStore(str(tmp_path)).save(bad_name, io.BytesIO(b"%PDF"))
 
 
 class TestDiscard:
@@ -201,11 +225,13 @@ class TestHasFile:
 
 class TestResolve:
     def test_keeps_a_path_that_exists(self, tmp_path):
+        uploads = tmp_path / "uploads"
+        uploads.mkdir()
         stored = tmp_path / "elsewhere" / "doc.pdf"
         stored.parent.mkdir()
         stored.write_bytes(b"%PDF")
 
-        assert LocalDocumentFileStore(str(tmp_path)).resolve(str(stored)) == str(stored)
+        assert LocalDocumentFileStore(str(uploads)).resolve(str(stored)) == str(stored)
 
     def test_resolves_docker_upload_path_from_local_worktree(self, tmp_path):
         local_file = tmp_path / "stored.pdf"
@@ -233,3 +259,91 @@ class TestReadFingerprint:
     def test_a_missing_file_raises(self, tmp_path):
         with pytest.raises(FileNotFoundError):
             LocalDocumentFileStore(str(tmp_path)).read_fingerprint(str(tmp_path / "gone.pdf"))
+
+
+class TestOrgIsolationAndFailClosed:
+    def test_safe_org_segment_allowlist_and_deterministic_fallback(self):
+        assert safe_org_segment("default") == "default"
+        assert safe_org_segment("org-acme_1.2") == "org-acme_1.2"
+        assert safe_org_segment("a" * 64) == "a" * 64
+
+        for unsafe in ("", ".", "..", "../escape", "org/a", r"org\a", "org a", "a" * 65, "org\x00"):
+            seg = safe_org_segment(unsafe)
+            assert seg.startswith("org_")
+            assert len(seg) == 36
+            assert seg == safe_org_segment(unsafe)
+
+    def test_legacy_flat_fallback_allowed_only_for_default_org(self, tmp_path):
+        legacy_file = tmp_path / "legacy.pdf"
+        legacy_file.write_bytes(b"%PDF-legacy")
+        store = LocalDocumentFileStore(str(tmp_path))
+
+        with system_access_scope(org_id="default"):
+            assert store.resolve("/app/uploads/legacy.pdf") == str(legacy_file.resolve())
+            assert store.resolve(str(legacy_file)) == str(legacy_file)
+        with system_access_scope(org_id="org-beta"):
+            assert store.resolve("/app/uploads/legacy.pdf") == "/app/uploads/legacy.pdf"
+            denied = store.resolve(str(legacy_file))
+            assert not os.path.exists(denied)
+            assert str(tmp_path / "org-beta") in denied
+
+    def test_resolve_and_compute_sha256_refuse_cross_org_upload_paths(self, tmp_path):
+        store = LocalDocumentFileStore(str(tmp_path))
+        with system_access_scope(org_id="org-acme"):
+            acme_path = store.save("report.pdf", io.BytesIO(b"%PDF-acme"))
+            assert store.resolve(acme_path) == acme_path
+            assert store.resolve("/app/uploads/org-acme/report.pdf") == str(
+                (tmp_path / "org-acme" / "report.pdf").resolve()
+            )
+            assert store.compute_sha256(acme_path)
+
+        with system_access_scope(org_id="org-beta"):
+            # Docker fallback cannot reach org-acme
+            assert store.resolve("/app/uploads/org-acme/report.pdf") == (
+                "/app/uploads/org-acme/report.pdf"
+            )
+            # Direct path into org-acme inside upload_dir fails closed to a non-existent path
+            denied = store.resolve(acme_path)
+            assert not os.path.exists(denied)
+            assert str((tmp_path / "org-beta").resolve()) in denied
+            with pytest.raises(FileNotFoundError):
+                store.compute_sha256(acme_path)
+
+    def test_delete_refuses_other_org_files_and_legacy_flat_files_for_non_default(self, tmp_path):
+        store = LocalDocumentFileStore(str(tmp_path))
+        with system_access_scope(org_id="org-acme"):
+            acme_path = store.save("secret.pdf", io.BytesIO(b"%PDF-acme"))
+        legacy_path = tmp_path / "legacy.pdf"
+        legacy_path.write_bytes(b"%PDF-legacy")
+
+        with system_access_scope(org_id="org-beta"):
+            store.delete(acme_path)
+            store.delete(str(legacy_path))
+        with system_access_scope(org_id="default"):
+            store.delete(acme_path)
+
+        assert os.path.isfile(acme_path)
+        assert legacy_path.is_file()
+
+        with system_access_scope(org_id="org-acme"):
+            store.delete(acme_path)
+        with system_access_scope(org_id="default"):
+            store.delete(str(legacy_path))
+        assert not os.path.exists(acme_path)
+        assert not legacy_path.exists()
+
+    def test_unbound_scope_fails_closed(self, tmp_path):
+        store = LocalDocumentFileStore(str(tmp_path))
+        with system_access_scope(org_id="org-acme"):
+            acme_path = store.save("secret.pdf", io.BytesIO(b"%PDF-acme"))
+
+        with unbind_access_scope():
+            with pytest.raises(UnboundAccessScopeError):
+                store.save("other.pdf", io.BytesIO(b"%PDF"))
+            with pytest.raises(UnboundAccessScopeError):
+                store.delete(acme_path)
+            with pytest.raises(UnboundAccessScopeError):
+                store.resolve(acme_path)
+            with pytest.raises(UnboundAccessScopeError):
+                store.compute_sha256(acme_path)
+        assert os.path.isfile(acme_path)

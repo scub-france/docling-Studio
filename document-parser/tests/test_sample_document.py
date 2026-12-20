@@ -217,7 +217,7 @@ async def test_a_broken_analysis_leaves_no_document_behind(wired):
         await service.open()
 
     assert await wired["documents"].find_all() == []
-    assert list(wired["uploads"].iterdir()) == []
+    assert [p for p in wired["uploads"].rglob("*") if p.is_file()] == []
 
 
 async def test_an_upload_is_not_a_sample(wired):

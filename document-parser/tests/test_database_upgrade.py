@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from domain.access_context import system_access_scope, unbind_access_scope
 from domain.exceptions import AnalysisNotSelectableError
 from domain.models import (
     AnalysisJob,
@@ -18,6 +19,7 @@ from domain.models import (
 )
 from persistence import database
 from persistence.analysis_repo import SqliteAnalysisRepository
+from persistence.ask_thread_repo import SqliteAskThreadRepository
 from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
 from persistence.document_repo import SqliteDocumentRepository
 from persistence.document_version_repo import SqliteDocumentVersionRepository
@@ -383,6 +385,7 @@ async def test_upgrade_externalizes_0_7_3_inline_blobs_and_clears_columns(db_pat
     assert full.chunks_json == "[]"
 
     assert await repo.delete("json-new")
+    assert not (artifacts_dir / "default" / "json-new").exists()
     assert not (artifacts_dir / "json-new").exists()
     with sqlite3.connect(db_path) as db:
         remaining = db.execute(
@@ -430,4 +433,118 @@ async def test_upgrade_externalizes_0_7_4_inline_blobs_including_confidence(tmp_
     assert full.document_json == doc_json
 
     assert await repo.delete("a-074")
+    assert not (tmp_path / "artifacts" / "default" / "a-074").exists()
     assert not (tmp_path / "artifacts" / "a-074").exists()
+
+
+def _indexes(path: str) -> set[str]:
+    with sqlite3.connect(path) as db:
+        return {
+            row[0]
+            for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name IS NOT NULL"
+            )
+        }
+
+
+@pytest.mark.asyncio
+async def test_upgrade_adds_tenant_columns_and_indexes_idempotently_with_zero_data_loss(db_path):
+    """Single-tenant DBs upgrade cleanly with org_id='default', preserving all rows."""
+    with sqlite3.connect(db_path) as db:
+        db.executescript(
+            """
+            CREATE TABLE ask_threads (
+                id          TEXT PRIMARY KEY,
+                analysis_id TEXT NOT NULL UNIQUE REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+                created_at  TEXT NOT NULL
+            );
+            CREATE TABLE ask_messages (
+                id          TEXT PRIMARY KEY,
+                thread_id   TEXT NOT NULL REFERENCES ask_threads(id) ON DELETE CASCADE,
+                position    INTEGER NOT NULL,
+                role        TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+                content     TEXT NOT NULL,
+                scope_json  TEXT,
+                level       TEXT,
+                found       INTEGER,
+                confidence  TEXT,
+                section_count INTEGER,
+                candidates_json TEXT,
+                reads_json  TEXT,
+                citations_json TEXT,
+                sources_json TEXT,
+                applied_sequence INTEGER,
+                model_id    TEXT,
+                created_at  TEXT NOT NULL,
+                UNIQUE (thread_id, position)
+            );
+            INSERT INTO ask_threads (id, analysis_id, created_at)
+            VALUES ('thread-old', 'json-new', '2026-10-02T11:00:00+00:00');
+            INSERT INTO ask_messages (id, thread_id, position, role, content, created_at)
+            VALUES ('msg-1', 'thread-old', 1, 'user', 'What is this?', '2026-10-02T11:00:01+00:00');
+            """
+        )
+
+    assert "org_id" not in _columns(db_path, "documents")
+    assert "org_id" not in _columns(db_path, "analysis_jobs")
+    assert "org_id" not in _columns(db_path, "ask_threads")
+
+    # Boot-time init_db() runs with no HTTP AccessScope bound and still externalizes payloads!
+    with unbind_access_scope():
+        await database.init_db()
+        await database.init_db()  # idempotent on repeated boot
+
+    doc_cols = _columns(db_path, "documents")
+    job_cols = _columns(db_path, "analysis_jobs")
+    thread_cols = _columns(db_path, "ask_threads")
+    assert {"org_id", "created_by_user_id", "visibility"} <= set(doc_cols)
+    assert {"org_id", "created_by_user_id"} <= set(job_cols)
+    assert {"org_id", "user_id"} <= set(thread_cols)
+    assert doc_cols.count("org_id") == 1
+    assert job_cols.count("org_id") == 1
+    assert thread_cols.count("org_id") == 1
+
+    # Deprecated tables intentionally skipped.
+    assert "org_id" not in _columns(db_path, "stores")
+    assert "org_id" not in _columns(db_path, "chunks")
+    assert "org_id" not in _columns(db_path, "chunk_pushes")
+
+    indexes = _indexes(db_path)
+    assert {
+        "idx_documents_org_created",
+        "idx_analysis_jobs_org_id",
+        "idx_analysis_jobs_org_created",
+    } <= indexes
+
+    # Externalized inline payloads land under artifacts/default/<analysis_id>/
+    artifacts_dir = Path(db_path).parent / "artifacts"
+    assert (artifacts_dir / "default" / "json-new" / "canonical_document.json").is_file()
+
+    # Every pre-existing row survived with default tenant ownership.
+    with system_access_scope(org_id="default"):
+        docs = await SqliteDocumentRepository().find_all()
+        assert len(docs) == 4
+        assert all(d.org_id == "default" for d in docs)
+        assert all(d.created_by_user_id == "system" for d in docs)
+        assert all(d.visibility == "org" for d in docs)
+
+        jobs = await SqliteAnalysisRepository().find_all_summaries()
+        assert len(jobs) == 6
+        assert all(j.org_id == "default" for j in jobs)
+        assert all(j.created_by_user_id == "system" for j in jobs)
+
+        threads = SqliteAskThreadRepository()
+        messages = await threads.list_messages("json-new")
+        assert [m.content for m in messages] == ["What is this?"]
+
+    with sqlite3.connect(db_path) as db:
+        row = db.execute(
+            "SELECT org_id, user_id FROM ask_threads WHERE id = 'thread-old'"
+        ).fetchone()
+    assert row == ("default", "system")
+
+    # Another org sees none of the upgraded single-tenant rows.
+    with system_access_scope(org_id="org-other", user_id="user-other"):
+        assert await SqliteDocumentRepository().find_all() == []
+        assert await SqliteAnalysisRepository().find_all_summaries() == []
+        assert await SqliteAskThreadRepository().list_messages("json-new") == []

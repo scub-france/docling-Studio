@@ -123,7 +123,7 @@ class TestLocalFileArtifactStore:
         store = LocalFileArtifactStore(str(tmp_path))
         stored = store.put("a-1", ArtifactKind.MARKDOWN, "# é")
 
-        assert stored.storage_uri == "a-1/markdown.md"
+        assert stored.storage_uri == "default/a-1/markdown.md"
         assert stored.sha256 == hashlib.sha256("# é".encode()).hexdigest()
         assert stored.size_bytes == len("# é".encode())
         assert stored.canonical_format == "markdown"
@@ -131,10 +131,10 @@ class TestLocalFileArtifactStore:
         # Putting again replaces, leaving no temporary file behind.
         store.put("a-1", ArtifactKind.MARKDOWN, "# b")
         assert store.get(stored.storage_uri) == "# b"
-        assert sorted(p.name for p in (tmp_path / "a-1").iterdir()) == ["markdown.md"]
+        assert sorted(p.name for p in (tmp_path / "default" / "a-1").iterdir()) == ["markdown.md"]
 
         store.delete_analysis("a-1")
-        assert not (tmp_path / "a-1").exists()
+        assert not (tmp_path / "default" / "a-1").exists()
         assert store.get(stored.storage_uri) is None
         store.delete_analysis("a-1")  # never raises
 
@@ -223,15 +223,15 @@ class TestLeanAnalysisRows:
         repo = SqliteAnalysisRepository()
         await _completed(repo, "a-1")
         await _completed(repo, "a-2")
-        assert (db / "artifacts" / "a-1").is_dir()
+        assert (db / "artifacts" / "default" / "a-1").is_dir()
 
         assert await repo.delete("a-1")
 
-        assert not (db / "artifacts" / "a-1").exists()
+        assert not (db / "artifacts" / "default" / "a-1").exists()
         assert _artifact_rows(db, "a-1") == {}
-        assert (db / "artifacts" / "a-2").is_dir()
+        assert (db / "artifacts" / "default" / "a-2").is_dir()
         assert await repo.delete_by_document("doc-1") == 1
-        assert not (db / "artifacts" / "a-2").exists()
+        assert not (db / "artifacts" / "default" / "a-2").exists()
 
     async def test_a_job_deleted_while_running_leaves_no_files(self, db):
         repo = SqliteAnalysisRepository()
@@ -243,7 +243,7 @@ class TestLeanAnalysisRows:
 
         await repo.update_status(job)
 
-        assert not (db / "artifacts" / "gone").exists()
+        assert not (db / "artifacts" / "default" / "gone").exists()
 
 
 # ---------------------------------------------------------------------------

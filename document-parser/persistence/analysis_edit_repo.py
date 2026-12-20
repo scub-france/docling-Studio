@@ -6,6 +6,7 @@ import json
 import uuid
 from datetime import UTC, datetime
 
+from domain.access_context import require_current_scope
 from domain.analysis_editing import (
     STORED_SEQUENCE_CONFLICT,
     EditCommand,
@@ -91,12 +92,17 @@ def _to_cache_params(cache: EditedAnalysisCache) -> tuple:
     )
 
 
-async def _read_chain_tip(db, analysis_id: str) -> tuple[int, str]:
-    """The last stored sequence and hash of a stream: (0, "") when it is empty."""
+async def _read_chain_tip(db, analysis_id: str, *, org_id: str) -> tuple[int, str]:
+    """The last stored sequence and hash of a stream in `org_id`: (0, "") when empty."""
     cursor = await db.execute(
-        """SELECT sequence, command_hash FROM analysis_edit_commands
-           WHERE analysis_id = ? ORDER BY sequence DESC LIMIT 1""",
-        (analysis_id,),
+        """SELECT c.sequence, c.command_hash
+           FROM analysis_edit_commands c
+           WHERE c.analysis_id = ?
+             AND EXISTS (
+                 SELECT 1 FROM analysis_jobs aj WHERE aj.id = c.analysis_id AND aj.org_id = ?
+             )
+           ORDER BY c.sequence DESC LIMIT 1""",
+        (analysis_id, org_id),
     )
     last = await cursor.fetchone()
     actual_sequence = int(last["sequence"]) if last else 0
@@ -142,47 +148,74 @@ class SqliteAnalysisEditRepository:
     """One transaction owns command sequencing and cache replacement."""
 
     async def find_stream(self, analysis_id: str) -> EditStream | None:
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT * FROM analysis_edit_streams WHERE analysis_id = ?", (analysis_id,)
+                """SELECT s.* FROM analysis_edit_streams s
+                   WHERE s.analysis_id = ?
+                     AND EXISTS (
+                         SELECT 1 FROM analysis_jobs aj
+                         WHERE aj.id = s.analysis_id AND aj.org_id = ?
+                     )""",
+                (analysis_id, scope.org_id),
             )
             row = await cursor.fetchone()
             return _to_stream(row) if row else None
 
     async def create_stream(self, stream: EditStream) -> None:
+        scope = require_current_scope()
         async with get_connection() as db:
             await db.execute(
                 """INSERT OR IGNORE INTO analysis_edit_streams
                    (analysis_id, base_document_hash, engine_version, created_at)
-                   VALUES (?, ?, ?, ?)""",
+                   SELECT ?, ?, ?, ?
+                   WHERE EXISTS (
+                       SELECT 1 FROM analysis_jobs WHERE id = ? AND org_id = ?
+                   )""",
                 (
                     stream.analysis_id,
                     stream.base_document_hash,
                     stream.engine_version,
                     str(stream.created_at),
+                    stream.analysis_id,
+                    scope.org_id,
                 ),
             )
             await db.commit()
 
     async def list_commands(self, analysis_id: str) -> list[StoredEditCommand]:
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                """SELECT * FROM analysis_edit_commands
-                   WHERE analysis_id = ? ORDER BY sequence""",
-                (analysis_id,),
+                """SELECT c.* FROM analysis_edit_commands c
+                   WHERE c.analysis_id = ?
+                     AND EXISTS (
+                         SELECT 1 FROM analysis_jobs aj
+                         WHERE aj.id = c.analysis_id AND aj.org_id = ?
+                     )
+                   ORDER BY c.sequence""",
+                (analysis_id, scope.org_id),
             )
             return [_to_stored_command(row) for row in await cursor.fetchall()]
 
     async def find_last_sequence(self, analysis_id: str) -> int:
-        """The sequence of the last stored command, 0 for an empty stream."""
+        """The sequence of the last stored command in the active tenant, 0 for empty."""
+        scope = require_current_scope()
         async with get_connection() as db:
-            sequence, _ = await _read_chain_tip(db, analysis_id)
+            sequence, _ = await _read_chain_tip(db, analysis_id, org_id=scope.org_id)
             return sequence
 
     async def find_cache(self, analysis_id: str) -> EditedAnalysisCache | None:
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT * FROM edited_analysis_cache WHERE analysis_id = ?", (analysis_id,)
+                """SELECT c.* FROM edited_analysis_cache c
+                   WHERE c.analysis_id = ?
+                     AND EXISTS (
+                         SELECT 1 FROM analysis_jobs aj
+                         WHERE aj.id = c.analysis_id AND aj.org_id = ?
+                     )""",
+                (analysis_id, scope.org_id),
             )
             row = await cursor.fetchone()
             return _to_cache(row) if row else None
@@ -195,13 +228,23 @@ class SqliteAnalysisEditRepository:
         expected_sequence: int,
         cache: EditedAnalysisCache,
     ) -> list[StoredEditCommand]:
-        """Append commands and replace the cache under one write lock."""
+        """Append commands and replace the cache under one write lock within the active tenant."""
+        scope = require_current_scope()
         if cache.analysis_id != stream.analysis_id:
             raise ValueError("Cache and stream must belong to the same analysis")
         async with get_connection() as db:
             try:
                 await db.execute("BEGIN IMMEDIATE")
-                actual_sequence, previous_hash = await _read_chain_tip(db, stream.analysis_id)
+                cursor = await db.execute(
+                    "SELECT 1 FROM analysis_jobs WHERE id = ? AND org_id = ?",
+                    (stream.analysis_id, scope.org_id),
+                )
+                if await cursor.fetchone() is None:
+                    await db.rollback()
+                    return []
+                actual_sequence, previous_hash = await _read_chain_tip(
+                    db, stream.analysis_id, org_id=scope.org_id
+                )
                 check_expected_sequence(
                     expected_sequence, actual_sequence, STORED_SEQUENCE_CONFLICT
                 )

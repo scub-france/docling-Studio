@@ -59,6 +59,9 @@ class Document:
     lifecycle_state_at: datetime | None = None
     # The sample document shipped with the application (#458), not an upload.
     is_sample: bool = False
+    org_id: str = "default"
+    created_by_user_id: str = "system"
+    visibility: str = "org"
 
     def transition_to(
         self,
@@ -241,6 +244,8 @@ class AnalysisJob:
     result_hash: str | None = None
     # The setup itself, when this job is the one recording it (not loaded back).
     setup: AnalysisSetup | None = None
+    org_id: str = "default"
+    created_by_user_id: str = "system"
 
     # Joined from document (not persisted separately)
     document_filename: str | None = None

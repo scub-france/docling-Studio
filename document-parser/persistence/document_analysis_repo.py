@@ -9,8 +9,10 @@ transaction call these functions with their connection and commit.
 
 from __future__ import annotations
 
+import sqlite3
 from typing import TYPE_CHECKING
 
+from domain.access_context import require_current_scope
 from domain.models import DocumentAnalysisState, DocumentChunkSource
 from persistence.database import get_connection
 
@@ -28,9 +30,10 @@ _ADOPT_SQL = """INSERT INTO document_analysis_state
 
 # An UPDATE, not an upsert: clearing never creates a row (#391 reads a missing
 # row and a NULL selection differently).
-_CLEAR_SELECTION_SQL = (
-    "UPDATE document_analysis_state SET current_analysis_id = NULL WHERE document_id = ?"
-)
+_CLEAR_SELECTION_SQL = """UPDATE document_analysis_state
+   SET current_analysis_id = NULL
+   WHERE document_id = ?
+     AND EXISTS (SELECT 1 FROM documents WHERE id = document_analysis_state.document_id AND org_id = ?)"""
 
 _RECORD_CHUNK_SOURCE_SQL = """INSERT INTO document_analysis_state
    (document_id, chunks_source_analysis_id, chunks_source_result_hash)
@@ -41,7 +44,8 @@ _RECORD_CHUNK_SOURCE_SQL = """INSERT INTO document_analysis_state
 
 _CLEAR_CHUNK_SOURCE_SQL = """UPDATE document_analysis_state
    SET chunks_source_analysis_id = NULL, chunks_source_result_hash = NULL
-   WHERE document_id = ?"""
+   WHERE document_id = ?
+     AND EXISTS (SELECT 1 FROM documents WHERE id = document_analysis_state.document_id AND org_id = ?)"""
 
 
 def _row_to_state(row) -> DocumentAnalysisState:
@@ -59,11 +63,15 @@ def _row_to_state(row) -> DocumentAnalysisState:
 
 
 async def read_document_analysis_state(
-    db: aiosqlite.Connection, document_id: str
+    db: aiosqlite.Connection, document_id: str, *, org_id: str | None = None
 ) -> DocumentAnalysisState | None:
-    """The document's state on the caller's connection, or None without a row."""
+    """The document's state on the caller's connection, or None without a row in `org_id`."""
+    effective_org_id = org_id if org_id is not None else require_current_scope().org_id
     cursor = await db.execute(
-        "SELECT * FROM document_analysis_state WHERE document_id = ?", (document_id,)
+        """SELECT s.* FROM document_analysis_state s
+           JOIN documents d ON d.id = s.document_id
+           WHERE s.document_id = ? AND d.org_id = ?""",
+        (document_id, effective_org_id),
     )
     row = await cursor.fetchone()
     return _row_to_state(row) if row else None
@@ -78,12 +86,21 @@ async def write_selection(
     source is left as it is.
 
     Raises:
-        sqlite3.IntegrityError: the analysis is gone or belongs to another
-            document (the state triggers refuse it).
+        sqlite3.IntegrityError: the analysis is gone, belongs to another
+            document, or is outside the active tenant.
     """
+    org_id = require_current_scope().org_id
     if analysis_id is None:
-        await db.execute(_CLEAR_SELECTION_SQL, (document_id,))
+        await db.execute(_CLEAR_SELECTION_SQL, (document_id, org_id))
         return
+    cursor = await db.execute(
+        """SELECT 1 FROM analysis_jobs aj
+           JOIN documents d ON d.id = aj.document_id
+           WHERE aj.id = ? AND aj.document_id = ? AND aj.org_id = ? AND d.org_id = ?""",
+        (analysis_id, document_id, org_id, org_id),
+    )
+    if await cursor.fetchone() is None:
+        raise sqlite3.IntegrityError("Current analysis must belong to the document")
     await db.execute(_SELECT_SQL, (document_id, analysis_id))
 
 
@@ -98,8 +115,17 @@ async def adopt_selection(
     analysis the fallback rule was giving, instead of hiding it behind a NULL
     selection. None does nothing.
     """
+    org_id = require_current_scope().org_id
     if analysis_id is None:
         return
+    cursor = await db.execute(
+        """SELECT 1 FROM analysis_jobs aj
+           JOIN documents d ON d.id = aj.document_id
+           WHERE aj.id = ? AND aj.document_id = ? AND aj.org_id = ? AND d.org_id = ?""",
+        (analysis_id, document_id, org_id, org_id),
+    )
+    if await cursor.fetchone() is None:
+        raise sqlite3.IntegrityError("Current analysis must belong to the document")
     await db.execute(_ADOPT_SQL, (document_id, analysis_id))
 
 
@@ -111,9 +137,16 @@ async def write_chunk_source(
     None forgets it (the chunks count as stale) and never creates a row. The
     selection is left as it is.
     """
+    org_id = require_current_scope().org_id
     if source is None:
-        await db.execute(_CLEAR_CHUNK_SOURCE_SQL, (document_id,))
+        await db.execute(_CLEAR_CHUNK_SOURCE_SQL, (document_id, org_id))
         return
+    cursor = await db.execute(
+        "SELECT 1 FROM documents WHERE id = ? AND org_id = ?",
+        (document_id, org_id),
+    )
+    if await cursor.fetchone() is None:
+        raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
     await db.execute(
         _RECORD_CHUNK_SOURCE_SQL, (document_id, source.analysis_id, source.result_hash)
     )
@@ -123,16 +156,20 @@ class SqliteDocumentAnalysisRepository:
     """SQLite implementation of the DocumentAnalysisStateRepository port."""
 
     async def find_state(self, document_id: str) -> DocumentAnalysisState | None:
+        scope = require_current_scope()
         async with get_connection() as db:
-            return await read_document_analysis_state(db, document_id)
+            return await read_document_analysis_state(db, document_id, org_id=scope.org_id)
 
     async def find_states(self, document_ids: list[str]) -> dict[str, DocumentAnalysisState]:
+        scope = require_current_scope()
         if not document_ids:
             return {}
         placeholders = ",".join("?" for _ in document_ids)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"SELECT * FROM document_analysis_state WHERE document_id IN ({placeholders})",
-                tuple(document_ids),
+                f"""SELECT s.* FROM document_analysis_state s
+                    JOIN documents d ON d.id = s.document_id
+                    WHERE d.org_id = ? AND s.document_id IN ({placeholders})""",
+                (scope.org_id, *document_ids),
             )
             return {row["document_id"]: _row_to_state(row) for row in await cursor.fetchall()}

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sqlite3
+
+from domain.access_context import require_current_scope
 from domain.models import DocumentStoreLink
 from domain.value_objects import DocumentStoreLinkState
 from persistence.database import get_connection
@@ -26,7 +29,14 @@ class SqliteDocumentStoreLinkRepository:
 
     async def upsert(self, link: DocumentStoreLink) -> None:
         """Insert a new link or update the existing (document_id, store_id) row."""
+        scope = require_current_scope()
         async with get_connection() as db:
+            cursor = await db.execute(
+                "SELECT 1 FROM documents WHERE id = ? AND org_id = ?",
+                (link.document_id, scope.org_id),
+            )
+            if await cursor.fetchone() is None:
+                raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
             await db.execute(
                 """INSERT INTO document_store_links
                    (id, document_id, store_id, state, chunkset_hash,
@@ -52,51 +62,79 @@ class SqliteDocumentStoreLinkRepository:
             await db.commit()
 
     async def find_for_document(self, document_id: str) -> list[DocumentStoreLink]:
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT * FROM document_store_links WHERE document_id = ?",
-                (document_id,),
+                """SELECT l.* FROM document_store_links l
+                   WHERE l.document_id = ?
+                     AND EXISTS (
+                         SELECT 1 FROM documents d WHERE d.id = l.document_id AND d.org_id = ?
+                     )""",
+                (document_id, scope.org_id),
             )
             rows = await cursor.fetchall()
             return [_row_to_link(r) for r in rows]
 
     async def find_for_store(self, store_id: str) -> list[DocumentStoreLink]:
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT * FROM document_store_links WHERE store_id = ?",
-                (store_id,),
+                """SELECT l.* FROM document_store_links l
+                   WHERE l.store_id = ?
+                     AND EXISTS (
+                         SELECT 1 FROM documents d WHERE d.id = l.document_id AND d.org_id = ?
+                     )""",
+                (store_id, scope.org_id),
             )
             rows = await cursor.fetchall()
             return [_row_to_link(r) for r in rows]
 
     async def count_by_store(self) -> dict[str, int]:
-        """Return the document count per store in a single query.
+        """Return the document count per store in the active tenant in a single query.
 
         Batches what would otherwise be one `find_for_store` per store
         (N+1) into a single `GROUP BY`. Stores with no links are simply
         absent from the mapping — callers default to 0.
         """
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT store_id, COUNT(*) AS n FROM document_store_links GROUP BY store_id"
+                """SELECT l.store_id, COUNT(*) AS n
+                   FROM document_store_links l
+                   WHERE EXISTS (
+                       SELECT 1 FROM documents d WHERE d.id = l.document_id AND d.org_id = ?
+                   )
+                   GROUP BY l.store_id""",
+                (scope.org_id,),
             )
             rows = await cursor.fetchall()
             return {row["store_id"]: row["n"] for row in rows}
 
     async def find_one(self, document_id: str, store_id: str) -> DocumentStoreLink | None:
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT * FROM document_store_links WHERE document_id = ? AND store_id = ?",
-                (document_id, store_id),
+                """SELECT l.* FROM document_store_links l
+                   WHERE l.document_id = ? AND l.store_id = ?
+                     AND EXISTS (
+                         SELECT 1 FROM documents d WHERE d.id = l.document_id AND d.org_id = ?
+                     )""",
+                (document_id, store_id, scope.org_id),
             )
             row = await cursor.fetchone()
             return _row_to_link(row) if row else None
 
     async def delete(self, document_id: str, store_id: str) -> bool:
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
-                "DELETE FROM document_store_links WHERE document_id = ? AND store_id = ?",
-                (document_id, store_id),
+                """DELETE FROM document_store_links
+                   WHERE document_id = ? AND store_id = ?
+                     AND EXISTS (
+                         SELECT 1 FROM documents d
+                         WHERE d.id = document_store_links.document_id AND d.org_id = ?
+                     )""",
+                (document_id, store_id, scope.org_id),
             )
             await db.commit()
             return cursor.rowcount > 0

@@ -15,6 +15,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
+from domain.access_context import require_current_scope
 from domain.ask import (
     MAX_THREAD_TURNS,
     AskCandidate,
@@ -197,20 +198,38 @@ def _to_row(message: AskMessage, thread_id: str, position: int) -> tuple:
 class SqliteAskThreadRepository:
     """SQLite implementation of the `AskThreadRepository` port."""
 
-    async def open_thread(self, analysis_id: str) -> str:
+    async def open_thread(self, analysis_id: str) -> str | None:
+        scope = require_current_scope()
         async with get_connection() as db:
             await db.execute(
-                "INSERT OR IGNORE INTO ask_threads (id, analysis_id, created_at) VALUES (?, ?, ?)",
-                (uuid.uuid4().hex, analysis_id, str(datetime.now(UTC))),
+                """INSERT OR IGNORE INTO ask_threads
+                       (id, analysis_id, org_id, user_id, created_at)
+                   SELECT ?, ?, ?, ?, ?
+                   WHERE EXISTS (
+                       SELECT 1 FROM analysis_jobs WHERE id = ? AND org_id = ?
+                   )""",
+                (
+                    uuid.uuid4().hex,
+                    analysis_id,
+                    scope.org_id,
+                    scope.user_id,
+                    str(datetime.now(UTC)),
+                    analysis_id,
+                    scope.org_id,
+                ),
             )
             cursor = await db.execute(
-                "SELECT id FROM ask_threads WHERE analysis_id = ?", (analysis_id,)
+                """SELECT t.id FROM ask_threads t
+                   JOIN analysis_jobs aj ON aj.id = t.analysis_id
+                   WHERE t.analysis_id = ? AND t.org_id = ? AND aj.org_id = ?""",
+                (analysis_id, scope.org_id, scope.org_id),
             )
             row = await cursor.fetchone()
             await db.commit()
-            return row["id"]
+            return row["id"] if row else None
 
     async def list_recent(self, analysis_id: str, limit: int) -> list[AskHistoryEntry]:
+        scope = require_current_scope()
         if limit <= 0:
             return []
         async with get_connection() as db:
@@ -218,28 +237,33 @@ class SqliteAskThreadRepository:
             # reads and citations stay where they are.
             cursor = await db.execute(
                 """SELECT m.id, m.role, m.content, m.scope_json, m.level
-                   FROM ask_messages m JOIN ask_threads t ON t.id = m.thread_id
-                   WHERE t.analysis_id = ? ORDER BY m.position DESC LIMIT ?""",
-                (analysis_id, limit),
+                   FROM ask_messages m
+                   JOIN ask_threads t ON t.id = m.thread_id
+                   JOIN analysis_jobs aj ON aj.id = t.analysis_id
+                   WHERE t.analysis_id = ? AND t.org_id = ? AND aj.org_id = ?
+                   ORDER BY m.position DESC LIMIT ?""",
+                (analysis_id, scope.org_id, scope.org_id, limit),
             )
             rows = list(await cursor.fetchall())
         entries = (_read_entry(row) for row in reversed(rows))
         return [entry for entry in entries if entry is not None]
 
     async def list_messages(self, analysis_id: str) -> list[AskMessage]:
+        scope = require_current_scope()
         async with get_connection() as db:
             cursor = await db.execute(
                 """SELECT m.* FROM ask_messages m
                    JOIN ask_threads t ON t.id = m.thread_id
-                   WHERE t.analysis_id = ? ORDER BY m.position""",
-                (analysis_id,),
+                   JOIN analysis_jobs aj ON aj.id = t.analysis_id
+                   WHERE t.analysis_id = ? AND t.org_id = ? AND aj.org_id = ?
+                   ORDER BY m.position""",
+                (analysis_id, scope.org_id, scope.org_id),
             )
             messages = (_read_message(row) for row in await cursor.fetchall())
             return [message for message in messages if message is not None]
 
     async def append(self, thread_id: str, messages: list[AskMessage]) -> bool:
-        if not messages:
-            return True
+        scope = require_current_scope()
         async with get_connection() as db:
             # One writer at a time: the position read and the rows written
             # under it must not interleave with another turn's.
@@ -247,15 +271,21 @@ class SqliteAskThreadRepository:
             try:
                 cursor = await db.execute(
                     """SELECT t.id, COALESCE(MAX(m.position), 0) AS last
-                       FROM ask_threads t LEFT JOIN ask_messages m ON m.thread_id = t.id
-                       WHERE t.id = ? GROUP BY t.id""",
-                    (thread_id,),
+                       FROM ask_threads t
+                       JOIN analysis_jobs aj ON aj.id = t.analysis_id
+                       LEFT JOIN ask_messages m ON m.thread_id = t.id
+                       WHERE t.id = ? AND t.org_id = ? AND aj.org_id = ?
+                       GROUP BY t.id""",
+                    (thread_id, scope.org_id, scope.org_id),
                 )
                 row = await cursor.fetchone()
                 if row is None:
-                    # Cleared, or gone with its analysis, while the turn ran.
+                    # Cleared, outside scope, or gone with its analysis, while the turn ran.
                     await db.rollback()
                     return False
+                if not messages:
+                    await db.rollback()
+                    return True
                 last = row["last"] + len(messages)
                 await db.executemany(
                     _INSERT,
@@ -275,7 +305,16 @@ class SqliteAskThreadRepository:
             return True
 
     async def clear(self, analysis_id: str) -> None:
+        scope = require_current_scope()
         async with get_connection() as db:
             # The messages go with their thread (ON DELETE CASCADE).
-            await db.execute("DELETE FROM ask_threads WHERE analysis_id = ?", (analysis_id,))
+            await db.execute(
+                """DELETE FROM ask_threads
+                   WHERE analysis_id = ? AND org_id = ?
+                     AND EXISTS (
+                         SELECT 1 FROM analysis_jobs aj
+                         WHERE aj.id = ask_threads.analysis_id AND aj.org_id = ?
+                     )""",
+                (analysis_id, scope.org_id, scope.org_id),
+            )
             await db.commit()
