@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from fastapi import Depends, Header, HTTPException, Query, Request
 
 from api.state import AppState, get_app_state, require
+from domain.access_context import current_access_scope
 from domain.authorization import (
     SETTINGS_LOCKED_MESSAGE,
     STORES_READ_ONLY_MESSAGE,
@@ -231,7 +232,21 @@ async def get_access_scope(
     state: AppStateDep,
     admin_token: Annotated[str | None, Header(alias="X-Admin-Token")] = None,
 ) -> AccessScope:
-    """Resolve the caller's `AccessScope` for this request via the wired `Authorizer`."""
+    """Resolve the caller's `AccessScope` for this request via middleware or fallback `Authorizer`."""
+    cached = getattr(request.state, "access_scope", None)
+    if isinstance(cached, AccessScope):
+        return cached
+    bound = current_access_scope()
+    if (
+        bound is not None
+        and state.request_authenticator is None
+        and state.token_verifier is None
+        and state.authorizer is None
+        and not state.admin_token
+        and not state.read_only
+    ):
+        request.state.access_scope = bound
+        return bound
     principal = await _verify_principal(request, state)
     authorizer = _resolve_authorizer(state)
     scope = authorizer.resolve_scope(

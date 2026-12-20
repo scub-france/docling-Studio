@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from api.config import router
 from api.errors import install_error_handlers
+from api.middleware import AccessPolicyMiddleware
 from bootstrap.factories import warn_if_settings_exposed
 from domain.app_config import AskModelConfig
 from domain.mcp_config import McpRuntimeConfig, McpServerStatus
@@ -84,6 +85,7 @@ def _client(*, token: str | None, read_only: bool = False):
     )
     app = FastAPI()
     install_error_handlers(app)
+    app.add_middleware(AccessPolicyMiddleware)
     app.include_router(router)
     wire_state(app, app_config_service=ask_model.service, mcp_config_service=mcp, admin_token=token)
     return TestClient(app), ask_repo, mcp_repo, host_probe, key_probe

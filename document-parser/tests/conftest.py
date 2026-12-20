@@ -14,7 +14,24 @@ every test, so each test starts with a fresh quota.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
+
+from domain.access_context import system_access_scope
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+@pytest.fixture(autouse=True)
+def _default_test_access_scope() -> Iterator[None]:
+    """Bind a default system `AccessScope` for direct service/repo unit tests.
+
+    HTTP tests exercising `AccessPolicyMiddleware` still rebind or unbind per request.
+    """
+    with system_access_scope():
+        yield
 
 
 @pytest.fixture(autouse=True)

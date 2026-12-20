@@ -338,3 +338,135 @@ def _get_name(node: ast.expr) -> str:
     if isinstance(node, ast.Attribute):
         return node.attr
     return ""
+
+
+# ---------------------------------------------------------------------------
+# Pure ASGI middleware & executor ContextVar propagation guards (ast-based)
+# ---------------------------------------------------------------------------
+
+_BASE_HTTP_MIDDLEWARE_SCAN_DIRS = ("api", "infra", "bootstrap")
+_BASE_HTTP_MIDDLEWARE_SCAN_FILES = ("main.py",)
+# Pre-existing `BaseHTTPMiddleware` usage recorded explicitly as migration debt;
+# no new module may import `BaseHTTPMiddleware` (breaks ContextVar propagation
+# across StreamingResponse and BackgroundTasks).
+_LEGACY_BASE_HTTP_MIDDLEWARE = {
+    "infra/rate_limiter.py",
+}
+
+
+def _imports_base_http_middleware(tree: ast.AST) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if any(alias.name == "BaseHTTPMiddleware" for alias in node.names):
+                return True
+            if node.module == "starlette.middleware.base" and any(
+                alias.name == "*" for alias in node.names
+            ):
+                return True
+        elif isinstance(node, ast.Import) and any(
+            alias.name == "starlette.middleware.base" for alias in node.names
+        ):
+            return True
+    return False
+
+
+def _base_http_middleware_violations() -> set[str]:
+    violations: set[str] = set()
+    files: list[Path] = []
+    for directory in _BASE_HTTP_MIDDLEWARE_SCAN_DIRS:
+        dir_path = _PROJECT_ROOT / directory
+        if dir_path.is_dir():
+            files.extend(dir_path.rglob("*.py"))
+    for filename in _BASE_HTTP_MIDDLEWARE_SCAN_FILES:
+        file_path = _PROJECT_ROOT / filename
+        if file_path.is_file():
+            files.append(file_path)
+
+    for py_file in files:
+        if any(part in _SKIP_PATH_PARTS for part in py_file.parts):
+            continue
+        source = str(py_file.relative_to(_PROJECT_ROOT))
+        tree = ast.parse(py_file.read_text(), filename=source)
+        if _imports_base_http_middleware(tree):
+            violations.add(source)
+    return violations
+
+
+def test_no_base_http_middleware():
+    unexpected = _base_http_middleware_violations() - _LEGACY_BASE_HTTP_MIDDLEWARE
+    assert not unexpected, (
+        f"New BaseHTTPMiddleware imports forbidden (use pure ASGI middleware): {sorted(unexpected)}"
+    )
+
+
+def test_base_http_middleware_scanner_detects_import(tmp_path, monkeypatch):
+    """Guard against a green suite when the middleware scanner misses an import."""
+    source = tmp_path / "api" / "probe_mw.py"
+    source.parent.mkdir()
+    source.write_text("from starlette.middleware.base import BaseHTTPMiddleware\n")
+    monkeypatch.setattr(sys.modules[__name__], "_PROJECT_ROOT", tmp_path)
+    assert "api/probe_mw.py" in _base_http_middleware_violations()
+
+
+_EXECUTOR_SCAN_DIRS = ("services", "persistence", "infra")
+
+
+def _uses_contextvars(tree: ast.AST) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(
+            alias.name == "contextvars" for alias in node.names
+        ):
+            return True
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.module == "contextvars"
+            and any(alias.name in {"copy_context", "*"} for alias in node.names)
+        ):
+            return True
+    return False
+
+
+def _calls_run_in_executor(tree: ast.AST) -> bool:
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "run_in_executor"
+        for node in ast.walk(tree)
+    )
+
+
+def _executor_contextvars_violations() -> set[str]:
+    violations: set[str] = set()
+    for directory in _EXECUTOR_SCAN_DIRS:
+        dir_path = _PROJECT_ROOT / directory
+        if not dir_path.is_dir():
+            continue
+        for py_file in dir_path.rglob("*.py"):
+            if any(part in _SKIP_PATH_PARTS for part in py_file.parts):
+                continue
+            source = str(py_file.relative_to(_PROJECT_ROOT))
+            tree = ast.parse(py_file.read_text(), filename=source)
+            if _calls_run_in_executor(tree) and not _uses_contextvars(tree):
+                violations.add(source)
+    return violations
+
+
+def test_executor_calls_propagate_contextvars():
+    violations = _executor_contextvars_violations()
+    assert not violations, (
+        "Modules calling .run_in_executor(...) must propagate contextvars.copy_context(): "
+        f"{sorted(violations)}"
+    )
+
+
+def test_executor_contextvars_scanner_detects_unwrapped_call(tmp_path, monkeypatch):
+    """Guard against a green suite when the executor scanner misses a bare call."""
+    source = tmp_path / "services" / "probe_exec.py"
+    source.parent.mkdir()
+    source.write_text(
+        "import asyncio\n"
+        "async def run(fn):\n"
+        "    return await asyncio.get_running_loop().run_in_executor(None, fn)\n"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_PROJECT_ROOT", tmp_path)
+    assert "services/probe_exec.py" in _executor_contextvars_violations()
