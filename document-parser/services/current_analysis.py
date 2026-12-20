@@ -14,10 +14,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from domain.authorization import AccessScope
 from domain.models import resolve_current_analysis_id
 
 if TYPE_CHECKING:
+    from domain.authorization import AccessScope
     from domain.models import AnalysisJob
     from domain.ports import AnalysisRepository, DocumentAnalysisStateRepository
 
@@ -34,7 +34,9 @@ class CurrentAnalysisResolver:
         self._states = state_repo
         self._analyses = analysis_repo
 
-    async def find_current_analysis_ids(self, document_ids: list[str]) -> dict[str, str]:
+    async def find_current_analysis_ids(
+        self, document_ids: list[str], *, scope: AccessScope
+    ) -> dict[str, str]:
         """Each document's current analysis id; documents without one are left out.
 
         Two queries at most whatever the count: the state rows, then the
@@ -42,7 +44,6 @@ class CurrentAnalysisResolver:
         """
         if not document_ids:
             return {}
-        scope = AccessScope.system_default()
         states = await self._states.find_states(document_ids, scope=scope)
         without_state = [doc_id for doc_id in document_ids if doc_id not in states]
         latest = (
@@ -57,29 +58,31 @@ class CurrentAnalysisResolver:
                 current[doc_id] = analysis_id
         return current
 
-    async def find_current_analysis_id(self, document_id: str) -> str | None:
-        return (await self.find_current_analysis_ids([document_id])).get(document_id)
+    async def find_current_analysis_id(self, document_id: str, *, scope: AccessScope) -> str | None:
+        return (await self.find_current_analysis_ids([document_id], scope=scope)).get(document_id)
 
-    async def find_current_parse_ids(self, document_ids: list[str]) -> dict[str, str]:
+    async def find_current_parse_ids(
+        self, document_ids: list[str], *, scope: AccessScope
+    ) -> dict[str, str]:
         """Like `find_current_analysis_ids`, keeping only analyses with a parse.
 
         One more query: a selected analysis may have completed without a
         Docling document, and the MCP tools can only navigate a parse.
         """
-        current = await self.find_current_analysis_ids(document_ids)
+        current = await self.find_current_analysis_ids(document_ids, scope=scope)
         if not current:
             return {}
-        parsed = await self._analyses.find_parsed_ids(
-            sorted(set(current.values())), scope=AccessScope.system_default()
-        )
+        parsed = await self._analyses.find_parsed_ids(sorted(set(current.values())), scope=scope)
         return {doc_id: aid for doc_id, aid in current.items() if aid in parsed}
 
-    async def load_current_original(self, document_id: str) -> AnalysisJob | None:
+    async def load_current_original(
+        self, document_id: str, *, scope: AccessScope
+    ) -> AnalysisJob | None:
         """The current analysis as stored: its original result, saved edits excluded."""
-        analysis_id = await self.find_current_analysis_id(document_id)
+        analysis_id = await self.find_current_analysis_id(document_id, scope=scope)
         if analysis_id is None:
             return None
-        job = await self._analyses.find_by_id(analysis_id, scope=AccessScope.system_default())
+        job = await self._analyses.find_by_id(analysis_id, scope=scope)
         if job is None or not job.can_be_current_of(document_id):
             return None
         return job

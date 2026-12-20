@@ -417,9 +417,12 @@ class TestServiceForwardsPipelineOptions:
             "images_scale": 2.0,
         }
 
+        from domain.authorization import AccessScope
         from services.analysis_service import AnalysisRun
 
-        await svc._run_analysis(AnalysisRun("j1", "/tmp/test.pdf", "test.pdf", opts))
+        await svc._run_analysis(
+            AnalysisRun("j1", "/tmp/test.pdf", "test.pdf", opts, scope=AccessScope.system_default())
+        )
 
         mock_converter.convert.assert_called_once()
         call_args = mock_converter.convert.call_args
@@ -446,9 +449,12 @@ class TestServiceForwardsPipelineOptions:
         svc = self._make_service(mock_converter)
         svc._analysis_repo.find_by_id = AsyncMock(return_value=mock_job)
 
+        from domain.authorization import AccessScope
         from services.analysis_service import AnalysisRun
 
-        await svc._run_analysis(AnalysisRun("j1", "/tmp/test.pdf", "test.pdf", None))
+        await svc._run_analysis(
+            AnalysisRun("j1", "/tmp/test.pdf", "test.pdf", None, scope=AccessScope.system_default())
+        )
 
         mock_converter.convert.assert_called_once()
         call_args = mock_converter.convert.call_args
@@ -463,9 +469,18 @@ class TestServiceForwardsPipelineOptions:
         svc = self._make_service(mock_converter)
         svc._analysis_repo.find_by_id = AsyncMock(return_value=mock_job)
 
+        from domain.authorization import AccessScope
         from services.analysis_service import AnalysisRun
 
-        await svc._run_analysis(AnalysisRun("j1", "/tmp/test.pdf", "test.pdf", {"do_ocr": False}))
+        await svc._run_analysis(
+            AnalysisRun(
+                "j1",
+                "/tmp/test.pdf",
+                "test.pdf",
+                {"do_ocr": False},
+                scope=AccessScope.system_default(),
+            )
+        )
 
         # Should have called update_status twice: RUNNING then FAILED
         assert svc._analysis_repo.update_status.call_count == 2

@@ -61,6 +61,9 @@ def _current(service: ExportService) -> AsyncMock:
     return service._current_result_service._current
 
 
+_SCOPE = AccessScope.system_default()
+
+
 class _FakeFileStore:
     """Files live under their resolved path only, as after a Docker upload read on the host."""
 
@@ -68,7 +71,7 @@ class _FakeFileStore:
         self._resolved = resolved
         self._files = files
 
-    def resolve(self, storage_path: str) -> str:
+    def resolve(self, storage_path: str, *, org_id: str = "default") -> str:
         return self._resolved.get(storage_path, storage_path)
 
     def has_file(self, storage_path: str) -> bool:
@@ -86,7 +89,7 @@ class TestExportAnalysisSelection:
         service._current_result_service = active
 
         with pytest.raises(ExportNotFoundError, match="no active analysis"):
-            await service.export("d1", ExportFormat.MD)
+            await service.export("d1", ExportFormat.MD, scope=_SCOPE)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -96,10 +99,10 @@ class TestExportAnalysisSelection:
     async def test_defaults_to_the_current_analysis(self, format, expected):
         service = _make_service()
 
-        result = await service.export("d1", format)
+        result = await service.export("d1", format, scope=_SCOPE)
 
         assert result.content == expected
-        _current(service).load_current_original.assert_awaited_once_with("d1")
+        _current(service).load_current_original.assert_awaited_once_with("d1", scope=_SCOPE)
         service._analysis_repo.find_by_id.assert_not_called()
 
     @pytest.mark.asyncio
@@ -108,7 +111,7 @@ class TestExportAnalysisSelection:
         _current(service).load_current_original.return_value = None
 
         with pytest.raises(ExportNotFoundError, match="no active analysis"):
-            await service.export("d1", ExportFormat.MD)
+            await service.export("d1", ExportFormat.MD, scope=_SCOPE)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -118,12 +121,10 @@ class TestExportAnalysisSelection:
     async def test_exports_the_requested_analysis(self, format, expected):
         service = _make_service(requested=_analysis("older"))
 
-        result = await service.export("d1", format, "older")
+        result = await service.export("d1", format, "older", scope=_SCOPE)
 
         assert result.content == expected
-        service._analysis_repo.find_by_id.assert_awaited_once_with(
-            "older", scope=AccessScope.system_default()
-        )
+        service._analysis_repo.find_by_id.assert_awaited_once_with("older", scope=_SCOPE)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -139,7 +140,7 @@ class TestExportAnalysisSelection:
         service = _make_service(requested=requested)
 
         with pytest.raises(ExportNotFoundError, match="Analysis not found: older"):
-            await service.export("d1", ExportFormat.MD, "older")
+            await service.export("d1", ExportFormat.MD, "older", scope=_SCOPE)
 
     @pytest.mark.asyncio
     async def test_pdf_export_ignores_the_analysis(self, tmp_path):
@@ -150,7 +151,7 @@ class TestExportAnalysisSelection:
             id="d1", filename="report.pdf", storage_path=str(pdf)
         )
 
-        result = await service.export("d1", ExportFormat.PDF, "older")
+        result = await service.export("d1", ExportFormat.PDF, "older", scope=_SCOPE)
 
         assert result.file_path == str(pdf)
         service._analysis_repo.find_by_id.assert_not_called()
@@ -158,7 +159,7 @@ class TestExportAnalysisSelection:
     @pytest.mark.asyncio
     async def test_pdf_export_asks_the_file_store_for_the_stored_file(self):
         file_store = MagicMock()
-        file_store.resolve.side_effect = lambda path: path
+        file_store.resolve.side_effect = lambda path, *, org_id="default": path
         file_store.has_file.return_value = False
         service = _make_service(file_store=file_store)
         service._document_repo.find_by_id.return_value = Document(
@@ -166,7 +167,7 @@ class TestExportAnalysisSelection:
         )
 
         with pytest.raises(ExportNotFoundError, match=r"^PDF file not found$"):
-            await service.export("d1", ExportFormat.PDF)
+            await service.export("d1", ExportFormat.PDF, scope=_SCOPE)
 
         file_store.has_file.assert_called_once_with("/srv/uploads/gone.pdf")
 
@@ -182,7 +183,7 @@ class TestExportAnalysisSelection:
             id="d1", filename="report.pdf", storage_path="/app/uploads/report.pdf"
         )
 
-        result = await service.export("d1", ExportFormat.PDF)
+        result = await service.export("d1", ExportFormat.PDF, scope=_SCOPE)
 
         assert result.file_path == "/host/uploads/report.pdf"
 
@@ -201,7 +202,7 @@ class TestDocLangExport:
         service = _make_service(doclang_serializer=DoclingDocLangSerializer())
         _current(service).load_current_original.return_value = current
 
-        result = await service.export("d1", ExportFormat.DOCLANG)
+        result = await service.export("d1", ExportFormat.DOCLANG, scope=_SCOPE)
 
         assert result.content.startswith("<doclang")
         assert "Hello DocLang" in result.content
@@ -221,11 +222,11 @@ class TestDocLangExport:
         active.load_editor.return_value.job = edited
         service._current_result_service = active
 
-        result = await service.export_edited("d1", ExportFormat.DOCLANG, "older")
+        result = await service.export_edited("d1", ExportFormat.DOCLANG, "older", scope=_SCOPE)
 
         assert result.content == "<doclang/>\n"
         serializer.serialize.assert_called_once_with(edited.document_json)
-        active.load_editor.assert_awaited_once_with("d1", "older")
+        active.load_editor.assert_awaited_once_with("d1", "older", scope=_SCOPE)
 
     @pytest.mark.asyncio
     async def test_missing_docling_json_is_not_found(self):
@@ -236,7 +237,7 @@ class TestDocLangExport:
         _current(service).load_current_original.return_value = current
 
         with pytest.raises(ExportNotFoundError, match="JSON content not available"):
-            await service.export("d1", ExportFormat.DOCLANG)
+            await service.export("d1", ExportFormat.DOCLANG, scope=_SCOPE)
 
         serializer.serialize.assert_not_called()
 
@@ -245,7 +246,7 @@ class TestDocLangExport:
         service = _make_service(doclang_serializer=DoclingDocLangSerializer())
 
         with pytest.raises(ExportFailedError) as caught:
-            await service.export("d1", ExportFormat.DOCLANG)
+            await service.export("d1", ExportFormat.DOCLANG, scope=_SCOPE)
 
         # The stored JSON '{"id": "current"}' is not a Docling document.
         assert str(caught.value) == "This analysis cannot be exported as DocLang"
@@ -256,4 +257,4 @@ class TestDocLangExport:
         service = _make_service()
 
         with pytest.raises(ExportNotFoundError, match="DocLang export is not available"):
-            await service.export("d1", ExportFormat.DOCLANG)
+            await service.export("d1", ExportFormat.DOCLANG, scope=_SCOPE)

@@ -439,6 +439,9 @@ async def service(tmp_path, monkeypatch) -> AnalysisEditService:
     return await _seed_service()
 
 
+_SCOPE = AccessScope.system_default()
+
+
 async def test_a_saved_table_correction_survives_a_reload_and_can_be_reverted(service):
     await service.save(
         DOC,
@@ -447,16 +450,17 @@ async def test_a_saved_table_correction_survives_a_reload_and_can_be_reverted(se
             _table_command("deleteRow", row=3),
         ],
         0,
+        scope=_SCOPE,
     )
 
-    reloaded = await service.load_editor(DOC)
+    reloaded = await service.load_editor(DOC, scope=_SCOPE)
     assert reloaded.applied_through_sequence == 2
     assert "4.67" in reloaded.projection.content_markdown
     assert _table_of(reloaded.projection)["table"]["rowCount"] == 3
 
     # Revert the row deletion: the row is back, the cell correction stays.
     reverted = await service.set_command_active(
-        DOC, CommandActivation(target_sequence=2, active=False), 2
+        DOC, CommandActivation(target_sequence=2, active=False), 2, scope=_SCOPE
     )
     assert _table_of(reverted.projection)["table"]["rowCount"] == 4
     assert "4.67" in reverted.projection.content_markdown
@@ -464,11 +468,14 @@ async def test_a_saved_table_correction_survives_a_reload_and_can_be_reverted(se
 
 
 async def test_a_preview_changes_nothing_that_is_saved(service):
-    preview = await service.preview(DOC, [_table_command("deleteColumn", col=2)])
+    preview = await service.preview(DOC, [_table_command("deleteColumn", col=2)], scope=_SCOPE)
 
     assert _table_of(preview.projection)["table"]["colCount"] == 2
-    assert _table_of((await service.load_editor(DOC)).projection)["table"]["colCount"] == 3
-    assert await service.list_history(DOC) == []
+    assert (
+        _table_of((await service.load_editor(DOC, scope=_SCOPE)).projection)["table"]["colCount"]
+        == 3
+    )
+    assert await service.list_history(DOC, scope=_SCOPE) == []
 
 
 async def test_a_refused_correction_saves_nothing(service):
@@ -480,20 +487,23 @@ async def test_a_refused_correction_saves_nothing(service):
                 _table_command("splitCell", row=2, col=2),
             ],
             0,
+            scope=_SCOPE,
         )
 
-    assert await service.list_history(DOC) == []
-    assert "4.76" in (await service.load_editor(DOC)).projection.content_markdown
+    assert await service.list_history(DOC, scope=_SCOPE) == []
+    assert "4.76" in (await service.load_editor(DOC, scope=_SCOPE)).projection.content_markdown
 
 
 async def test_the_working_copy_of_an_older_engine_is_not_trusted(service):
     """A cache projected before tables had a grid holds none: it is replayed."""
-    await service.save(DOC, [_table_command("setCellText", row=2, col=2, text="4.67")], 0)
+    await service.save(
+        DOC, [_table_command("setCellText", row=2, col=2, text="4.67")], 0, scope=_SCOPE
+    )
     with sqlite3.connect(database.DB_PATH) as db:
         db.execute("UPDATE analysis_edit_streams SET engine_version = 'analysis-editor-1'")
         db.execute("UPDATE edited_analysis_cache SET editor_model_json = '{\"elements\": []}'")
 
-    reloaded = await service.load_editor(DOC)
+    reloaded = await service.load_editor(DOC, scope=_SCOPE)
 
     assert ENGINE_VERSION != "analysis-editor-1"
     assert _table_of(reloaded.projection)["table"]["rowCount"] == 4
@@ -657,7 +667,9 @@ async def test_an_older_database_learns_the_new_command_type_and_keeps_its_edits
 ):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "old.db"))
     service = await _seed_service()
-    await service.save(DOC, [_table_command("setCellText", row=2, col=1, text="6.70")], 0)
+    await service.save(
+        DOC, [_table_command("setCellText", row=2, col=1, text="6.70")], 0, scope=_SCOPE
+    )
     # Put the database back as 0.7.4 left it: the old CHECK, one text edit.
     with sqlite3.connect(database.DB_PATH) as db:
         db.execute("DROP TABLE analysis_edit_commands")
@@ -705,9 +717,9 @@ async def test_an_older_database_learns_the_new_command_type_and_keeps_its_edits
 
 
 async def test_a_fresh_database_stores_table_commands(service):
-    await service.save(DOC, [_table_command("insertRow", row=0)], 0)
+    await service.save(DOC, [_table_command("insertRow", row=0)], 0, scope=_SCOPE)
 
-    [record] = await service.list_history(DOC)
+    [record] = await service.list_history(DOC, scope=_SCOPE)
     assert record.command.command_type == "editTable"
     assert record.command.payload["operation"] == "insertRow"
 

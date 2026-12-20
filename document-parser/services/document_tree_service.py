@@ -59,7 +59,11 @@ class DocumentTreeService:
                 raise ChunkNotFoundError(f"Analysis not found: {analysis_id}")
         else:
             try:
-                job = (await self._current_result_service.load_current_edited(document_id)).job
+                job = (
+                    await self._current_result_service.load_current_edited(
+                        document_id, scope=AccessScope.system_default()
+                    )
+                ).job
             except AnalysisEditUnavailableError:
                 return []
         if not job or not job.document_json:

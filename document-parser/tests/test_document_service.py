@@ -23,6 +23,8 @@ from services.document_service import (
     UploadRefusedError,
 )
 
+_SCOPE = AccessScope.system_default()
+
 
 def _counting(pages: int | None) -> MagicMock:
     """A `PdfInspector` double whose upload count is `pages`."""
@@ -60,14 +62,14 @@ class TestUploadValidation:
         service = _make_service(max_file_size_mb=1)
         content = b"x" * (1 * 1024 * 1024 + 1)
         with pytest.raises(UploadRefusedError, match="File too large"):
-            await service.upload("big.pdf", "application/pdf", io.BytesIO(content))
+            await service.upload("big.pdf", "application/pdf", io.BytesIO(content), scope=_SCOPE)
 
     @pytest.mark.asyncio
     async def test_rejects_non_pdf(self):
         service = _make_service()
         content = b"NOT-A-PDF-FILE"
         with pytest.raises(UploadRefusedError, match="not a PDF"):
-            await service.upload("fake.pdf", "application/pdf", io.BytesIO(content))
+            await service.upload("fake.pdf", "application/pdf", io.BytesIO(content), scope=_SCOPE)
 
     @pytest.mark.asyncio
     async def test_rejects_too_many_pages(self, tmp_path):
@@ -77,10 +79,10 @@ class TestUploadValidation:
 
         content = b"%PDF-1.4 fake pdf content"
         with pytest.raises(UploadRefusedError, match="Too many pages"):
-            await service.upload("big.pdf", "application/pdf", io.BytesIO(content))
+            await service.upload("big.pdf", "application/pdf", io.BytesIO(content), scope=_SCOPE)
 
         # Verify temp file was cleaned up
-        assert len(os.listdir(tmp_path)) == 0
+        assert len(os.listdir(tmp_path / "default")) == 0
 
     @pytest.mark.asyncio
     async def test_allows_pdf_under_page_limit(self, tmp_path):
@@ -89,7 +91,7 @@ class TestUploadValidation:
         )
 
         content = b"%PDF-1.4 fake pdf content"
-        doc = await service.upload("ok.pdf", "application/pdf", io.BytesIO(content))
+        doc = await service.upload("ok.pdf", "application/pdf", io.BytesIO(content), scope=_SCOPE)
 
         assert doc.page_count == 15
         service._document_repo.insert.assert_called_once()
@@ -101,7 +103,7 @@ class TestUploadValidation:
         )
 
         content = b"%PDF-1.4 fake pdf content"
-        doc = await service.upload("big.pdf", "application/pdf", io.BytesIO(content))
+        doc = await service.upload("big.pdf", "application/pdf", io.BytesIO(content), scope=_SCOPE)
 
         assert doc.page_count == 100
 
@@ -110,7 +112,7 @@ class TestUploadValidation:
         service = _make_service(upload_dir=str(tmp_path), pdf_inspector=_counting(5))
 
         content = b"%PDF-1.4 fake pdf content"
-        doc = await service.upload("test.pdf", "application/pdf", io.BytesIO(content))
+        doc = await service.upload("test.pdf", "application/pdf", io.BytesIO(content), scope=_SCOPE)
 
         assert doc.filename == "test.pdf"
         assert doc.file_size == len(content)
@@ -137,15 +139,17 @@ class TestUploadNeverLoadsTheWholeFile:
         service._document_repo.insert.side_effect = RuntimeError("database is locked")
 
         with pytest.raises(RuntimeError, match="locked"):
-            await service.upload("a.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4"))
+            await service.upload("a.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4"), scope=_SCOPE)
 
-        assert os.listdir(tmp_path) == []
+        assert os.listdir(tmp_path / "default") == []
 
     async def test_copies_the_file_in_bounded_reads(self, tmp_path):
         service = _make_service(upload_dir=str(tmp_path), pdf_inspector=_counting(1))
         content = b"%PDF-1.4 " + os.urandom(3 * 1024 * 1024)
 
-        doc = await service.upload("big.pdf", "application/pdf", _BoundedReads(content))
+        doc = await service.upload(
+            "big.pdf", "application/pdf", _BoundedReads(content), scope=_SCOPE
+        )
 
         assert doc.file_size == len(content)
         with open(doc.storage_path, "rb") as f:
@@ -157,7 +161,7 @@ class TestUploadNeverLoadsTheWholeFile:
         )
         content = b"%PDF" + b"x" * (1024 * 1024 - 4)
 
-        doc = await service.upload("ok.pdf", "application/pdf", io.BytesIO(content))
+        doc = await service.upload("ok.pdf", "application/pdf", io.BytesIO(content), scope=_SCOPE)
 
         assert doc.file_size == 1024 * 1024
 
@@ -187,6 +191,7 @@ class TestUploadThroughTheRealInspector:
             "three.pdf",
             "application/pdf",
             io.BytesIO(pdf_with_pages((612, 792), (612, 792), (842, 595))),
+            scope=_SCOPE,
         )
 
         assert doc.page_count == 3
@@ -201,10 +206,13 @@ class TestUploadThroughTheRealInspector:
             UploadRefusedError, match=r"^Too many pages \(3\)\. Maximum allowed: 2$"
         ):
             await service.upload(
-                "three.pdf", "application/pdf", io.BytesIO(pdf_with_pages(*[(612, 792)] * 3))
+                "three.pdf",
+                "application/pdf",
+                io.BytesIO(pdf_with_pages(*[(612, 792)] * 3)),
+                scope=_SCOPE,
             )
 
-        assert os.listdir(tmp_path) == []
+        assert os.listdir(tmp_path / "default") == []
         service._document_repo.insert.assert_not_called()
 
     async def test_accepts_a_damaged_pdf_without_a_page_count(self, tmp_path):
@@ -215,7 +223,7 @@ class TestUploadThroughTheRealInspector:
         )
 
         doc = await service.upload(
-            "broken.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4 truncated")
+            "broken.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4 truncated"), scope=_SCOPE
         )
 
         assert doc.page_count is None
@@ -227,7 +235,7 @@ class TestUploadCountsThroughTheInspector:
         service = _make_service(upload_dir=str(tmp_path), pdf_inspector=inspector)
         content = b"%PDF-1.4 fake pdf content"
 
-        doc = await service.upload("ok.pdf", "application/pdf", io.BytesIO(content))
+        doc = await service.upload("ok.pdf", "application/pdf", io.BytesIO(content), scope=_SCOPE)
 
         inspector.count_uploaded_pages.assert_called_once_with(doc.storage_path)
 
@@ -237,7 +245,7 @@ class TestUploadCountsThroughTheInspector:
         )
 
         doc = await service.upload(
-            "ok.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4 fake pdf content")
+            "ok.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4 fake pdf content"), scope=_SCOPE
         )
 
         assert doc.page_count is None
@@ -248,7 +256,7 @@ class TestFindWithStoreLinks:
         service = _make_service()
         service._document_repo.find_by_id = AsyncMock(return_value=None)
 
-        assert await service.find_with_store_links("missing") is None
+        assert await service.find_with_store_links("missing", scope=_SCOPE) is None
         service._link_repo.find_for_document.assert_not_called()
 
     async def test_no_links_skips_the_store_lookup(self):
@@ -257,7 +265,7 @@ class TestFindWithStoreLinks:
         service._document_repo.find_by_id = AsyncMock(return_value=doc)
         service._link_repo.find_for_document = AsyncMock(return_value=[])
 
-        assert await service.find_with_store_links("d1") == (doc, [])
+        assert await service.find_with_store_links("d1", scope=_SCOPE) == (doc, [])
         service._store_repo.find_all.assert_not_called()
 
     async def test_names_each_link_by_its_store_slug(self):
@@ -275,7 +283,7 @@ class TestFindWithStoreLinks:
         )
         service._store_repo.find_all = AsyncMock(return_value=[Store(id="s-1", slug="legal-v1")])
 
-        assert await service.find_with_store_links("d1") == (
+        assert await service.find_with_store_links("d1", scope=_SCOPE) == (
             doc,
             [
                 DocumentStoreLinkView("legal-v1", DocumentStoreLinkState.INGESTED, pushed),
@@ -303,7 +311,7 @@ class TestDelete:
         service._document_repo.delete = AsyncMock(return_value=True)
         service._analysis_repo.delete_by_document = AsyncMock(return_value=2)
 
-        result = await service.delete("doc-1")
+        result = await service.delete("doc-1", scope=_SCOPE)
 
         assert result is True
         assert not fake_file.exists()
@@ -325,7 +333,7 @@ class TestDelete:
         service._document_repo.delete = AsyncMock(return_value=True)
         service._analysis_repo.delete_by_document = AsyncMock(return_value=0)
 
-        await service.delete("doc-1")
+        await service.delete("doc-1", scope=_SCOPE)
 
         # File should NOT have been deleted
         assert outside_file.exists()
@@ -335,7 +343,7 @@ class TestDelete:
         service = _make_service()
         service._document_repo.find_by_id = AsyncMock(return_value=None)
 
-        result = await service.delete("missing")
+        result = await service.delete("missing", scope=_SCOPE)
         assert result is False
 
 
@@ -360,12 +368,15 @@ class TestFilesGoThroughTheStore:
         service, store = self._service(pages=3)
         content = b"%PDF-1.4 fake pdf content"
 
-        doc = await service.upload("report.pdf", "application/pdf", io.BytesIO(content))
+        doc = await service.upload(
+            "report.pdf", "application/pdf", io.BytesIO(content), scope=_SCOPE
+        )
 
         file_name, saved = store.save.call_args.args
         assert file_name.endswith(".pdf")
         assert file_name != "report.pdf"
         assert saved.read() == content  # handed over at its start
+        assert store.save.call_args.kwargs == {"org_id": "default"}
         assert doc.storage_path == "/srv/uploads/stored.pdf"
         store.discard.assert_not_called()
 
@@ -374,7 +385,10 @@ class TestFilesGoThroughTheStore:
 
         with pytest.raises(UploadRefusedError, match="Too many pages"):
             await service.upload(
-                "big.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4 fake pdf content")
+                "big.pdf",
+                "application/pdf",
+                io.BytesIO(b"%PDF-1.4 fake pdf content"),
+                scope=_SCOPE,
             )
 
         store.discard.assert_called_once_with("/srv/uploads/stored.pdf")
@@ -384,7 +398,9 @@ class TestFilesGoThroughTheStore:
         service, store = self._service(pages=1)
 
         with pytest.raises(UploadRefusedError, match="not a PDF"):
-            await service.upload("fake.pdf", "application/pdf", io.BytesIO(b"NOT-A-PDF-FILE"))
+            await service.upload(
+                "fake.pdf", "application/pdf", io.BytesIO(b"NOT-A-PDF-FILE"), scope=_SCOPE
+            )
 
         store.save.assert_not_called()
 
@@ -394,9 +410,9 @@ class TestFilesGoThroughTheStore:
         service._document_repo.find_by_id = AsyncMock(return_value=doc)
         service._document_repo.delete = AsyncMock(return_value=True)
 
-        assert await service.delete("doc-1") is True
+        assert await service.delete("doc-1", scope=_SCOPE) is True
 
         service._analysis_repo.delete_by_document.assert_awaited_once_with(
             "doc-1", scope=AccessScope.system_default()
         )
-        store.delete.assert_called_once_with("/srv/uploads/x.pdf")
+        store.delete.assert_called_once_with("/srv/uploads/x.pdf", org_id="default")

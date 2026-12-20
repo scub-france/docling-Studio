@@ -62,6 +62,7 @@ from tests.ask_helpers import (
     seed,
 )
 
+_SCOPE = AccessScope.system_default()
 QUESTION = "How often should the water filter be replaced?"
 FILTER = "Replace the water filter every six months."
 ANSWER = f'FOUND\nEvery six months [E1: "{FILTER}"]. That is all.'
@@ -438,7 +439,7 @@ async def test_a_not_found_cites_nothing_even_when_the_model_adds_a_marker(wired
 
 
 async def test_asking_inside_a_section_ranks_and_reads_that_section_only(wired):
-    warranty = (await wired.loader.load(ANALYSIS)).outline.sections[3]
+    warranty = (await wired.loader.load(ANALYSIS, scope=_SCOPE)).outline.sections[3]
 
     events = await collect(wired.service(), QUESTION, scope_ref=warranty.refs[1])
 
@@ -454,7 +455,7 @@ async def test_asking_inside_a_section_ranks_and_reads_that_section_only(wired):
 
 
 async def test_also_read_opens_a_section_first_whatever_its_rank(wired):
-    safety = (await wired.loader.load(ANALYSIS)).outline.sections[4]
+    safety = (await wired.loader.load(ANALYSIS, scope=_SCOPE)).outline.sections[4]
 
     events = await collect(wired.service(), QUESTION, also_read=[safety.ref, "#/texts/99"])
 
@@ -467,7 +468,7 @@ async def test_also_read_opens_a_section_first_whatever_its_rank(wired):
 
 
 async def test_also_read_outside_the_scope_is_ignored(wired):
-    sections = (await wired.loader.load(ANALYSIS)).outline.sections
+    sections = (await wired.loader.load(ANALYSIS, scope=_SCOPE)).outline.sections
 
     events = await collect(
         wired.service(), QUESTION, scope_ref=sections[3].ref, also_read=[sections[4].ref]
@@ -500,17 +501,17 @@ async def test_a_long_document_keeps_every_section_as_a_candidate(tmp_path, monk
 
 async def test_an_unknown_analysis_is_not_found(wired):
     with pytest.raises(AskNotFoundError):
-        await wired.service().prepare("nope", QUESTION)
+        await wired.service().prepare("nope", QUESTION, scope=_SCOPE)
 
 
 async def test_a_scope_the_document_does_not_have_is_refused(wired):
     with pytest.raises(AskInvalidError, match=r"Nothing to read at #/texts/99"):
-        await wired.service().prepare(ANALYSIS, QUESTION, scope_ref="#/texts/99")
+        await wired.service().prepare(ANALYSIS, QUESTION, scope_ref="#/texts/99", scope=_SCOPE)
 
 
 async def test_an_empty_question_is_refused(wired):
     with pytest.raises(AskInvalidError):
-        await wired.service().prepare(ANALYSIS, "   ")
+        await wired.service().prepare(ANALYSIS, "   ", scope=_SCOPE)
 
 
 async def test_without_a_ranker_ask_is_off(wired):
@@ -518,7 +519,7 @@ async def test_without_a_ranker_ask_is_off(wired):
 
     assert service.level == "off"
     with pytest.raises(AskOffError):
-        await service.prepare(ANALYSIS, QUESTION)
+        await service.prepare(ANALYSIS, QUESTION, scope=_SCOPE)
 
 
 async def test_an_analysis_still_running_cannot_be_asked_about(tmp_path, monkeypatch):
@@ -526,7 +527,7 @@ async def test_an_analysis_still_running_cannot_be_asked_about(tmp_path, monkeyp
     wired = await seed(status=AnalysisStatus.RUNNING)
 
     with pytest.raises(AskUnavailableError, match="completed"):
-        await wired.service().prepare(ANALYSIS, QUESTION)
+        await wired.service().prepare(ANALYSIS, QUESTION, scope=_SCOPE)
 
 
 async def test_an_analysis_kept_without_its_docling_document_cannot_be_asked_about(
@@ -536,7 +537,7 @@ async def test_an_analysis_kept_without_its_docling_document_cannot_be_asked_abo
     wired = await seed(with_docling=False)
 
     with pytest.raises(AskUnavailableError, match="Docling document"):
-        await wired.service().prepare(ANALYSIS, QUESTION)
+        await wired.service().prepare(ANALYSIS, QUESTION, scope=_SCOPE)
 
 
 async def test_an_analysis_without_text_cannot_be_asked_about(tmp_path, monkeypatch):
@@ -546,7 +547,7 @@ async def test_an_analysis_without_text_cannot_be_asked_about(tmp_path, monkeypa
     wired = await seed(DoclingDocument(name="empty"))
 
     with pytest.raises(AskUnavailableError, match="no page with text"):
-        await wired.service().prepare(ANALYSIS, QUESTION)
+        await wired.service().prepare(ANALYSIS, QUESTION, scope=_SCOPE)
 
 
 # --- When a turn fails once started --------------------------------------------
@@ -586,7 +587,7 @@ async def test_an_empty_answer_is_an_error_not_a_stored_turn(wired):
 
 async def _replace(wired, old: str, new: str, sequence: int = 0) -> None:
     command = EditCommand("replaceText", {"elementId": await wired.id_of(old), "text": new})
-    await wired.edits.save(DOC, [command], sequence)
+    await wired.edits.save(DOC, [command], sequence, scope=_SCOPE)
 
 
 async def test_ask_reads_the_analysis_with_its_saved_edits(wired):
@@ -629,7 +630,7 @@ async def test_a_finished_turn_stores_the_question_and_the_answer(wired):
     service = wired.service(chat=ScriptedChat(ANSWER))
     events = await collect(service, f"  {QUESTION}  ")
 
-    thread = await service.read_thread(ANALYSIS)
+    thread = await service.read_thread(ANALYSIS, scope=_SCOPE)
 
     question, answer = thread.messages
     assert thread.analysis_id == ANALYSIS
@@ -650,7 +651,7 @@ async def test_the_stored_candidates_say_what_every_round_read(long_manual):
     service = long_manual.service(chat=ScriptedChat(NO, NO))
     events = await collect(service, QUESTION)
 
-    answer = (await service.read_thread(ANALYSIS)).messages[1]
+    answer = (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages[1]
 
     sent = only(events, SelectionEvent).candidates
     assert [c.ref for c in answer.candidates] == [c.ref for c in sent]
@@ -660,10 +661,10 @@ async def test_the_stored_candidates_say_what_every_round_read(long_manual):
 
 async def test_a_question_asked_inside_a_section_keeps_its_scope(wired):
     service = wired.service()
-    warranty = (await wired.loader.load(ANALYSIS)).outline.sections[3]
+    warranty = (await wired.loader.load(ANALYSIS, scope=_SCOPE)).outline.sections[3]
     await collect(service, QUESTION, scope_ref=warranty.ref)
 
-    question, answer = (await service.read_thread(ANALYSIS)).messages
+    question, answer = (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages
 
     assert (question.scope.ref, question.scope.title) == (warranty.ref, "3 Warranty")
     assert (answer.level, answer.content, answer.model_id) == ("find", "", None)
@@ -675,7 +676,7 @@ async def test_turns_follow_each_other_in_the_thread(wired):
     await collect(service, "First?")
     await collect(service, "Second?")
 
-    messages = (await service.read_thread(ANALYSIS)).messages
+    messages = (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages
 
     assert [(m.role, m.content) for m in messages] == [
         ("user", "First?"),
@@ -691,7 +692,7 @@ async def test_an_answer_read_before_a_saved_edit_is_stale_after_it(wired):
     await _replace(wired, "Disconnect the power supply before opening the casing.", "Unplug it.")
     await collect(service, QUESTION)
 
-    messages = (await service.read_thread(ANALYSIS)).messages
+    messages = (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages
 
     assert [(m.applied_sequence, m.stale) for m in messages] == [
         (None, False),
@@ -705,17 +706,17 @@ async def test_clearing_the_thread_forgets_it_and_is_idempotent(wired):
     service = wired.service()
     await collect(service, QUESTION)
 
-    await service.clear_thread(ANALYSIS)
-    await service.clear_thread(ANALYSIS)
+    await service.clear_thread(ANALYSIS, scope=_SCOPE)
+    await service.clear_thread(ANALYSIS, scope=_SCOPE)
 
-    assert (await service.read_thread(ANALYSIS)).messages == ()
+    assert (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages == ()
 
 
 async def test_the_thread_of_an_unknown_analysis_is_not_found(wired):
     with pytest.raises(AskNotFoundError):
-        await wired.service().read_thread("nope")
+        await wired.service().read_thread("nope", scope=_SCOPE)
     with pytest.raises(AskNotFoundError):
-        await wired.service().clear_thread("nope")
+        await wired.service().clear_thread("nope", scope=_SCOPE)
 
 
 async def test_the_thread_is_deleted_with_its_analysis(wired):
@@ -760,7 +761,9 @@ async def test_a_follow_up_is_rewritten_to_stand_alone_before_it_is_ranked(wired
     assert answer[3].content.endswith("Question: And the compressor?")
     assert only(events, DoneEvent).found is True
     # What is kept is what the reader typed.
-    assert (await service.read_thread(ANALYSIS)).messages[2].content == "And the compressor?"
+    assert (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages[
+        2
+    ].content == "And the compressor?"
 
 
 async def test_a_first_question_is_never_rewritten(wired):
@@ -822,7 +825,7 @@ async def test_every_round_gives_the_model_the_outline_of_the_whole_document(lon
 
 async def test_the_outline_is_the_document_s_even_when_the_question_has_a_scope(wired):
     chat = ScriptedChat("FOUND\nFive years.")
-    warranty = (await wired.loader.load(ANALYSIS)).outline.sections[3]
+    warranty = (await wired.loader.load(ANALYSIS, scope=_SCOPE)).outline.sections[3]
 
     await collect(wired.service(chat=chat), QUESTION, scope_ref=warranty.ref)
 
@@ -919,7 +922,7 @@ async def test_sections_that_cannot_be_read_are_left_out_and_counted(tmp_path, m
     safety = next(e.read for e in events if isinstance(e, ReadEvent) and e.read.title == "4 Safety")
     assert len(safety.element_refs) == 2
     # Kept with the answer, and given back with the thread.
-    answer = (await service.read_thread(ANALYSIS)).messages[1]
+    answer = (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages[1]
     assert answer.unreadable_sections == 1
 
 
@@ -929,7 +932,7 @@ async def test_a_readable_document_counts_no_unreadable_section(wired):
     events = await collect(service, QUESTION)
 
     assert only(events, SelectionEvent).unreadable_sections == 0
-    assert (await service.read_thread(ANALYSIS)).messages[1].unreadable_sections == 0
+    assert (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages[1].unreadable_sections == 0
 
 
 async def test_a_document_whose_whole_text_layer_is_broken_cannot_be_asked_about(
@@ -942,7 +945,7 @@ async def test_a_document_whose_whole_text_layer_is_broken_cannot_be_asked_about
     wired = await seed(document)
 
     with pytest.raises(AskUnavailableError, match="text layer of the PDF is garbled"):
-        await wired.service().prepare(ANALYSIS, QUESTION)
+        await wired.service().prepare(ANALYSIS, QUESTION, scope=_SCOPE)
 
 
 # --- Marks only the server writes --------------------------------------------------
@@ -962,7 +965,9 @@ async def test_a_number_in_brackets_written_by_the_model_is_text_not_a_citation(
     # The only mark of the answer is the server's, in the stream and as stored.
     assert _answer(events).count(MARK_OPEN) == 1
     assert only(events, DoneEvent).answer == _answer(events)
-    assert (await service.read_thread(ANALYSIS)).messages[1].content == _answer(events)
+    assert (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages[1].content == _answer(
+        events
+    )
 
 
 # --- Bounds on the model -----------------------------------------------------------
@@ -983,7 +988,7 @@ async def test_a_reply_without_end_is_cut_and_its_stream_closed(wired):
     assert done.found is True
     assert ANSWER_MAX_CHARS - 100 < len(done.answer) <= ANSWER_MAX_CHARS + 100
     assert (chat.opened, chat.cut_short) == (1, 1)
-    assert len((await service.read_thread(ANALYSIS)).messages) == 2
+    assert len((await service.read_thread(ANALYSIS, scope=_SCOPE)).messages) == 2
 
 
 @pytest.mark.parametrize("filler", ["\n", " \n\t", "*"], ids=["newlines", "blanks", "asterisks"])
@@ -1129,7 +1134,7 @@ async def _long_sections(tmp_path, monkeypatch):
 
 async def test_sections_asked_for_past_the_window_wait_for_the_next_round(tmp_path, monkeypatch):
     wired = await _long_sections(tmp_path, monkeypatch)
-    sections = (await wired.loader.load(ANALYSIS)).outline.sections
+    sections = (await wired.loader.load(ANALYSIS, scope=_SCOPE)).outline.sections
     asked = [sections[position].ref for position in (5, 4, 3, 2, 1)]
     chat = ScriptedChat(NO, "FOUND\nYes.")
     service = wired.service(chat=chat)
@@ -1160,7 +1165,7 @@ async def test_sections_asked_for_past_the_window_wait_for_the_next_round(tmp_pa
 
 async def test_without_a_model_every_section_asked_for_is_read_at_once(tmp_path, monkeypatch):
     wired = await _long_sections(tmp_path, monkeypatch)
-    sections = (await wired.loader.load(ANALYSIS)).outline.sections
+    sections = (await wired.loader.load(ANALYSIS, scope=_SCOPE)).outline.sections
     asked = [sections[position].ref for position in (5, 4, 3, 2, 1)]
 
     events = await collect(wired.service(), QUESTION, also_read=asked)
@@ -1248,7 +1253,7 @@ async def test_a_long_thread_gives_a_turn_only_its_last_turns(wired, monkeypatch
     chat = ScriptedChat("Question 21, standing alone?", "FOUND\nYes.")
     service = wired.service(chat=chat)
 
-    turn = await service.prepare(ANALYSIS, "And then?")
+    turn = await service.prepare(ANALYSIS, "And then?", scope=_SCOPE)
     [event async for event in service.run(turn)]
 
     # Three turns, as light entries; the whole thread was never read.
@@ -1298,9 +1303,9 @@ async def _count_heavy_reads(wired, monkeypatch) -> dict[str, int]:
         calls["find_by_id"] += 1
         return await find_by_id(self, analysis_id, scope=scope)
 
-    async def counting_load(self, document_id, analysis_id=None):
+    async def counting_load(self, document_id, analysis_id=None, *, scope):
         calls["load_editor"] += 1
-        return await load_editor(self, document_id, analysis_id)
+        return await load_editor(self, document_id, analysis_id, scope=scope)
 
     monkeypatch.setattr(type(wired.analyses), "find_by_id", counting_find)
     monkeypatch.setattr(type(wired.edits), "load_editor", counting_load)
@@ -1318,8 +1323,8 @@ async def test_a_document_already_indexed_is_asked_about_without_loading_it_agai
     first = dict(calls)
 
     await collect(service, "Another question?")
-    await service.read_thread(ANALYSIS)
-    await service.clear_thread(ANALYSIS)
+    await service.read_thread(ANALYSIS, scope=_SCOPE)
+    await service.clear_thread(ANALYSIS, scope=_SCOPE)
 
     # Neither the analysis row with its content, nor the projection of its edits.
     assert calls == first
@@ -1336,12 +1341,12 @@ async def test_reading_the_thread_of_an_edited_analysis_does_not_project_it(wire
     await _replace(wired, "Disconnect the power supply before opening the casing.", "Unplug it.")
     calls = await _count_heavy_reads(wired, monkeypatch)
 
-    thread = await service.read_thread(ANALYSIS)
+    thread = await service.read_thread(ANALYSIS, scope=_SCOPE)
 
     assert [m.stale for m in thread.messages] == [False, True]
     assert calls == {"find_by_id": 0, "load_editor": 0}
-    assert await wired.loader.read_sequence(ANALYSIS) == 1
-    assert await wired.loader.read_sequence("nope") == 0
+    assert await wired.loader.read_sequence(ANALYSIS, scope=_SCOPE) == 1
+    assert await wired.loader.read_sequence("nope", scope=_SCOPE) == 0
 
 
 # --- A turn that outlives its thread -----------------------------------------------
@@ -1350,35 +1355,35 @@ async def test_reading_the_thread_of_an_edited_analysis_does_not_project_it(wire
 async def test_a_turn_that_finishes_after_the_thread_was_cleared_does_not_bring_it_back(wired):
     service = wired.service(chat=ScriptedChat(ANSWER, "Rewritten?", ANSWER))
     await collect(service, QUESTION)
-    turn = await service.prepare(ANALYSIS, "And the compressor?")
+    turn = await service.prepare(ANALYSIS, "And the compressor?", scope=_SCOPE)
 
-    await service.clear_thread(ANALYSIS)
+    await service.clear_thread(ANALYSIS, scope=_SCOPE)
     events = [event async for event in service.run(turn)]
 
     # The reader gets the answer they are looking at; nothing is kept of it.
     assert names(events)[-1] == "done"
-    assert (await service.read_thread(ANALYSIS)).messages == ()
+    assert (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages == ()
 
 
 async def test_a_first_question_cleared_while_it_runs_is_not_kept_either(wired):
     service = wired.service()
-    turn = await service.prepare(ANALYSIS, QUESTION)
+    turn = await service.prepare(ANALYSIS, QUESTION, scope=_SCOPE)
 
-    await service.clear_thread(ANALYSIS)
+    await service.clear_thread(ANALYSIS, scope=_SCOPE)
     [event async for event in service.run(turn)]
 
-    assert (await service.read_thread(ANALYSIS)).messages == ()
+    assert (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages == ()
 
 
 async def test_a_late_turn_does_not_land_in_the_thread_started_after_the_clear(wired):
     service = wired.service()
-    late = await service.prepare(ANALYSIS, "Asked before the clear?")
-    await service.clear_thread(ANALYSIS)
+    late = await service.prepare(ANALYSIS, "Asked before the clear?", scope=_SCOPE)
+    await service.clear_thread(ANALYSIS, scope=_SCOPE)
     await collect(service, "Asked after the clear?")
 
     [event async for event in service.run(late)]
 
-    messages = (await service.read_thread(ANALYSIS)).messages
+    messages = (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages
     assert [m.content for m in messages if m.role == "user"] == ["Asked after the clear?"]
 
 
@@ -1402,7 +1407,7 @@ async def test_a_reader_who_leaves_closes_the_model_s_stream_and_nothing_is_stor
 
     chat = ScriptedChat(slow)
     service = wired.service(chat=chat)
-    turn = await service.prepare(ANALYSIS, QUESTION)
+    turn = await service.prepare(ANALYSIS, QUESTION, scope=_SCOPE)
     stream = service.run(turn)
 
     async for event in stream:
@@ -1439,7 +1444,7 @@ async def test_a_stored_answer_with_a_field_more_and_a_field_less_is_still_read(
         sources_json='{"sections_read": 3, "sections_total": 5, "share": 0.4}',
     )
 
-    answer = (await service.read_thread(ANALYSIS)).messages[1]
+    answer = (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages[1]
 
     (candidate,) = answer.candidates
     assert (candidate.rank, candidate.title, candidate.snippet, candidate.read) == (
@@ -1467,7 +1472,7 @@ async def test_a_stored_row_that_cannot_be_read_is_skipped_with_a_warning(wired,
     await _rewrite_row(first, candidates_json="{not json")
 
     with caplog.at_level(logging.WARNING, logger="persistence.ask_thread_repo"):
-        thread = await service.read_thread(ANALYSIS)
+        thread = await service.read_thread(ANALYSIS, scope=_SCOPE)
 
     assert [m.content for m in thread.messages if m.role == "user"] == ["First?", "Second?"]
     assert len(thread.messages) == 3
@@ -1522,5 +1527,5 @@ async def test_a_database_made_before_the_count_was_kept_gains_its_column(wired)
     await database.init_db()
     await database.init_db()
 
-    answer = (await service.read_thread(ANALYSIS)).messages[1]
+    answer = (await service.read_thread(ANALYSIS, scope=_SCOPE)).messages[1]
     assert (answer.role, answer.unreadable_sections) == ("assistant", 0)

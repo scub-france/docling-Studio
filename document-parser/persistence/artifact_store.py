@@ -22,6 +22,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from domain.authorization import safe_org_segment
 from domain.value_objects import ARTIFACT_FORMATS, ArtifactKind, StoredArtifact
 from persistence import database
 
@@ -48,11 +49,22 @@ class LocalFileArtifactStore:
     def root(self) -> Path:
         return Path(self._root if self._root is not None else database.artifact_root())
 
-    def put(self, analysis_id: str, kind: ArtifactKind, content: str) -> StoredArtifact:
+    def put(
+        self,
+        analysis_id: str,
+        kind: ArtifactKind,
+        content: str,
+        *,
+        org_id: str = "default",
+    ) -> StoredArtifact:
         kind = ArtifactKind(kind)
         data = content.encode("utf-8")
-        relative = f"{_safe_segment(analysis_id)}/{kind.value}{_EXTENSIONS[kind]}"
-        target = self.root / relative
+        org_segment = safe_org_segment(org_id)
+        relative = f"{org_segment}/{_safe_segment(analysis_id)}/{kind.value}{_EXTENSIONS[kind]}"
+        root = self.root.resolve()
+        target = (root / relative).resolve()
+        if not target.is_relative_to(root):
+            raise ValueError(f"Refused to write an artifact outside {root}: {relative!r}")
         target.parent.mkdir(parents=True, exist_ok=True)
         # Written beside the target, then renamed over it: a reader never sees
         # half a payload, and a crash leaves the previous one in place.
@@ -83,18 +95,27 @@ class LocalFileArtifactStore:
             logger.warning("Artifact missing on disk: %s", path)
             return None
 
-    def delete_analysis(self, analysis_id: str) -> None:
+    def delete_analysis(self, analysis_id: str, *, org_id: str = "default") -> None:
         try:
-            directory = self.root / _safe_segment(analysis_id)
+            segment = _safe_segment(analysis_id)
         except ValueError:
             logger.warning("Refused to delete artifacts of analysis id %r", analysis_id)
             return
-        try:
-            shutil.rmtree(directory)
-        except FileNotFoundError:
-            return
-        except OSError:
-            logger.exception("Could not delete the artifacts of analysis %s", analysis_id)
+        root = self.root.resolve()
+        targets = [(root / safe_org_segment(org_id) / segment).resolve()]
+        if org_id == "default":
+            # Existing single-tenant rows stored flat `<root>/<analysis_id>/` before org namespacing.
+            targets.append((root / segment).resolve())
+        for directory in targets:
+            if not directory.is_relative_to(root) or directory == root:
+                logger.warning("Refused to delete artifacts outside %s: %s", root, directory)
+                continue
+            try:
+                shutil.rmtree(directory)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                logger.exception("Could not delete the artifacts of analysis %s", analysis_id)
 
     def _resolve(self, storage_uri: str) -> Path | None:
         """The file a `storage_uri` names, refused when it leaves the root."""

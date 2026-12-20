@@ -652,10 +652,16 @@ async def upsert_artifacts(
 
 
 def put_payloads(
-    store: ArtifactStore, analysis_id: str, payloads: dict[ArtifactKind, str]
+    store: ArtifactStore,
+    analysis_id: str,
+    payloads: dict[ArtifactKind, str],
+    *,
+    org_id: str = "default",
 ) -> list[StoredArtifact]:
     """Store each payload of one analysis. Blocks: run it off the event loop."""
-    return [store.put(analysis_id, kind, content) for kind, content in payloads.items()]
+    return [
+        store.put(analysis_id, kind, content, org_id=org_id) for kind, content in payloads.items()
+    ]
 
 
 _NULL_INLINE_PAYLOADS = ", ".join(f"{column} = NULL" for column, _ in INLINE_PAYLOAD_COLUMNS)
@@ -677,7 +683,8 @@ async def _externalize_inline_payloads(db: aiosqlite.Connection, store: Artifact
     analysis_ids = [row[0] for row in await cursor.fetchall()]
     for analysis_id in analysis_ids:
         cursor = await db.execute(
-            f"SELECT {columns}, result_hash FROM analysis_jobs WHERE id = ?", (analysis_id,)
+            f"SELECT {columns}, result_hash, org_id FROM analysis_jobs WHERE id = ?",
+            (analysis_id,),
         )
         row = await cursor.fetchone()
         payloads = {
@@ -685,7 +692,10 @@ async def _externalize_inline_payloads(db: aiosqlite.Connection, store: Artifact
             for index, (_, kind) in enumerate(INLINE_PAYLOAD_COLUMNS)
             if row[index] is not None
         }
-        stored = await asyncio.to_thread(put_payloads, store, analysis_id, payloads)
+        row_org_id = row[len(INLINE_PAYLOAD_COLUMNS) + 1] or "default"
+        stored = await asyncio.to_thread(
+            put_payloads, store, analysis_id, payloads, org_id=row_org_id
+        )
         await upsert_artifacts(db, analysis_id, stored)
         document_json = payloads.get(ArtifactKind.CANONICAL_DOCUMENT)
         result_hash = row[len(INLINE_PAYLOAD_COLUMNS)]

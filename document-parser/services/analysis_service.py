@@ -11,10 +11,9 @@ import functools
 import json
 import logging
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, cast
 
-from domain.authorization import AccessScope
 from domain.chunk_serialization import dump_chunk_results
 from domain.confidence import serialize_confidence
 from domain.exceptions import InvalidLifecycleTransitionError
@@ -33,6 +32,7 @@ from domain.value_objects import (
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
+    from domain.authorization import AccessScope
     from domain.ports import (
         AnalysisRepository,
         AnalysisSetupRepository,
@@ -92,13 +92,14 @@ class AnalysisNotReproducibleError(ServiceError):
 
 @dataclass(frozen=True)
 class AnalysisRun:
-    """An analysis to run: the job, the file and its options."""
+    """An analysis to run: the job, the file, its options, and its initiating tenant scope."""
 
     analysis_id: str
     file_path: str
     filename: str
     pipeline_options: dict | None = None
     chunking_options: dict | None = None
+    scope: AccessScope = field(kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -173,7 +174,7 @@ class AnalysisService:
     def set_version_recorder(self, version_service) -> None:
         """Inject the document-version recorder (#267, post-construction
         wiring). Contract: a coroutine
-        `(document_id: str, analysis_id: str) -> DocumentVersion`.
+        `(document_id: str, analysis_id: str, *, scope: AccessScope) -> DocumentVersion`.
         """
         self._version_recorder = version_service
 
@@ -181,16 +182,20 @@ class AnalysisService:
         self,
         document_id: str,
         *,
+        scope: AccessScope,
         pipeline_options: dict | None = None,
         chunking_options: dict | None = None,
     ) -> AnalysisJob:
         """Create a new analysis job and launch background processing."""
-        scope = AccessScope.system_default()
         doc = await self._document_repo.find_by_id(document_id, scope=scope)
         if not doc:
             raise AnalysisDocumentNotFoundError(f"Document not found: {document_id}")
 
-        job = AnalysisJob(document_id=document_id)
+        job = AnalysisJob(
+            document_id=document_id,
+            org_id=scope.org_id,
+            created_by_user_id=scope.user_id,
+        )
         job.document_filename = doc.filename
         # The setup is known from the start (#451); the run records it again
         # with the hash of the file it reads. Options that do not build fail
@@ -211,21 +216,25 @@ class AnalysisService:
                     doc.filename,
                     pipeline_options,
                     chunking_options,
+                    scope=scope,
                 )
             )
         )
         self._running_tasks[job.id] = task
-        task.add_done_callback(functools.partial(self._on_task_done, analysis_id=job.id))
+        task.add_done_callback(
+            functools.partial(self._on_task_done, analysis_id=job.id, scope=scope)
+        )
 
         return job
 
-    async def import_docling_document(self, document_id: str, document: dict) -> AnalysisJob:
+    async def import_docling_document(
+        self, document_id: str, document: dict, *, scope: AccessScope
+    ) -> AnalysisJob:
         """Persist a supplied Docling document as a completed analysis.
 
         Importing skips conversion but otherwise follows the normal completion
         path, keeping exports, history, lifecycle, and graph data consistent.
         """
-        scope = AccessScope.system_default()
         doc = await self._document_repo.find_by_id(document_id, scope=scope)
         if not doc:
             raise AnalysisDocumentNotFoundError(f"Document not found: {document_id}")
@@ -240,42 +249,47 @@ class AnalysisService:
         except ValueError as exc:
             raise InvalidDoclingDocumentError(str(exc)) from exc
 
-        job = AnalysisJob(document_id=document_id)
+        job = AnalysisJob(
+            document_id=document_id,
+            org_id=scope.org_id,
+            created_by_user_id=scope.user_id,
+        )
         job.document_filename = doc.filename
-        job.record_setup(self._import_setup(), await self._hash_source(doc.storage_path))
+        job.record_setup(
+            self._import_setup(),
+            await self._hash_source(doc.storage_path, org_id=scope.org_id),
+        )
         await self._analysis_repo.insert(job, scope=scope)
         job.mark_running()
         await self._analysis_repo.update_status(job, scope=scope)
-        await self._finalize_analysis(job.id, result, chunking_options=None)
+        await self._finalize_analysis(job.id, result, chunking_options=None, scope=scope)
 
         completed_job = await self._analysis_repo.find_by_id(job.id, scope=scope)
         if not completed_job:
             raise AnalysisRefusedError(f"Analysis not found: {job.id}")
         return completed_job
 
-    async def find_all(self) -> list[AnalysisJob]:
+    async def find_all(self, *, scope: AccessScope) -> list[AnalysisJob]:
         """Return all analysis jobs, newest first."""
-        return await self._analysis_repo.find_all(scope=AccessScope.system_default())
+        return await self._analysis_repo.find_all(scope=scope)
 
-    async def find_all_summaries(self) -> list[AnalysisJob]:
+    async def find_all_summaries(self, *, scope: AccessScope) -> list[AnalysisJob]:
         """Return all analysis jobs without their content, newest first (#354)."""
-        return await self._analysis_repo.find_all_summaries(scope=AccessScope.system_default())
+        return await self._analysis_repo.find_all_summaries(scope=scope)
 
-    async def find_summaries_by_document(self, document_id: str) -> list[AnalysisJob]:
+    async def find_summaries_by_document(
+        self, document_id: str, *, scope: AccessScope
+    ) -> list[AnalysisJob]:
         """Every analysis of one document without its content, newest first."""
-        return await self._analysis_repo.find_summaries_by_document(
-            document_id, scope=AccessScope.system_default()
-        )
+        return await self._analysis_repo.find_summaries_by_document(document_id, scope=scope)
 
-    async def find_by_document(self, document_id: str) -> list[AnalysisJob]:
+    async def find_by_document(self, document_id: str, *, scope: AccessScope) -> list[AnalysisJob]:
         """Return analysis jobs for a given document, newest first."""
-        return await self._analysis_repo.find_by_document(
-            document_id, scope=AccessScope.system_default()
-        )
+        return await self._analysis_repo.find_by_document(document_id, scope=scope)
 
-    async def find_by_id(self, analysis_id: str) -> AnalysisJob | None:
+    async def find_by_id(self, analysis_id: str, *, scope: AccessScope) -> AnalysisJob | None:
         """Find an analysis job by ID, or return None."""
-        return await self._analysis_repo.find_by_id(analysis_id, scope=AccessScope.system_default())
+        return await self._analysis_repo.find_by_id(analysis_id, scope=scope)
 
     async def find_setup(self, setup_hash: str | None) -> AnalysisSetup | None:
         """The recorded setup of that hash, None when there is none (#451)."""
@@ -283,7 +297,7 @@ class AnalysisService:
             return None
         return await self._setup_repo.find_by_hash(setup_hash)
 
-    async def reproduce(self, analysis_id: str) -> AnalysisJob:
+    async def reproduce(self, analysis_id: str, *, scope: AccessScope) -> AnalysisJob:
         """Start a new analysis of the same document with the same setup (#451).
 
         The stored conversion options are passed as they are, `table_mode`
@@ -296,9 +310,7 @@ class AnalysisService:
             AnalysisSetupNotFoundError: it recorded no setup.
             AnalysisNotReproducibleError: it was imported, not converted.
         """
-        job = await self._analysis_repo.find_summary_by_id(
-            analysis_id, scope=AccessScope.system_default()
-        )
+        job = await self._analysis_repo.find_summary_by_id(analysis_id, scope=scope)
         if job is None:
             raise AnalysisNotFoundError(f"Analysis not found: {analysis_id}")
         setup = await self.find_setup(job.setup_hash)
@@ -308,28 +320,36 @@ class AnalysisService:
             raise AnalysisNotReproducibleError(
                 f"Analysis {analysis_id} was imported: there is no conversion to re-run"
             )
-        return await self.create(job.document_id, pipeline_options=asdict(setup.conversion_options))
+        return await self.create(
+            job.document_id,
+            scope=scope,
+            pipeline_options=asdict(setup.conversion_options),
+        )
 
-    async def delete(self, analysis_id: str) -> bool:
-        """Delete an analysis job, cancelling any running task. Returns True if it existed."""
-        task = self._running_tasks.pop(analysis_id, None)
-        if task and not task.done():
-            task.cancel()
-            logger.info("Cancelled running task for job %s", analysis_id)
-        return await self._analysis_repo.delete(analysis_id, scope=AccessScope.system_default())
+    async def delete(self, analysis_id: str, *, scope: AccessScope) -> bool:
+        """Delete an analysis job within `scope`, cancelling any running task if owned."""
+        deleted = await self._analysis_repo.delete(analysis_id, scope=scope)
+        if deleted:
+            task = self._running_tasks.pop(analysis_id, None)
+            if task and not task.done():
+                task.cancel()
+                logger.info("Cancelled running task for job %s", analysis_id)
+        return deleted
 
-    async def _load_completed_job(self, analysis_id: str) -> AnalysisJob:
+    async def _load_completed_job(self, analysis_id: str, *, scope: AccessScope) -> AnalysisJob:
         """The analysis, refused unless it exists and has completed."""
-        job = await self._analysis_repo.find_by_id(analysis_id, scope=AccessScope.system_default())
+        job = await self._analysis_repo.find_by_id(analysis_id, scope=scope)
         if not job:
             raise AnalysisRefusedError(f"Analysis not found: {analysis_id}")
         if job.status != AnalysisStatus.COMPLETED:
             raise AnalysisRefusedError(f"Analysis is not completed: {analysis_id}")
         return job
 
-    async def _load_chunks(self, analysis_id: str, chunk_index: int) -> list[dict]:
+    async def _load_chunks(
+        self, analysis_id: str, chunk_index: int, *, scope: AccessScope
+    ) -> list[dict]:
         """A completed analysis's chunks, refused unless `chunk_index` is one."""
-        job = await self._load_completed_job(analysis_id)
+        job = await self._load_completed_job(analysis_id, scope=scope)
         if not job.chunks_json:
             raise AnalysisRefusedError(f"No chunks available: {analysis_id}")
         try:
@@ -340,9 +360,11 @@ class AnalysisService:
             raise AnalysisRefusedError(f"Chunk index out of range: {chunk_index}")
         return chunks
 
-    async def rechunk(self, analysis_id: str, chunking_options: dict) -> list[ChunkResult]:
+    async def rechunk(
+        self, analysis_id: str, chunking_options: dict, *, scope: AccessScope
+    ) -> list[ChunkResult]:
         """Re-chunk an existing completed analysis with new options."""
-        job = await self._load_completed_job(analysis_id)
+        job = await self._load_completed_job(analysis_id, scope=scope)
         if not job.document_json:
             raise AnalysisRefusedError(f"No document data available for re-chunking: {analysis_id}")
         if not self._chunker:
@@ -356,40 +378,40 @@ class AnalysisService:
             raise AnalysisRefusedError(str(exc)) from exc
 
         chunks_json = dump_chunk_results(chunks)
-        await self._analysis_repo.update_chunks(
-            analysis_id, chunks_json, scope=AccessScope.system_default()
-        )
+        await self._analysis_repo.update_chunks(analysis_id, chunks_json, scope=scope)
 
         # Re-chunk drives the document into Chunked (idempotent if already
         # Chunked; #204 will mark per-store links Stale separately).
-        await self._transition_document(job.document_id, DocumentLifecycleState.CHUNKED)
+        await self._transition_document(
+            job.document_id, DocumentLifecycleState.CHUNKED, scope=scope
+        )
 
         return chunks
 
-    async def update_chunk_text(self, analysis_id: str, chunk_index: int, text: str) -> list[dict]:
+    async def update_chunk_text(
+        self, analysis_id: str, chunk_index: int, text: str, *, scope: AccessScope
+    ) -> list[dict]:
         """Update the text of a single chunk by index. Returns the full updated chunks list."""
-        chunks = await self._load_chunks(analysis_id, chunk_index)
+        chunks = await self._load_chunks(analysis_id, chunk_index, scope=scope)
 
         chunks[chunk_index]["text"] = text
         chunks[chunk_index]["modified"] = True
 
         chunks_json = json.dumps(chunks)
-        await self._analysis_repo.update_chunks(
-            analysis_id, chunks_json, scope=AccessScope.system_default()
-        )
+        await self._analysis_repo.update_chunks(analysis_id, chunks_json, scope=scope)
 
         return chunks
 
-    async def delete_chunk(self, analysis_id: str, chunk_index: int) -> list[dict]:
+    async def delete_chunk(
+        self, analysis_id: str, chunk_index: int, *, scope: AccessScope
+    ) -> list[dict]:
         """Soft-delete a chunk by index. Returns the full updated chunks list."""
-        chunks = await self._load_chunks(analysis_id, chunk_index)
+        chunks = await self._load_chunks(analysis_id, chunk_index, scope=scope)
 
         chunks[chunk_index]["deleted"] = True
 
         chunks_json = json.dumps(chunks)
-        await self._analysis_repo.update_chunks(
-            analysis_id, chunks_json, scope=AccessScope.system_default()
-        )
+        await self._analysis_repo.update_chunks(analysis_id, chunks_json, scope=scope)
 
         return chunks
 
@@ -399,6 +421,8 @@ class AnalysisService:
         file_path: str,
         options: ConversionOptions,
         batching: PageBatching,
+        *,
+        scope: AccessScope,
     ) -> ConversionResult | None:
         """Convert a document in batches using page_range, with a converter
         that merges them back (`_run_conversion` checks it is one).
@@ -406,7 +430,6 @@ class AnalysisService:
         Returns None if the job was deleted mid-batch (caller should abort).
         Raises on batch failure (fail-fast: entire job fails).
         """
-        scope = AccessScope.system_default()
         merger = cast("PageBatchMerger", self._converter)
         page_ranges = _plan_batches(batching)
         num_batches = len(page_ranges)
@@ -453,35 +476,36 @@ class AnalysisService:
         except Exception as exc:
             raise RuntimeError(f"Batch {batch_label} (pages {start}-{end}) failed: {exc}") from exc
 
-    def _on_task_done(self, task: asyncio.Task, *, analysis_id: str) -> None:
+    def _on_task_done(self, task: asyncio.Task, *, analysis_id: str, scope: AccessScope) -> None:
         """Cleanup running tasks and handle failures."""
         self._running_tasks.pop(analysis_id, None)
         if task.cancelled():
             logger.warning("Analysis task was cancelled: %s", analysis_id)
-            self._schedule_mark_failed(analysis_id, "Task was cancelled")
+            self._schedule_mark_failed(analysis_id, "Task was cancelled", scope=scope)
             return
         exc = task.exception()
         if exc:
             logger.error(
                 "Unhandled exception in analysis task %s: %s", analysis_id, exc, exc_info=True
             )
-            self._schedule_mark_failed(analysis_id, classify_error(exc))
+            self._schedule_mark_failed(analysis_id, classify_error(exc), scope=scope)
 
-    def _schedule_mark_failed(self, analysis_id: str, error: str) -> None:
+    def _schedule_mark_failed(self, analysis_id: str, error: str, *, scope: AccessScope) -> None:
         """Schedule _mark_failed as a tracked background task."""
-        t = asyncio.ensure_future(self._mark_failed(analysis_id, error))
+        t = asyncio.ensure_future(self._mark_failed(analysis_id, error, scope=scope))
         self._background_tasks.add(t)
         t.add_done_callback(self._background_tasks.discard)
 
-    async def _mark_failed(self, analysis_id: str, error: str) -> None:
-        """Safely mark a job as failed, handling DB errors gracefully."""
-        scope = AccessScope.system_default()
+    async def _mark_failed(self, analysis_id: str, error: str, *, scope: AccessScope) -> None:
+        """Safely mark a job as failed within `scope`, handling DB errors gracefully."""
         try:
             job = await self._analysis_repo.find_by_id(analysis_id, scope=scope)
             if job:
                 job.mark_failed(error)
                 await self._analysis_repo.update_status(job, scope=scope)
-                await self._transition_document(job.document_id, DocumentLifecycleState.FAILED)
+                await self._transition_document(
+                    job.document_id, DocumentLifecycleState.FAILED, scope=scope
+                )
         except OSError:
             logger.exception("Database I/O error marking job %s as failed", analysis_id)
         except Exception:
@@ -491,6 +515,8 @@ class AnalysisService:
         self,
         document_id: str,
         target: DocumentLifecycleState,
+        *,
+        scope: AccessScope,
     ) -> None:
         """Drive a Document lifecycle transition (#202).
 
@@ -499,7 +525,6 @@ class AnalysisService:
         logged at WARNING and swallowed so a lifecycle hiccup does not
         crash an otherwise-successful pipeline run.
         """
-        scope = AccessScope.system_default()
         doc = await self._document_repo.find_by_id(document_id, scope=scope)
         if doc is None:
             return
@@ -563,13 +588,15 @@ class AnalysisService:
             engine_version=self._config.import_engine_version,
         )
 
-    async def _hash_source(self, storage_path: str) -> str | None:
+    async def _hash_source(self, storage_path: str, *, org_id: str = "default") -> str | None:
         """The SHA-256 of the input file, hashed off the event loop; None
         without a file store or when the file cannot be read."""
         if self._file_store is None:
             return None
         try:
-            return await asyncio.to_thread(self._file_store.compute_sha256, storage_path)
+            return await asyncio.to_thread(
+                self._file_store.compute_sha256, storage_path, org_id=org_id
+            )
         except OSError:
             logger.warning("Cannot hash the source file %s", storage_path)
             return None
@@ -594,6 +621,8 @@ class AnalysisService:
         analysis_id: str,
         file_path: str,
         options: ConversionOptions,
+        *,
+        scope: AccessScope,
     ) -> ConversionResult | None:
         """Run batched or single conversion. Returns None if the job was deleted mid-batch.
 
@@ -608,7 +637,7 @@ class AnalysisService:
         merger = self._converter
         if batch_size > 0 and total_pages > batch_size and isinstance(merger, PageBatchMerger):
             return await self._run_batched_conversion(
-                analysis_id, file_path, options, PageBatching(total_pages, batch_size)
+                analysis_id, file_path, options, PageBatching(total_pages, batch_size), scope=scope
             )
         return await asyncio.wait_for(
             self._converter.convert(file_path, options),
@@ -620,6 +649,8 @@ class AnalysisService:
         analysis_id: str,
         result: ConversionResult,
         chunking_options: dict | None,
+        *,
+        scope: AccessScope,
     ) -> None:
         """Serialize results, optionally chunk, mark job completed, update page count."""
         pages_json = json.dumps([asdict(p) for p in result.pages])
@@ -630,7 +661,6 @@ class AnalysisService:
 
         # Re-read the job so we don't lose progress_current/progress_total
         # written to the DB during batched conversion.
-        scope = AccessScope.system_default()
         job = await self._analysis_repo.find_by_id(analysis_id, scope=scope)
         if not job:
             return
@@ -649,20 +679,25 @@ class AnalysisService:
         # workspace History timeline (#267). Done BEFORE the status flip
         # to COMPLETED so the frontend polling never observes a
         # completed analysis without its version row in the DB.
-        await self._record_analysis_version(job.document_id, analysis_id)
+        await self._record_analysis_version(job.document_id, analysis_id, scope=scope)
 
         await self._analysis_repo.complete_and_select(job, scope=scope)
-        await self._update_document_after_analysis(job, result, chunks_json)
+        await self._update_document_after_analysis(job, result, chunks_json, scope=scope)
         logger.info("Analysis completed: %s (%d pages)", analysis_id, result.page_count)
 
     async def _update_document_after_analysis(
-        self, job: AnalysisJob, result: ConversionResult, chunks_json: str | None
+        self,
+        job: AnalysisJob,
+        result: ConversionResult,
+        chunks_json: str | None,
+        *,
+        scope: AccessScope,
     ) -> None:
         """Bring the document in line with its completed analysis: page count,
         lifecycle state and graph tree."""
         if result.page_count:
             await self._document_repo.update_page_count(
-                job.document_id, result.page_count, scope=AccessScope.system_default()
+                job.document_id, result.page_count, scope=scope
             )
 
         # Running an analysis does not create canonical chunks (#266): they
@@ -675,9 +710,9 @@ class AnalysisService:
             if chunks_json is not None
             else DocumentLifecycleState.PARSED
         )
-        await self._transition_document(job.document_id, target_state)
+        await self._transition_document(job.document_id, target_state, scope=scope)
 
-        await self._write_tree_to_graph(job, result.document_json)
+        await self._write_tree_to_graph(job, result.document_json, scope=scope)
 
     async def _chunk_result(
         self,
@@ -695,7 +730,9 @@ class AnalysisService:
         logger.info("Chunking produced %d chunks for job %s", len(chunks), analysis_id)
         return chunks_json
 
-    async def _record_analysis_version(self, document_id: str, analysis_id: str) -> None:
+    async def _record_analysis_version(
+        self, document_id: str, analysis_id: str, *, scope: AccessScope
+    ) -> None:
         """Snapshot the LIVE chunks with the new analysis in History (#267).
 
         Snapshots the chunks at this moment so user edits since the previous
@@ -704,7 +741,7 @@ class AnalysisService:
         if self._version_recorder is None:
             return
         try:
-            await self._version_recorder.record_on_analysis(document_id, analysis_id)
+            await self._version_recorder.record_on_analysis(document_id, analysis_id, scope=scope)
         except Exception:
             # Versioning is a best-effort side hook — never fail the
             # analysis itself if the snapshot write hits a snag.
@@ -714,7 +751,9 @@ class AnalysisService:
                 analysis_id,
             )
 
-    async def _write_tree_to_graph(self, job, document_json: str | None) -> None:
+    async def _write_tree_to_graph(
+        self, job: AnalysisJob, document_json: str | None, *, scope: AccessScope
+    ) -> None:
         """Mirror the DoclingDocument tree into the graph store if configured.
 
         Silent no-op when no `GraphWriter` is wired in. Logs but does not
@@ -723,6 +762,14 @@ class AnalysisService:
         """
         if self._graph_writer is None or not document_json:
             return
+        if job.org_id != scope.org_id:
+            logger.warning(
+                "Skipped GraphWriter write for doc %s due to org mismatch (%s != %s)",
+                job.document_id,
+                job.org_id,
+                scope.org_id,
+            )
+            return
         try:
             await self._graph_writer.write_document_tree(
                 doc_id=job.document_id,
@@ -730,14 +777,16 @@ class AnalysisService:
                 document_json=document_json,
             )
         except Exception:
-            logger.exception("GraphWriter TreeWrite failed for doc %s", job.document_id)
+            logger.exception(
+                "GraphWriter TreeWrite failed for doc %s (org=%s)", job.document_id, scope.org_id
+            )
             if self._config.neo4j_required:
                 raise
 
     async def _run_analysis_inner(self, run: AnalysisRun) -> None:
         """Inner analysis logic — called under the concurrency semaphore."""
         analysis_id = run.analysis_id
-        scope = AccessScope.system_default()
+        scope = run.scope
         try:
             job = await self._analysis_repo.find_by_id(analysis_id, scope=scope)
             if not job:
@@ -747,25 +796,28 @@ class AnalysisService:
             job.mark_running()
             options = self._build_conversion_options(run.pipeline_options)
             job.record_setup(
-                self._conversion_setup(options), await self._hash_source(run.file_path)
+                self._conversion_setup(options),
+                await self._hash_source(run.file_path, org_id=scope.org_id),
             )
             await self._analysis_repo.update_status(job, scope=scope)
             logger.info("Analysis started: %s (file: %s)", analysis_id, run.filename)
 
-            result = await self._run_conversion(analysis_id, run.file_path, options)
+            result = await self._run_conversion(analysis_id, run.file_path, options, scope=scope)
             if result is None:
                 return  # job was deleted mid-batch
 
-            await self._finalize_analysis(analysis_id, result, run.chunking_options)
+            await self._finalize_analysis(analysis_id, result, run.chunking_options, scope=scope)
 
         except TimeoutError:
             logger.error(
                 "Analysis timed out after %ds: %s", self._config.conversion_timeout, analysis_id
             )
             await self._mark_failed(
-                analysis_id, f"Conversion timed out after {self._config.conversion_timeout}s"
+                analysis_id,
+                f"Conversion timed out after {self._config.conversion_timeout}s",
+                scope=scope,
             )
 
         except Exception as e:
             logger.exception("Analysis failed: %s", analysis_id)
-            await self._mark_failed(analysis_id, classify_error(e))
+            await self._mark_failed(analysis_id, classify_error(e), scope=scope)

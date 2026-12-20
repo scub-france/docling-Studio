@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from api import deps
 from api.schemas import DocStoreLinkResponse, DocumentResponse, PageSizeResponse
-from domain.authorization import Action, Resource
+from domain.authorization import AccessScope, Action, Resource
 from services.export_service import ExportFormat, build_content_disposition
 
 if TYPE_CHECKING:
@@ -51,9 +51,12 @@ def _to_response(
     "/upload",
     response_model=DocumentResponse,
     status_code=200,
-    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
 )
-async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> DocumentResponse:
+async def upload(
+    file: UploadFile,
+    service: deps.DocumentServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+) -> DocumentResponse:
     """Upload a PDF document."""
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
@@ -70,6 +73,7 @@ async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> Document
         filename=file.filename,
         content_type=file.content_type or "application/pdf",
         content=file.file,
+        scope=scope,
     )
     return _to_response(doc)
 
@@ -77,32 +81,36 @@ async def upload(file: UploadFile, service: deps.DocumentServiceDep) -> Document
 @router.get(
     "",
     response_model=list[DocumentResponse],
-    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
 )
-async def list_documents(service: deps.DocumentServiceDep) -> list[DocumentResponse]:
+async def list_documents(
+    service: deps.DocumentServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+) -> list[DocumentResponse]:
     """List all documents."""
-    docs = await service.find_all()
+    docs = await service.find_all(scope=scope)
     return [_to_response(d) for d in docs]
 
 
 @router.get(
     "/{doc_id}",
     response_model=DocumentResponse,
-    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
 )
 async def get_document(
-    doc_id: str, service: deps.DocumentServiceDep, current: deps.CurrentAnalysisDep
+    doc_id: str,
+    service: deps.DocumentServiceDep,
+    current: deps.CurrentAnalysisDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
 ) -> DocumentResponse:
     """Get a single document, joined with its per-store ingestion links and
     the id of its current analysis."""
-    found = await service.find_with_store_links(doc_id)
+    found = await service.find_with_store_links(doc_id, scope=scope)
     if found is None:
         raise HTTPException(status_code=404, detail="Document not found")
     doc, links = found
     return _to_response(
         doc,
         store_links=[_to_store_link_response(link) for link in links],
-        current_analysis_id=await current.find_current_analysis_id(doc_id),
+        current_analysis_id=await current.find_current_analysis_id(doc_id, scope=scope),
     )
 
 
@@ -110,23 +118,26 @@ async def get_document(
     "/{doc_id}",
     status_code=204,
     response_model=None,
-    dependencies=[Depends(deps.RequirePermission(Action.DELETE, Resource.DOCUMENT))],
 )
-async def delete_document(doc_id: str, service: deps.DocumentServiceDep) -> None:
+async def delete_document(
+    doc_id: str,
+    service: deps.DocumentServiceDep,
+    scope: Annotated[
+        AccessScope, Depends(deps.RequirePermission(Action.DELETE, Resource.DOCUMENT))
+    ],
+) -> None:
     """Delete a document and its file."""
-    deleted = await service.delete(doc_id)
+    deleted = await service.delete(doc_id, scope=scope)
     if not deleted:
         raise HTTPException(status_code=404, detail="Document not found")
 
 
-@router.get(
-    "/{doc_id}/export",
-    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
-)
+@router.get("/{doc_id}/export")
 async def export_document(
     doc_id: str,
     service: deps.ExportServiceDep,
     state: deps.AppStateDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
     format: ExportFormat = Query(ExportFormat.PDF, description="Format to export"),
     analysis_id: str | None = Query(
         default=None,
@@ -144,9 +155,9 @@ async def export_document(
     if edited:
         deps.ensure_analysis_editor_enabled(state)
     export = (
-        await service.export_edited(doc_id, format, analysis_id)
+        await service.export_edited(doc_id, format, analysis_id, scope=scope)
         if edited
-        else await service.export(doc_id, format, analysis_id)
+        else await service.export(doc_id, format, analysis_id, scope=scope)
     )
 
     if export.file_path is not None:
@@ -163,19 +174,19 @@ async def export_document(
     )
 
 
-@router.get(
-    "/{doc_id}/preview",
-    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
-)
+@router.get("/{doc_id}/preview")
 async def preview(
     doc_id: str,
     service: deps.PreviewServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
     page: int = Query(1, ge=1),
     dpi: int = Query(150, ge=72, le=300),
     format: Literal["png", "webp"] = Query("png"),
 ) -> Response:
     """Generate a PNG or WebP preview of a specific PDF page."""
-    image_bytes = await service.get_preview(doc_id, page=page, dpi=dpi, image_format=format)
+    image_bytes = await service.get_preview(
+        doc_id, page=page, dpi=dpi, image_format=format, scope=scope
+    )
     return Response(
         content=image_bytes,
         media_type=f"image/{format}",
@@ -186,12 +197,15 @@ async def preview(
 @router.get(
     "/{doc_id}/pages",
     response_model=list[PageSizeResponse],
-    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
 )
-async def page_sizes(doc_id: str, service: deps.PreviewServiceDep) -> list[PageSizeResponse]:
+async def page_sizes(
+    doc_id: str,
+    service: deps.PreviewServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+) -> list[PageSizeResponse]:
     """Size of each page of the PDF, so the preview can lay out its pages
     before any analysis (#352)."""
-    pages = await service.read_page_sizes(doc_id)
+    pages = await service.read_page_sizes(doc_id, scope=scope)
     return [
         PageSizeResponse(page_number=p.page_number, width=p.width, height=p.height) for p in pages
     ]

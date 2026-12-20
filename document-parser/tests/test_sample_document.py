@@ -118,25 +118,28 @@ def test_the_shipped_analysis_carries_no_page_image():
 # --- The service -------------------------------------------------------------
 
 
+_SCOPE = AccessScope.system_default()
+
+
 async def test_opening_creates_the_document_and_its_analysis_without_converting(wired):
     service = wired["build"]()
 
-    opened = await service.open()
+    opened = await service.open(scope=_SCOPE)
 
     assert opened.created is True
     document = opened.document
     assert document.is_sample is True
     assert document.filename == "tetra-leech-lattice-2.7-bits.pdf"
     assert document.content_type == "application/pdf"
-    assert len(list(wired["uploads"].iterdir())) == 1
+    assert len(list((wired["uploads"] / "default").iterdir())) == 1
 
-    job = await wired["analyses"].find_by_id(opened.analysis_id, scope=AccessScope.system_default())
+    job = await wired["analyses"].find_by_id(opened.analysis_id, scope=_SCOPE)
     assert job.status.value == "COMPLETED"
     assert job.document_id == document.id
     assert job.document_json is not None
     assert "Leech" in job.content_markdown
     assert len(json.loads(job.pages_json)) == 23
-    stored = await wired["documents"].find_by_id(document.id)
+    stored = await wired["documents"].find_by_id(document.id, scope=_SCOPE)
     assert stored.page_count == 23
     assert stored.is_sample is True
 
@@ -144,32 +147,52 @@ async def test_opening_creates_the_document_and_its_analysis_without_converting(
 async def test_opening_twice_returns_the_same_document(wired):
     service = wired["build"]()
 
-    first = await service.open()
-    second = await service.open()
+    first = await service.open(scope=_SCOPE)
+    second = await service.open(scope=_SCOPE)
 
     assert second.created is False
     assert second.document.id == first.document.id
     assert second.analysis_id == first.analysis_id
-    assert len(await wired["documents"].find_all()) == 1
+    assert len(await wired["documents"].find_all(scope=_SCOPE)) == 1
 
 
 async def test_two_visitors_opening_at_once_create_one_document(wired):
     service = wired["build"]()
 
-    first, second = await asyncio.gather(service.open(), service.open())
+    first, second = await asyncio.gather(service.open(scope=_SCOPE), service.open(scope=_SCOPE))
 
     assert first.document.id == second.document.id
     assert sorted([first.created, second.created]) == [False, True]
-    assert len(await wired["documents"].find_all()) == 1
+    assert len(await wired["documents"].find_all(scope=_SCOPE)) == 1
+
+
+async def test_each_org_gets_its_own_sample_document_and_lock(wired):
+    service = wired["build"]()
+    org_a = AccessScope.system_default(org_id="org-acme", user_id="usr_alice")
+    org_b = AccessScope.system_default(org_id="org-beta", user_id="usr_charlie")
+
+    opened_a, opened_b = await asyncio.gather(service.open(scope=org_a), service.open(scope=org_b))
+
+    assert opened_a.created is True
+    assert opened_b.created is True
+    assert opened_a.document.id != opened_b.document.id
+    assert opened_a.analysis_id != opened_b.analysis_id
+    assert (await service.describe(scope=org_a)).document_id == opened_a.document.id
+    assert (await service.describe(scope=org_b)).document_id == opened_b.document.id
+    assert service._lock_for("org-acme") is not service._lock_for("org-beta")
+    assert len(list((wired["uploads"] / "org-acme").iterdir())) == 1
+    assert len(list((wired["uploads"] / "org-beta").iterdir())) == 1
 
 
 async def test_the_limits_on_uploads_do_not_apply_to_the_sample(wired):
     """The fixture allows 5 pages and 1 MB; the same PDF sent as an upload is
     refused, the sample is not."""
     with BundledSampleDocument().open_pdf() as pdf, pytest.raises(UploadRefusedError):
-        await wired["documents"].upload("mine.pdf", "application/pdf", io.BytesIO(pdf.read()))
+        await wired["documents"].upload(
+            "mine.pdf", "application/pdf", io.BytesIO(pdf.read()), scope=_SCOPE
+        )
 
-    opened = await wired["build"]().open()
+    opened = await wired["build"]().open(scope=_SCOPE)
 
     assert opened.document.page_count == 23
 
@@ -177,9 +200,9 @@ async def test_the_limits_on_uploads_do_not_apply_to_the_sample(wired):
 async def test_the_offer_names_the_document_once_it_exists(wired):
     service = wired["build"]()
 
-    before = await service.describe()
-    opened = await service.open()
-    after = await service.describe()
+    before = await service.describe(scope=_SCOPE)
+    opened = await service.open(scope=_SCOPE)
+    after = await service.describe(scope=_SCOPE)
 
     assert before.document_id is None
     assert before.description.page_count == 23
@@ -188,29 +211,28 @@ async def test_the_offer_names_the_document_once_it_exists(wired):
 
 async def test_a_deleted_sample_is_created_again(wired):
     service = wired["build"]()
-    first = await service.open()
-    await wired["documents"].delete(first.document.id)
+    first = await service.open(scope=_SCOPE)
+    await wired["documents"].delete(first.document.id, scope=_SCOPE)
 
-    second = await service.open()
+    second = await service.open(scope=_SCOPE)
 
     assert second.created is True
     assert second.document.id != first.document.id
-    assert (await service.describe()).document_id == second.document.id
+    assert (await service.describe(scope=_SCOPE)).document_id == second.document.id
 
 
 async def test_a_sample_that_lost_its_analysis_gets_it_back(wired):
     service = wired["build"]()
-    first = await service.open()
-    scope = AccessScope.system_default()
-    await wired["analyses"].delete_by_document(first.document.id, scope=scope)
+    first = await service.open(scope=_SCOPE)
+    await wired["analyses"].delete_by_document(first.document.id, scope=_SCOPE)
 
-    second = await service.open()
+    second = await service.open(scope=_SCOPE)
 
     assert second.created is False
     assert second.document.id == first.document.id
     assert second.analysis_id != first.analysis_id
     assert (
-        await wired["analyses"].find_by_id(second.analysis_id, scope=scope)
+        await wired["analyses"].find_by_id(second.analysis_id, scope=_SCOPE)
     ).status.value == "COMPLETED"
 
 
@@ -218,19 +240,19 @@ async def test_a_broken_analysis_leaves_no_document_behind(wired):
     service = wired["build"](_BrokenAnalysis())
 
     with pytest.raises(SampleUnavailableError):
-        await service.open()
+        await service.open(scope=_SCOPE)
 
-    assert await wired["documents"].find_all() == []
-    assert list(wired["uploads"].iterdir()) == []
+    assert await wired["documents"].find_all(scope=_SCOPE) == []
+    assert list((wired["uploads"] / "default").iterdir()) == []
 
 
 async def test_an_upload_is_not_a_sample(wired):
     document = await wired["documents"].upload(
-        "mine.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4\n%%EOF\n")
+        "mine.pdf", "application/pdf", io.BytesIO(b"%PDF-1.4\n%%EOF\n"), scope=_SCOPE
     )
 
     assert document.is_sample is False
-    assert await wired["documents"].find_sample() is None
+    assert await wired["documents"].find_sample(scope=_SCOPE) is None
 
 
 # --- The routes --------------------------------------------------------------

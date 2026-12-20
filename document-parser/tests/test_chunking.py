@@ -559,9 +559,12 @@ class TestRemoteChunkingPath:
         )
         document_repo.update_lifecycle = AsyncMock()
 
+        from domain.authorization import AccessScope
+
         chunks = await service.rechunk(
             "j-remote",
             {"chunker_type": "hybrid", "max_tokens": 512},
+            scope=AccessScope.system_default(),
         )
 
         assert isinstance(chunks, list)

@@ -33,6 +33,8 @@ from services.analysis_service import (
     PageBatching,
 )
 
+_SCOPE = AccessScope.system_default()
+
 
 def _make_service(**kwargs) -> AnalysisService:
     """Create an AnalysisService with mock repos for testing."""
@@ -61,10 +63,10 @@ class TestOnTaskDone:
         await asyncio.sleep(0)
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, analysis_id=job_id)
+            service._on_task_done(task, analysis_id=job_id, scope=_SCOPE)
             await asyncio.sleep(0)
 
-        mock_mark.assert_called_once_with(job_id, "unexpected failure")
+        mock_mark.assert_called_once_with(job_id, "unexpected failure", scope=_SCOPE)
 
     @pytest.mark.asyncio
     async def test_exception_uses_classify_error(self):
@@ -79,11 +81,13 @@ class TestOnTaskDone:
         await asyncio.sleep(0)
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, analysis_id=job_id)
+            service._on_task_done(task, analysis_id=job_id, scope=_SCOPE)
             await asyncio.sleep(0)
 
         mock_mark.assert_called_once_with(
-            job_id, "Processing took too long — try with fewer pages or simpler options"
+            job_id,
+            "Processing took too long — try with fewer pages or simpler options",
+            scope=_SCOPE,
         )
 
     @pytest.mark.asyncio
@@ -103,10 +107,10 @@ class TestOnTaskDone:
             await task
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, analysis_id=job_id)
+            service._on_task_done(task, analysis_id=job_id, scope=_SCOPE)
             await asyncio.sleep(0)
 
-        mock_mark.assert_called_once_with(job_id, "Task was cancelled")
+        mock_mark.assert_called_once_with(job_id, "Task was cancelled", scope=_SCOPE)
 
     @pytest.mark.asyncio
     async def test_successful_task_does_not_mark_failed(self):
@@ -121,7 +125,7 @@ class TestOnTaskDone:
         await task
 
         with patch.object(service, "_mark_failed", new_callable=AsyncMock) as mock_mark:
-            service._on_task_done(task, analysis_id=job_id)
+            service._on_task_done(task, analysis_id=job_id, scope=_SCOPE)
             await asyncio.sleep(0)
 
         mock_mark.assert_not_called()
@@ -145,11 +149,35 @@ class TestAnalysisServiceCancellation:
         task = asyncio.create_task(slow_analysis())
         service._running_tasks["j1"] = task
 
-        result = await service.delete("j1")
+        result = await service.delete("j1", scope=_SCOPE)
 
         assert result is True
         assert task.cancelling() or task.cancelled()
         assert "j1" not in service._running_tasks
+
+    @pytest.mark.asyncio
+    async def test_cross_tenant_delete_does_not_cancel_running_task(self):
+        """A failed/cross-tenant delete must never cancel another org's running task."""
+        mock_analysis_repo = MagicMock()
+        mock_analysis_repo.delete = AsyncMock(return_value=False)
+        service = _make_service(analysis_repo=mock_analysis_repo)
+
+        blocker = asyncio.Event()
+
+        async def slow_analysis():
+            await blocker.wait()
+
+        task = asyncio.create_task(slow_analysis())
+        service._running_tasks["j1"] = task
+        other_org = AccessScope.system_default(org_id="org-beta", user_id="usr_charlie")
+
+        result = await service.delete("j1", scope=other_org)
+
+        assert result is False
+        assert not task.cancelling() and not task.cancelled()
+        assert "j1" in service._running_tasks
+        blocker.set()
+        await task
 
     @pytest.mark.asyncio
     async def test_delete_completed_job_no_error(self):
@@ -158,7 +186,7 @@ class TestAnalysisServiceCancellation:
         mock_analysis_repo.delete = AsyncMock(return_value=True)
         service = _make_service(analysis_repo=mock_analysis_repo)
 
-        result = await service.delete("j-gone")
+        result = await service.delete("j-gone", scope=_SCOPE)
 
         assert result is True
 
@@ -172,7 +200,9 @@ class TestAnalysisServiceCancellation:
 
         task = asyncio.create_task(instant())
         service._running_tasks["j1"] = task
-        task.add_done_callback(functools.partial(service._on_task_done, analysis_id="j1"))
+        task.add_done_callback(
+            functools.partial(service._on_task_done, analysis_id="j1", scope=_SCOPE)
+        )
         await asyncio.gather(task)
 
         assert "j1" not in service._running_tasks
@@ -215,7 +245,7 @@ class TestDoclingDocumentImport:
         )
 
         job = await service.import_docling_document(
-            "d1", DoclingDocument(name="source").export_to_dict()
+            "d1", DoclingDocument(name="source").export_to_dict(), scope=_SCOPE
         )
 
         assert job.status is AnalysisStatus.COMPLETED
@@ -240,7 +270,7 @@ class TestDoclingDocumentImport:
         )
 
         with pytest.raises(InvalidDoclingDocumentError, match="Invalid Docling document"):
-            await service.import_docling_document("d1", {})
+            await service.import_docling_document("d1", {}, scope=_SCOPE)
 
         analysis_repo.insert.assert_not_awaited()
 
@@ -255,7 +285,7 @@ class TestDoclingDocumentImport:
         )
 
         with pytest.raises(AnalysisDocumentNotFoundError, match=r"^Document not found: d1$") as exc:
-            await service.import_docling_document("d1", {})
+            await service.import_docling_document("d1", {}, scope=_SCOPE)
 
         assert exc.value.http_status == 404
         analysis_repo.insert.assert_not_awaited()
@@ -280,7 +310,7 @@ class TestDoclingDocumentImport:
         service = _make_service(document_repo=document_repo, docling_importer=importer)
 
         with pytest.raises(InvalidDoclingDocumentError, match="stop here"):
-            await service.import_docling_document("d1", {})
+            await service.import_docling_document("d1", {}, scope=_SCOPE)
 
         assert loop_seen_by_importer == [False]
 
@@ -310,8 +340,12 @@ class TestAnalysisServiceConcurrency:
             call_order.append("end")
 
         with patch.object(AnalysisService, "_run_analysis_inner", fake_inner):
-            t1 = asyncio.create_task(service._run_analysis(AnalysisRun("j1", "/f", "f.pdf")))
-            t2 = asyncio.create_task(service._run_analysis(AnalysisRun("j2", "/f", "f.pdf")))
+            t1 = asyncio.create_task(
+                service._run_analysis(AnalysisRun("j1", "/f", "f.pdf", scope=_SCOPE))
+            )
+            t2 = asyncio.create_task(
+                service._run_analysis(AnalysisRun("j2", "/f", "f.pdf", scope=_SCOPE))
+            )
             await asyncio.sleep(0.05)
 
             # With max_concurrent=1, only one task should have started
@@ -482,6 +516,7 @@ class TestBatchedConversion:
             "/fake.pdf",
             MagicMock(),
             PageBatching(total_pages=8, batch_size=5),
+            scope=_SCOPE,
         )
 
         assert result is not None
@@ -519,7 +554,7 @@ class TestBatchedConversion:
         )
         service._count_pages = AsyncMock(return_value=8)
 
-        result = await service._run_conversion("job-1", "/fake.pdf", MagicMock())
+        result = await service._run_conversion("job-1", "/fake.pdf", MagicMock(), scope=_SCOPE)
 
         assert result is not None
         assert result.content_markdown == "# All"
@@ -555,6 +590,7 @@ class TestBatchedConversion:
                 "/fake.pdf",
                 MagicMock(),
                 PageBatching(total_pages=8, batch_size=5),
+                scope=_SCOPE,
             )
 
     @pytest.mark.asyncio
@@ -642,7 +678,9 @@ class TestBatchedConversion:
             pdf_inspector=MagicMock(count_pages=MagicMock(return_value=8)),
         )
 
-        await service._run_analysis_inner(AnalysisRun("job-progress", "/fake.pdf", "fake.pdf"))
+        await service._run_analysis_inner(
+            AnalysisRun("job-progress", "/fake.pdf", "fake.pdf", scope=_SCOPE)
+        )
 
         # The last write is the COMPLETED one, which also selects the analysis
         completed_job = saved_jobs[-1]
@@ -682,6 +720,7 @@ class TestBatchedConversion:
             "/fake.pdf",
             MagicMock(),
             PageBatching(total_pages=10, batch_size=5),
+            scope=_SCOPE,
         )
 
         assert result is None
@@ -699,7 +738,7 @@ class TestCreate:
         service = _make_service(analysis_repo=analysis_repo, document_repo=document_repo)
 
         with pytest.raises(AnalysisDocumentNotFoundError, match=r"^Document not found: d9$") as exc:
-            await service.create("d9")
+            await service.create("d9", scope=_SCOPE)
 
         assert exc.value.http_status == 404
         analysis_repo.insert.assert_not_awaited()
@@ -722,7 +761,7 @@ class TestRechunkRefusals:
         service = _make_service(analysis_repo=repo, chunker=None)
 
         with pytest.raises(AnalysisRefusedError, match=r"^Chunking is not available$") as exc:
-            await service.rechunk("j1", {})
+            await service.rechunk("j1", {}, scope=_SCOPE)
 
         assert exc.value.http_status == 400
 
@@ -736,7 +775,7 @@ class TestRechunkRefusals:
         service = _make_service(analysis_repo=repo, chunker=chunker)
 
         with pytest.raises(AnalysisRefusedError, match=r"^Malformed document JSON: boom$"):
-            await service.rechunk("j1", {})
+            await service.rechunk("j1", {}, scope=_SCOPE)
 
         repo.update_chunks.assert_not_awaited()
 
@@ -759,7 +798,7 @@ class TestUpdateChunkText:
         repo.update_chunks = AsyncMock(return_value=True)
 
         service = _make_service(analysis_repo=repo)
-        result = await service.update_chunk_text("j1", 0, "updated text")
+        result = await service.update_chunk_text("j1", 0, "updated text", scope=_SCOPE)
 
         assert result[0]["text"] == "updated text"
         assert result[0]["modified"] is True
@@ -774,7 +813,7 @@ class TestUpdateChunkText:
         service = _make_service(analysis_repo=repo)
 
         with pytest.raises(AnalysisRefusedError, match="Analysis not found"):
-            await service.update_chunk_text("missing", 0, "text")
+            await service.update_chunk_text("missing", 0, "text", scope=_SCOPE)
 
     @pytest.mark.asyncio
     async def test_update_chunk_text_not_completed(self):
@@ -786,7 +825,7 @@ class TestUpdateChunkText:
         service = _make_service(analysis_repo=repo)
 
         with pytest.raises(AnalysisRefusedError, match="not completed"):
-            await service.update_chunk_text("j1", 0, "text")
+            await service.update_chunk_text("j1", 0, "text", scope=_SCOPE)
 
     @pytest.mark.asyncio
     async def test_update_chunk_text_index_out_of_range(self):
@@ -802,7 +841,7 @@ class TestUpdateChunkText:
         service = _make_service(analysis_repo=repo)
 
         with pytest.raises(AnalysisRefusedError, match="out of range"):
-            await service.update_chunk_text("j1", 5, "text")
+            await service.update_chunk_text("j1", 5, "text", scope=_SCOPE)
 
     @pytest.mark.asyncio
     async def test_update_chunk_text_no_chunks(self):
@@ -815,7 +854,7 @@ class TestUpdateChunkText:
         service = _make_service(analysis_repo=repo)
 
         with pytest.raises(AnalysisRefusedError, match="No chunks available"):
-            await service.update_chunk_text("j1", 0, "text")
+            await service.update_chunk_text("j1", 0, "text", scope=_SCOPE)
 
     @pytest.mark.asyncio
     async def test_update_chunk_text_unreadable_chunks(self):
@@ -828,7 +867,7 @@ class TestUpdateChunkText:
         service = _make_service(analysis_repo=repo)
 
         with pytest.raises(AnalysisRefusedError, match="Expecting value") as exc:
-            await service.update_chunk_text("j1", 0, "text")
+            await service.update_chunk_text("j1", 0, "text", scope=_SCOPE)
 
         assert exc.value.http_status == 400
 
@@ -851,7 +890,7 @@ class TestDeleteChunk:
         repo.update_chunks = AsyncMock(return_value=True)
 
         service = _make_service(analysis_repo=repo)
-        result = await service.delete_chunk("j1", 0)
+        result = await service.delete_chunk("j1", 0, scope=_SCOPE)
 
         assert result[0]["deleted"] is True
         assert result[1].get("deleted", False) is False
@@ -864,7 +903,7 @@ class TestDeleteChunk:
         service = _make_service(analysis_repo=repo)
 
         with pytest.raises(AnalysisRefusedError, match="Analysis not found"):
-            await service.delete_chunk("missing", 0)
+            await service.delete_chunk("missing", 0, scope=_SCOPE)
 
     @pytest.mark.asyncio
     async def test_delete_chunk_index_out_of_range(self):
@@ -878,7 +917,7 @@ class TestDeleteChunk:
         service = _make_service(analysis_repo=repo)
 
         with pytest.raises(AnalysisRefusedError, match="out of range"):
-            await service.delete_chunk("j1", 5)
+            await service.delete_chunk("j1", 5, scope=_SCOPE)
 
     @pytest.mark.asyncio
     async def test_delete_chunk_no_chunks(self):
@@ -891,7 +930,7 @@ class TestDeleteChunk:
         service = _make_service(analysis_repo=repo)
 
         with pytest.raises(AnalysisRefusedError, match="No chunks available"):
-            await service.delete_chunk("j1", 0)
+            await service.delete_chunk("j1", 0, scope=_SCOPE)
 
 
 class TestFindAllSummaries:
@@ -901,18 +940,16 @@ class TestFindAllSummaries:
         analysis_repo.find_all_summaries = AsyncMock(return_value=["summary"])
         service = _make_service(analysis_repo=analysis_repo)
 
-        assert await service.find_all_summaries() == ["summary"]
-        analysis_repo.find_all_summaries.assert_awaited_once()
+        assert await service.find_all_summaries(scope=_SCOPE) == ["summary"]
+        analysis_repo.find_all_summaries.assert_awaited_once_with(scope=_SCOPE)
 
     async def test_reads_one_document_s_light_listing(self):
         analysis_repo = MagicMock()
         analysis_repo.find_summaries_by_document = AsyncMock(return_value=["summary"])
         service = _make_service(analysis_repo=analysis_repo)
 
-        assert await service.find_summaries_by_document("doc-1") == ["summary"]
-        analysis_repo.find_summaries_by_document.assert_awaited_once_with(
-            "doc-1", scope=AccessScope.system_default()
-        )
+        assert await service.find_summaries_by_document("doc-1", scope=_SCOPE) == ["summary"]
+        analysis_repo.find_summaries_by_document.assert_awaited_once_with("doc-1", scope=_SCOPE)
 
 
 class TestReproduceUnit:
@@ -923,13 +960,13 @@ class TestReproduceUnit:
 
         analysis_repo.find_summary_by_id = AsyncMock(return_value=None)
         with pytest.raises(AnalysisNotFoundError):
-            await service.reproduce("missing")
+            await service.reproduce("missing", scope=_SCOPE)
 
         analysis_repo.find_summary_by_id = AsyncMock(
             return_value=AnalysisJob(id="a1", document_id="d1", setup_hash=None)
         )
         with pytest.raises(AnalysisSetupNotFoundError):
-            await service.reproduce("a1")
+            await service.reproduce("a1", scope=_SCOPE)
 
         imported_setup = AnalysisSetup(
             conversion_options=ConversionOptions(),
@@ -944,7 +981,7 @@ class TestReproduceUnit:
         )
         setup_repo.find_by_hash = AsyncMock(return_value=imported_setup)
         with pytest.raises(AnalysisNotReproducibleError):
-            await service.reproduce("a2")
+            await service.reproduce("a2", scope=_SCOPE)
 
     async def test_find_setup_returns_none_without_hash_or_repo(self):
         service = _make_service()
@@ -954,3 +991,123 @@ class TestReproduceUnit:
         service_with_repo = _make_service(setup_repo=setup_repo)
         assert await service_with_repo.find_setup(None) is None
         setup_repo.find_by_hash.assert_not_awaited()
+
+
+class TestBackgroundWorkerTenantIsolation:
+    """Background analysis tasks must carry and enforce the initiating org's AccessScope."""
+
+    @pytest.mark.asyncio
+    async def test_background_worker_completes_strictly_within_initiating_org(
+        self, tmp_path, monkeypatch
+    ):
+        from domain.value_objects import DocumentLifecycleState
+        from persistence import database
+        from persistence.analysis_repo import SqliteAnalysisRepository
+        from persistence.chunk_repo import SqliteChunkRepository
+        from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
+        from persistence.document_repo import SqliteDocumentRepository
+        from persistence.document_version_repo import SqliteDocumentVersionRepository
+        from services.current_analysis import CurrentAnalysisResolver
+        from services.version_service import VersionService
+
+        monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "bg-tenant.db"))
+        monkeypatch.setattr(database, "ARTIFACT_DIR", None)
+        await database.init_db()
+
+        org_a = AccessScope.system_default(org_id="org-acme", user_id="usr_alice")
+        org_b = AccessScope.system_default(org_id="org-beta", user_id="usr_charlie")
+        docs = SqliteDocumentRepository()
+        analyses = SqliteAnalysisRepository()
+        states = SqliteDocumentAnalysisRepository()
+        versions_repo = SqliteDocumentVersionRepository()
+        versions = VersionService(
+            version_repo=versions_repo,
+            chunk_repo=SqliteChunkRepository(),
+            document_repo=docs,
+            analysis_repo=analyses,
+            analysis_state_repo=states,
+            current_analysis=CurrentAnalysisResolver(state_repo=states, analysis_repo=analyses),
+        )
+        await docs.insert(
+            Document(id="doc-a", filename="acme.pdf", storage_path="/tmp/acme.pdf"),
+            scope=org_a,
+        )
+
+        converter = AsyncMock()
+        converter.convert.return_value = ConversionResult(
+            page_count=3,
+            content_markdown="# Acme",
+            content_html="<h1>Acme</h1>",
+            pages=[PageDetail(page_number=1, width=612, height=792)],
+            document_json='{"name": "acme"}',
+        )
+        graph_writer = AsyncMock()
+        service = AnalysisService(
+            converter=converter,
+            analysis_repo=analyses,
+            document_repo=docs,
+            graph_writer=graph_writer,
+        )
+        service.set_version_recorder(versions)
+
+        job = await service.create("doc-a", scope=org_a)
+        await asyncio.gather(*list(service._running_tasks.values()))
+
+        completed = await analyses.find_by_id(job.id, scope=org_a)
+        assert completed is not None
+        assert completed.status is AnalysisStatus.COMPLETED
+        assert completed.org_id == "org-acme"
+        assert await analyses.find_by_id(job.id, scope=org_b) is None
+        assert await analyses.find_by_id(job.id, scope=_SCOPE) is None
+
+        doc_a = await docs.find_by_id("doc-a", scope=org_a)
+        assert doc_a is not None
+        assert doc_a.page_count == 3
+        assert doc_a.lifecycle_state is DocumentLifecycleState.PARSED
+
+        org_a_versions = await versions.list_for_document("doc-a", scope=org_a)
+        assert len(org_a_versions) == 1
+        assert org_a_versions[0].analysis_id == job.id
+        assert await versions_repo.find_for_document("doc-a", scope=org_b) == []
+        graph_writer.write_document_tree.assert_awaited_once()
+        assert (tmp_path / "artifacts" / "org-acme" / job.id).is_dir()
+
+    @pytest.mark.asyncio
+    async def test_background_worker_failure_marks_failed_in_initiating_org(
+        self, tmp_path, monkeypatch
+    ):
+        from domain.value_objects import DocumentLifecycleState
+        from persistence import database
+        from persistence.analysis_repo import SqliteAnalysisRepository
+        from persistence.document_repo import SqliteDocumentRepository
+
+        monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "bg-fail.db"))
+        monkeypatch.setattr(database, "ARTIFACT_DIR", None)
+        await database.init_db()
+
+        org_a = AccessScope.system_default(org_id="org-acme", user_id="usr_alice")
+        docs = SqliteDocumentRepository()
+        analyses = SqliteAnalysisRepository()
+        await docs.insert(
+            Document(id="doc-a", filename="acme.pdf", storage_path="/tmp/acme.pdf"),
+            scope=org_a,
+        )
+
+        converter = AsyncMock()
+        converter.convert.side_effect = RuntimeError("conversion crashed")
+        service = AnalysisService(
+            converter=converter,
+            analysis_repo=analyses,
+            document_repo=docs,
+        )
+
+        job = await service.create("doc-a", scope=org_a)
+        await asyncio.gather(*list(service._running_tasks.values()))
+
+        failed = await analyses.find_by_id(job.id, scope=org_a)
+        assert failed is not None
+        assert failed.status is AnalysisStatus.FAILED
+        assert "conversion crashed" in (failed.error_message or "")
+        doc_a = await docs.find_by_id("doc-a", scope=org_a)
+        assert doc_a is not None
+        assert doc_a.lifecycle_state is DocumentLifecycleState.FAILED

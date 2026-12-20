@@ -7,12 +7,12 @@ import logging
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
-from domain.authorization import AccessScope
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from domain.authorization import AccessScope
     from domain.ports import (
         DocumentFileStore,
         DocumentRepository,
@@ -77,8 +77,16 @@ class PreviewService:
         self._inspector = inspector
         self._cache = cache
 
-    async def get_preview(self, doc_id: str, *, page: int, dpi: int, image_format: str) -> bytes:
-        document = await self._documents.find_by_id(doc_id, scope=AccessScope.system_default())
+    async def get_preview(
+        self,
+        doc_id: str,
+        *,
+        page: int,
+        dpi: int,
+        image_format: str,
+        scope: AccessScope,
+    ) -> bytes:
+        document = await self._documents.find_by_id(doc_id, scope=scope)
         if document is None:
             raise PreviewDocumentNotFoundError()
         if document.page_count and page > document.page_count:
@@ -87,9 +95,9 @@ class PreviewService:
             )
 
         with _translate_pdf_read_errors(doc_id, failure="Failed to generate preview"):
-            path = self._files.resolve(document.storage_path)
+            path = self._files.resolve(document.storage_path, org_id=scope.org_id)
             size, mtime_ns = await asyncio.to_thread(self._files.read_fingerprint, path)
-        key = (path, size, mtime_ns, page, dpi, image_format)
+        key = (scope.org_id, path, size, mtime_ns, page, dpi, image_format)
         image = self._cache.get(key)
         if image is None:
             with _translate_pdf_read_errors(doc_id, failure="Failed to generate preview"):
@@ -97,14 +105,14 @@ class PreviewService:
             self._cache.put(key, image)
         return image
 
-    async def read_page_sizes(self, doc_id: str) -> list[PageDetail]:
+    async def read_page_sizes(self, doc_id: str, *, scope: AccessScope) -> list[PageDetail]:
         """Size of each page of the PDF, so the preview can lay out its pages
         before any analysis (#352)."""
-        document = await self._documents.find_by_id(doc_id, scope=AccessScope.system_default())
+        document = await self._documents.find_by_id(doc_id, scope=scope)
         if document is None:
             raise PreviewDocumentNotFoundError()
         with _translate_pdf_read_errors(doc_id, failure="Failed to read PDF file"):
-            path = self._files.resolve(document.storage_path)
+            path = self._files.resolve(document.storage_path, org_id=scope.org_id)
             return await asyncio.to_thread(self._inspector.read_page_sizes, path)
 
     async def _render(self, path: str, *, page: int, dpi: int, fmt: str) -> bytes:

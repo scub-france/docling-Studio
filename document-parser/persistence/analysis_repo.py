@@ -94,6 +94,8 @@ def _put_changed(
     analysis_id: str,
     payloads: dict[ArtifactKind, str],
     stored_hashes: dict[str, str],
+    *,
+    org_id: str = "default",
 ):
     """Store the payloads that differ from what is stored. Blocks."""
     changed = {
@@ -101,7 +103,7 @@ def _put_changed(
         for kind, content in payloads.items()
         if stored_hashes.get(kind.value) != _sha256(content)
     }
-    return put_payloads(store, analysis_id, changed)
+    return put_payloads(store, analysis_id, changed, org_id=org_id)
 
 
 def _read_payloads(
@@ -379,7 +381,7 @@ class SqliteAnalysisRepository:
             written, wrote_artifacts = await self._write_job_state(db, job, org_id=scope.org_id)
             await db.commit()
         if not written and wrote_artifacts:
-            await self._discard_orphan_artifacts(job.id)
+            await self._discard_orphan_artifacts(job.id, org_id=scope.org_id)
 
     async def complete_and_select(self, job: AnalysisJob, *, scope: AccessScope) -> None:
         """Persist a completed analysis and make it the document's current one.
@@ -394,7 +396,7 @@ class SqliteAnalysisRepository:
             if not written:
                 await db.rollback()
                 if wrote_artifacts:
-                    await self._discard_orphan_artifacts(job.id)
+                    await self._discard_orphan_artifacts(job.id, org_id=scope.org_id)
                 raise sqlite3.IntegrityError("Analysis job is not selectable in this scope")
             # Only the selection: the chunk source stays as the last rechunk
             # left it. The state SQL lives in the state repository; it joins
@@ -426,7 +428,11 @@ class SqliteAnalysisRepository:
             if await cursor.fetchone() is None:
                 return False
             stored = await asyncio.to_thread(
-                put_payloads, self._artifacts, analysis_id, {ArtifactKind.CHUNKS: chunks_json}
+                put_payloads,
+                self._artifacts,
+                analysis_id,
+                {ArtifactKind.CHUNKS: chunks_json},
+                org_id=scope.org_id,
             )
             cursor = await db.execute(
                 "UPDATE analysis_jobs SET chunks_json = NULL WHERE id = ? AND org_id = ?",
@@ -474,7 +480,7 @@ class SqliteAnalysisRepository:
                     state.resolve_selection_after_deleting(analysis_id, latest.get(document_id)),
                 )
             await db.commit()
-        await asyncio.to_thread(self._artifacts.delete_analysis, analysis_id)
+        await asyncio.to_thread(self._artifacts.delete_analysis, analysis_id, org_id=scope.org_id)
         return True
 
     async def delete_by_document(self, document_id: str, *, scope: AccessScope) -> int:
@@ -493,20 +499,20 @@ class SqliteAnalysisRepository:
             )
             deleted = cursor.rowcount
             await db.commit()
-        await asyncio.to_thread(self._delete_artifacts_of, analysis_ids)
+        await asyncio.to_thread(self._delete_artifacts_of, analysis_ids, org_id=scope.org_id)
         return deleted
 
     # ------------------------------------------------------------------
     # Artifacts
     # ------------------------------------------------------------------
 
-    def _delete_artifacts_of(self, analysis_ids: list[str]) -> None:
+    def _delete_artifacts_of(self, analysis_ids: list[str], *, org_id: str = "default") -> None:
         for analysis_id in analysis_ids:
-            self._artifacts.delete_analysis(analysis_id)
+            self._artifacts.delete_analysis(analysis_id, org_id=org_id)
 
-    async def _discard_orphan_artifacts(self, analysis_id: str) -> None:
+    async def _discard_orphan_artifacts(self, analysis_id: str, *, org_id: str = "default") -> None:
         """Remove the files written for a job whose row is gone."""
-        await asyncio.to_thread(self._artifacts.delete_analysis, analysis_id)
+        await asyncio.to_thread(self._artifacts.delete_analysis, analysis_id, org_id=org_id)
 
     async def _hydrate(self, db: aiosqlite.Connection, jobs: list[AnalysisJob]) -> None:
         """Fill each job's payloads from its artifacts, read off the event loop.
@@ -557,7 +563,7 @@ class SqliteAnalysisRepository:
             )
             stored_hashes = {row["kind"]: row["sha256"] for row in await cursor.fetchall()}
             stored = await asyncio.to_thread(
-                _put_changed, self._artifacts, job.id, payloads, stored_hashes
+                _put_changed, self._artifacts, job.id, payloads, stored_hashes, org_id=org_id
             )
         if job.setup is not None:
             await insert_setup(db, job.setup)

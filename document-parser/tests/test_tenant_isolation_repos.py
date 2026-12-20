@@ -172,7 +172,7 @@ class TestAnalysisRepositoryIsolation:
     async def test_cross_tenant_reads_updates_and_deletes_fail_closed(self, isolated_db):
         await _seed_org_a_doc_and_analysis()
         repo = SqliteAnalysisRepository()
-        artifacts_dir = isolated_db / "artifacts" / "analysis-a"
+        artifacts_dir = isolated_db / "artifacts" / "org-a" / "analysis-a"
         assert artifacts_dir.exists()
 
         # Org A sees its own job and denormalized tenant fields.

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob, AnalysisOutput, Document
 from infra.document_file_store import LocalDocumentFileStore
 from infra.page_raster import PdfPageRasterizer
@@ -223,7 +224,9 @@ class TestDocumentEndpoints:
         resp = client.get("/api/documents/d1")
 
         assert resp.json()["currentAnalysisId"] == "a-older"
-        mock_current_analysis.find_current_analysis_id.assert_awaited_once_with("d1")
+        mock_current_analysis.find_current_analysis_id.assert_awaited_once_with(
+            "d1", scope=AccessScope.system_default()
+        )
 
     def test_document_list_leaves_the_current_analysis_out(
         self, client, mock_document_service, mock_current_analysis
@@ -360,7 +363,7 @@ class TestDocumentEndpoints:
         """The route never builds the body in memory: it passes the file on."""
         received: list[bytes] = []
 
-        async def upload(*, filename, content_type, content):
+        async def upload(*, filename, content_type, content, scope):
             received.append(content.read())
             return Document(id="d", filename=filename, storage_path="/tmp/d")
 
@@ -616,7 +619,9 @@ class TestDocumentEndpoints:
         assert resp.text == '<doclang version="0.7"/>\n'
         assert resp.headers["content-type"] == "application/xml; charset=utf-8"
         assert resp.headers["content-disposition"] == 'attachment; filename="report.dclg.xml"'
-        mock_export_service.export.assert_awaited_once_with("d1", ExportFormat.DOCLANG, "a1")
+        mock_export_service.export.assert_awaited_once_with(
+            "d1", ExportFormat.DOCLANG, "a1", scope=AccessScope.system_default()
+        )
 
     def test_export_document_doclang_failure_is_422(self, client, mock_export_service):
         from services.export_service import ExportFailedError
@@ -647,7 +652,9 @@ class TestDocumentEndpoints:
         resp = client.get(f"/api/documents/d1/export?{query}")
 
         assert resp.status_code == 200
-        mock_export_service.export.assert_awaited_once_with("d1", ExportFormat.MD, analysis_id)
+        mock_export_service.export.assert_awaited_once_with(
+            "d1", ExportFormat.MD, analysis_id, scope=AccessScope.system_default()
+        )
         mock_export_service.export_edited.assert_not_awaited()
 
     def test_export_document_supports_editor_result_when_enabled(self, client, mock_export_service):
@@ -662,7 +669,9 @@ class TestDocumentEndpoints:
 
         assert resp.status_code == 200
         assert resp.text == "# Edited"
-        mock_export_service.export_edited.assert_awaited_once_with("d1", ExportFormat.MD, "a1")
+        mock_export_service.export_edited.assert_awaited_once_with(
+            "d1", ExportFormat.MD, "a1", scope=AccessScope.system_default()
+        )
         mock_export_service.export.assert_not_awaited()
 
     def test_editor_export_is_flagged(self, client, mock_export_service):
@@ -768,7 +777,9 @@ class TestAnalysisEndpoints:
         assert resp.status_code == 200
         assert [summary["id"] for summary in resp.json()] == ["j1"]
         assert "contentMarkdown" not in resp.json()[0]
-        mock_analysis_service.find_summaries_by_document.assert_awaited_once_with("d1")
+        mock_analysis_service.find_summaries_by_document.assert_awaited_once_with(
+            "d1", scope=AccessScope.system_default()
+        )
         mock_analysis_service.find_all_summaries.assert_not_awaited()
 
     def test_list_analyses_filtered_by_document(self, client, mock_analysis_service):
@@ -784,7 +795,9 @@ class TestAnalysisEndpoints:
         data = resp.json()
         assert len(data) == 1
         assert data[0]["documentId"] == "d42"
-        mock_analysis_service.find_by_document.assert_awaited_once_with("d42")
+        mock_analysis_service.find_by_document.assert_awaited_once_with(
+            "d42", scope=AccessScope.system_default()
+        )
         mock_analysis_service.find_all.assert_not_awaited()
 
     def test_get_analysis(self, client, mock_analysis_service):
@@ -822,6 +835,7 @@ class TestAnalysisEndpoints:
         assert data["documentId"] == "d1"
         mock_analysis_service.create.assert_called_once_with(
             "d1",
+            scope=AccessScope.system_default(),
             pipeline_options=None,
             chunking_options=None,
         )
@@ -917,7 +931,7 @@ class TestAnalysisEndpoints:
         assert resp.json()["id"] == "j-import"
         assert resp.json()["status"] == "COMPLETED"
         mock_analysis_service.import_docling_document.assert_awaited_once_with(
-            "d1", payload["document"]
+            "d1", payload["document"], scope=AccessScope.system_default()
         )
 
     def test_import_analysis_requires_document_id(self, client, mock_analysis_service):

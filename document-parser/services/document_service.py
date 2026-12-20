@@ -8,7 +8,6 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from domain.authorization import AccessScope
 from domain.models import Document
 from services.errors import ServiceError
 
@@ -16,6 +15,7 @@ if TYPE_CHECKING:
     from datetime import datetime
     from typing import BinaryIO
 
+    from domain.authorization import AccessScope
     from domain.ports import (
         AnalysisRepository,
         DocumentFileStore,
@@ -89,7 +89,14 @@ class DocumentService:
     def max_file_size_mb(self) -> int:
         return self._config.max_file_size_mb
 
-    async def upload(self, filename: str, content_type: str, content: BinaryIO) -> Document:
+    async def upload(
+        self,
+        filename: str,
+        content_type: str,
+        content: BinaryIO,
+        *,
+        scope: AccessScope,
+    ) -> Document:
         """Save uploaded file to disk and persist metadata.
 
         `content` is a seekable file, copied to the file store without ever
@@ -98,7 +105,7 @@ class DocumentService:
         together in a worker thread, so the event loop stays free.
         """
         storage_path, file_size, page_count = await asyncio.to_thread(
-            self._check_save_and_count, content
+            self._check_save_and_count, content, scope.org_id
         )
 
         await self._check_page_count(storage_path, page_count)
@@ -110,16 +117,21 @@ class DocumentService:
                 file_size=file_size,
                 page_count=page_count,
                 storage_path=storage_path,
-            )
+                org_id=scope.org_id,
+                created_by_user_id=scope.user_id,
+            ),
+            scope=scope,
         )
 
-    async def add_sample(self, filename: str, content: BinaryIO) -> Document:
+    async def add_sample(self, filename: str, content: BinaryIO, *, scope: AccessScope) -> Document:
         """Store the sample document shipped with the application (#458).
 
         Not an upload: the size and page limits bound what users send and
         what gets converted, and the sample is neither.
         """
-        storage_path, file_size, page_count = await asyncio.to_thread(self._save_and_count, content)
+        storage_path, file_size, page_count = await asyncio.to_thread(
+            self._save_and_count, content, scope.org_id
+        )
         return await self._insert(
             Document(
                 filename=filename,
@@ -128,16 +140,19 @@ class DocumentService:
                 page_count=page_count,
                 storage_path=storage_path,
                 is_sample=True,
-            )
+                org_id=scope.org_id,
+                created_by_user_id=scope.user_id,
+            ),
+            scope=scope,
         )
 
-    async def find_sample(self) -> Document | None:
+    async def find_sample(self, *, scope: AccessScope) -> Document | None:
         """The sample document, or None while it has not been opened."""
-        return await self._document_repo.find_sample(scope=AccessScope.system_default())
+        return await self._document_repo.find_sample(scope=scope)
 
-    async def _insert(self, doc: Document) -> Document:
+    async def _insert(self, doc: Document, *, scope: AccessScope) -> Document:
         try:
-            await self._document_repo.insert(doc, scope=AccessScope.system_default())
+            await self._document_repo.insert(doc, scope=scope)
         except Exception:
             # Without its row, nothing would ever reach or delete the file.
             await asyncio.to_thread(self._file_store.discard, doc.storage_path)
@@ -173,23 +188,23 @@ class DocumentService:
                 f"Too many pages ({page_count}). Maximum allowed: {self._config.max_page_count}"
             )
 
-    async def find_all(self) -> list[Document]:
+    async def find_all(self, *, scope: AccessScope) -> list[Document]:
         """Return all documents, newest first."""
-        return await self._document_repo.find_all(scope=AccessScope.system_default())
+        return await self._document_repo.find_all(scope=scope)
 
-    async def find_by_id(self, doc_id: str) -> Document | None:
+    async def find_by_id(self, doc_id: str, *, scope: AccessScope) -> Document | None:
         """Find a document by its ID, or return None."""
-        return await self._document_repo.find_by_id(doc_id, scope=AccessScope.system_default())
+        return await self._document_repo.find_by_id(doc_id, scope=scope)
 
     async def find_with_store_links(
-        self, doc_id: str
+        self, doc_id: str, *, scope: AccessScope
     ) -> tuple[Document, list[DocumentStoreLinkView]] | None:
         """A document with its per-store links, or None when it does not exist.
 
         Each link carries the store slug, the frontend's stable identity for a
         store, rather than the opaque store_id. No links gives an empty list.
         """
-        doc = await self._document_repo.find_by_id(doc_id, scope=AccessScope.system_default())
+        doc = await self._document_repo.find_by_id(doc_id, scope=scope)
         if not doc:
             return None
         links = await self._link_repo.find_for_document(doc_id)
@@ -207,9 +222,8 @@ class DocumentService:
             for link in links
         ]
 
-    async def delete(self, doc_id: str) -> bool:
+    async def delete(self, doc_id: str, *, scope: AccessScope) -> bool:
         """Delete document file, associated analyses, and database record."""
-        scope = AccessScope.system_default()
         doc = await self._document_repo.find_by_id(doc_id, scope=scope)
         if not doc:
             return False
@@ -217,22 +231,26 @@ class DocumentService:
         # Delete associated analyses first (cascade)
         await self._analysis_repo.delete_by_document(doc_id, scope=scope)
 
-        # Delete file from disk (the store only deletes inside the upload dir)
-        self._file_store.delete(doc.storage_path)
+        # Delete file from disk (the store only deletes inside the org's upload dir)
+        self._file_store.delete(doc.storage_path, org_id=scope.org_id)
 
         return await self._document_repo.delete(doc_id, scope=scope)
 
-    def _check_save_and_count(self, content: BinaryIO) -> tuple[str, int, int | None]:
+    def _check_save_and_count(
+        self, content: BinaryIO, org_id: str = "default"
+    ) -> tuple[str, int, int | None]:
         """Validate the upload, write it to disk, and return where, with its
         size and page count. Blocks: run it through `asyncio.to_thread`."""
         self._check_upload(content)
-        return self._save_and_count(content)
+        return self._save_and_count(content, org_id)
 
-    def _save_and_count(self, content: BinaryIO) -> tuple[str, int, int | None]:
+    def _save_and_count(
+        self, content: BinaryIO, org_id: str = "default"
+    ) -> tuple[str, int, int | None]:
         """Write a PDF to disk and return where, with its size and page count."""
         content.seek(0, io.SEEK_END)
         file_size = content.tell()
         content.seek(0)
-        # Stored under a generated name, whatever the document is called.
-        storage_path = self._file_store.save(f"{uuid.uuid4()}.pdf", content)
+        # Stored under a generated name inside the tenant's upload dir.
+        storage_path = self._file_store.save(f"{uuid.uuid4()}.pdf", content, org_id=org_id)
         return storage_path, file_size, self._pdf_inspector.count_uploaded_pages(storage_path)

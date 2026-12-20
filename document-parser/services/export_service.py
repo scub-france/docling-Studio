@@ -12,12 +12,12 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from domain.analysis_editing import AnalysisEditUnavailableError
-from domain.authorization import AccessScope
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator
 
+    from domain.authorization import AccessScope
     from domain.models import AnalysisJob, Document
     from domain.ports import (
         AnalysisRepository,
@@ -73,6 +73,8 @@ class ExportService:
         doc_id: str,
         format: ExportFormat,
         analysis_id: str | None = None,
+        *,
+        scope: AccessScope,
     ) -> ExportResult:
         """Export the source PDF, or the Markdown / JSON / DocLang of an analysis.
 
@@ -81,7 +83,10 @@ class ExportService:
         is always the source file.
         """
         return await self._export(
-            doc_id, format, lambda: self._load_exported_analysis(doc_id, analysis_id)
+            doc_id,
+            format,
+            lambda: self._load_exported_analysis(doc_id, analysis_id, scope=scope),
+            scope=scope,
         )
 
     async def export_edited(
@@ -89,10 +94,15 @@ class ExportService:
         doc_id: str,
         format: ExportFormat,
         analysis_id: str | None,
+        *,
+        scope: AccessScope,
     ) -> ExportResult:
         """Export like `export`, with the analysis formats taken from the saved editor result."""
         return await self._export(
-            doc_id, format, lambda: self._load_edited_analysis(doc_id, analysis_id)
+            doc_id,
+            format,
+            lambda: self._load_edited_analysis(doc_id, analysis_id, scope=scope),
+            scope=scope,
         )
 
     async def _export(
@@ -100,13 +110,15 @@ class ExportService:
         doc_id: str,
         format: ExportFormat,
         resolve_analysis: Callable[[], Awaitable[AnalysisJob | None]],
+        *,
+        scope: AccessScope,
     ) -> ExportResult:
-        doc = await self._document_repo.find_by_id(doc_id, scope=AccessScope.system_default())
+        doc = await self._document_repo.find_by_id(doc_id, scope=scope)
         if not doc:
             raise ExportNotFoundError("Document not found")
 
         if format is ExportFormat.PDF:
-            return self._export_source_pdf(doc)
+            return self._export_source_pdf(doc, scope=scope)
 
         analysis = await resolve_analysis()
         if format is ExportFormat.MD:
@@ -148,10 +160,10 @@ class ExportService:
             filename=_build_export_filename(doc.filename, doc.id, ExportFormat.DOCLANG),
         )
 
-    def _export_source_pdf(self, doc: Document) -> ExportResult:
+    def _export_source_pdf(self, doc: Document, *, scope: AccessScope) -> ExportResult:
         # Resolved as the preview does: a path stored by another runtime
         # (Docker, read from the host) still finds the uploaded file.
-        path = self._file_store.resolve(doc.storage_path)
+        path = self._file_store.resolve(doc.storage_path, org_id=scope.org_id)
         if not self._file_store.has_file(path):
             raise ExportNotFoundError("PDF file not found")
         return ExportResult(
@@ -160,31 +172,37 @@ class ExportService:
             filename=doc.filename,
         )
 
-    async def _load_exported_analysis(self, doc_id: str, analysis_id: str | None) -> AnalysisJob:
+    async def _load_exported_analysis(
+        self, doc_id: str, analysis_id: str | None, *, scope: AccessScope
+    ) -> AnalysisJob:
         """The requested analysis as stored, or else the current one with its edits."""
         if analysis_id:
-            return await self._load_requested_analysis(doc_id, analysis_id)
-        return await self._load_current_edited(doc_id)
+            return await self._load_requested_analysis(doc_id, analysis_id, scope=scope)
+        return await self._load_current_edited(doc_id, scope=scope)
 
-    async def _load_requested_analysis(self, doc_id: str, analysis_id: str) -> AnalysisJob:
+    async def _load_requested_analysis(
+        self, doc_id: str, analysis_id: str, *, scope: AccessScope
+    ) -> AnalysisJob:
         """The analysis the caller asked for: it must be a completed one of `doc_id`."""
-        analysis = await self._analysis_repo.find_by_id(
-            analysis_id, scope=AccessScope.system_default()
-        )
+        analysis = await self._analysis_repo.find_by_id(analysis_id, scope=scope)
         if not analysis or not analysis.can_be_current_of(doc_id):
             raise ExportNotFoundError(f"Analysis not found: {analysis_id}")
         return analysis
 
-    async def _load_current_edited(self, doc_id: str) -> AnalysisJob:
+    async def _load_current_edited(self, doc_id: str, *, scope: AccessScope) -> AnalysisJob:
         with _unavailable_as_not_found():
-            return (await self._current_result_service.load_current_edited(doc_id)).job
+            return (await self._current_result_service.load_current_edited(doc_id, scope=scope)).job
 
-    async def _load_edited_analysis(self, doc_id: str, analysis_id: str | None) -> AnalysisJob:
+    async def _load_edited_analysis(
+        self, doc_id: str, analysis_id: str | None, *, scope: AccessScope
+    ) -> AnalysisJob:
         if not analysis_id:
             raise ExportNotFoundError("Edited analysis export is unavailable")
-        await self._load_requested_analysis(doc_id, analysis_id)
+        await self._load_requested_analysis(doc_id, analysis_id, scope=scope)
         with _unavailable_as_not_found():
-            return (await self._current_result_service.load_editor(doc_id, analysis_id)).job
+            return (
+                await self._current_result_service.load_editor(doc_id, analysis_id, scope=scope)
+            ).job
 
 
 class ExportNotFoundError(ServiceError):

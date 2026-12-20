@@ -97,13 +97,13 @@ def _by_document(overview) -> dict:
 
 
 async def test_an_empty_library_has_no_overview(library):
-    assert await library.read_overview() == []
+    assert await library.read_overview(scope=_SCOPE) == []
 
 
 async def test_a_document_without_analysis_says_so(library):
     await _add_document("plain")
 
-    [entry] = await library.read_overview()
+    [entry] = await library.read_overview(scope=_SCOPE)
 
     assert entry.document_id == "plain"
     assert entry.current_analysis_id is None
@@ -116,7 +116,10 @@ async def test_the_overview_follows_the_order_of_the_documents_list(library):
     await _add_document("old", minutes=0)
     await _add_document("new", minutes=5)
 
-    assert [entry.document_id for entry in await library.read_overview()] == ["new", "old"]
+    assert [entry.document_id for entry in await library.read_overview(scope=_SCOPE)] == [
+        "new",
+        "old",
+    ]
 
 
 async def test_a_document_counts_its_analyses_and_names_the_current_and_the_latest(library):
@@ -125,7 +128,7 @@ async def test_a_document_counts_its_analyses_and_names_the_current_and_the_late
     await _add_analysis("second", "doc", minutes=2)
     await _add_analysis("failed", "doc", AnalysisStatus.FAILED, minutes=3)
 
-    [entry] = await library.read_overview()
+    [entry] = await library.read_overview(scope=_SCOPE)
 
     assert entry.analysis_count == 3
     # The failed run is the latest; the last completed one stays current.
@@ -143,7 +146,7 @@ async def test_a_running_analysis_shows_as_the_latest_of_a_document_with_no_curr
     await _add_document("doc")
     await _add_analysis("running", "doc", AnalysisStatus.RUNNING)
 
-    [entry] = await library.read_overview()
+    [entry] = await library.read_overview(scope=_SCOPE)
 
     assert entry.current_analysis_id is None
     assert entry.latest.status == AnalysisStatus.RUNNING
@@ -157,7 +160,7 @@ async def test_each_document_gets_its_own_figures(library):
     await _add_analysis("b1", "b", minutes=1)
     await _add_analysis("b2", "b", minutes=2)
 
-    overview = _by_document(await library.read_overview())
+    overview = _by_document(await library.read_overview(scope=_SCOPE))
 
     assert (overview["a"].analysis_count, overview["a"].latest.id) == (1, "a1")
     assert (overview["b"].analysis_count, overview["b"].latest.id) == (2, "b2")
@@ -179,7 +182,7 @@ async def test_verified_pages_are_those_of_the_current_analysis_and_unchanged(li
             scope=_SCOPE,
         )
 
-    [entry] = await library.read_overview()
+    [entry] = await library.read_overview(scope=_SCOPE)
 
     assert entry.current_analysis_id == "second"
     assert entry.verified_page_count == 2
@@ -190,9 +193,9 @@ async def test_selecting_makes_an_older_analysis_the_current_one(library):
     await _add_analysis("first", "doc", minutes=1)
     await _add_analysis("second", "doc", minutes=2)
 
-    assert await library.select_current("doc", "first") == "first"
+    assert await library.select_current("doc", "first", scope=_SCOPE) == "first"
 
-    [entry] = await library.read_overview()
+    [entry] = await library.read_overview(scope=_SCOPE)
     assert entry.current_analysis_id == "first"
     # The latest run is still the latest.
     assert entry.latest.id == "second"
@@ -202,8 +205,8 @@ async def test_selecting_the_current_analysis_again_changes_nothing(library):
     await _add_document("doc")
     await _add_analysis("only", "doc")
 
-    assert await library.select_current("doc", "only") == "only"
-    assert (await library.read_overview())[0].current_analysis_id == "only"
+    assert await library.select_current("doc", "only", scope=_SCOPE) == "only"
+    assert (await library.read_overview(scope=_SCOPE))[0].current_analysis_id == "only"
 
 
 @pytest.mark.parametrize("status", [AnalysisStatus.FAILED, AnalysisStatus.RUNNING])
@@ -213,9 +216,9 @@ async def test_an_analysis_that_did_not_complete_cannot_be_made_current(library,
     await _add_analysis("other", "doc", status, minutes=2)
 
     with pytest.raises(AnalysisCannotBeCurrentError):
-        await library.select_current("doc", "other")
+        await library.select_current("doc", "other", scope=_SCOPE)
 
-    assert (await library.read_overview())[0].current_analysis_id == "done"
+    assert (await library.read_overview(scope=_SCOPE))[0].current_analysis_id == "done"
 
 
 async def test_an_analysis_of_another_document_cannot_be_selected(library):
@@ -225,9 +228,9 @@ async def test_an_analysis_of_another_document_cannot_be_selected(library):
     await _add_analysis("theirs-1", "theirs")
 
     with pytest.raises(LibraryNotFoundError):
-        await library.select_current("mine", "theirs-1")
+        await library.select_current("mine", "theirs-1", scope=_SCOPE)
 
-    overview = _by_document(await library.read_overview())
+    overview = _by_document(await library.read_overview(scope=_SCOPE))
     assert overview["mine"].current_analysis_id == "mine-1"
     assert overview["theirs"].current_analysis_id == "theirs-1"
 
@@ -237,9 +240,9 @@ async def test_selecting_in_an_unknown_document_or_an_unknown_analysis_is_not_fo
     await _add_analysis("only", "doc")
 
     with pytest.raises(LibraryNotFoundError):
-        await library.select_current("nope", "only")
+        await library.select_current("nope", "only", scope=_SCOPE)
     with pytest.raises(LibraryNotFoundError):
-        await library.select_current("doc", "nope")
+        await library.select_current("doc", "nope", scope=_SCOPE)
 
 
 async def test_selecting_mirrors_the_analysis_into_the_graph_and_survives_its_failure(
@@ -256,14 +259,14 @@ async def test_selecting_mirrors_the_analysis_into_the_graph_and_survives_its_fa
     graph = MagicMock(write_document_tree=AsyncMock(side_effect=RuntimeError("neo4j down")))
     library = _service(graph_writer=graph, results=results)
 
-    await library.select_current("doc", "first")
+    await library.select_current("doc", "first", scope=_SCOPE)
 
-    results.load_editor.assert_awaited_once_with("doc", "first")
+    results.load_editor.assert_awaited_once_with("doc", "first", scope=_SCOPE)
     graph.write_document_tree.assert_awaited_once_with(
         doc_id="doc", filename="doc.pdf", document_json='{"edited": true}'
     )
     # The graph failed; the selection stands.
-    assert (await library.read_overview())[0].current_analysis_id == "first"
+    assert (await library.read_overview(scope=_SCOPE))[0].current_analysis_id == "first"
 
 
 # --- The routes --------------------------------------------------------------

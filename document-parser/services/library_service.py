@@ -7,11 +7,11 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from domain.authorization import AccessScope
 from domain.exceptions import AnalysisNotSelectableError
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
+    from domain.authorization import AccessScope
     from domain.models import AnalysisJob
     from domain.ports import (
         AnalysisRepository,
@@ -71,14 +71,13 @@ class LibraryService:
         self._results = results
         self._graph_writer = graph_writer
 
-    async def read_overview(self) -> list[DocumentAnalysisOverview]:
+    async def read_overview(self, *, scope: AccessScope) -> list[DocumentAnalysisOverview]:
         """One entry per document the documents list holds, in the same order.
 
         A fixed number of queries whatever the count, and no analysis content.
         """
-        scope = AccessScope.system_default()
         document_ids = [document.id for document in await self._documents.find_all(scope=scope)]
-        current = await self._current.find_current_analysis_ids(document_ids)
+        current = await self._current.find_current_analysis_ids(document_ids, scope=scope)
         counts = await self._analyses.count_by_document(document_ids, scope=scope)
         latest = await self._analyses.find_latest_summaries(document_ids, scope=scope)
         verified = await self._reviews.count_verified(list(current.values()), scope=scope)
@@ -93,13 +92,14 @@ class LibraryService:
             for document_id in document_ids
         ]
 
-    async def select_current(self, document_id: str, analysis_id: str) -> str:
+    async def select_current(
+        self, document_id: str, analysis_id: str, *, scope: AccessScope
+    ) -> str:
         """Make a completed analysis of the document its current one.
 
         Only the selection changes: the chunks stay, and read as stale when
         they were made from another analysis.
         """
-        scope = AccessScope.system_default()
         document = await self._documents.find_by_id(document_id, scope=scope)
         if document is None:
             raise LibraryNotFoundError(f"Document not found: {document_id}")
@@ -114,16 +114,18 @@ class LibraryService:
             # Deleted between the check and the write.
             raise LibraryNotFoundError(f"Analysis not found: {analysis_id}") from exc
         if analysis.has_docling_document():
-            await self._refresh_graph(document_id, document.filename, analysis_id)
+            await self._refresh_graph(document_id, document.filename, analysis_id, scope=scope)
         return analysis_id
 
-    async def _refresh_graph(self, document_id: str, filename: str, analysis_id: str) -> None:
+    async def _refresh_graph(
+        self, document_id: str, filename: str, analysis_id: str, *, scope: AccessScope
+    ) -> None:
         """Mirror the newly current analysis, with its saved edits, into the
         graph store, when one is wired."""
         if self._graph_writer is None:
             return
         try:
-            snapshot = await self._results.load_editor(document_id, analysis_id)
+            snapshot = await self._results.load_editor(document_id, analysis_id, scope=scope)
             await self._graph_writer.write_document_tree(
                 doc_id=document_id,
                 filename=filename,

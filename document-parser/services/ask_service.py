@@ -59,7 +59,6 @@ from domain.ask_ranking import (
     take_round,
 )
 from domain.ask_sections import find_scope, find_sections, read_section
-from domain.authorization import AccessScope
 from services.ask_answer import AnswerRound, AnswerWriter, TurnAnswer
 from services.ask_prompt import (
     HISTORY_TURNS,
@@ -86,6 +85,7 @@ if TYPE_CHECKING:
     )
     from domain.ask_ranking import Standing
     from domain.ask_sections import AskSection, SectionReading
+    from domain.authorization import AccessScope
     from domain.ports import AskThreadRepository, ChatModel, PageTextReader, SectionRanker
     from services.ask_document import AskDocument, AskDocumentLoader
 
@@ -139,6 +139,8 @@ class AskTurn:
     history: list[AskHistoryEntry]
     # The thread the turn started from: it is stored there or not at all.
     thread_id: str
+    # The initiating tenant scope: captured at prepare time for streaming persistence.
+    access_scope: AccessScope
 
 
 @dataclass(frozen=True)
@@ -214,6 +216,7 @@ class AskService:
         analysis_id: str,
         question: str,
         *,
+        scope: AccessScope,
         scope_ref: str | None = None,
         also_read: list[str] | None = None,
     ) -> AskTurn:
@@ -230,29 +233,29 @@ class AskService:
         question = question.strip()
         if not question:
             raise AskInvalidError("The question must not be empty")
-        document = await self._documents.load(analysis_id)
-        scope, pool = None, document.outline.sections
+        document = await self._documents.load(analysis_id, scope=scope)
+        ask_scope, pool = None, document.outline.sections
         if scope_ref:
             found = find_scope(document.index, pool, scope_ref)
             if found is None or not found[1]:
                 raise AskInvalidError(f"Nothing to read at {scope_ref} in this analysis")
-            scope, pool = found[0], tuple(pool[position] for position in found[1])
-        access_scope = AccessScope.system_default()
+            ask_scope, pool = found[0], tuple(pool[position] for position in found[1])
         history = await self._threads.list_recent(
-            document.analysis_id, 2 * HISTORY_TURNS, scope=access_scope
+            document.analysis_id, 2 * HISTORY_TURNS, scope=scope
         )
         # Last, once nothing can refuse the question any more.
-        thread_id = await self._threads.open_thread(document.analysis_id, scope=access_scope)
+        thread_id = await self._threads.open_thread(document.analysis_id, scope=scope)
         if thread_id is None:
             raise AskNotFoundError(f"Analysis not found: {document.analysis_id}")
         return AskTurn(
             document=document,
             question=question,
-            scope=scope,
+            scope=ask_scope,
             pool=pool,
             forced=find_sections(pool, also_read or []),
             history=history,
             thread_id=thread_id,
+            access_scope=scope,
         )
 
     async def run(self, turn: AskTurn) -> AsyncIterator[AskEvent]:
@@ -394,7 +397,7 @@ class AskService:
             applied_sequence=turn.document.applied_sequence,
         )
         if not await self._threads.append(
-            turn.thread_id, [question, answer], scope=AccessScope.system_default()
+            turn.thread_id, [question, answer], scope=turn.access_scope
         ):
             # Cleared while the turn ran: the reader asked to forget, and an
             # answer arriving late must not bring the conversation back.
@@ -462,19 +465,19 @@ class AskService:
             return turn.question
         return read_rewritten(reply, turn.question)
 
-    async def read_thread(self, analysis_id: str) -> AskThread:
+    async def read_thread(self, analysis_id: str, *, scope: AccessScope) -> AskThread:
         """The conversation kept with an analysis, each answer told whether the
         document changed since."""
-        job = await self._documents.require_analysis(analysis_id)
-        messages = await self._threads.list_messages(job.id, scope=AccessScope.system_default())
+        job = await self._documents.require_analysis(analysis_id, scope=scope)
+        messages = await self._threads.list_messages(job.id, scope=scope)
         if not messages:
             return AskThread(analysis_id=job.id)
-        sequence = await self._documents.read_sequence(job.id)
+        sequence = await self._documents.read_sequence(job.id, scope=scope)
         return AskThread(
             analysis_id=job.id,
             messages=tuple(replace(m, stale=is_stale(m, sequence)) for m in messages),
         )
 
-    async def clear_thread(self, analysis_id: str) -> None:
-        job = await self._documents.require_analysis(analysis_id)
-        await self._threads.clear(job.id, scope=AccessScope.system_default())
+    async def clear_thread(self, analysis_id: str, *, scope: AccessScope) -> None:
+        job = await self._documents.require_analysis(analysis_id, scope=scope)
+        await self._threads.clear(job.id, scope=scope)

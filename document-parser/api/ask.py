@@ -46,7 +46,7 @@ from domain.ask import (
     SelectionEvent,
     SourcesEvent,
 )
-from domain.authorization import Action, Resource
+from domain.authorization import AccessScope, Action, Resource
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator
@@ -160,17 +160,21 @@ async def keep_alive(frames: AsyncGenerator[str, None], interval: float) -> Asyn
     "/{analysis_id}/ask",
     response_class=StreamingResponse,
     responses={200: {"content": {"text/event-stream": {}}}},
-    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
 )
 async def ask(
     analysis_id: str,
     body: AskRequest,
     service: deps.AskServiceDep,
     heartbeat: HeartbeatDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
 ) -> StreamingResponse:
     """Ask a question about an analysis, read with its saved edits."""
     turn = await service.prepare(
-        analysis_id, body.question, scope_ref=body.scope_ref, also_read=body.also_read
+        analysis_id,
+        body.question,
+        scope=scope,
+        scope_ref=body.scope_ref,
+        also_read=body.also_read,
     )
 
     async def stream() -> AsyncGenerator[str, None]:
@@ -183,22 +187,22 @@ async def ask(
     )
 
 
-@router.get(
-    "/{analysis_id}/ask/thread",
-    response_model=AskThreadResponse,
-    dependencies=[Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
-)
-async def read_thread(analysis_id: str, service: deps.AskServiceDep) -> AskThreadResponse:
+@router.get("/{analysis_id}/ask/thread", response_model=AskThreadResponse)
+async def read_thread(
+    analysis_id: str,
+    service: deps.AskServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Action.READ, Resource.DOCUMENT))],
+) -> AskThreadResponse:
     """The questions asked of this analysis and their answers, oldest first."""
-    return AskThreadResponse.from_thread(await service.read_thread(analysis_id))
+    return AskThreadResponse.from_thread(await service.read_thread(analysis_id, scope=scope))
 
 
-@router.delete(
-    "/{analysis_id}/ask/thread",
-    status_code=204,
-    dependencies=[Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
-)
-async def clear_thread(analysis_id: str, service: deps.AskServiceDep) -> Response:
+@router.delete("/{analysis_id}/ask/thread", status_code=204)
+async def clear_thread(
+    analysis_id: str,
+    service: deps.AskServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Action.WRITE, Resource.DOCUMENT))],
+) -> Response:
     """Forget the conversation. Answers the same when there was none."""
-    await service.clear_thread(analysis_id)
+    await service.clear_thread(analysis_id, scope=scope)
     return Response(status_code=204)

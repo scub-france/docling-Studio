@@ -15,6 +15,8 @@ and the two strategy implementations of `domain.ports.Authorizer`:
 
 from __future__ import annotations
 
+import hashlib
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -178,6 +180,22 @@ class AccessScope:
             permissions=ALL_PERMISSIONS if permissions is None else permissions,
             auth_mode="disabled",
         )
+
+
+_ORG_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def safe_org_segment(org_id: str) -> str:
+    """Map an arbitrary tenant `org_id` to one deterministic, filesystem-safe segment.
+
+    Accepts the strict allowlist `[A-Za-z0-9._-]{1,64}` excluding `.` and `..`;
+    any other value (slashes, whitespace, control characters, unicode, overly
+    long IDs, or reserved dot segments) falls back to `org_<sha256[:32]>`.
+    """
+    if org_id not in (".", "..") and _ORG_SEGMENT_RE.fullmatch(org_id):
+        return org_id
+    digest = hashlib.sha256(org_id.encode("utf-8")).hexdigest()[:32]
+    return f"org_{digest}"
 
 
 def _read_only_message(resource: Resource) -> str:

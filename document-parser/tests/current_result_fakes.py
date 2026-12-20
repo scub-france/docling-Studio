@@ -26,16 +26,26 @@ class UneditedResultReader:
         self._current = current_analysis
         self._analyses = analysis_repo
 
-    async def load_current_edited(self, document_id: str) -> EditorSnapshot:
-        job = await self._current.load_current_original(document_id)
+    async def load_current_edited(
+        self, document_id: str, *, scope: AccessScope | None = None
+    ) -> EditorSnapshot:
+        effective = scope or AccessScope.system_default()
+        job = await self._current.load_current_original(document_id, scope=effective)
         if job is None:
             raise AnalysisEditNotFoundError("This document has no active analysis")
         return _snapshot(job)
 
-    async def load_editor(self, document_id: str, analysis_id: str | None = None) -> EditorSnapshot:
+    async def load_editor(
+        self,
+        document_id: str,
+        analysis_id: str | None = None,
+        *,
+        scope: AccessScope | None = None,
+    ) -> EditorSnapshot:
+        effective = scope or AccessScope.system_default()
         if analysis_id is None:
-            return await self.load_current_edited(document_id)
-        job = await self._analyses.find_by_id(analysis_id, scope=AccessScope.system_default())
+            return await self.load_current_edited(document_id, scope=effective)
+        job = await self._analyses.find_by_id(analysis_id, scope=effective)
         if job is None or job.document_id != document_id:
             raise AnalysisEditNotFoundError(f"Analysis not found: {analysis_id}")
         return _snapshot(job)
