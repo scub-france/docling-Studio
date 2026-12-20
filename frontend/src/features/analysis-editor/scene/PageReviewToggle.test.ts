@@ -5,6 +5,7 @@ import { mount } from '@vue/test-utils'
 
 import { useAuthStore } from '@/features/auth'
 import PageReviewToggle from './PageReviewToggle.vue'
+import SceneDock from './SceneDock.vue'
 import { reviewMarkOf, type ScenePageReviews } from './types'
 
 function reviews(overrides: Partial<ScenePageReviews> = {}): ScenePageReviews {
@@ -91,5 +92,71 @@ describe('PageReviewToggle', () => {
     expect(button.attributes('disabled')).toBeDefined()
     await button.trigger('click')
     expect(wrapper.emitted('toggle')).toBeUndefined()
+  })
+
+  it('appends verifier name to the verified tooltip only when present', () => {
+    const withAuthor = mountToggle(
+      reviews({
+        verifiedBy: new Map([
+          [1, { verifiedByUserId: 'usr_alice', verifiedByName: 'Alice Admin' }],
+          [2, { verifiedByUserId: 'usr_alice', verifiedByName: 'Alice Admin' }],
+        ]),
+      }),
+      1,
+    ).get('button')
+    const withoutAuthor = mountToggle(reviews(), 1).get('button')
+    const modified = mountToggle(
+      reviews({
+        verifiedBy: new Map([
+          [2, { verifiedByUserId: 'usr_alice', verifiedByName: 'Alice Admin' }],
+        ]),
+      }),
+      2,
+    ).get('button')
+
+    expect(withAuthor.attributes('title')).toBe(`${withoutAuthor.attributes('title')} · Alice Admin`)
+    expect(withoutAuthor.attributes('title')).not.toContain('·')
+    expect(modified.attributes('title')).not.toContain('Alice Admin')
+  })
+})
+
+describe('SceneDock review tooltip attribution', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  function mountDock(overrides: Record<string, unknown> = {}) {
+    return mount(SceneDock, {
+      props: {
+        pageIndex: 0,
+        pageCount: 2,
+        zoom: 100,
+        hasStructure: false,
+        view: 'page' as const,
+        readingLine: false,
+        showBlocks: false,
+        structureOpen: false,
+        legendOpen: false,
+        reviewMark: 'verified' as const,
+        ...overrides,
+      },
+    })
+  }
+
+  it('appends verifiedByName to verified dock tooltip only when provided', () => {
+    const withAuthor = mountDock({ reviewVerifiedByName: 'Alice Admin' }).get(
+      '[data-e2e="analysis-page-review-toggle"]',
+    )
+    const withoutAuthor = mountDock({ reviewVerifiedByName: null }).get(
+      '[data-e2e="analysis-page-review-toggle"]',
+    )
+    const modified = mountDock({
+      reviewMark: 'modified',
+      reviewVerifiedByName: 'Alice Admin',
+    }).get('[data-e2e="analysis-page-review-toggle"]')
+
+    expect(withAuthor.attributes('title')).toBe(`${withoutAuthor.attributes('title')} · Alice Admin`)
+    expect(withoutAuthor.attributes('title')).not.toContain('·')
+    expect(modified.attributes('title')).not.toContain('Alice Admin')
   })
 })

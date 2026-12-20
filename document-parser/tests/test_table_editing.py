@@ -679,20 +679,26 @@ async def test_an_older_database_learns_the_new_command_type_and_keeps_its_edits
         ).fetchall()
         assert rows == [("c1", 1, "replaceText", "h1")]
         db.execute(
-            "INSERT INTO analysis_edit_commands VALUES "
+            "INSERT INTO analysis_edit_commands "
+            "(id, analysis_id, sequence, command_version, command_type, payload_json, "
+            "previous_hash, command_hash, created_at) VALUES "
             "('c2', ?, 2, 1, 'editTable', '{}', 'h1', 'h2', '2026-11-01T10:00:00')",
             (ANALYSIS,),
         )
         # The rules of the table came along: sequences stay unique, unknown types refused.
         with pytest.raises(sqlite3.IntegrityError):
             db.execute(
-                "INSERT INTO analysis_edit_commands VALUES "
+                "INSERT INTO analysis_edit_commands "
+                "(id, analysis_id, sequence, command_version, command_type, payload_json, "
+                "previous_hash, command_hash, created_at) VALUES "
                 "('c3', ?, 2, 1, 'replaceText', '{}', 'h2', 'h3', '2026-11-01T10:00:00')",
                 (ANALYSIS,),
             )
         with pytest.raises(sqlite3.IntegrityError):
             db.execute(
-                "INSERT INTO analysis_edit_commands VALUES "
+                "INSERT INTO analysis_edit_commands "
+                "(id, analysis_id, sequence, command_version, command_type, payload_json, "
+                "previous_hash, command_hash, created_at) VALUES "
                 "('c4', ?, 3, 1, 'paintTable', '{}', 'h2', 'h4', '2026-11-01T10:00:00')",
                 (ANALYSIS,),
             )

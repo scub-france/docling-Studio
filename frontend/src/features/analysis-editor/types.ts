@@ -107,6 +107,8 @@ export interface AnalysisEditHistoryEntry {
   commandHash: string
   createdAt: string
   active: boolean | null
+  createdByUserId?: string | null
+  createdByName?: string | null
 }
 
 export interface AnalysisEditRequest {

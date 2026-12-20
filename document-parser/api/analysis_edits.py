@@ -65,6 +65,8 @@ def _to_history_entry(entry) -> AnalysisEditHistoryEntryResponse:
         command_hash=record.command_hash,
         created_at=str(record.created_at),
         active=entry.active,
+        created_by_user_id=record.created_by_user_id,
+        created_by_name=record.created_by_name,
     )
 
 

@@ -333,7 +333,12 @@ const unsavedPages = computed(() =>
 )
 const reviews = computed<ScenePageReviews | null>(() =>
   pageReviews.available && pageReviews.analysisId === props.analysis.id
-    ? { statuses: pageReviews.statuses, unsaved: unsavedPages.value, busy: pageReviews.busy }
+    ? {
+        statuses: pageReviews.statuses,
+        unsaved: unsavedPages.value,
+        busy: pageReviews.busy,
+        verifiedBy: pageReviews.verifiedBy,
+      }
     : null,
 )
 

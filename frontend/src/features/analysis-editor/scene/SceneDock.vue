@@ -83,7 +83,7 @@
         :data-review="reviewMark"
         :aria-pressed="reviewMark === 'verified'"
         :aria-label="t(`pageReview.hint.${reviewMark}`)"
-        :title="reviewUnsaved ? t('pageReview.saveFirst') : t(`pageReview.hint.${reviewMark}`)"
+        :title="reviewTitle"
         :disabled="!canWriteReview || reviewUnsaved || reviewBusy"
         @click="canWriteReview && emit('toggle-review')"
       >
@@ -185,7 +185,7 @@ import { appLocale } from '../../../shared/appConfig'
 import { stepZoom } from '../editorView'
 import type { PageReviewMark, SceneView } from './types'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     pageIndex: number
     pageCount: number
@@ -197,8 +197,10 @@ withDefaults(
     /** The page in view holds unsaved edits: it is verified once saved. */
     reviewUnsaved?: boolean
     reviewBusy?: boolean
+    /** Human-readable verifier name of the page in view, when provided. */
+    reviewVerifiedByName?: string | null
   }>(),
-  { reviewMark: null, reviewUnsaved: false, reviewBusy: false },
+  { reviewMark: null, reviewUnsaved: false, reviewBusy: false, reviewVerifiedByName: null },
 )
 const emit = defineEmits<{
   step: [delta: 1 | -1]
@@ -216,6 +218,13 @@ const legendOpen = defineModel<boolean>('legendOpen', { required: true })
 const { t } = useI18n()
 const authStore = useAuthStore()
 const canWriteReview = computed(() => authStore.can('document:write'))
+const reviewTitle = computed(() => {
+  if (!props.reviewMark) return undefined
+  if (props.reviewUnsaved) return t('pageReview.saveFirst')
+  const base = t(`pageReview.hint.${props.reviewMark}`)
+  const name = props.reviewVerifiedByName?.trim()
+  return props.reviewMark === 'verified' && name ? `${base} · ${name}` : base
+})
 const VIEWS: readonly { id: SceneView; label: string; icon: string }[] = [
   {
     id: 'overview',

@@ -15,6 +15,8 @@ def _to_review(row) -> PageReview:
         content_hash=row["content_hash"],
         verified_at=require_iso(row["verified_at"]),
         modified_since=bool(row["modified_since"]),
+        verified_by_user_id=row["verified_by_user_id"],
+        verified_by_name=row["verified_by_name"],
     )
 
 
@@ -42,20 +44,31 @@ class SqlitePageReviewRepository:
             )
             if await cursor.fetchone() is None:
                 return
+            verified_by_user_id = (
+                None
+                if scope.user_id == "system" and scope.auth_mode == "disabled"
+                else scope.user_id
+            )
+            verified_by_name = scope.actor_name
             await db.execute(
                 """INSERT INTO analysis_page_reviews
-                       (analysis_id, page_number, content_hash, modified_since, verified_at)
-                   VALUES (?, ?, ?, ?, ?)
+                       (analysis_id, page_number, content_hash, modified_since, verified_at,
+                        verified_by_user_id, verified_by_name)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(analysis_id, page_number) DO UPDATE SET
                        content_hash = excluded.content_hash,
                        modified_since = excluded.modified_since,
-                       verified_at = excluded.verified_at""",
+                       verified_at = excluded.verified_at,
+                       verified_by_user_id = excluded.verified_by_user_id,
+                       verified_by_name = excluded.verified_by_name""",
                 (
                     review.analysis_id,
                     review.page_number,
                     review.content_hash,
                     int(review.modified_since),
                     str(review.verified_at),
+                    verified_by_user_id,
+                    verified_by_name,
                 ),
             )
             await db.commit()

@@ -153,4 +153,27 @@ describe('DocumentVersions', () => {
     expect(wrapper.find(hook('doc-version-make-current')).exists()).toBe(false)
     expect(wrapper.find(hook('doc-version-delete')).exists()).toBe(false)
   })
+
+  it('displays a muted author span only when createdByName is non-empty', () => {
+    const wrapper = mountVersions({
+      analyses: [
+        analysis('with-author', 'COMPLETED', {
+          createdByUserId: 'usr_alice',
+          createdByName: 'Alice Admin',
+        }),
+        analysis('without-author', 'COMPLETED', {
+          createdByUserId: null,
+          createdByName: null,
+        }),
+        analysis('blank-author', 'COMPLETED', {
+          createdByName: '   ',
+        }),
+      ],
+    })
+
+    const rows = wrapper.findAll(hook('doc-version'))
+    expect(rows[0].find(hook('doc-version-author')).text()).toBe('Alice Admin')
+    expect(rows[1].find(hook('doc-version-author')).exists()).toBe(false)
+    expect(rows[2].find(hook('doc-version-author')).exists()).toBe(false)
+  })
 })

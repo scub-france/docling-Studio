@@ -23,13 +23,15 @@ def _row_to_version(row) -> DocumentVersion:
         chunks_snapshot=row["chunks_snapshot"],
         summary=row["summary"] or "",
         created_at=require_iso(row["created_at"]),
+        created_by_user_id=row["created_by_user_id"],
+        created_by_name=row["created_by_name"],
     )
 
 
 _INSERT_SQL = """INSERT INTO document_versions
     (id, document_id, kind, analysis_id, chunks_source_analysis_id, chunks_source_result_hash,
-     chunks_snapshot, summary, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+     chunks_snapshot, summary, created_at, created_by_user_id, created_by_name)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
 
 
 class SqliteDocumentVersionRepository:
@@ -44,6 +46,19 @@ class SqliteDocumentVersionRepository:
             )
             if await cur.fetchone() is None:
                 raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
+            default_user_id = (
+                None
+                if scope.user_id == "system" and scope.auth_mode == "disabled"
+                else scope.user_id
+            )
+            created_by_user_id = (
+                version.created_by_user_id
+                if version.created_by_user_id is not None
+                else default_user_id
+            )
+            created_by_name = (
+                version.created_by_name if version.created_by_name is not None else scope.actor_name
+            )
             await conn.execute(
                 _INSERT_SQL,
                 (
@@ -56,6 +71,8 @@ class SqliteDocumentVersionRepository:
                     version.chunks_snapshot,
                     version.summary,
                     str(version.created_at),
+                    created_by_user_id,
+                    created_by_name,
                 ),
             )
             await conn.commit()

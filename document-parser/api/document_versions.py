@@ -41,6 +41,8 @@ def _to_response(version) -> DocumentVersionResponse:
         chunks_snapshot_size=snapshot_size,
         summary=version.summary,
         created_at=str(version.created_at),
+        created_by_user_id=version.created_by_user_id,
+        created_by_name=version.created_by_name,
     )
 
 

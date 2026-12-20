@@ -584,6 +584,8 @@ class AnalysisEditHistoryEntryResponse(_CamelModel):
     command_hash: str
     created_at: str | datetime
     active: bool | None = None
+    created_by_user_id: str | None = None
+    created_by_name: str | None = None
 
 
 class AnalysisSummaryResponse(_CamelModel):
@@ -632,6 +634,8 @@ class PageReviewResponse(_CamelModel):
     verified_at: str | datetime
     # The page changed after it was verified, and asks for another look.
     modified_since: bool = False
+    verified_by_user_id: str | None = None
+    verified_by_name: str | None = None
 
 
 class PageReviewStateResponse(_CamelModel):
@@ -1058,6 +1062,8 @@ class DocumentVersionResponse(_CamelModel):
     chunks_snapshot_size: int = 0  # number of chunks captured, not the raw JSON
     summary: str = ""
     created_at: str | datetime
+    created_by_user_id: str | None = None
+    created_by_name: str | None = None
 
 
 # ---------------------------------------------------------------------------

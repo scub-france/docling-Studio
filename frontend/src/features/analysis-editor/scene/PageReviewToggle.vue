@@ -41,7 +41,16 @@ const canWriteReview = computed(() => authStore.can('document:write'))
 const mark = computed(() => reviewMarkOf(props.reviews, props.pageNumber))
 const unsaved = computed(() => props.reviews.unsaved.has(props.pageNumber))
 const label = computed(() => t(`pageReview.mark.${mark.value}`))
-const hint = computed(() => t(`pageReview.hint.${mark.value}`))
+const verifiedByName = computed(() => {
+  const name = props.reviews.verifiedBy?.get(props.pageNumber)?.verifiedByName?.trim()
+  return name || null
+})
+const hint = computed(() => {
+  const base = t(`pageReview.hint.${mark.value}`)
+  return mark.value === 'verified' && verifiedByName.value
+    ? `${base} · ${verifiedByName.value}`
+    : base
+})
 
 function onToggle(): void {
   if (!canWriteReview.value) return

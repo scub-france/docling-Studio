@@ -30,6 +30,12 @@
             <span class="history-meta">
               #{{ entry.sequence }} ·
               <time :datetime="entry.createdAt">{{ formatDate(entry.createdAt) }}</time>
+              <template v-if="entry.createdByName?.trim()">
+                ·
+                <span class="history-author" data-e2e="analysis-editor-history-author">{{
+                  entry.createdByName.trim()
+                }}</span>
+              </template>
               <template v-if="entry.active !== null">
                 ·
                 <span :class="entry.active ? 'status-active' : 'status-reverted'">{{
@@ -204,6 +210,9 @@ function formatDate(value: string): string {
 .history-meta {
   color: var(--text-muted);
   font: 12px var(--font-mono);
+}
+.history-author {
+  color: var(--text-muted);
 }
 .status-active {
   color: var(--success);

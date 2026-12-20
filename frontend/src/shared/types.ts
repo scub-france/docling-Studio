@@ -123,6 +123,9 @@ export type AnalysisSummary = Pick<
 > & {
   /** Pages verified and unchanged since (#459). Missing on an older backend. */
   verifiedPageCount?: number
+  /** Optional caller attribution when provided by the backend. */
+  createdByUserId?: string | null
+  createdByName?: string | null
 }
 
 /** The analyses of one document, as its row in the library sums them up (#460). */
@@ -140,6 +143,15 @@ export interface DocumentAnalysisOverview {
 /** A page marked verified (#459): still as verified, or changed by a saved edit since. */
 export type PageReviewStatus = 'verified' | 'modified'
 
+/** One verified page entry returned by the page-review API (#459). */
+export interface PageReviewEntry {
+  pageNumber: number
+  verifiedAt: string
+  modifiedSince: boolean
+  verifiedByUserId?: string | null
+  verifiedByName?: string | null
+}
+
 /** Where the verification of an analysis stands, as the API answers it (#459). */
 export interface PageReviewState {
   analysisId: string
@@ -147,7 +159,7 @@ export interface PageReviewState {
   /** Pages verified and unchanged since. */
   verifiedCount: number
   /** The verified pages only. */
-  pages: { pageNumber: number; verifiedAt: string; modifiedSince: boolean }[]
+  pages: PageReviewEntry[]
 }
 
 export interface ChunkingOptions {

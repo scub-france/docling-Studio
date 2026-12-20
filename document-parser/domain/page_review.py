@@ -44,6 +44,8 @@ class PageReview:
     verified_at: datetime
     # The page no longer holds what was verified.
     modified_since: bool = False
+    verified_by_user_id: str | None = None
+    verified_by_name: str | None = None
 
 
 @dataclass(frozen=True)

@@ -112,6 +112,8 @@ CREATE TABLE IF NOT EXISTS {table} (
     previous_hash TEXT,
     command_hash TEXT NOT NULL,
     created_at TEXT NOT NULL,
+    created_by_user_id TEXT,
+    created_by_name TEXT,
     UNIQUE(analysis_id, sequence),
     UNIQUE(analysis_id, command_hash)
 );
@@ -384,6 +386,8 @@ CREATE TABLE IF NOT EXISTS document_versions (
     chunks_snapshot TEXT,
     summary         TEXT NOT NULL DEFAULT '',
     created_at      TEXT NOT NULL,
+    created_by_user_id TEXT,
+    created_by_name TEXT,
     CHECK ((chunks_source_analysis_id IS NULL) = (chunks_source_result_hash IS NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_document_versions_doc_created
@@ -400,6 +404,8 @@ CREATE TABLE IF NOT EXISTS analysis_page_reviews (
     content_hash    TEXT NOT NULL,
     modified_since  INTEGER NOT NULL DEFAULT 0,
     verified_at     TEXT NOT NULL,
+    verified_by_user_id TEXT,
+    verified_by_name TEXT,
     PRIMARY KEY (analysis_id, page_number)
 );
 
@@ -503,6 +509,7 @@ async def init_db(artifact_store: ArtifactStore | None = None) -> None:
         await _rebuild_ask_threads_for_per_user_uniqueness(db)
         await _backfill_has_document_json(db)
         await _upgrade_from_0_7_3(db)
+        await _add_missing_columns(db, _ADDED_COLUMNS_ATTRIBUTION)
         await _rebuild_edit_commands_for_new_types(db)
         await _rename_ask_settings(db)
         await _seed_default_store(db)
@@ -565,6 +572,18 @@ _ADDED_COLUMNS_TENANT: tuple[tuple[str, str, str], ...] = (
     ("analysis_jobs", "created_by_user_id", "TEXT NOT NULL DEFAULT 'system'"),
     ("ask_threads", "org_id", "TEXT NOT NULL DEFAULT 'default'"),
     ("ask_threads", "user_id", "TEXT NOT NULL DEFAULT 'system'"),
+)
+
+# Nullable user attribution columns on edits, page reviews, and document versions.
+# Added before `_rebuild_edit_commands_for_new_types` so older edit-command tables
+# carry all 11 columns when rebuilt.
+_ADDED_COLUMNS_ATTRIBUTION: tuple[tuple[str, str, str], ...] = (
+    ("analysis_edit_commands", "created_by_user_id", "TEXT"),
+    ("analysis_edit_commands", "created_by_name", "TEXT"),
+    ("analysis_page_reviews", "verified_by_user_id", "TEXT"),
+    ("analysis_page_reviews", "verified_by_name", "TEXT"),
+    ("document_versions", "created_by_user_id", "TEXT"),
+    ("document_versions", "created_by_name", "TEXT"),
 )
 
 # Tenant-scoped lookup indexes: created once the columns exist on every database.
@@ -783,7 +802,7 @@ async def _rename_ask_settings(db: aiosqlite.Connection) -> None:
 
 _EDIT_COMMAND_COLUMNS = (
     "id, analysis_id, sequence, command_version, command_type, payload_json, "
-    "previous_hash, command_hash, created_at"
+    "previous_hash, command_hash, created_at, created_by_user_id, created_by_name"
 )
 
 
