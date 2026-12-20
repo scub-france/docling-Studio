@@ -1,5 +1,5 @@
 <template>
-  <span class="import" :class="{ 'import--end': messageAlign === 'end' }">
+  <span v-if="canWrite" class="import" :class="{ 'import--end': messageAlign === 'end' }">
     <button
       type="button"
       class="ui-btn"
@@ -40,8 +40,9 @@
  * Import: the button opens the file picker, and the PDFs chosen are uploaded
  * on the spot, one after the other, into the document store. No page between.
  */
-import { onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 
+import { useAuthStore } from '@/features/auth'
 import { useFilePicker } from '../../../shared/composables/useFilePicker'
 import { useI18n } from '../../../shared/i18n'
 import type { Document } from '../../../shared/types'
@@ -73,8 +74,10 @@ const emit = defineEmits<{ imported: [documents: Document[]] }>()
 const ERROR_SHOWN_MS = 8000
 
 const { t } = useI18n()
+const authStore = useAuthStore()
 const docStore = useDocumentStore()
 const { input, open, takeFiles } = useFilePicker()
+const canWrite = computed(() => authStore.can('document:write'))
 
 const busy = ref(false)
 const done = ref(0)
@@ -92,7 +95,8 @@ onBeforeUnmount(() => {
 })
 
 function pick(): void {
-  if (!busy.value) open()
+  if (!canWrite.value || busy.value) return
+  open()
 }
 
 async function onPicked(event: Event): Promise<void> {

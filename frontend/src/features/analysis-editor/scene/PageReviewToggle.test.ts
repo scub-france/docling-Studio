@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 
+import { useAuthStore } from '@/features/auth'
 import PageReviewToggle from './PageReviewToggle.vue'
 import { reviewMarkOf, type ScenePageReviews } from './types'
 
@@ -35,6 +37,10 @@ describe('reviewMarkOf', () => {
 })
 
 describe('PageReviewToggle', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
   it.each([
     [1, 'verified', 'true'],
     [2, 'modified', 'false'],
@@ -68,5 +74,22 @@ describe('PageReviewToggle', () => {
 
     expect(waiting.attributes('disabled')).toBeDefined()
     expect(waiting.attributes('title')).not.toBe(free.attributes('title'))
+  })
+
+  it('disables toggle and ignores clicks when lacking document:write', async () => {
+    const authStore = useAuthStore()
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read', 'store:read', 'settings:read'],
+    }
+
+    const wrapper = mountToggle(reviews(), 3)
+    const button = wrapper.get('button')
+    expect(button.attributes('disabled')).toBeDefined()
+    await button.trigger('click')
+    expect(wrapper.emitted('toggle')).toBeUndefined()
   })
 })

@@ -33,13 +33,14 @@
       </span>
     </output>
     <button
+      v-if="canEdit"
       type="button"
       class="ui-btn ui-btn--ghost ui-btn--icon"
       data-e2e="analysis-editor-undo"
       :disabled="!store.canUndo"
       :aria-label="t('analysisEditor.undo')"
       :title="t('analysisEditor.undoHint')"
-      @click="store.undo()"
+      @click="undo"
     >
       <svg class="ui-icon ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M9 14L4 9l5-5" />
@@ -47,13 +48,14 @@
       </svg>
     </button>
     <button
+      v-if="canEdit"
       type="button"
       class="ui-btn ui-btn--ghost ui-btn--icon"
       data-e2e="analysis-editor-redo"
       :disabled="!store.canRedo"
       :aria-label="t('analysisEditor.redo')"
       :title="t('analysisEditor.redoHint')"
-      @click="store.redo()"
+      @click="redo"
     >
       <svg class="ui-icon ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M15 14l5-5-5-5" />
@@ -75,7 +77,7 @@
       <span v-if="store.history.length" class="history-count">{{ store.history.length }}</span>
     </button>
     <slot />
-    <template v-if="store.hasUnsavedChanges || store.saving">
+    <template v-if="canEdit && (store.hasUnsavedChanges || store.saving)">
       <button
         type="button"
         class="ui-btn"
@@ -107,20 +109,32 @@
  * holds the page's own action (download), after history.
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { useAuthStore } from '@/features/auth'
 import { useI18n } from '../../../shared/i18n'
 import { useAnalysisEditorStore } from '../store'
 
 defineProps<{ historyOpen: boolean }>()
 const emit = defineEmits<{ 'toggle-history': []; saved: []; discard: [] }>()
 
+const authStore = useAuthStore()
 const store = useAnalysisEditorStore()
 const { t } = useI18n()
+const canEdit = computed(() => authStore.can('document:write'))
 const justSaved = ref(false)
 let savedTimer: ReturnType<typeof setTimeout> | null = null
 const pendingCount = computed(() => store.pendingCommands.length)
 /** Nothing pending, nothing being saved, nothing just saved: the pill has nothing to say. */
 const idle = computed(() => !store.saving && !store.hasUnsavedChanges && !justSaved.value)
+function undo(): void {
+  if (!canEdit.value) return
+  void store.undo()
+}
+function redo(): void {
+  if (!canEdit.value) return
+  void store.redo()
+}
 async function save(): Promise<void> {
+  if (!canEdit.value) return
   await store.save()
   if (store.saveError || store.conflict) return
   justSaved.value = true
@@ -130,6 +144,7 @@ async function save(): Promise<void> {
 }
 
 function discard(): void {
+  if (!canEdit.value) return
   store.discard()
   justSaved.value = false
   emit('discard')

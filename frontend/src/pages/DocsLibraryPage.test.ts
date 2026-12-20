@@ -38,6 +38,7 @@ import {
   fetchDocumentAnalysisSummaries,
 } from '../features/analysis/api'
 import { deleteDocument, fetchDocuments, fetchSampleDocument } from '../features/document/api'
+import { useAuthStore } from '../features/auth'
 import { useFeatureFlagStore } from '../features/feature-flags'
 import { fetchAnalysisOverview, selectCurrentAnalysis } from '../features/library/api'
 import { ROUTES } from '../shared/routing/names'
@@ -452,5 +453,43 @@ describe('DocsLibraryPage', () => {
     expect(wrapper.find(hook('sample-card')).exists()).toBe(true)
     expect(wrapper.find(hook('docs-empty-import')).exists()).toBe(true)
     expect(wrapper.find(hook('docs-table')).exists()).toBe(false)
+  })
+
+  it('hides mutating library controls for a read-only viewer principal', async () => {
+    const authStore = useAuthStore(pinia)
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read', 'store:read', 'settings:read'],
+    }
+    vi.mocked(fetchDocumentAnalysisSummaries).mockResolvedValue([
+      summary('new', 'd1'),
+      summary('old', 'd1'),
+    ])
+
+    const wrapper = await mountLibrary(
+      [doc('d1')],
+      [
+        entry('d1', {
+          currentAnalysisId: 'new',
+          analysisCount: 2,
+          latestAnalysis: summary('new', 'd1'),
+        }),
+      ],
+    )
+
+    expect(wrapper.find(hook('docs-import')).exists()).toBe(false)
+    expect(wrapper.find(hook('docs-select-all')).exists()).toBe(false)
+    expect(wrapper.find(hook('doc-select')).exists()).toBe(false)
+    expect(wrapper.find(hook('doc-analyze')).exists()).toBe(false)
+    expect(wrapper.find(hook('doc-delete-row')).exists()).toBe(false)
+
+    await row(wrapper, 'd1').get(hook('doc-versions-toggle')).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(hook('doc-version-make-current')).exists()).toBe(false)
+    expect(wrapper.find(hook('doc-version-delete')).exists()).toBe(false)
+    wrapper.unmount()
   })
 })

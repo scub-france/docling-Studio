@@ -44,9 +44,11 @@
         >
           {{ analysis.errorMessage }}
         </span>
-        <span class="version-actions">
+        <span v-if="canMakeCurrent || canDeleteAnalysis" class="version-actions">
           <button
-            v-if="analysis.status === 'COMPLETED' && analysis.id !== currentAnalysisId"
+            v-if="
+              canMakeCurrent && analysis.status === 'COMPLETED' && analysis.id !== currentAnalysisId
+            "
             type="button"
             class="ui-btn ui-btn--sm"
             :disabled="busy"
@@ -56,6 +58,7 @@
             {{ t('library.makeActive') }}
           </button>
           <button
+            v-if="canDeleteAnalysis"
             type="button"
             class="ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
             :disabled="busy"
@@ -80,8 +83,10 @@
  * opens on a click; the current one, which the document itself opens on, is
  * marked, and another completed one can take its place.
  */
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
+import { useAuthStore } from '@/features/auth'
 import { useI18n } from '@/shared/i18n'
 import { ROUTES } from '@/shared/routing/names'
 import type { AnalysisSummary } from '@/shared/types'
@@ -99,6 +104,9 @@ defineProps<{
 const emit = defineEmits<{ 'make-current': [analysisId: string]; delete: [analysisId: string] }>()
 
 const { t } = useI18n()
+const authStore = useAuthStore()
+const canMakeCurrent = computed(() => authStore.can('document:write'))
+const canDeleteAnalysis = computed(() => authStore.can('document:delete'))
 
 function formatDate(value: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(

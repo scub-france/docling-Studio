@@ -111,6 +111,13 @@
 import { ref, computed, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { AuthStatusControl, useAuthStore } from '@/features/auth'
+import { useAdminConfigStore } from '@/features/admin-config'
+import { useAnalysisStore } from '@/features/analysis'
+import { useAnalysisEditorStore } from '@/features/analysis-editor'
+import { useAskStore } from '@/features/ask'
+import { useDocumentStore } from '@/features/document'
+import { useLibraryStore } from '@/features/library'
+import { useMcpConfigStore } from '@/features/mcp-config'
 import { AppSidebar } from '@/shared/ui'
 import { CloseIcon } from '@/shared/ui/icons'
 import AuthWelcomePage from '../pages/AuthWelcomePage.vue'
@@ -173,6 +180,16 @@ function getPrincipalIdentityKey(
   return principal ? `${principal.orgId}::${principal.userId}` : null
 }
 
+function resetDomainStores(): void {
+  useDocumentStore().reset()
+  useLibraryStore().reset()
+  useAnalysisStore().reset()
+  useAnalysisEditorStore().reset()
+  useAskStore().reset()
+  useAdminConfigStore().clear()
+  useMcpConfigStore().clear()
+}
+
 watch(
   () => ({
     principal: authStore.principal,
@@ -188,6 +205,9 @@ watch(
     if (!prev?.initialized && oldKey === null) {
       return
     }
+
+    resetDomainStores()
+
     if (router.currentRoute.value.name === ROUTES.AUTH_CALLBACK) {
       return
     }

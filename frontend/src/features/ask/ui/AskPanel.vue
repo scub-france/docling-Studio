@@ -7,13 +7,14 @@
         {{ modelLabel }}
       </span>
       <button
+        v-if="canClearAsk"
         type="button"
         class="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm ui-btn--delete"
         :disabled="!store.turns.length"
         :aria-label="t('ask.clear')"
         :title="t('ask.clear')"
         data-e2e="ask-clear"
-        @click="store.clear()"
+        @click="clearThread"
       >
         <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
@@ -35,7 +36,7 @@
         v-if="!store.turns.length && !store.loading"
         :level="level"
         :starters="starters"
-        :disabled="!ready"
+        :disabled="!ready || !canUseAsk"
         @ask="(question) => ask(question, null)"
       />
       <AskTurnCard
@@ -45,7 +46,7 @@
         :active="turn.id === store.activeTurn?.id"
         :focus-n="store.focus?.turnId === turn.id ? store.focus.n : null"
         :page-count="pageCount"
-        :busy="store.running || !ready"
+        :busy="store.running || !ready || !canUseAsk"
         @cite="(n) => cite(turn, n)"
         @section="(read) => openSection(turn, read)"
         @again="askAgain"
@@ -64,7 +65,7 @@
       ref="composer"
       :scope="activeScope"
       :running="store.running"
-      :disabled="!ready"
+      :disabled="!ready || !canUseAsk"
       @ask="(question) => ask(question, activeScope)"
       @stop="store.stop()"
       @clear-scope="dismissedScope = scope?.ref ?? null"
@@ -82,6 +83,7 @@
  * document speaks of what is asked.
  */
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useAuthStore } from '@/features/auth'
 import { useI18n } from '@/shared/i18n'
 import { CloseButton } from '@/shared/ui'
 import { starterQuestions, type AskOutline } from '../starters'
@@ -112,7 +114,10 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const authStore = useAuthStore()
 const store = useAskStore()
+const canUseAsk = computed(() => authStore.can('document:read'))
+const canClearAsk = computed(() => authStore.can('document:write'))
 const body = ref<HTMLElement | null>(null)
 const composer = ref<InstanceType<typeof AskComposer> | null>(null)
 
@@ -147,8 +152,13 @@ watch(
 let pinned = true
 
 function ask(question: string, scope: AskScope | null, alsoRead: string[] = []): void {
+  if (!canUseAsk.value) return
   pinned = true
   void store.ask(question, { scope, alsoRead })
+}
+function clearThread(): void {
+  if (!canClearAsk.value) return
+  void store.clear()
 }
 /** The same question, wider: one more section read, or the whole document. */
 function askAgain({ turn, alsoRead, wholeDocument }: AskAgain): void {
@@ -185,7 +195,9 @@ watch(growth, async () => {
   if (el) el.scrollTop = el.scrollHeight
 })
 
-onMounted(() => composer.value?.focus())
+onMounted(() => {
+  if (canUseAsk.value) composer.value?.focus()
+})
 </script>
 
 <style scoped>

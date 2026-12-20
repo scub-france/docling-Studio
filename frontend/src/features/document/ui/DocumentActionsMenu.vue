@@ -1,5 +1,5 @@
 <template>
-  <div ref="menuRef" class="document-actions">
+  <div v-if="hasAnyAction" ref="menuRef" class="document-actions">
     <input ref="fileInput" type="file" accept=".json,application/json" hidden @change="onImport" />
     <button
       type="button"
@@ -24,6 +24,7 @@
       :aria-label="t('documentActions.title')"
     >
       <button
+        v-if="canRunAnalysis"
         type="button"
         role="menuitem"
         class="ui-menu__item"
@@ -34,18 +35,22 @@
         {{ t('newAnalysis.title') }}
       </button>
       <button
+        v-if="canImportAnalysis"
         type="button"
         role="menuitem"
         class="ui-menu__item"
         :disabled="importing"
+        data-e2e="document-actions-import-analysis"
         @click="openPicker"
       >
         {{ importing ? t('analysisImport.importing') : t('analysisImport.button') }}
       </button>
       <button
+        v-if="canDeleteDocument"
         type="button"
         role="menuitem"
         class="ui-menu__item ui-menu__item--danger document-actions-delete"
+        data-e2e="document-actions-delete"
         @click="remove"
       >
         {{ t('docs.delete') }}
@@ -56,8 +61,9 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useAnalysisImport } from '@/features/analysis'
+import { useAuthStore } from '@/features/auth'
 import { useFilePicker } from '@/shared/composables/useFilePicker'
 import { useI18n } from '@/shared/i18n'
 
@@ -68,22 +74,32 @@ const emit = defineEmits<{
   delete: []
 }>()
 const { t } = useI18n()
+const authStore = useAuthStore()
+const canRunAnalysis = computed(() => authStore.can('document:write'))
+const canImportAnalysis = computed(() => authStore.can('document:write'))
+const canDeleteDocument = computed(() => authStore.can('document:delete'))
+const hasAnyAction = computed(
+  () => canRunAnalysis.value || canImportAnalysis.value || canDeleteDocument.value,
+)
 const open = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
 const { input: fileInput, open: openPicker, takeFiles } = useFilePicker()
 const { importing, error, importFile } = useAnalysisImport()
 
 function start(): void {
+  if (!canRunAnalysis.value) return
   open.value = false
   emit('start')
 }
 
 function remove(): void {
+  if (!canDeleteDocument.value) return
   open.value = false
   emit('delete')
 }
 
 async function onImport(event: Event): Promise<void> {
+  if (!canImportAnalysis.value) return
   const [file] = takeFiles(event)
   if (!file) return
   const analysis = await importFile(props.documentId, file)

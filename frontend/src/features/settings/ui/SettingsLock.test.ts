@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { readAdminToken, rememberAdminToken } from '@/shared/api/adminToken'
+import { useAuthStore } from '@/features/auth'
 import SettingsLock from './SettingsLock.vue'
 
 const mockUnlock = vi.fn()
@@ -107,5 +108,55 @@ describe('SettingsLock (#466)', () => {
     const wrapper = await mountLock()
 
     expect(wrapper.get(hook('settings-lock')).attributes('data-unlocked')).toBe('true')
+  })
+
+  it('renders a read-only OIDC role notice without token prompt when lacking settings:manage', async () => {
+    const authStore = useAuthStore()
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read', 'store:read', 'settings:read'],
+    }
+    flags.settingsProtected = true
+
+    const wrapper = await mountLock()
+
+    expect(wrapper.find(hook('settings-lock')).exists()).toBe(false)
+    expect(wrapper.find(hook('settings-lock-token')).exists()).toBe(false)
+    expect(wrapper.find(hook('settings-lock-unlock')).exists()).toBe(false)
+    expect(wrapper.find(hook('settings-oidc-readonly')).exists()).toBe(true)
+    expect(mockUnlock).not.toHaveBeenCalled()
+  })
+
+  it('renders nothing for OIDC admins with settings:manage even when settingsProtected is true', async () => {
+    const authStore = useAuthStore()
+    authStore.mode = 'fake-oidc'
+    authStore.principal = {
+      userId: 'usr_alice',
+      orgId: 'org-alpha',
+      roles: ['admin'],
+      permissions: [
+        'document:read',
+        'store:read',
+        'settings:read',
+        'document:write',
+        'document:delete',
+        'store:write',
+        'org:manage',
+        'settings:manage',
+        'store:manage',
+      ],
+    }
+    flags.settingsProtected = true
+    rememberAdminToken(TOKEN)
+
+    const wrapper = await mountLock()
+
+    expect(wrapper.find(hook('settings-lock')).exists()).toBe(false)
+    expect(wrapper.find(hook('settings-oidc-readonly')).exists()).toBe(false)
+    expect(wrapper.find(hook('settings-lock-token')).exists()).toBe(false)
+    expect(mockUnlock).not.toHaveBeenCalled()
   })
 })

@@ -5,6 +5,7 @@ import {
   type AuthConfigResponse,
   type AuthMode,
   type DevPersona,
+  type Permission,
   type PrincipalView,
 } from '@/shared/auth'
 import { fetchAuthConfig, fetchCurrentPrincipal, requestDevPersonaToken } from './api'
@@ -83,6 +84,7 @@ export const useAuthStore = defineStore('auth', () => {
   let initPromise: Promise<void> | null = null
 
   const authenticated = computed(() => mode.value === 'disabled' || principal.value !== null)
+  const permissions = computed<string[]>(() => principal.value?.permissions ?? [])
   const isSuperAdmin = computed(
     () => mode.value === 'disabled' || (principal.value?.roles ?? []).includes('superadmin'),
   )
@@ -91,6 +93,22 @@ export const useAuthStore = defineStore('auth', () => {
       isSuperAdmin.value ||
       (principal.value?.roles ?? []).some((role) => role === 'admin' || role === 'superadmin'),
   )
+
+  function can(permission: Permission): boolean {
+    const granted = principal.value?.permissions
+    if (Array.isArray(granted)) {
+      return granted.includes(permission)
+    }
+    return mode.value === 'disabled'
+  }
+
+  async function resolveDisabledPrincipal(): Promise<PrincipalView> {
+    try {
+      return await fetchCurrentPrincipal()
+    } catch {
+      return { userId: 'system', orgId: 'default', roles: [] }
+    }
+  }
 
   const activePersonaId = computed<string | null>(() => {
     if (mode.value !== 'fake-oidc') return null
@@ -203,7 +221,7 @@ export const useAuthStore = defineStore('auth', () => {
           devAccessToken.value = null
           selectedPersonaId.value = null
           oidcClientInstance = null
-          principal.value = { userId: 'system', orgId: 'default', roles: [] }
+          principal.value = await resolveDisabledPrincipal()
         } else if (cfg.mode === 'fake-oidc') {
           const issuerUrl = cfg.issuerUrl || '/api/fake-oidc'
           oidcClientInstance = createOidcClient({ ...cfg, issuerUrl })
@@ -262,7 +280,7 @@ export const useAuthStore = defineStore('auth', () => {
         mode.value = cfg.mode
         personas.value = cfg.personas ?? []
         if (cfg.mode === 'disabled') {
-          principal.value = { userId: 'system', orgId: 'default', roles: [] }
+          principal.value = await resolveDisabledPrincipal()
           initialized.value = true
           const saved = readSessionStorage(RETURN_TO_STORAGE_KEY)
           removeSessionStorage(RETURN_TO_STORAGE_KEY)
@@ -342,9 +360,11 @@ export const useAuthStore = defineStore('auth', () => {
     loading,
     error,
     authenticated,
+    permissions,
     isAdmin,
     isSuperAdmin,
     activePersonaId,
+    can,
     getAccessToken,
     init,
     login,

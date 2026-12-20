@@ -43,6 +43,38 @@ def request_json(
         return json.load(response)
 
 
+def _extract_http_error_detail(err: HTTPError) -> str:
+    raw = ""
+    try:
+        if err.fp is not None:
+            raw = err.read().decode("utf-8", errors="replace").strip()
+    except Exception:
+        raw = ""
+    if not raw:
+        return ""
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return ""
+    if isinstance(parsed, dict):
+        detail = parsed.get("detail")
+        if isinstance(detail, str) and detail.strip():
+            return detail.strip()
+        if detail is not None:
+            return str(detail)
+    return ""
+
+
+def _build_forbidden_error(studio_url: str, action: str, err: HTTPError) -> PermissionError:
+    detail = _extract_http_error_detail(err)
+    detail_suffix = f" ({detail})" if detail else ""
+    return PermissionError(
+        f"Docling Studio at {studio_url} rejected {action} with 403 Forbidden{detail_suffix}. "
+        f"Sign in again with an account holding the 'editor' or 'admin' role: "
+        f"docling-studio login --studio-url {studio_url}"
+    )
+
+
 def _import_analysis_payload(
     base: str,
     doc_id: str,
@@ -138,13 +170,20 @@ def import_into_studio(
         if err.code == 401 and not studio_token:
             clear_cached_tokens(studio_url=base, tokens_path=tokens_path)
             bearer_token = _get_token(force_refresh=True)
-            uploaded_raw = request_json(
-                f"{base}/api/documents/upload",
-                data=body,
-                content_type=f"multipart/form-data; boundary={boundary}",
-                bearer_token=bearer_token,
-                timeout=timeout,
-            )
+            try:
+                uploaded_raw = request_json(
+                    f"{base}/api/documents/upload",
+                    data=body,
+                    content_type=f"multipart/form-data; boundary={boundary}",
+                    bearer_token=bearer_token,
+                    timeout=timeout,
+                )
+            except HTTPError as retry_err:
+                if retry_err.code == 403:
+                    raise _build_forbidden_error(base, "document upload", retry_err) from retry_err
+                raise
+        elif err.code == 403:
+            raise _build_forbidden_error(base, "document upload", err) from err
         else:
             raise
     uploaded = StudioDocumentUploadResponse.model_validate(uploaded_raw)
@@ -161,13 +200,20 @@ def import_into_studio(
         if err.code == 401 and not studio_token:
             clear_cached_tokens(studio_url=base, tokens_path=tokens_path)
             bearer_token = _get_token(force_refresh=True)
-            analysis_id = _import_analysis_payload(
-                base,
-                doc_id,
-                document,
-                bearer_token=bearer_token,
-                timeout=timeout,
-            )
+            try:
+                analysis_id = _import_analysis_payload(
+                    base,
+                    doc_id,
+                    document,
+                    bearer_token=bearer_token,
+                    timeout=timeout,
+                )
+            except HTTPError as retry_err:
+                if retry_err.code == 403:
+                    raise _build_forbidden_error(base, "analysis import", retry_err) from retry_err
+                raise
+        elif err.code == 403:
+            raise _build_forbidden_error(base, "analysis import", err) from err
         else:
             err_body = err.read().decode("utf-8", errors="replace") if err.fp else ""
             match = re.search(r"version\s+['\"]?(\d+\.\d+\.\d+)['\"]?", err_body) or (

@@ -223,6 +223,17 @@ export const useAnalysisStore = defineStore('analysis', () => {
     }
   }
 
+  function reset(): void {
+    stopPolling()
+    stopFollowing()
+    analyses.value = []
+    currentAnalysis.value = null
+    running.value = false
+    lastOutcome.value = null
+    error.value = null
+    loading.value = false
+  }
+
   return {
     analyses,
     currentAnalysis,
@@ -242,5 +253,6 @@ export const useAnalysisStore = defineStore('analysis', () => {
     updateChunks,
     remove,
     stopPolling,
+    reset,
   }
 })

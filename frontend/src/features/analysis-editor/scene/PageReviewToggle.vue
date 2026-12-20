@@ -9,8 +9,8 @@
     :aria-pressed="mark === 'verified'"
     :aria-label="`${t('analysisEditor.pageN', { n: pageNumber })} — ${label}`"
     :title="unsaved ? t('pageReview.saveFirst') : hint"
-    :disabled="unsaved || reviews.busy.has(pageNumber)"
-    @click="emit('toggle')"
+    :disabled="!canWriteReview || unsaved || reviews.busy.has(pageNumber)"
+    @click="onToggle"
   >
     <svg class="ui-icon ui-icon--13" viewBox="0 0 24 24" aria-hidden="true">
       <circle v-if="mark === 'todo'" cx="12" cy="12" r="8.5" />
@@ -28,6 +28,7 @@
  */
 import { computed } from 'vue'
 
+import { useAuthStore } from '@/features/auth'
 import { useI18n } from '../../../shared/i18n'
 import { reviewMarkOf, type ScenePageReviews } from './types'
 
@@ -35,10 +36,17 @@ const props = defineProps<{ reviews: ScenePageReviews; pageNumber: number }>()
 const emit = defineEmits<{ toggle: [] }>()
 
 const { t } = useI18n()
+const authStore = useAuthStore()
+const canWriteReview = computed(() => authStore.can('document:write'))
 const mark = computed(() => reviewMarkOf(props.reviews, props.pageNumber))
 const unsaved = computed(() => props.reviews.unsaved.has(props.pageNumber))
 const label = computed(() => t(`pageReview.mark.${mark.value}`))
 const hint = computed(() => t(`pageReview.hint.${mark.value}`))
+
+function onToggle(): void {
+  if (!canWriteReview.value) return
+  emit('toggle')
+}
 </script>
 
 <style scoped>

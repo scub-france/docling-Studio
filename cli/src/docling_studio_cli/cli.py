@@ -170,7 +170,14 @@ def _cmd_convert(args: argparse.Namespace) -> int:
                 timeout=job.request_timeout_seconds,
                 **_studio_auth_kwargs(args, settings),
             )
-        except (HTTPError, ValidationError, ValueError, KeyError, RuntimeError) as exc:
+        except (
+            HTTPError,
+            PermissionError,
+            ValidationError,
+            ValueError,
+            KeyError,
+            RuntimeError,
+        ) as exc:
             print(
                 f"Studio import failed; files remain at {output_dir}: {exc}",
                 file=sys.stderr,
@@ -233,6 +240,7 @@ def _cmd_import(args: argparse.Namespace) -> int:
         )
     except (
         HTTPError,
+        PermissionError,
         URLError,
         TimeoutError,
         ValidationError,

@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { useAuthStore } from '@/features/auth'
 import type { Document } from '../../../shared/types'
 import ImportButton from './ImportButton.vue'
 
@@ -83,5 +84,19 @@ describe('ImportButton', () => {
     expect(uploadDocument).not.toHaveBeenCalled()
     expect(wrapper.get('[data-e2e=imp-message]').text()).toBeTruthy()
     expect(wrapper.emitted('imported')).toBeUndefined()
+  })
+
+  it('hides the import button when the principal lacks document:write', () => {
+    const authStore = useAuthStore()
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read', 'store:read', 'settings:read'],
+    }
+
+    const wrapper = mountButton()
+    expect(wrapper.find('[data-e2e=imp]').exists()).toBe(false)
   })
 })

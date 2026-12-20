@@ -1,5 +1,5 @@
 <template>
-  <span class="analysis-import">
+  <span v-if="canImport" class="analysis-import">
     <input ref="fileInput" type="file" accept=".json,application/json" hidden @change="onSelect" />
     <button
       class="ui-btn ui-btn--sm analysis-import-button"
@@ -24,6 +24,8 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useAuthStore } from '@/features/auth'
 import { useFilePicker } from '@/shared/composables/useFilePicker'
 import { useAnalysisImport } from '../useAnalysisImport'
 import { useI18n } from '@/shared/i18n'
@@ -33,10 +35,13 @@ const props = withDefaults(defineProps<{ documentId: string; iconOnly?: boolean 
 })
 const emit = defineEmits<{ imported: [analysisId: string] }>()
 const { t } = useI18n()
+const authStore = useAuthStore()
+const canImport = computed(() => authStore.can('document:write'))
 const { input: fileInput, open: openPicker, takeFiles } = useFilePicker()
 const { importing, error, importFile } = useAnalysisImport()
 
 async function onSelect(event: Event): Promise<void> {
+  if (!canImport.value) return
   const [file] = takeFiles(event)
   if (!file) return
   const analysis = await importFile(props.documentId, file)

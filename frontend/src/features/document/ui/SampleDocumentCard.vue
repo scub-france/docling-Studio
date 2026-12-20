@@ -1,6 +1,6 @@
 <template>
   <section
-    v-if="sample"
+    v-if="sample && canWrite"
     class="sample-card ui-card"
     :aria-label="t('sample.region')"
     data-e2e="sample-card"
@@ -53,8 +53,9 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
+import { useAuthStore } from '@/features/auth'
 import { SAMPLE_THUMBNAIL_URL, fetchSampleDocument, openSampleDocument } from '../api'
 import { useI18n } from '../../../shared/i18n'
 import type { OpenedSample, SampleDocument } from '../../../shared/types'
@@ -65,6 +66,8 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const authStore = useAuthStore()
+const canWrite = computed(() => authStore.can('document:write'))
 
 // Nothing shows until the sample is described: a card without its title
 // would only be a button to something unknown.
@@ -73,6 +76,7 @@ const opening = ref(false)
 const failed = ref(false)
 
 async function open(): Promise<void> {
+  if (!canWrite.value) return
   opening.value = true
   failed.value = false
   try {

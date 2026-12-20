@@ -97,6 +97,14 @@ export const useLibraryStore = defineStore('library', () => {
     await Promise.all([load(), loadVersions(documentId)])
   }
 
+  function reset(): void {
+    stopFollowing()
+    overview.value = new Map()
+    versions.value = new Map()
+    versionsFailed.value = new Set()
+    failed.value = false
+  }
+
   return {
     overview,
     versions,
@@ -109,6 +117,7 @@ export const useLibraryStore = defineStore('library', () => {
     forgetVersions,
     makeCurrent,
     removeVersion,
+    reset,
   }
 })
 
