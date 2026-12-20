@@ -21,6 +21,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from domain.access_context import require_current_scope
 from domain.parse_index import build_index
 from services.navigation_errors import (
     DocumentNotFoundError,
@@ -51,9 +52,9 @@ class LoadedParse:
     index: DocumentIndex
 
 
-# One request's loads, keyed by (document id, version id or None for the
+# One request's loads, keyed by (org_id, document id, version id or None for the
 # current one): a parse, or the error loading it raised.
-ParseMemo = dict[tuple[str, str | None], "LoadedParse | NavigationServiceError"]
+ParseMemo = dict[tuple[str, str, str | None], "LoadedParse | NavigationServiceError"]
 
 
 class ParseLoader:
@@ -71,8 +72,8 @@ class ParseLoader:
         self._current = current_analysis
         self._tree = tree_reader
         self._config = config
-        # ref -> (index, source length). Ordered by recency of use.
-        self._cache: OrderedDict[str, tuple[DocumentIndex, int]] = OrderedDict()
+        # (org_id, version_id) -> (index, source length). Ordered by recency of use.
+        self._cache: OrderedDict[tuple[str, str], tuple[DocumentIndex, int]] = OrderedDict()
 
     @property
     def documents(self) -> DocumentRepository:
@@ -123,7 +124,7 @@ class ParseLoader:
         """`load`, at most once per (document, version) for the request `memo`
         belongs to: a card citing ten passages of one parse looks it up once.
         A failed load is remembered too, and raised again."""
-        key = (document_id, version_id)
+        key = (require_current_scope().org_id, document_id, version_id)
         if key not in memo:
             try:
                 memo[key] = await self.load(document_id, version_id)
@@ -135,16 +136,17 @@ class ParseLoader:
         return loaded
 
     async def _load_index(self, version_id: str) -> DocumentIndex:
-        cached = self._cache.get(version_id)
+        cache_key = (require_current_scope().org_id, version_id)
+        cached = self._cache.get(cache_key)
         if cached is not None:
-            self._cache.move_to_end(version_id)
+            self._cache.move_to_end(cache_key)
             return cached[0]
 
         # Only a miss reads the stored JSON — the one heavy column — and the
         # parse is CPU work, kept off the event loop.
         raw = await self._analyses.parse_json(version_id) or "{}"
         index = await asyncio.to_thread(self._build, version_id, raw)
-        self._cache[version_id] = (index, len(raw))
+        self._cache[cache_key] = (index, len(raw))
         self._evict()
         return index
 

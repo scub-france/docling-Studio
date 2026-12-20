@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from domain.access_context import require_current_scope
 from infra.docling_tree import (
     build_collapse_index,
     get_parent_ref,
@@ -43,7 +44,15 @@ class TreeWriteResult:
     provenances_written: int = 0
 
 
-def _build_element_props(item: dict[str, Any], doc_id: str) -> dict[str, Any]:
+def _resolve_org_id(org_id: str | None) -> str:
+    raw = require_current_scope().org_id if org_id is None else org_id
+    cleaned = raw.strip() if isinstance(raw, str) else ""
+    if not cleaned:
+        raise ValueError("org_id must be a non-empty string")
+    return cleaned
+
+
+def _build_element_props(item: dict[str, Any], doc_id: str, org_id: str) -> dict[str, Any]:
     """Properties stored on the `:Element` node itself.
 
     Provenance (page + bbox) is NOT here anymore — see `iter_provs` and the
@@ -51,6 +60,7 @@ def _build_element_props(item: dict[str, Any], doc_id: str) -> dict[str, Any]:
     own model (`prov` is a list of objects, not a scalar).
     """
     props: dict[str, Any] = {
+        "org_id": org_id,
         "doc_id": doc_id,
         "self_ref": item.get("self_ref") or "",
         "docling_label": (item.get("label") or "").lower(),
@@ -73,6 +83,7 @@ class _DocumentNode:
     """The `:Document` node, which carries the verbatim DoclingDocument JSON."""
 
     doc_id: str
+    org_id: str
     title: str
     document_json: str
     ingested_at: str
@@ -83,6 +94,7 @@ class _TreeProjection:
     """Rows projected from a DoclingDocument, ready to UNWIND into Neo4j."""
 
     doc_id: str
+    org_id: str
     elements: list[dict[str, Any]]
     provenances: list[dict[str, Any]]
     pages: list[dict[str, Any]]
@@ -90,12 +102,12 @@ class _TreeProjection:
 
 
 def _build_element_row(
-    item: dict[str, Any], doc_id: str, inline_meta: dict[str, dict[str, Any]]
+    item: dict[str, Any], doc_id: str, org_id: str, inline_meta: dict[str, dict[str, Any]]
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Return the `:Element` row for `item` and the provenance rows it owns."""
     ref = item.get("self_ref")
     specific = map_element_label(item.get("label") or "")
-    props = _build_element_props(item, doc_id)
+    props = _build_element_props(item, doc_id, org_id)
     if is_inline_group(item):
         meta = inline_meta.get(ref, {"text": "", "provs": []})
         props["text"] = meta["text"]
@@ -110,7 +122,7 @@ def _build_element_row(
     return row, item_provs
 
 
-def _build_tree_projection(doc_data: dict[str, Any], doc_id: str) -> _TreeProjection:
+def _build_tree_projection(doc_data: dict[str, Any], doc_id: str, org_id: str) -> _TreeProjection:
     # Issue #197: collapse two noise patterns from Docling into the projection.
     # InlineGroups (paragraph style runs) are merged into a single :Paragraph,
     # and Pictures' internal text labels (flowchart/diagram/chart annotations)
@@ -126,38 +138,52 @@ def _build_tree_projection(doc_data: dict[str, Any], doc_id: str) -> _TreeProjec
         ref = item.get("self_ref")
         if not ref or ref in skip_refs:
             continue
-        element, item_provs = _build_element_row(item, doc_id, inline_meta)
+        element, item_provs = _build_element_row(item, doc_id, org_id, inline_meta)
         elements.append(element)
         for prov in item_provs:
-            provenances.append({"doc_id": doc_id, "self_ref": ref, **prov})
+            provenances.append({"org_id": org_id, "doc_id": doc_id, "self_ref": ref, **prov})
 
-    pages: list[dict[str, Any]] = [{"doc_id": doc_id, **p} for p in iter_pages(doc_data)]
+    pages: list[dict[str, Any]] = [
+        {"org_id": org_id, "doc_id": doc_id, **p} for p in iter_pages(doc_data)
+    ]
 
     reading_order = list_dfs_order(doc_data, skip_refs)
-    return _TreeProjection(doc_id, elements, provenances, pages, reading_order)
+    return _TreeProjection(doc_id, org_id, elements, provenances, pages, reading_order)
 
 
-async def _wipe_document_graph(tx: AsyncTransaction, doc_id: str) -> None:
+async def _wipe_document_graph(tx: AsyncTransaction, doc_id: str, org_id: str) -> None:
     await tx.run(
-        "MATCH (d:Document {id: $doc_id}) "
+        "MATCH (d:Document {id: $doc_id, org_id: $org_id}) "
         "OPTIONAL MATCH (d)-[:HAS_ROOT|HAS_CHUNK*0..]->(n) "
         "DETACH DELETE d, n",
         doc_id=doc_id,
+        org_id=org_id,
     )
     # Orphan sweep — covers Provenance/Element/Page/Chunk that may linger
     # from an interrupted write or a pre-refactor schema.
-    await tx.run("MATCH (pv:Provenance {doc_id: $doc_id}) DETACH DELETE pv", doc_id=doc_id)
-    await tx.run("MATCH (e:Element {doc_id: $doc_id}) DETACH DELETE e", doc_id=doc_id)
-    await tx.run("MATCH (p:Page {doc_id: $doc_id}) DETACH DELETE p", doc_id=doc_id)
+    await tx.run(
+        "MATCH (pv:Provenance {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE pv",
+        doc_id=doc_id,
+        org_id=org_id,
+    )
+    await tx.run(
+        "MATCH (e:Element {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE e",
+        doc_id=doc_id,
+        org_id=org_id,
+    )
+    await tx.run(
+        "MATCH (p:Page {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE p",
+        doc_id=doc_id,
+        org_id=org_id,
+    )
 
 
 async def _create_document_node(tx: AsyncTransaction, node: _DocumentNode) -> None:
-    # `source_uri`, `docling_version` and `tenant_id` have no source yet:
-    # written with their neutral values so every `:Document` has the same shape.
     await tx.run(
         """
         CREATE (d:Document {
           id: $doc_id,
+          org_id: $org_id,
           title: $title,
           source_uri: $source_uri,
           ingested_at: datetime($ingested_at),
@@ -169,11 +195,12 @@ async def _create_document_node(tx: AsyncTransaction, node: _DocumentNode) -> No
         })
         """,
         doc_id=node.doc_id,
+        org_id=node.org_id,
         title=node.title,
         source_uri="",
         ingested_at=node.ingested_at,
         docling_version="",
-        tenant_id="default",
+        tenant_id=node.org_id,
         document_json=node.document_json,
     )
 
@@ -181,7 +208,7 @@ async def _create_document_node(tx: AsyncTransaction, node: _DocumentNode) -> No
 async def _create_page_nodes(tx: AsyncTransaction, pages: list[dict[str, Any]]) -> None:
     await tx.run(
         "UNWIND $pages AS p "
-        "CREATE (:Page {doc_id: p.doc_id, page_no: p.page_no, "
+        "CREATE (:Page {org_id: p.org_id, doc_id: p.doc_id, page_no: p.page_no, "
         "width: p.width, height: p.height})",
         pages=pages,
     )
@@ -198,6 +225,7 @@ async def _create_element_nodes(tx: AsyncTransaction, elements: list[dict[str, A
             f"""
             UNWIND $batch AS e
             CREATE (n:Element:{specific} {{
+              org_id: e.org_id,
               doc_id: e.doc_id,
               self_ref: e.self_ref,
               docling_label: e.docling_label,
@@ -211,10 +239,13 @@ async def _create_element_nodes(tx: AsyncTransaction, elements: list[dict[str, A
         )
 
 
-async def _link_parents(tx: AsyncTransaction, doc_id: str, elements: list[dict[str, Any]]) -> None:
+async def _link_parents(
+    tx: AsyncTransaction, doc_id: str, org_id: str, elements: list[dict[str, Any]]
+) -> None:
     """PARENT_OF relations (tree structure), with the order tracked inline."""
     parent_rows = [
         {
+            "org_id": org_id,
             "doc_id": doc_id,
             "parent_ref": e["parent_ref"],
             "child_ref": e["self_ref"],
@@ -227,8 +258,8 @@ async def _link_parents(tx: AsyncTransaction, doc_id: str, elements: list[dict[s
         await tx.run(
             """
             UNWIND $rows AS r
-            MATCH (p:Element {doc_id: r.doc_id, self_ref: r.parent_ref})
-            MATCH (c:Element {doc_id: r.doc_id, self_ref: r.child_ref})
+            MATCH (p:Element {org_id: r.org_id, doc_id: r.doc_id, self_ref: r.parent_ref})
+            MATCH (c:Element {org_id: r.org_id, doc_id: r.doc_id, self_ref: r.child_ref})
             MERGE (p)-[rel:PARENT_OF]->(c)
             SET rel.order = r.order
             """,
@@ -236,10 +267,12 @@ async def _link_parents(tx: AsyncTransaction, doc_id: str, elements: list[dict[s
         )
 
 
-async def _link_roots(tx: AsyncTransaction, doc_id: str, elements: list[dict[str, Any]]) -> None:
+async def _link_roots(
+    tx: AsyncTransaction, doc_id: str, org_id: str, elements: list[dict[str, Any]]
+) -> None:
     """HAS_ROOT for top-level children of the document body."""
     root_rows = [
-        {"doc_id": doc_id, "child_ref": e["self_ref"]}
+        {"org_id": org_id, "doc_id": doc_id, "child_ref": e["self_ref"]}
         for e in elements
         if e["parent_ref"] == "#/body"
     ]
@@ -247,8 +280,8 @@ async def _link_roots(tx: AsyncTransaction, doc_id: str, elements: list[dict[str
         await tx.run(
             """
             UNWIND $rows AS r
-            MATCH (d:Document {id: r.doc_id})
-            MATCH (c:Element {doc_id: r.doc_id, self_ref: r.child_ref})
+            MATCH (d:Document {id: r.doc_id, org_id: r.org_id})
+            MATCH (c:Element {org_id: r.org_id, doc_id: r.doc_id, self_ref: r.child_ref})
             MERGE (d)-[:HAS_ROOT]->(c)
             """,
             rows=root_rows,
@@ -263,8 +296,9 @@ async def _create_provenance_nodes(tx: AsyncTransaction, provenances: list[dict[
     await tx.run(
         """
         UNWIND $rows AS r
-        MATCH (e:Element {doc_id: r.doc_id, self_ref: r.self_ref})
+        MATCH (e:Element {org_id: r.org_id, doc_id: r.doc_id, self_ref: r.self_ref})
         CREATE (pv:Provenance {
+          org_id: r.org_id,
           doc_id: r.doc_id,
           element_ref: r.self_ref,
           prov_order: r.order,
@@ -294,28 +328,31 @@ async def _link_provenances_to_pages(
         UNWIND $rows AS r
         WITH r WHERE r.page_no IS NOT NULL
         MATCH (pv:Provenance {
+          org_id: r.org_id,
           doc_id: r.doc_id,
           element_ref: r.self_ref,
           prov_order: r.order
         })
-        MATCH (p:Page {doc_id: r.doc_id, page_no: r.page_no})
+        MATCH (p:Page {org_id: r.org_id, doc_id: r.doc_id, page_no: r.page_no})
         MERGE (pv)-[:ON_PAGE]->(p)
         """,
         rows=provenances,
     )
 
 
-async def _link_reading_order(tx: AsyncTransaction, doc_id: str, reading_order: list[str]) -> None:
+async def _link_reading_order(
+    tx: AsyncTransaction, doc_id: str, org_id: str, reading_order: list[str]
+) -> None:
     """NEXT chain in DFS pre-order."""
     pairs = [
-        {"doc_id": doc_id, "a": reading_order[i], "b": reading_order[i + 1]}
+        {"org_id": org_id, "doc_id": doc_id, "a": reading_order[i], "b": reading_order[i + 1]}
         for i in range(len(reading_order) - 1)
     ]
     await tx.run(
         """
         UNWIND $pairs AS p
-        MATCH (a:Element {doc_id: p.doc_id, self_ref: p.a})
-        MATCH (b:Element {doc_id: p.doc_id, self_ref: p.b})
+        MATCH (a:Element {org_id: p.org_id, doc_id: p.doc_id, self_ref: p.a})
+        MATCH (b:Element {org_id: p.org_id, doc_id: p.doc_id, self_ref: p.b})
         MERGE (a)-[:NEXT]->(b)
         """,
         pairs=pairs,
@@ -325,37 +362,46 @@ async def _link_reading_order(tx: AsyncTransaction, doc_id: str, reading_order: 
 async def _write_tree(
     tx: AsyncTransaction, node: _DocumentNode, projection: _TreeProjection
 ) -> None:
-    # Replace strategy: wipe the existing graph for this doc_id first.
-    await _wipe_document_graph(tx, projection.doc_id)
+    # Replace strategy: wipe the existing graph for this (org_id, doc_id) first.
+    await _wipe_document_graph(tx, projection.doc_id, projection.org_id)
     await _create_document_node(tx, node)
     if projection.pages:
         await _create_page_nodes(tx, projection.pages)
     await _create_element_nodes(tx, projection.elements)
-    await _link_parents(tx, projection.doc_id, projection.elements)
-    await _link_roots(tx, projection.doc_id, projection.elements)
+    await _link_parents(tx, projection.doc_id, projection.org_id, projection.elements)
+    await _link_roots(tx, projection.doc_id, projection.org_id, projection.elements)
     if projection.provenances:
         await _create_provenance_nodes(tx, projection.provenances)
         await _link_provenances_to_pages(tx, projection.provenances)
     if len(projection.reading_order) > 1:
-        await _link_reading_order(tx, projection.doc_id, projection.reading_order)
+        await _link_reading_order(
+            tx, projection.doc_id, projection.org_id, projection.reading_order
+        )
 
 
 async def write_document(
-    neo: Neo4jDriver, *, doc_id: str, filename: str, document_json: str
+    neo: Neo4jDriver,
+    *,
+    doc_id: str,
+    filename: str,
+    document_json: str,
+    org_id: str | None = None,
 ) -> TreeWriteResult:
-    """Persist the full DoclingDocument tree to Neo4j.
+    """Persist the full DoclingDocument tree to Neo4j scoped to `org_id` (or active scope).
 
-    Idempotent: wipes any existing graph for doc_id before writing.
+    Idempotent: wipes any existing graph for `(org_id, doc_id)` before writing.
     Fails fast (exception propagates) if Neo4j is unavailable — per design §8.5.
     """
+    tenant = _resolve_org_id(org_id)
     doc_data = json.loads(document_json)
     node = _DocumentNode(
         doc_id=doc_id,
+        org_id=tenant,
         title=filename,
         document_json=document_json,
         ingested_at=datetime.now(tz=UTC).isoformat(),
     )
-    projection = _build_tree_projection(doc_data, doc_id)
+    projection = _build_tree_projection(doc_data, doc_id, tenant)
     async with (
         neo.driver.session(database=neo.database) as session,
         await session.begin_transaction() as tx,

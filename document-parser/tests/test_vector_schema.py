@@ -59,6 +59,7 @@ class TestIndexedChunk:
 
     def test_minimal_chunk(self):
         chunk = self._make_chunk()
+        assert chunk.org_id == "default"
         assert chunk.doc_id == "doc-1"
         assert chunk.content == "Hello world"
         assert chunk.bboxes == []
@@ -81,6 +82,7 @@ class TestIndexedChunk:
     def test_to_dict_minimal(self):
         chunk = self._make_chunk()
         d = chunk.to_dict()
+        assert d["org_id"] == "default"
         assert d["doc_id"] == "doc-1"
         assert d["filename"] == "test.pdf"
         assert d["content"] == "Hello world"
@@ -133,6 +135,7 @@ class TestBuildIndexMapping:
         mapping = build_index_mapping()
         props = mapping["mappings"]["properties"]
         expected_fields = {
+            "org_id",
             "doc_id",
             "filename",
             "content",
@@ -180,7 +183,7 @@ class TestBuildIndexMapping:
     def test_keyword_fields(self):
         mapping = build_index_mapping()
         props = mapping["mappings"]["properties"]
-        for field_name in ("doc_id", "filename", "chunk_type"):
+        for field_name in ("org_id", "doc_id", "filename", "chunk_type"):
             assert props[field_name]["type"] == "keyword", f"{field_name} should be keyword"
 
     def test_integer_fields(self):

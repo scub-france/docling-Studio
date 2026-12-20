@@ -75,6 +75,7 @@ class IndexedChunk:
     chunk_index: int
     chunk_type: str  # text, table, picture, list, etc.
     page_number: int
+    org_id: str = "default"
     bboxes: list[ChunkBboxEntry] = field(default_factory=list)
     headings: list[str] = field(default_factory=list)
     doc_items: list[DocItemRef] = field(default_factory=list)
@@ -83,6 +84,7 @@ class IndexedChunk:
     def to_dict(self) -> dict:
         """Serialize to a dict matching the OpenSearch index mapping."""
         result: dict = {
+            "org_id": self.org_id,
             "doc_id": self.doc_id,
             "filename": self.filename,
             "content": self.content,
@@ -140,6 +142,7 @@ def build_index_mapping(embedding_dimension: int = DEFAULT_EMBEDDING_DIMENSION) 
 def _build_chunk_properties(embedding_dimension: int) -> dict:
     """The field mappings of one indexed chunk."""
     return {
+        "org_id": {"type": "keyword"},
         "doc_id": {"type": "keyword"},
         "filename": {"type": "keyword"},
         "content": {"type": "text", "analyzer": "standard"},

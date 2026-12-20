@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from domain.access_context import require_current_scope
 from infra.neo4j.chunk_writer import write_chunks as _write_chunks
 from infra.neo4j.queries import fetch_graph as _fetch_graph
 from infra.neo4j.tree_writer import write_document as _write_document
@@ -31,7 +32,8 @@ class Neo4jGraphReader:
         self._driver = driver
 
     async def fetch(self, doc_id: str, *, max_pages: int = 200) -> GraphPayload | None:
-        return await _fetch_graph(self._driver, doc_id, max_pages=max_pages)
+        org_id = require_current_scope().org_id
+        return await _fetch_graph(self._driver, doc_id, org_id=org_id, max_pages=max_pages)
 
 
 class Neo4jGraphWriter:
@@ -53,12 +55,18 @@ class Neo4jGraphWriter:
         filename: str,
         document_json: str,
     ) -> None:
+        org_id = require_current_scope().org_id
         await _write_document(
-            self._driver, doc_id=doc_id, filename=filename, document_json=document_json
+            self._driver,
+            doc_id=doc_id,
+            filename=filename,
+            document_json=document_json,
+            org_id=org_id,
         )
 
     async def write_chunks(self, *, doc_id: str, chunks_json: str) -> None:
-        await _write_chunks(self._driver, doc_id=doc_id, chunks_json=chunks_json)
+        org_id = require_current_scope().org_id
+        await _write_chunks(self._driver, doc_id=doc_id, chunks_json=chunks_json, org_id=org_id)
 
     async def ping(self) -> bool:
         """Drive a `verify_connectivity` probe through the underlying

@@ -112,9 +112,9 @@ class TestGetOutline:
     async def test_parse_is_indexed_once_and_reused(self):
         service = _service()
         await service.get_outline(DOC_ID)
-        first = service._parses._cache[JOB_ID]
+        first = service._parses._cache[("default", JOB_ID)]
         await service.get_outline(DOC_ID)
-        assert service._parses._cache[JOB_ID] is first
+        assert service._parses._cache[("default", JOB_ID)] is first
 
 
 class TestReadElement:
@@ -483,7 +483,7 @@ class TestIndexCache:
         # Touching an-0 makes an-1 the least recently used…
         await service.get_outline(DOC_ID, version_id="an-0")
         await service.get_outline(DOC_ID, version_id="an-2")
-        assert set(service._parses._cache) == {"an-0", "an-2"}
+        assert set(service._parses._cache) == {("default", "an-0"), ("default", "an-2")}
 
     async def test_never_grows_past_the_configured_bound(self):
         jobs = [_job(SECTIONED, f"an-{i}") for i in range(6)]
@@ -497,7 +497,10 @@ class TestIndexCache:
         service = _service(jobs=[_job(SECTIONED, "an-1"), _job(FLAT, "an-2")])
         await service.get_outline(DOC_ID, version_id="an-1")
         await service.get_outline(DOC_ID, version_id="an-2")
-        assert service._parses._cache["an-1"][0] is not service._parses._cache["an-2"][0]
+        assert (
+            service._parses._cache[("default", "an-1")][0]
+            is not service._parses._cache[("default", "an-2")][0]
+        )
 
 
 class TestMessyParse:

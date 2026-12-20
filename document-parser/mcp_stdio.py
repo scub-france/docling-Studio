@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from domain.authorization import AccessScope
     from domain.mcp_config import McpRuntimeConfig
     from services.document_tools import DocumentTools
 
@@ -50,9 +51,18 @@ def resolve_db_path() -> Path:
     return raw if raw.is_absolute() else BACKEND_DIR / raw
 
 
+def resolve_stdio_scope() -> AccessScope:
+    """Resolve the tenant scope for local stdio MCP (`DOCLING_ORG_ID` or `'default'`)."""
+    from domain.authorization import AccessScope
+
+    org_id = (os.environ.get("DOCLING_ORG_ID") or "").strip() or "default"
+    return AccessScope.system_default(org_id=org_id)
+
+
 async def _serve() -> None:
     # Imported once DB_PATH is pinned: `settings` reads it at import time.
     from bootstrap.factories import build_env_mcp_config
+    from domain.access_context import bind_access_scope
     from infra.settings import settings
     from mcp_adapter.server import McpSurface, build_mcp_server
     from persistence.app_settings_repo import SqliteAppSettingsRepository
@@ -63,19 +73,27 @@ async def _serve() -> None:
     # Applies pending migrations; idempotent against an up-to-date database.
     await init_db()
 
-    config = await load_effective_mcp_config(SqliteAppSettingsRepository(), build_env_mcp_config())
-    tools = _build_document_tools(config)
-    surface = McpSurface(
-        version=settings.app_version,
-        apps=settings.mcp_apps_enabled,
-        citation_card=settings.mcp_citation_card,
-        # The database is open before the server is built, so here the
-        # instructions state the effective cap, not the env one.
-        max_rounds=config.max_rounds,
-    )
-    server = build_mcp_server(lambda: tools, surface=surface)
-    logger.info("Docling Studio MCP (stdio) ready — db=%s", settings.db_path)
-    await server.run_stdio_async()
+    scope = resolve_stdio_scope()
+    with bind_access_scope(scope):
+        config = await load_effective_mcp_config(
+            SqliteAppSettingsRepository(), build_env_mcp_config()
+        )
+        tools = _build_document_tools(config)
+        surface = McpSurface(
+            version=settings.app_version,
+            apps=settings.mcp_apps_enabled,
+            citation_card=settings.mcp_citation_card,
+            # The database is open before the server is built, so here the
+            # instructions state the effective cap, not the env one.
+            max_rounds=config.max_rounds,
+        )
+        server = build_mcp_server(lambda: tools, surface=surface)
+        logger.info(
+            "Docling Studio MCP (stdio) ready — db=%s, org_id=%s",
+            settings.db_path,
+            scope.org_id,
+        )
+        await server.run_stdio_async()
 
 
 def _build_document_tools(config: McpRuntimeConfig) -> DocumentTools:

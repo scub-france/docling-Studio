@@ -24,10 +24,16 @@ from typing import Any
 
 import pytest
 
+from domain.access_context import (
+    UnboundAccessScopeError,
+    system_access_scope,
+    unbind_access_scope,
+)
 from infra.neo4j import tree_writer
 from infra.neo4j.chunk_writer import write_chunks
-from infra.neo4j.graph_adapter import Neo4jGraphWriter
+from infra.neo4j.graph_adapter import Neo4jGraphReader, Neo4jGraphWriter
 from infra.neo4j.queries import fetch_graph
+from infra.neo4j.tree_reader import delete_document, has_document, read_document_json
 from infra.neo4j.tree_writer import write_document
 
 SNAPSHOT_PATH = Path(__file__).parent / "fixtures" / "neo4j_statements.json"
@@ -460,14 +466,119 @@ async def test_neo4j_statements_match_snapshot(
 async def test_graph_writer_adapter_writes_the_same_tree_as_write_document(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The port adapter hands its three arguments to `write_document` unchanged."""
+    """The port adapter forwards active ContextVar org_id to `write_document`."""
     monkeypatch.setattr(tree_writer, "datetime", _FrozenDatetime)
     document = {"doc_id": "doc-1", "filename": "sample.pdf"}
     document["document_json"] = json.dumps(_docling_document())
 
-    direct = await _run_scenario(lambda neo: write_document(neo, **document), [], caplog)
-    through_port = await _run_scenario(
-        lambda neo: Neo4jGraphWriter(neo).write_document_tree(**document), [], caplog
-    )
+    with system_access_scope(org_id="org-alpha"):
+        direct = await _run_scenario(
+            lambda neo: write_document(neo, **document, org_id="org-alpha"), [], caplog
+        )
+        through_port = await _run_scenario(
+            lambda neo: Neo4jGraphWriter(neo).write_document_tree(**document), [], caplog
+        )
 
     assert through_port["events"] == direct["events"]
+
+
+async def test_neo4j_operations_scope_all_queries_by_org_id(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Write, chunk-write, fetch, and tree-reader queries carry `org_id` on every Cypher call."""
+    monkeypatch.setattr(tree_writer, "datetime", _FrozenDatetime)
+    doc_json = json.dumps(_docling_document())
+    chunks_json = json.dumps(_chunks())
+
+    with system_access_scope(org_id="org-alpha"):
+        tree_out = await _run_scenario(
+            lambda neo: Neo4jGraphWriter(neo).write_document_tree(
+                doc_id="doc-1", filename="sample.pdf", document_json=doc_json
+            ),
+            [],
+            caplog,
+        )
+    run_events = [e for e in tree_out["events"] if e["op"] == "tx.run"]
+    assert run_events
+    assert all("org_id" in e["query"] for e in run_events)
+
+    with system_access_scope(org_id="org-alpha"):
+        chunk_out = await _run_scenario(
+            lambda neo: Neo4jGraphWriter(neo).write_chunks(doc_id="doc-1", chunks_json=chunks_json),
+            [{"created": 3}],
+            caplog,
+        )
+    chunk_runs = [e for e in chunk_out["events"] if e["op"] == "tx.run"]
+    assert chunk_runs
+    assert all("org_id" in e["query"] for e in chunk_runs)
+
+    with system_access_scope(org_id="org-beta"):
+        fetch_out = await _run_scenario(
+            lambda neo: Neo4jGraphReader(neo).fetch("doc-1"),
+            [{"n": 1}, {"n": 1}, _graph_record()],
+            caplog,
+        )
+    fetch_runs = [e for e in fetch_out["events"] if e["op"] == "session.run"]
+    assert len(fetch_runs) == 3
+    for event in fetch_runs:
+        assert "org_id: $org_id" in event["query"]
+        assert event["params"]["org_id"] == "org-beta"
+
+    with system_access_scope(org_id="org-gamma"):
+        read_out = await _run_scenario(
+            lambda neo: read_document_json(neo, "doc-1"), [{"json": "{}"}], caplog
+        )
+        has_out = await _run_scenario(lambda neo: has_document(neo, "doc-1"), [{"n": 1}], caplog)
+        del_out = await _run_scenario(
+            lambda neo: delete_document(neo, "doc-1"), [{"removed": 2}], caplog
+        )
+    for out in (read_out, has_out, del_out):
+        runs = [e for e in out["events"] if e["op"] == "session.run"]
+        assert runs
+        assert all(
+            "org_id: $org_id" in e["query"] and e["params"]["org_id"] == "org-gamma" for e in runs
+        )
+
+
+async def test_neo4j_rejects_empty_org_id() -> None:
+    neo = _FakeNeo([])
+    with pytest.raises(ValueError, match="org_id"):
+        await write_document(neo, doc_id="d", filename="a.pdf", document_json="{}", org_id="  ")
+    with pytest.raises(ValueError, match="org_id"):
+        await write_chunks(neo, doc_id="d", chunks_json="[]", org_id="")
+    with pytest.raises(ValueError, match="org_id"):
+        await fetch_graph(neo, "d", org_id="")
+    with pytest.raises(ValueError, match="org_id"):
+        await read_document_json(neo, "d", org_id="")
+    with pytest.raises(ValueError, match="org_id"):
+        await has_document(neo, "d", org_id=" ")
+    with pytest.raises(ValueError, match="org_id"):
+        await delete_document(neo, "d", org_id="")
+
+
+async def test_neo4j_adapters_and_helpers_fail_closed_when_scope_unbound() -> None:
+    neo = _FakeNeo([])
+    reader = Neo4jGraphReader(neo)
+    writer = Neo4jGraphWriter(neo)
+    with unbind_access_scope():
+        with pytest.raises(UnboundAccessScopeError):
+            await reader.fetch("doc-1")
+        with pytest.raises(UnboundAccessScopeError):
+            await writer.write_document_tree(
+                doc_id="doc-1", filename="sample.pdf", document_json="{}"
+            )
+        with pytest.raises(UnboundAccessScopeError):
+            await writer.write_chunks(doc_id="doc-1", chunks_json="[]")
+        with pytest.raises(UnboundAccessScopeError):
+            await fetch_graph(neo, "doc-1")
+        with pytest.raises(UnboundAccessScopeError):
+            await write_document(neo, doc_id="doc-1", filename="sample.pdf", document_json="{}")
+        with pytest.raises(UnboundAccessScopeError):
+            await write_chunks(neo, doc_id="doc-1", chunks_json="[]")
+        with pytest.raises(UnboundAccessScopeError):
+            await read_document_json(neo, "doc-1")
+        with pytest.raises(UnboundAccessScopeError):
+            await has_document(neo, "doc-1")
+        with pytest.raises(UnboundAccessScopeError):
+            await delete_document(neo, "doc-1")
+    assert neo.recorder.events == []
