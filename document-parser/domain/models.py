@@ -476,6 +476,8 @@ class DocumentVersion:
     chunks_snapshot: str | None = None  # JSON-serialized list of chunk dicts
     summary: str = ""
     created_at: datetime = field(default_factory=get_utc_now)
+    created_by_user_id: str | None = None
+    created_by_name: str | None = None
 
     @property
     def chunk_source(self) -> DocumentChunkSource | None:

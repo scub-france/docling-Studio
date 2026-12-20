@@ -57,6 +57,8 @@ class StoredEditCommand:
     command: EditCommand
     command_hash: str
     created_at: datetime
+    created_by_user_id: str | None = None
+    created_by_name: str | None = None
 
 
 @dataclass(frozen=True)

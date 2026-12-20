@@ -42,6 +42,8 @@ def _to_stored_command(row) -> StoredEditCommand:
         ),
         command_hash=row["command_hash"],
         created_at=require_iso(row["created_at"]),
+        created_by_user_id=row["created_by_user_id"],
+        created_by_name=row["created_by_name"],
     )
 
 
@@ -115,6 +117,9 @@ def _chain_commands(
     commands: list[EditCommand],
     actual_sequence: int,
     previous_hash: str,
+    *,
+    created_by_user_id: str | None = None,
+    created_by_name: str | None = None,
 ) -> tuple[list[tuple], list[StoredEditCommand]]:
     """Number and hash-chain `commands` after the tip: insert rows and stored records."""
     saved: list[StoredEditCommand] = []
@@ -135,10 +140,21 @@ def _chain_commands(
                 previous_hash or None,
                 command_hash,
                 str(created),
+                created_by_user_id,
+                created_by_name,
             )
         )
         saved.append(
-            StoredEditCommand(record_id, analysis_id, sequence, command, command_hash, created)
+            StoredEditCommand(
+                record_id,
+                analysis_id,
+                sequence,
+                command,
+                command_hash,
+                created,
+                created_by_user_id=created_by_user_id,
+                created_by_name=created_by_name,
+            )
         )
         previous_hash = command_hash
     return rows, saved
@@ -248,15 +264,26 @@ class SqliteAnalysisEditRepository:
                 check_expected_sequence(
                     expected_sequence, actual_sequence, STORED_SEQUENCE_CONFLICT
                 )
+                created_by_user_id = (
+                    None
+                    if scope.user_id == "system" and scope.auth_mode == "disabled"
+                    else scope.user_id
+                )
                 rows, saved = _chain_commands(
-                    stream.analysis_id, commands, actual_sequence, previous_hash
+                    stream.analysis_id,
+                    commands,
+                    actual_sequence,
+                    previous_hash,
+                    created_by_user_id=created_by_user_id,
+                    created_by_name=scope.actor_name,
                 )
                 # One statement for the whole batch, still inside BEGIN IMMEDIATE.
                 await db.executemany(
                     """INSERT INTO analysis_edit_commands
                        (id, analysis_id, sequence, command_version, command_type,
-                        payload_json, previous_hash, command_hash, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        payload_json, previous_hash, command_hash, created_at,
+                        created_by_user_id, created_by_name)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     rows,
                 )
                 await db.execute(_CACHE_UPSERT, _to_cache_params(cache))

@@ -20,11 +20,13 @@ from domain.models import (
     DocumentVersionKind,
 )
 from persistence import database
+from persistence.analysis_edit_repo import SqliteAnalysisEditRepository
 from persistence.analysis_repo import SqliteAnalysisRepository
 from persistence.ask_thread_repo import SqliteAskThreadRepository
 from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
 from persistence.document_repo import SqliteDocumentRepository
 from persistence.document_version_repo import SqliteDocumentVersionRepository
+from persistence.page_review_repo import SqlitePageReviewRepository
 from tests.analysis_state_helpers import set_selection
 
 # The three 0.7.3 tables the upgrade reads or changes, copied from the 0.7.3
@@ -717,3 +719,96 @@ async def test_upgrade_rebuilds_legacy_ask_threads_with_fk_on_and_preserves_mess
         remaining_threads = db.execute("SELECT id, user_id FROM ask_threads").fetchall()
     assert remaining_messages == 0
     assert remaining_threads == [(bob_thread_id, "bob")]
+
+
+@pytest.mark.asyncio
+async def test_upgrade_adds_attribution_columns_and_rebuilds_legacy_edit_commands(db_path):
+    """Pre-attribution DBs (including legacy edit_commands CHECK) upgrade with zero data loss."""
+    with sqlite3.connect(db_path) as db:
+        db.executescript(
+            """
+            CREATE TABLE analysis_page_reviews (
+                analysis_id     TEXT NOT NULL REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+                page_number     INTEGER NOT NULL CHECK (page_number > 0),
+                content_hash    TEXT NOT NULL,
+                modified_since  INTEGER NOT NULL DEFAULT 0,
+                verified_at     TEXT NOT NULL,
+                PRIMARY KEY (analysis_id, page_number)
+            );
+            CREATE TABLE analysis_edit_streams (
+                analysis_id TEXT PRIMARY KEY REFERENCES analysis_jobs(id) ON DELETE CASCADE,
+                base_document_hash TEXT NOT NULL,
+                engine_version TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE analysis_edit_commands (
+                id TEXT PRIMARY KEY,
+                analysis_id TEXT NOT NULL REFERENCES analysis_edit_streams(analysis_id) ON DELETE CASCADE,
+                sequence INTEGER NOT NULL CHECK(sequence > 0),
+                command_version INTEGER NOT NULL CHECK(command_version > 0),
+                command_type TEXT NOT NULL CHECK(command_type IN
+                    ('replaceText','mergeText','setHeadingLevel','moveElement','deleteElement',
+                     'deleteElements','setCommandActive')),
+                payload_json TEXT NOT NULL,
+                previous_hash TEXT,
+                command_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(analysis_id, sequence),
+                UNIQUE(analysis_id, command_hash)
+            );
+            INSERT INTO analysis_page_reviews
+                (analysis_id, page_number, content_hash, modified_since, verified_at)
+            VALUES
+                ('json-new', 1, 'page-hash-1', 0, '2026-10-02T12:00:00+00:00');
+            INSERT INTO analysis_edit_streams
+                (analysis_id, base_document_hash, engine_version, created_at)
+            VALUES
+                ('json-new', 'base-hash', 'analysis-editor-1', '2026-10-02T12:00:00+00:00');
+            INSERT INTO analysis_edit_commands
+                (id, analysis_id, sequence, command_version, command_type,
+                 payload_json, previous_hash, command_hash, created_at)
+            VALUES
+                ('cmd-legacy', 'json-new', 1, 1, 'replaceText',
+                 '{"elementId":"e1","text":"hi"}', NULL, 'cmd-hash-1', '2026-10-02T12:01:00+00:00');
+            """
+        )
+
+    assert "created_by_user_id" not in _columns(db_path, "analysis_edit_commands")
+    assert "verified_by_user_id" not in _columns(db_path, "analysis_page_reviews")
+    assert "created_by_user_id" not in _columns(db_path, "document_versions")
+
+    with unbind_access_scope():
+        await database.init_db()
+        await database.init_db()  # idempotent
+
+    edit_cols = _columns(db_path, "analysis_edit_commands")
+    review_cols = _columns(db_path, "analysis_page_reviews")
+    version_cols = _columns(db_path, "document_versions")
+    assert {"created_by_user_id", "created_by_name"} <= set(edit_cols)
+    assert {"verified_by_user_id", "verified_by_name"} <= set(review_cols)
+    assert {"created_by_user_id", "created_by_name"} <= set(version_cols)
+    assert len(edit_cols) == 11
+
+    with sqlite3.connect(db_path) as db:
+        ddl = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'analysis_edit_commands'"
+        ).fetchone()[0]
+        assert "'editTable'" in ddl
+
+    with system_access_scope(org_id="default"):
+        commands = await SqliteAnalysisEditRepository().list_commands("json-new")
+        assert len(commands) == 1
+        assert commands[0].id == "cmd-legacy"
+        assert commands[0].created_by_user_id is None
+        assert commands[0].created_by_name is None
+
+        reviews = await SqlitePageReviewRepository().list_for_analysis("json-new")
+        assert len(reviews) == 1
+        assert reviews[0].page_number == 1
+        assert reviews[0].verified_by_user_id is None
+        assert reviews[0].verified_by_name is None
+
+        version = await SqliteDocumentVersionRepository().find_by_id("v-old")
+        assert version is not None
+        assert version.created_by_user_id is None
+        assert version.created_by_name is None

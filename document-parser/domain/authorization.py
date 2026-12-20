@@ -155,6 +155,17 @@ class AccessScope:
     roles: frozenset[str] = frozenset()
     permissions: frozenset[Permission] = frozenset()
     auth_mode: AuthMode = "disabled"
+    email: str | None = None
+    display_name: str | None = None
+
+    @property
+    def actor_name(self) -> str | None:
+        """Human-readable caller attribution name, or `None` for anonymous/system scopes."""
+        return (
+            self.display_name
+            or self.email
+            or (None if self.user_id in ("", "system") else self.user_id)
+        )
 
     def can(self, action: Action, resource: Resource) -> bool:
         """Return `True` iff this scope may perform `action` on `resource`."""
@@ -239,6 +250,8 @@ class LocalAuthorizer:
             roles=principal.roles,
             permissions=permissions,
             auth_mode="disabled",
+            email=principal.email,
+            display_name=principal.display_name,
         )
 
     def authorize(
@@ -362,6 +375,8 @@ class RbacAuthorizer:
             roles=frozenset(normalized_roles),
             permissions=frozenset(granted),
             auth_mode=self._auth_mode,
+            email=principal.email,
+            display_name=principal.display_name,
         )
 
     def authorize(

@@ -164,4 +164,41 @@ describe('usePageReviewStore', () => {
 
     expect(api.verifyPage).not.toHaveBeenCalled()
   })
+
+  it('stores optional verifier attribution per page and clears it on reset', async () => {
+    vi.mocked(api.fetchPageReviews).mockResolvedValue({
+      analysisId: 'a1',
+      pageCount: 2,
+      verifiedCount: 1,
+      pages: [
+        {
+          pageNumber: 1,
+          verifiedAt: '2026-01-02T00:00:00Z',
+          modifiedSince: false,
+          verifiedByUserId: 'usr_alice',
+          verifiedByName: 'Alice Admin',
+        },
+        {
+          pageNumber: 2,
+          verifiedAt: '2026-01-02T00:00:00Z',
+          modifiedSince: true,
+        },
+      ],
+    })
+    const store = usePageReviewStore()
+
+    await store.load('a1')
+
+    expect(store.verifiedBy.get(1)).toEqual({
+      verifiedByUserId: 'usr_alice',
+      verifiedByName: 'Alice Admin',
+    })
+    expect(store.verifiedBy.get(2)).toEqual({
+      verifiedByUserId: null,
+      verifiedByName: null,
+    })
+
+    store.reset()
+    expect(store.verifiedBy.size).toBe(0)
+  })
 })

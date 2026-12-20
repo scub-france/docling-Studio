@@ -42,7 +42,7 @@ Feature: Verified pages — mark each page of an analysis as checked (#459)
     Then status 200
     And match response == stateSchema
     And match response.verifiedCount == 1
-    And match response.pages == [{ pageNumber: 2, verifiedAt: '#string', modifiedSince: false }]
+    And match response.pages == [{ pageNumber: 2, verifiedAt: '#string', modifiedSince: false, verifiedByUserId: '#null', verifiedByName: '#null' }]
     * def marked = response
 
     Given path '/api/analyses', analysisId, 'page-reviews'

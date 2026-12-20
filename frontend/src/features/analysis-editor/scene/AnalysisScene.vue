@@ -70,6 +70,7 @@
       :review-mark="currentReview?.mark ?? null"
       :review-unsaved="currentReview?.unsaved ?? false"
       :review-busy="currentReview?.busy ?? false"
+      :review-verified-by-name="currentReview?.verifiedByName ?? null"
       @step="stepPage"
       @zoom="setZoom"
       @toggle-review="currentReview && emit('toggle-review', currentReview.pageNumber)"
@@ -229,6 +230,7 @@ const currentReview = computed(() => {
     mark: reviewMarkOf(props.reviews, pageNumber),
     unsaved: props.reviews.unsaved.has(pageNumber),
     busy: props.reviews.busy.has(pageNumber),
+    verifiedByName: props.reviews.verifiedBy?.get(pageNumber)?.verifiedByName ?? null,
   }
 })
 const showMarkdown = ref(false)

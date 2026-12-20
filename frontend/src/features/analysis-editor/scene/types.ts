@@ -67,6 +67,12 @@ export interface SceneBarProps {
   clear: () => void
 }
 
+/** Attribution of a verified page mark. */
+export interface PageReviewAttribution {
+  verifiedByUserId?: string | null
+  verifiedByName?: string | null
+}
+
 /**
  * The verified state of the pages (#459), as the scene shows it. The scene
  * only draws it and says which page the viewer wants to mark.
@@ -78,6 +84,8 @@ export interface ScenePageReviews {
   unsaved: ReadonlySet<number>
   /** Pages whose mark is being written. */
   busy: ReadonlySet<number>
+  /** Optional verifier attribution by page number. */
+  verifiedBy?: ReadonlyMap<number, PageReviewAttribution>
 }
 
 /**

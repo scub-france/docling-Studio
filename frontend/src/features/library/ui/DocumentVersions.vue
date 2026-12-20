@@ -38,6 +38,13 @@
           {{ t('library.verifiedPages', { n: analysis.verifiedPageCount }) }}
         </span>
         <span
+          v-if="analysis.createdByName?.trim()"
+          class="version-author"
+          data-e2e="doc-version-author"
+        >
+          {{ analysis.createdByName.trim() }}
+        </span>
+        <span
           v-if="analysis.status === 'FAILED' && analysis.errorMessage"
           class="version-error"
           :title="analysis.errorMessage"
@@ -190,6 +197,15 @@ function formatDate(value: string): string {
 .version-verified {
   color: var(--success);
   font-size: 12px;
+}
+
+.version-author {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .version-error {

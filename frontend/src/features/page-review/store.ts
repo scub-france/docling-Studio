@@ -16,6 +16,10 @@ export const usePageReviewStore = defineStore('page-review', () => {
   const analysisId = ref<string | null>(null)
   const pageCount = ref(0)
   const statuses = ref<ReadonlyMap<number, PageReviewStatus>>(new Map())
+  /** Attribution of each verified page by page number, when provided by the backend. */
+  const verifiedBy = ref<
+    ReadonlyMap<number, { verifiedByUserId: string | null; verifiedByName: string | null }>
+  >(new Map())
   /** Pages whose mark is being written. */
   const busy = ref<ReadonlySet<number>>(new Set())
   /** The last request failed: the marks on screen may be out of date. */
@@ -34,6 +38,15 @@ export const usePageReviewStore = defineStore('page-review', () => {
     pageCount.value = state.pageCount
     statuses.value = new Map(
       state.pages.map((page) => [page.pageNumber, page.modifiedSince ? 'modified' : 'verified']),
+    )
+    verifiedBy.value = new Map(
+      state.pages.map((page) => [
+        page.pageNumber,
+        {
+          verifiedByUserId: page.verifiedByUserId ?? null,
+          verifiedByName: page.verifiedByName ?? null,
+        },
+      ]),
     )
     failed.value = false
   }
@@ -71,6 +84,7 @@ export const usePageReviewStore = defineStore('page-review', () => {
     analysisId.value = null
     pageCount.value = 0
     statuses.value = new Map()
+    verifiedBy.value = new Map()
     busy.value = new Set()
     failed.value = false
   }
@@ -79,6 +93,7 @@ export const usePageReviewStore = defineStore('page-review', () => {
     analysisId,
     pageCount,
     statuses,
+    verifiedBy,
     busy,
     failed,
     verifiedCount,

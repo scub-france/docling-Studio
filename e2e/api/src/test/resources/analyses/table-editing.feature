@@ -187,7 +187,7 @@ Feature: Table correction — edit the cells and the structure of a table (#461)
     Given path '/api/analyses', analysisId, 'page-reviews'
     When method GET
     Then status 200
-    And match response.pages == [{ pageNumber: 11, verifiedAt: '#string', modifiedSince: true }]
+    And match response.pages == [{ pageNumber: 11, verifiedAt: '#string', modifiedSince: true, verifiedByUserId: '#null', verifiedByName: '#null' }]
 
   Scenario Outline: A correction the table cannot take is refused, and saves nothing: <case>
     * def command = edit(<fields>)

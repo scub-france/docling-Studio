@@ -27,6 +27,8 @@ def _to_response(state: PageReviewState) -> PageReviewStateResponse:
                 page_number=review.page_number,
                 verified_at=str(review.verified_at),
                 modified_since=review.modified_since,
+                verified_by_user_id=review.verified_by_user_id,
+                verified_by_name=review.verified_by_name,
             )
             for review in state.reviews
         ],
