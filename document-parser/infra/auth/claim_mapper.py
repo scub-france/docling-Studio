@@ -9,7 +9,7 @@ grant maps.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from domain.identity import (
@@ -85,6 +85,7 @@ class ClaimMapper:
     org_id_claim: str = ""
     roles_claim: str = ""
     user_id_claim: str = "sub"
+    role_map: Mapping[str, str] = field(default_factory=dict)
 
     def map_claims(self, claims: Mapping[str, Any]) -> Principal:
         """Convert verified JWT `claims` into a `Principal`.
@@ -133,5 +134,14 @@ class ClaimMapper:
         for key in parse_claim_keys(self.roles_claim, DEFAULT_ROLES_CLAIMS):
             coerced = _coerce_roles(lookup_claim(claims, key), org_id=org_id)
             if coerced:
-                return coerced
+                return self._apply_role_map(coerced)
         return frozenset()
+
+    def _apply_role_map(self, roles: frozenset[str]) -> frozenset[str]:
+        if not self.role_map:
+            return roles
+        mapped: set[str] = set()
+        for role in roles:
+            alias = _non_empty_str(self.role_map.get(role))
+            mapped.add(alias if alias is not None else role)
+        return frozenset(mapped)

@@ -14,7 +14,17 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.auth import router as auth_router
+from api.deps import is_authenticated_only_endpoint
 from api.errors import install_error_handlers
+from domain.authorization import (
+    ADMIN_WRITE_PERMISSIONS,
+    ALL_PERMISSIONS,
+    EDITOR_PERMISSIONS,
+    VIEWER_PERMISSIONS,
+    Action,
+    Permission,
+    Resource,
+)
 from domain.identity import (
     AuthenticationError,
     MissingOrganizationError,
@@ -103,6 +113,7 @@ class TestDisabledAuthMode:
                 "userId": "system",
                 "orgId": "default",
                 "roles": [],
+                "permissions": sorted(p.key for p in ALL_PERMISSIONS),
                 "email": None,
                 "displayName": None,
                 "issuer": None,
@@ -127,6 +138,7 @@ class TestDisabledAuthMode:
                 "userId": "system",
                 "orgId": "default",
                 "roles": [],
+                "permissions": sorted(p.key for p in ALL_PERMISSIONS),
                 "email": None,
                 "displayName": None,
                 "issuer": None,
@@ -197,11 +209,23 @@ class TestFakeOidcEndToEnd:
                 "/api/auth/me",
                 headers={"Authorization": f"Bearer {access_token}"},
             )
+            expected_admin_perms = sorted(
+                p.key
+                for p in (
+                    EDITOR_PERMISSIONS
+                    | {
+                        Permission(Resource.ORG, Action.MANAGE),
+                        Permission(Resource.SETTINGS, Action.MANAGE),
+                        Permission(Resource.STORE, Action.MANAGE),
+                    }
+                )
+            )
             assert me_resp.status_code == 200
             assert me_resp.json() == {
                 "userId": "usr_alice",
                 "orgId": "org-alpha",
                 "roles": ["admin", "editor"],
+                "permissions": expected_admin_perms,
                 "email": "alice@alpha.example",
                 "displayName": "Alice Admin",
                 "issuer": "http://localhost/api/fake-oidc",
@@ -266,6 +290,7 @@ class TestFakeOidcEndToEnd:
             assert me_resp.json()["userId"] == "usr_bob"
             assert me_resp.json()["orgId"] == "org-alpha"
             assert me_resp.json()["roles"] == ["viewer"]
+            assert me_resp.json()["permissions"] == sorted(p.key for p in VIEWER_PERMISSIONS)
 
 
 class TestExternalOidcModeAndErrorMapping:
@@ -384,7 +409,192 @@ class TestExternalOidcModeAndErrorMapping:
                 "userId": "alice",
                 "orgId": "org-proxy",
                 "roles": ["reader"],
+                "permissions": sorted(p.key for p in ALL_PERMISSIONS),
                 "email": None,
                 "displayName": None,
                 "issuer": None,
             }
+
+
+class TestAuthMePermissionsAndAdminPolicyUnification:
+    def test_auth_me_endpoint_is_marked_authenticated_only(self) -> None:
+        me_route = next(route for route in auth_router.routes if route.path == "/api/auth/me")
+        assert is_authenticated_only_endpoint(me_route.endpoint)  # type: ignore[attr-defined]
+
+    def test_disabled_mode_admin_token_and_read_only_intersect_me_permissions(
+        self, isolated_db_path: str
+    ) -> None:
+        token = "super-secret-admin-token"
+        app = create_app(_boot_settings(isolated_db_path, auth_mode="disabled", admin_token=token))
+        with TestClient(app, base_url="http://localhost") as client:
+            health = client.get("/api/health").json()
+            assert health["settingsProtected"] is True
+
+            locked_me = client.get("/api/auth/me")
+            assert locked_me.status_code == 200
+            assert locked_me.json()["permissions"] == sorted(
+                p.key for p in (ALL_PERMISSIONS - ADMIN_WRITE_PERMISSIONS)
+            )
+
+            unlocked_me = client.get("/api/auth/me", headers={"X-Admin-Token": token})
+            assert unlocked_me.status_code == 200
+            assert unlocked_me.json()["permissions"] == sorted(p.key for p in ALL_PERMISSIONS)
+
+            denied = client.post("/api/config/unlock")
+            assert denied.status_code == 401
+            assert "www-authenticate" not in denied.headers
+            assert "locked" in denied.json()["detail"].lower()
+
+            ok = client.post("/api/config/unlock", headers={"X-Admin-Token": token})
+            assert ok.status_code == 204
+
+    def test_fake_oidc_ignores_admin_token_and_enforces_rbac_roles(
+        self, isolated_db_path: str
+    ) -> None:
+        token = "ignored-in-oidc-mode"
+        app = create_app(_boot_settings(isolated_db_path, auth_mode="fake-oidc", admin_token=token))
+        with TestClient(app, base_url="http://localhost") as client:
+            health = client.get("/api/health").json()
+            assert health["settingsProtected"] is False
+
+            alice_jwt = client.post(
+                "/api/fake-oidc/token",
+                json={"grant_type": DEV_PERSONA_GRANT_TYPE, "persona_id": "alice"},
+            ).json()["access_token"]
+            bob_jwt = client.post(
+                "/api/fake-oidc/token",
+                json={"grant_type": DEV_PERSONA_GRANT_TYPE, "persona_id": "bob"},
+            ).json()["access_token"]
+
+            # OIDC admin unlocks settings and manages stores without X-Admin-Token.
+            assert (
+                client.post(
+                    "/api/config/unlock",
+                    headers={"Authorization": f"Bearer {alice_jwt}"},
+                ).status_code
+                == 204
+            )
+            assert (
+                client.get(
+                    "/api/config/ask",
+                    headers={"Authorization": f"Bearer {alice_jwt}"},
+                ).json()["locked"]
+                is False
+            )
+
+            # OIDC viewer is denied with 403 even when supplying X-Admin-Token.
+            bob_headers = {"Authorization": f"Bearer {bob_jwt}", "X-Admin-Token": token}
+            bob_unlock = client.post("/api/config/unlock", headers=bob_headers)
+            assert bob_unlock.status_code == 403
+            bob_ask = client.get("/api/config/ask", headers=bob_headers)
+            assert bob_ask.status_code == 200
+            assert bob_ask.json()["locked"] is True
+            bob_store = client.post(
+                "/api/stores",
+                headers=bob_headers,
+                json={
+                    "name": "blocked",
+                    "slug": "blocked",
+                    "kind": "opensearch",
+                    "embedder": "bge-m3",
+                    "config": {"indexName": "blocked"},
+                },
+            )
+            assert bob_store.status_code == 403
+
+    def test_fake_oidc_settings_require_superadmin_and_read_only(
+        self, isolated_db_path: str
+    ) -> None:
+        app = create_app(
+            _boot_settings(
+                isolated_db_path,
+                auth_mode="fake-oidc",
+                oidc_settings_require_superadmin=True,
+            )
+        )
+        with TestClient(app, base_url="http://localhost") as client:
+            alice_jwt = client.post(
+                "/api/fake-oidc/token",
+                json={"grant_type": DEV_PERSONA_GRANT_TYPE, "persona_id": "alice"},
+            ).json()["access_token"]
+            dana_jwt = client.post(
+                "/api/fake-oidc/token",
+                json={"grant_type": DEV_PERSONA_GRANT_TYPE, "persona_id": "dana"},
+            ).json()["access_token"]
+
+            alice_me = client.get(
+                "/api/auth/me", headers={"Authorization": f"Bearer {alice_jwt}"}
+            ).json()
+            assert Permission(Resource.SETTINGS, Action.MANAGE).key not in alice_me["permissions"]
+            assert Permission(Resource.STORE, Action.MANAGE).key not in alice_me["permissions"]
+            assert Permission(Resource.ORG, Action.MANAGE).key in alice_me["permissions"]
+            assert (
+                client.post(
+                    "/api/config/unlock",
+                    headers={"Authorization": f"Bearer {alice_jwt}"},
+                ).status_code
+                == 403
+            )
+
+            dana_me = client.get(
+                "/api/auth/me", headers={"Authorization": f"Bearer {dana_jwt}"}
+            ).json()
+            assert Permission(Resource.SETTINGS, Action.MANAGE).key in dana_me["permissions"]
+            assert Permission(Resource.PLATFORM, Action.MANAGE).key in dana_me["permissions"]
+            assert (
+                client.post(
+                    "/api/config/unlock",
+                    headers={"Authorization": f"Bearer {dana_jwt}"},
+                ).status_code
+                == 204
+            )
+
+        ro_app = create_app(
+            _boot_settings(
+                isolated_db_path,
+                auth_mode="fake-oidc",
+                deployment_mode="huggingface",
+            )
+        )
+        with TestClient(ro_app, base_url="http://localhost") as client:
+            dana_jwt = client.post(
+                "/api/fake-oidc/token",
+                json={"grant_type": DEV_PERSONA_GRANT_TYPE, "persona_id": "dana"},
+            ).json()["access_token"]
+            dana_me = client.get(
+                "/api/auth/me", headers={"Authorization": f"Bearer {dana_jwt}"}
+            ).json()
+            for perm in ADMIN_WRITE_PERMISSIONS:
+                assert perm.key not in dana_me["permissions"]
+            store_resp = client.post(
+                "/api/stores",
+                headers={"Authorization": f"Bearer {dana_jwt}"},
+                json={
+                    "name": "ro",
+                    "slug": "ro",
+                    "kind": "opensearch",
+                    "embedder": "bge-m3",
+                    "config": {"indexName": "ro"},
+                },
+            )
+            assert store_resp.status_code == 403
+            assert store_resp.json()["detail"] == "Stores are read-only on this deployment."
+
+    def test_fake_oidc_applies_oidc_role_map_end_to_end(self, isolated_db_path: str) -> None:
+        app = create_app(
+            _boot_settings(
+                isolated_db_path,
+                auth_mode="fake-oidc",
+                oidc_role_map={"viewer": "editor"},
+            )
+        )
+        with TestClient(app, base_url="http://localhost") as client:
+            bob_jwt = client.post(
+                "/api/fake-oidc/token",
+                json={"grant_type": DEV_PERSONA_GRANT_TYPE, "persona_id": "bob"},
+            ).json()["access_token"]
+            bob_me = client.get(
+                "/api/auth/me", headers={"Authorization": f"Bearer {bob_jwt}"}
+            ).json()
+            assert bob_me["roles"] == ["editor"]
+            assert bob_me["permissions"] == sorted(p.key for p in EDITOR_PERMISSIONS)

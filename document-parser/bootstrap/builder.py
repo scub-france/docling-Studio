@@ -138,11 +138,12 @@ class AppStateBuilder:
             admin_token=self._settings.admin_token or None,
             read_only=self._settings.read_only,
         )
-        warn_if_settings_exposed(
-            self._settings.admin_token,
-            self._settings.api_allowed_hosts,
-            read_only=self._settings.read_only,
-        )
+        if self._settings.auth_mode == "disabled":
+            warn_if_settings_exposed(
+                self._settings.admin_token,
+                self._settings.api_allowed_hosts,
+                read_only=self._settings.read_only,
+            )
         # What Ask is rebuilt from; set by `_wire_ask`.
         self._ask: _AskParts | None = None
 
@@ -215,6 +216,7 @@ class AppStateBuilder:
             ingestion_service=ingestion_service,
             request_authenticator=auth.request_authenticator,
             token_verifier=auth.token_verifier,
+            authorizer=auth.authorizer,
             auth_config=auth.auth_config,
         )
         await self._wire_ask(repos, core.analysis_edit_service)

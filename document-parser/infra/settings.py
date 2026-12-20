@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from dataclasses import MISSING, dataclass, field, fields
@@ -206,6 +207,8 @@ class Settings:
     oidc_scopes: list[str] = field(default_factory=lambda: ["openid", "profile", "email"])
     oidc_org_id_claim: str = ""
     oidc_roles_claim: str = ""
+    oidc_role_map: dict[str, str] = field(default_factory=dict)
+    oidc_settings_require_superadmin: bool = False
 
     @property
     def read_only(self) -> bool:
@@ -316,6 +319,23 @@ class Settings:
             )
         if self.auth_mode == "oidc" and not self.oidc_issuer_url.strip():
             errors.append("oidc_issuer_url must not be empty when auth_mode is 'oidc'")
+        if not isinstance(self.oidc_role_map, dict):
+            errors.append(
+                "oidc_role_map must be a flat mapping of non-empty strings to non-empty strings"
+            )
+        else:
+            for raw_key, raw_value in self.oidc_role_map.items():
+                if (
+                    not isinstance(raw_key, str)
+                    or not isinstance(raw_value, str)
+                    or not raw_key.strip()
+                    or not raw_value.strip()
+                ):
+                    errors.append(
+                        "oidc_role_map must be a flat mapping of non-empty strings to "
+                        "non-empty strings"
+                    )
+                    break
         return errors
 
     @property
@@ -598,6 +618,34 @@ def _read_scopes(raw: str | None, default: list[str]) -> list[str]:
     return [scope for part in raw.replace(",", " ").split() if (scope := part.strip())]
 
 
+def _read_role_map(raw: str | None) -> dict[str, str]:
+    """Parse `OIDC_ROLE_MAP` JSON object into a flat `{str: str}` role alias mapping."""
+    if raw is None or not raw.strip():
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"OIDC_ROLE_MAP must be valid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError(
+            "OIDC_ROLE_MAP must be a JSON object mapping non-empty strings to non-empty strings"
+        )
+    normalized: dict[str, str] = {}
+    for raw_key, raw_value in parsed.items():
+        if not isinstance(raw_key, str) or not isinstance(raw_value, str):
+            raise ValueError(
+                "OIDC_ROLE_MAP must be a flat mapping of non-empty strings to non-empty strings"
+            )
+        clean_key = raw_key.strip()
+        clean_value = raw_value.strip()
+        if not clean_key or not clean_value:
+            raise ValueError(
+                "OIDC_ROLE_MAP must be a flat mapping of non-empty strings to non-empty strings"
+            )
+        normalized[clean_key] = clean_value
+    return normalized
+
+
 def _read_auth_env() -> dict[str, Any]:
     return {
         "auth_mode": (os.environ.get("AUTH_MODE") or _default("auth_mode")).strip().lower(),
@@ -611,6 +659,11 @@ def _read_auth_env() -> dict[str, Any]:
         "oidc_roles_claim": os.environ.get(
             "OIDC_ROLES_CLAIM", _default("oidc_roles_claim")
         ).strip(),
+        "oidc_role_map": _read_role_map(os.environ.get("OIDC_ROLE_MAP")),
+        "oidc_settings_require_superadmin": _flag(
+            "OIDC_SETTINGS_REQUIRE_SUPERADMIN",
+            "oidc_settings_require_superadmin",
+        ),
     }
 
 
