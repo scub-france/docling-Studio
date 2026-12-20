@@ -8,6 +8,7 @@ import sqlite3
 
 from domain.access_context import require_current_scope
 from domain.models import DocumentVersion, DocumentVersionKind
+from persistence.access_sql import document_read_access_sql
 from persistence.database import get_connection
 from persistence.iso_datetime import require_iso
 
@@ -39,10 +40,11 @@ class SqliteDocumentVersionRepository:
 
     async def insert(self, version: DocumentVersion) -> None:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as conn:
             cur = await conn.execute(
-                "SELECT 1 FROM documents WHERE id = ? AND org_id = ?",
-                (version.document_id, scope.org_id),
+                f"SELECT 1 FROM documents d WHERE d.id = ? AND {access_sql}",
+                (version.document_id, *access_params),
             )
             if await cur.fetchone() is None:
                 raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
@@ -79,30 +81,32 @@ class SqliteDocumentVersionRepository:
 
     async def find_by_id(self, version_id: str) -> DocumentVersion | None:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as conn:
             cur = await conn.execute(
-                """SELECT v.* FROM document_versions v
-                   WHERE v.id = ?
-                     AND EXISTS (
-                         SELECT 1 FROM documents d WHERE d.id = v.document_id AND d.org_id = ?
-                     )""",
-                (version_id, scope.org_id),
+                f"""SELECT v.* FROM document_versions v
+                    WHERE v.id = ?
+                      AND EXISTS (
+                          SELECT 1 FROM documents d WHERE d.id = v.document_id AND {access_sql}
+                      )""",
+                (version_id, *access_params),
             )
             row = await cur.fetchone()
             return _row_to_version(row) if row else None
 
     async def find_for_document(self, document_id: str) -> list[DocumentVersion]:
-        """Returns all versions for the document in the active tenant, newest-first."""
+        """Returns all versions for the document visible to the active scope, newest-first."""
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as conn:
             cur = await conn.execute(
-                """SELECT v.* FROM document_versions v
-                   WHERE v.document_id = ?
-                     AND EXISTS (
-                         SELECT 1 FROM documents d WHERE d.id = v.document_id AND d.org_id = ?
-                     )
-                   ORDER BY v.created_at DESC""",
-                (document_id, scope.org_id),
+                f"""SELECT v.* FROM document_versions v
+                    WHERE v.document_id = ?
+                      AND EXISTS (
+                          SELECT 1 FROM documents d WHERE d.id = v.document_id AND {access_sql}
+                      )
+                    ORDER BY v.created_at DESC""",
+                (document_id, *access_params),
             )
             rows = await cur.fetchall()
             return [_row_to_version(r) for r in rows]

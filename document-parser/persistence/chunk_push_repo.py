@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 
 from domain.access_context import require_current_scope
 from domain.models import ChunkPush
+from persistence.access_sql import document_read_access_sql
 from persistence.database import get_connection
 from persistence.iso_datetime import parse_iso
 
@@ -28,10 +29,11 @@ class SqliteChunkPushRepository:
 
     async def insert(self, push: ChunkPush) -> None:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT 1 FROM documents WHERE id = ? AND org_id = ?",
-                (push.document_id, scope.org_id),
+                f"SELECT 1 FROM documents d WHERE d.id = ? AND {access_sql}",
+                (push.document_id, *access_params),
             )
             if await cursor.fetchone() is None:
                 raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
@@ -52,30 +54,32 @@ class SqliteChunkPushRepository:
 
     async def find_by_id(self, push_id: str) -> ChunkPush | None:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                """SELECT p.* FROM chunk_pushes p
+                f"""SELECT p.* FROM chunk_pushes p
                    WHERE p.id = ?
                      AND EXISTS (
-                         SELECT 1 FROM documents d WHERE d.id = p.document_id AND d.org_id = ?
+                         SELECT 1 FROM documents d WHERE d.id = p.document_id AND {access_sql}
                      )""",
-                (push_id, scope.org_id),
+                (push_id, *access_params),
             )
             row = await cursor.fetchone()
             return _row_to_push(row) if row else None
 
     async def find_latest(self, document_id: str, store_id: str) -> ChunkPush | None:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                """SELECT p.* FROM chunk_pushes p
+                f"""SELECT p.* FROM chunk_pushes p
                    WHERE p.document_id = ? AND p.store_id = ?
                      AND EXISTS (
-                         SELECT 1 FROM documents d WHERE d.id = p.document_id AND d.org_id = ?
+                         SELECT 1 FROM documents d WHERE d.id = p.document_id AND {access_sql}
                      )
                    ORDER BY p.pushed_at DESC
                    LIMIT 1""",
-                (document_id, store_id, scope.org_id),
+                (document_id, store_id, *access_params),
             )
             row = await cursor.fetchone()
             return _row_to_push(row) if row else None
@@ -87,42 +91,44 @@ class SqliteChunkPushRepository:
         limit: int = 50,
         offset: int = 0,
     ) -> list[ChunkPush]:
-        """Return every push for `document_id` in the active tenant, newest first.
+        """Return every push for `document_id` visible to the active scope, newest first.
 
         Used by `GET /api/documents/{id}/chunks/pushes` (#283) to
         drive the Ingest tab's history list. Hits the
         `idx_chunk_pushes_doc_store_pushed` covering index.
         """
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                """SELECT p.* FROM chunk_pushes p
+                f"""SELECT p.* FROM chunk_pushes p
                    WHERE p.document_id = ?
                      AND EXISTS (
-                         SELECT 1 FROM documents d WHERE d.id = p.document_id AND d.org_id = ?
+                         SELECT 1 FROM documents d WHERE d.id = p.document_id AND {access_sql}
                      )
                    ORDER BY p.pushed_at DESC
                    LIMIT ? OFFSET ?""",
-                (document_id, scope.org_id, limit, offset),
+                (document_id, *access_params, limit, offset),
             )
             rows = await cursor.fetchall()
             return [_row_to_push(row) for row in rows]
 
     async def count_for_document(self, document_id: str) -> int:
-        """Return the total number of pushes recorded for the document in the active tenant.
+        """Return the total number of pushes recorded for the document visible to the active scope.
 
         Lets paginated callers expose a "showing N of M" hint without
         a second query against `find_for_document`.
         """
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                """SELECT COUNT(*) AS n FROM chunk_pushes p
+                f"""SELECT COUNT(*) AS n FROM chunk_pushes p
                    WHERE p.document_id = ?
                      AND EXISTS (
-                         SELECT 1 FROM documents d WHERE d.id = p.document_id AND d.org_id = ?
+                         SELECT 1 FROM documents d WHERE d.id = p.document_id AND {access_sql}
                      )""",
-                (document_id, scope.org_id),
+                (document_id, *access_params),
             )
             row = await cursor.fetchone()
             return row["n"] if row else 0

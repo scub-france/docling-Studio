@@ -12,6 +12,7 @@ from domain.access_context import require_current_scope
 from domain.exceptions import AnalysisNotSelectableError
 from domain.models import Chunk
 from domain.value_objects import ChunkBbox, ChunkDocItem
+from persistence.access_sql import document_read_access_sql
 from persistence.database import get_connection
 from persistence.document_analysis_repo import (
     adopt_selection,
@@ -70,20 +71,17 @@ _INSERT_SQL = """INSERT INTO chunks
      bboxes, doc_items, token_count, created_at, updated_at, deleted_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
 
-_SOFT_DELETE_FOR_DOCUMENT_SQL = """UPDATE chunks SET deleted_at = ?, updated_at = ?
-    WHERE document_id = ? AND deleted_at IS NULL
-      AND EXISTS (SELECT 1 FROM documents d WHERE d.id = chunks.document_id AND d.org_id = ?)"""
-
 
 class SqliteChunkRepository:
     """SQLite implementation of the ChunkRepository port."""
 
     async def insert(self, chunk: Chunk) -> None:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT 1 FROM documents WHERE id = ? AND org_id = ?",
-                (chunk.document_id, scope.org_id),
+                f"SELECT 1 FROM documents d WHERE d.id = ? AND {access_sql}",
+                (chunk.document_id, *access_params),
             )
             if await cursor.fetchone() is None:
                 raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
@@ -94,12 +92,13 @@ class SqliteChunkRepository:
         scope = require_current_scope()
         if not chunks:
             return
+        access_sql, access_params = document_read_access_sql("d", scope)
         doc_ids = sorted({c.document_id for c in chunks})
         placeholders = ",".join("?" for _ in doc_ids)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"SELECT COUNT(*) AS n FROM documents WHERE org_id = ? AND id IN ({placeholders})",
-                (scope.org_id, *doc_ids),
+                f"SELECT COUNT(*) AS n FROM documents d WHERE {access_sql} AND d.id IN ({placeholders})",
+                (*access_params, *doc_ids),
             )
             row = await cursor.fetchone()
             if row is None or int(row["n"]) != len(doc_ids):
@@ -109,16 +108,17 @@ class SqliteChunkRepository:
 
     async def update(self, chunk: Chunk) -> None:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             await db.execute(
-                """UPDATE chunks SET
+                f"""UPDATE chunks SET
                        sequence = ?, text = ?, headings = ?, source_page = ?,
                        bboxes = ?, doc_items = ?, token_count = ?,
                        updated_at = ?, deleted_at = ?
                    WHERE id = ?
                      AND EXISTS (
                          SELECT 1 FROM documents d
-                         WHERE d.id = chunks.document_id AND d.org_id = ?
+                         WHERE d.id = chunks.document_id AND {access_sql}
                      )""",
                 (
                     chunk.sequence,
@@ -131,22 +131,23 @@ class SqliteChunkRepository:
                     str(chunk.updated_at),
                     str(chunk.deleted_at) if chunk.deleted_at else None,
                     chunk.id,
-                    scope.org_id,
+                    *access_params,
                 ),
             )
             await db.commit()
 
     async def soft_delete(self, chunk_id: str, *, at: datetime) -> bool:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                """UPDATE chunks SET deleted_at = ?, updated_at = ?
+                f"""UPDATE chunks SET deleted_at = ?, updated_at = ?
                    WHERE id = ?
                      AND EXISTS (
                          SELECT 1 FROM documents d
-                         WHERE d.id = chunks.document_id AND d.org_id = ?
+                         WHERE d.id = chunks.document_id AND {access_sql}
                      )""",
-                (str(at), str(at), chunk_id, scope.org_id),
+                (str(at), str(at), chunk_id, *access_params),
             )
             await db.commit()
             return cursor.rowcount > 0
@@ -156,6 +157,7 @@ class SqliteChunkRepository:
         scope = require_current_scope()
         if not chunk_ids:
             return 0
+        access_sql, access_params = document_read_access_sql("d", scope)
         placeholders = ", ".join("?" for _ in chunk_ids)
         async with get_connection() as db:
             cursor = await db.execute(
@@ -163,9 +165,9 @@ class SqliteChunkRepository:
                     WHERE id IN ({placeholders})
                       AND EXISTS (
                           SELECT 1 FROM documents d
-                          WHERE d.id = chunks.document_id AND d.org_id = ?
+                          WHERE d.id = chunks.document_id AND {access_sql}
                       )""",
-                (str(at), str(at), *chunk_ids, scope.org_id),
+                (str(at), str(at), *chunk_ids, *access_params),
             )
             await db.commit()
             return cursor.rowcount
@@ -195,6 +197,7 @@ class SqliteChunkRepository:
         soft-deleted.
         """
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         document_id = replacement.document_id
         chunk_source = replacement.chunk_source
         if chunk_source is not None and chunk_source.document_id != document_id:
@@ -202,13 +205,19 @@ class SqliteChunkRepository:
         at = str(replacement.at)
         async with get_connection() as db:
             cursor = await db.execute(
-                "SELECT 1 FROM documents WHERE id = ? AND org_id = ?",
-                (document_id, scope.org_id),
+                f"SELECT 1 FROM documents d WHERE d.id = ? AND {access_sql}",
+                (document_id, *access_params),
             )
             if await cursor.fetchone() is None:
                 raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
             cursor = await db.execute(
-                _SOFT_DELETE_FOR_DOCUMENT_SQL, (at, at, document_id, scope.org_id)
+                f"""UPDATE chunks SET deleted_at = ?, updated_at = ?
+                    WHERE document_id = ? AND deleted_at IS NULL
+                      AND EXISTS (
+                          SELECT 1 FROM documents d
+                          WHERE d.id = chunks.document_id AND {access_sql}
+                      )""",
+                (at, at, document_id, *access_params),
             )
             deleted = cursor.rowcount
             if replacement.chunks:
@@ -237,15 +246,16 @@ class SqliteChunkRepository:
         rows can be shifted in place without a temporary offset.
         """
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                """UPDATE chunks SET sequence = sequence + ?, updated_at = ?
+                f"""UPDATE chunks SET sequence = sequence + ?, updated_at = ?
                    WHERE document_id = ? AND sequence >= ? AND deleted_at IS NULL
                      AND EXISTS (
                          SELECT 1 FROM documents d
-                         WHERE d.id = chunks.document_id AND d.org_id = ?
+                         WHERE d.id = chunks.document_id AND {access_sql}
                      )""",
-                (by, str(at), document_id, from_sequence, scope.org_id),
+                (by, str(at), document_id, from_sequence, *access_params),
             )
             await db.commit()
             return cursor.rowcount
@@ -257,44 +267,47 @@ class SqliteChunkRepository:
         include_deleted: bool = False,
     ) -> list[Chunk]:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         clause = "" if include_deleted else " AND c.deleted_at IS NULL"
         async with get_connection() as db:
             cursor = await db.execute(
                 f"""SELECT c.* FROM chunks c
                     WHERE c.document_id = ?{clause}
                       AND EXISTS (
-                          SELECT 1 FROM documents d WHERE d.id = c.document_id AND d.org_id = ?
+                          SELECT 1 FROM documents d WHERE d.id = c.document_id AND {access_sql}
                       )
                     ORDER BY c.sequence ASC""",
-                (document_id, scope.org_id),
+                (document_id, *access_params),
             )
             rows = await cursor.fetchall()
             return [_row_to_chunk(r) for r in rows]
 
     async def find_by_id(self, chunk_id: str) -> Chunk | None:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                """SELECT c.* FROM chunks c
+                f"""SELECT c.* FROM chunks c
                    WHERE c.id = ?
                      AND EXISTS (
-                         SELECT 1 FROM documents d WHERE d.id = c.document_id AND d.org_id = ?
+                         SELECT 1 FROM documents d WHERE d.id = c.document_id AND {access_sql}
                      )""",
-                (chunk_id, scope.org_id),
+                (chunk_id, *access_params),
             )
             row = await cursor.fetchone()
             return _row_to_chunk(row) if row else None
 
     async def count_for_document(self, document_id: str) -> int:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                """SELECT COUNT(*) AS n FROM chunks c
+                f"""SELECT COUNT(*) AS n FROM chunks c
                    WHERE c.document_id = ? AND c.deleted_at IS NULL
                      AND EXISTS (
-                         SELECT 1 FROM documents d WHERE d.id = c.document_id AND d.org_id = ?
+                         SELECT 1 FROM documents d WHERE d.id = c.document_id AND {access_sql}
                      )""",
-                (document_id, scope.org_id),
+                (document_id, *access_params),
             )
             row = await cursor.fetchone()
             return int(row["n"]) if row else 0

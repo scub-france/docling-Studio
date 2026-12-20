@@ -27,6 +27,7 @@ from domain.ask import (
     AskScope,
     AskSources,
 )
+from persistence.access_sql import document_read_access_sql
 from persistence.database import get_connection
 from persistence.iso_datetime import require_iso
 
@@ -200,13 +201,16 @@ class SqliteAskThreadRepository:
 
     async def open_thread(self, analysis_id: str) -> str | None:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             await db.execute(
-                """INSERT OR IGNORE INTO ask_threads
+                f"""INSERT OR IGNORE INTO ask_threads
                        (id, analysis_id, org_id, user_id, created_at)
                    SELECT ?, ?, ?, ?, ?
                    WHERE EXISTS (
-                       SELECT 1 FROM analysis_jobs WHERE id = ? AND org_id = ?
+                       SELECT 1 FROM analysis_jobs aj
+                       JOIN documents d ON d.id = aj.document_id
+                       WHERE aj.id = ? AND aj.org_id = ? AND {access_sql}
                    )""",
                 (
                     uuid.uuid4().hex,
@@ -216,13 +220,16 @@ class SqliteAskThreadRepository:
                     str(datetime.now(UTC)),
                     analysis_id,
                     scope.org_id,
+                    *access_params,
                 ),
             )
             cursor = await db.execute(
-                """SELECT t.id FROM ask_threads t
+                f"""SELECT t.id FROM ask_threads t
                    JOIN analysis_jobs aj ON aj.id = t.analysis_id
-                   WHERE t.analysis_id = ? AND t.org_id = ? AND t.user_id = ? AND aj.org_id = ?""",
-                (analysis_id, scope.org_id, scope.user_id, scope.org_id),
+                   JOIN documents d ON d.id = aj.document_id
+                   WHERE t.analysis_id = ? AND t.org_id = ? AND t.user_id = ?
+                     AND aj.org_id = ? AND {access_sql}""",
+                (analysis_id, scope.org_id, scope.user_id, scope.org_id, *access_params),
             )
             row = await cursor.fetchone()
             await db.commit()
@@ -232,17 +239,20 @@ class SqliteAskThreadRepository:
         scope = require_current_scope()
         if limit <= 0:
             return []
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             # Four small columns of the last rows: an answer's candidates,
             # reads and citations stay where they are.
             cursor = await db.execute(
-                """SELECT m.id, m.role, m.content, m.scope_json, m.level
+                f"""SELECT m.id, m.role, m.content, m.scope_json, m.level
                    FROM ask_messages m
                    JOIN ask_threads t ON t.id = m.thread_id
                    JOIN analysis_jobs aj ON aj.id = t.analysis_id
-                   WHERE t.analysis_id = ? AND t.org_id = ? AND t.user_id = ? AND aj.org_id = ?
+                   JOIN documents d ON d.id = aj.document_id
+                   WHERE t.analysis_id = ? AND t.org_id = ? AND t.user_id = ?
+                     AND aj.org_id = ? AND {access_sql}
                    ORDER BY m.position DESC LIMIT ?""",
-                (analysis_id, scope.org_id, scope.user_id, scope.org_id, limit),
+                (analysis_id, scope.org_id, scope.user_id, scope.org_id, *access_params, limit),
             )
             rows = list(await cursor.fetchall())
         entries = (_read_entry(row) for row in reversed(rows))
@@ -250,33 +260,39 @@ class SqliteAskThreadRepository:
 
     async def list_messages(self, analysis_id: str) -> list[AskMessage]:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             cursor = await db.execute(
-                """SELECT m.* FROM ask_messages m
+                f"""SELECT m.* FROM ask_messages m
                    JOIN ask_threads t ON t.id = m.thread_id
                    JOIN analysis_jobs aj ON aj.id = t.analysis_id
-                   WHERE t.analysis_id = ? AND t.org_id = ? AND t.user_id = ? AND aj.org_id = ?
+                   JOIN documents d ON d.id = aj.document_id
+                   WHERE t.analysis_id = ? AND t.org_id = ? AND t.user_id = ?
+                     AND aj.org_id = ? AND {access_sql}
                    ORDER BY m.position""",
-                (analysis_id, scope.org_id, scope.user_id, scope.org_id),
+                (analysis_id, scope.org_id, scope.user_id, scope.org_id, *access_params),
             )
             messages = (_read_message(row) for row in await cursor.fetchall())
             return [message for message in messages if message is not None]
 
     async def append(self, thread_id: str, messages: list[AskMessage]) -> bool:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             # One writer at a time: the position read and the rows written
             # under it must not interleave with another turn's.
             await db.execute("BEGIN IMMEDIATE")
             try:
                 cursor = await db.execute(
-                    """SELECT t.id, COALESCE(MAX(m.position), 0) AS last
+                    f"""SELECT t.id, COALESCE(MAX(m.position), 0) AS last
                        FROM ask_threads t
                        JOIN analysis_jobs aj ON aj.id = t.analysis_id
+                       JOIN documents d ON d.id = aj.document_id
                        LEFT JOIN ask_messages m ON m.thread_id = t.id
-                       WHERE t.id = ? AND t.org_id = ? AND t.user_id = ? AND aj.org_id = ?
+                       WHERE t.id = ? AND t.org_id = ? AND t.user_id = ?
+                         AND aj.org_id = ? AND {access_sql}
                        GROUP BY t.id""",
-                    (thread_id, scope.org_id, scope.user_id, scope.org_id),
+                    (thread_id, scope.org_id, scope.user_id, scope.org_id, *access_params),
                 )
                 row = await cursor.fetchone()
                 if row is None:
@@ -306,15 +322,18 @@ class SqliteAskThreadRepository:
 
     async def clear(self, analysis_id: str) -> None:
         scope = require_current_scope()
+        access_sql, access_params = document_read_access_sql("d", scope)
         async with get_connection() as db:
             # The messages go with their thread (ON DELETE CASCADE).
             await db.execute(
-                """DELETE FROM ask_threads
+                f"""DELETE FROM ask_threads
                    WHERE analysis_id = ? AND org_id = ? AND user_id = ?
                      AND EXISTS (
                          SELECT 1 FROM analysis_jobs aj
-                         WHERE aj.id = ask_threads.analysis_id AND aj.org_id = ?
+                         JOIN documents d ON d.id = aj.document_id
+                         WHERE aj.id = ask_threads.analysis_id
+                           AND aj.org_id = ? AND {access_sql}
                      )""",
-                (analysis_id, scope.org_id, scope.user_id, scope.org_id),
+                (analysis_id, scope.org_id, scope.user_id, scope.org_id, *access_params),
             )
             await db.commit()

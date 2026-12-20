@@ -8,7 +8,10 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from domain.access_context import current_access_scope
+from domain.authorization import AuthorizationError
 from domain.models import Document
+from domain.value_objects import DocumentVisibility
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
@@ -28,6 +31,9 @@ if TYPE_CHECKING:
 
 # PDF magic bytes: %PDF
 _PDF_MAGIC = b"%PDF"
+_VALID_VISIBILITIES: frozenset[str] = frozenset(
+    {DocumentVisibility.ORG.value, DocumentVisibility.PRIVATE.value}
+)
 
 
 class UploadRefusedError(ServiceError):
@@ -88,7 +94,14 @@ class DocumentService:
     def max_file_size_mb(self) -> int:
         return self._config.max_file_size_mb
 
-    async def upload(self, filename: str, content_type: str, content: BinaryIO) -> Document:
+    async def upload(
+        self,
+        filename: str,
+        content_type: str,
+        content: BinaryIO,
+        *,
+        visibility: str = DocumentVisibility.ORG.value,
+    ) -> Document:
         """Save uploaded file to disk and persist metadata.
 
         `content` is a seekable file, copied to the file store without ever
@@ -96,12 +109,16 @@ class DocumentService:
         pages (a poppler subprocess behind the inspector) all block: they run
         together in a worker thread, so the event loop stays free.
         """
+        if visibility not in _VALID_VISIBILITIES:
+            raise UploadRefusedError(f"Invalid visibility: {visibility!r}")
+
         storage_path, file_size, page_count = await asyncio.to_thread(
             self._check_save_and_count, content
         )
 
         await self._check_page_count(storage_path, page_count)
 
+        scope = current_access_scope()
         return await self._insert(
             Document(
                 filename=filename,
@@ -109,6 +126,9 @@ class DocumentService:
                 file_size=file_size,
                 page_count=page_count,
                 storage_path=storage_path,
+                org_id=scope.org_id if scope is not None else "default",
+                created_by_user_id=scope.user_id if scope is not None else "system",
+                visibility=visibility,
             )
         )
 
@@ -206,11 +226,37 @@ class DocumentService:
             for link in links
         ]
 
+    async def update_visibility(self, doc_id: str, visibility: str) -> Document | None:
+        """Change a document's visibility (`org` or `private`), enforcing ownership."""
+        if visibility not in _VALID_VISIBILITIES:
+            raise UploadRefusedError(f"Invalid visibility: {visibility!r}")
+
+        doc = await self._document_repo.find_by_id(doc_id)
+        if doc is None:
+            return None
+
+        scope = current_access_scope()
+        if scope is not None and not scope.can_manage_owned(doc.created_by_user_id):
+            raise AuthorizationError(
+                "Only the document owner or an organization administrator can change document visibility."
+            )
+
+        if doc.is_sample and visibility != DocumentVisibility.ORG.value:
+            raise UploadRefusedError("The shared sample document cannot be made private.")
+
+        return await self._document_repo.update_visibility(doc_id, visibility)
+
     async def delete(self, doc_id: str) -> bool:
         """Delete document file, associated analyses, and database record."""
         doc = await self._document_repo.find_by_id(doc_id)
         if not doc:
             return False
+
+        scope = current_access_scope()
+        if scope is not None and not scope.can_manage_owned(doc.created_by_user_id):
+            raise AuthorizationError(
+                "Only the document owner or an organization administrator can delete this document."
+            )
 
         # Delete associated analyses first (cascade)
         await self._analysis_repo.delete_by_document(doc_id)

@@ -183,6 +183,10 @@ class AccessScope:
             or self.can(Action.MANAGE, Resource.PLATFORM)
         )
 
+    def can_manage_owned(self, owner_user_id: str) -> bool:
+        """Return `True` when this scope may delete or change visibility of an owned resource."""
+        return self.auth_mode == "disabled" or self.can_access_private(owner_user_id)
+
     @classmethod
     def system_default(
         cls,

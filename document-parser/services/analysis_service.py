@@ -14,6 +14,8 @@ import math
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, cast
 
+from domain.access_context import current_access_scope
+from domain.authorization import AuthorizationError
 from domain.chunk_serialization import dump_chunk_results
 from domain.confidence import serialize_confidence
 from domain.exceptions import InvalidLifecycleTransitionError
@@ -303,6 +305,18 @@ class AnalysisService:
 
     async def delete(self, analysis_id: str) -> bool:
         """Delete an analysis job, cancelling any running task. Returns True if it existed."""
+        job = await self._analysis_repo.find_summary_by_id(analysis_id)
+        if job is None:
+            return False
+
+        scope = current_access_scope()
+        if scope is not None and not scope.can_manage_owned(job.created_by_user_id):
+            doc = await self._document_repo.find_by_id(job.document_id)
+            if doc is None or not scope.can_manage_owned(doc.created_by_user_id):
+                raise AuthorizationError(
+                    "Only the analysis creator, document owner, or an organization administrator can delete this analysis."
+                )
+
         task = self._running_tasks.pop(analysis_id, None)
         if task and not task.done():
             task.cancel()

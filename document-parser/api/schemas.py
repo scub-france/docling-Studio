@@ -145,6 +145,17 @@ class DocumentResponse(_CamelModel):
     current_analysis_id: str | None = None
     # The sample document shipped with the application (#458).
     is_sample: bool = False
+    visibility: Literal["org", "private"] = "org"
+    created_by_user_id: str = "system"
+    can_edit: bool = True
+    can_delete: bool = True
+    can_manage_access: bool = True
+
+
+class DocumentUpdateRequest(_CamelModel):
+    """Mutable metadata fields on a document."""
+
+    visibility: Literal["org", "private"]
 
 
 class SampleDocumentResponse(_CamelModel):
