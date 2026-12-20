@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from domain.access_context import require_current_scope
+
 # Re-exported from the domain layer (#audit-01) so existing callers keep
 # working while the wire-shape lives where every adapter can return it.
 from domain.value_objects import GraphPayload
@@ -26,10 +28,10 @@ __all__ = ["GraphPayload", "fetch_graph"]
 # nodes — they're metadata of their owning Element. We aggregate them inline
 # per element, and derive a dedup'd ON_PAGE edge set from them.
 _FETCH_GRAPH = """
-MATCH (d:Document {id: $doc_id})
+MATCH (d:Document {id: $doc_id, org_id: $org_id})
 CALL {
   WITH d
-  MATCH (e:Element {doc_id: d.id})
+  MATCH (e:Element {doc_id: d.id, org_id: $org_id})
   OPTIONAL MATCH (e)-[hp:HAS_PROV]->(pv:Provenance)
   WITH e, pv ORDER BY hp.order
   WITH e,
@@ -46,39 +48,39 @@ CALL {
     ) AS all_provs
   RETURN collect({element: e, provs: [p IN all_provs WHERE p IS NOT NULL]}) AS elements
 }
-CALL { WITH d MATCH (p:Page {doc_id: d.id})    RETURN collect(p) AS pages }
-CALL { WITH d MATCH (c:Chunk {doc_id: d.id})   RETURN collect(c) AS chunks }
+CALL { WITH d MATCH (p:Page {doc_id: d.id, org_id: $org_id})    RETURN collect(p) AS pages }
+CALL { WITH d MATCH (c:Chunk {doc_id: d.id, org_id: $org_id})   RETURN collect(c) AS chunks }
 CALL {
   WITH d
-  MATCH (pe:Element {doc_id: d.id})-[r:PARENT_OF]->(ce:Element)
+  MATCH (pe:Element {doc_id: d.id, org_id: $org_id})-[r:PARENT_OF]->(ce:Element {org_id: $org_id})
   RETURN collect({from: pe.self_ref, to: ce.self_ref, order: r.order, type: 'PARENT_OF'}) AS parent_edges
 }
 CALL {
   WITH d
-  MATCH (a:Element {doc_id: d.id})-[:NEXT]->(b:Element)
+  MATCH (a:Element {doc_id: d.id, org_id: $org_id})-[:NEXT]->(b:Element {org_id: $org_id})
   RETURN collect({from: a.self_ref, to: b.self_ref, type: 'NEXT'}) AS next_edges
 }
 CALL {
   WITH d
   // ON_PAGE is stored on Provenance since v0.6; surface it at the Element
   // level (dedup'd per Element/Page pair) for the Cytoscape viz.
-  MATCH (er:Element {doc_id: d.id})-[:HAS_PROV]->(:Provenance)-[:ON_PAGE]->(pr:Page)
+  MATCH (er:Element {doc_id: d.id, org_id: $org_id})-[:HAS_PROV]->(:Provenance {org_id: $org_id})-[:ON_PAGE]->(pr:Page {org_id: $org_id})
   WITH DISTINCT er, pr
   RETURN collect({from: er.self_ref, to: pr.page_no, type: 'ON_PAGE'}) AS on_page_edges
 }
 CALL {
   WITH d
-  MATCH (d)-[:HAS_ROOT]->(rr:Element)
+  MATCH (d)-[:HAS_ROOT]->(rr:Element {org_id: $org_id})
   RETURN collect({from: d.id, to: rr.self_ref, type: 'HAS_ROOT'}) AS has_root_edges
 }
 CALL {
   WITH d
-  MATCH (d)-[:HAS_CHUNK]->(rc:Chunk)
+  MATCH (d)-[:HAS_CHUNK]->(rc:Chunk {org_id: $org_id})
   RETURN collect({from: d.id, to: rc.id, type: 'HAS_CHUNK'}) AS has_chunk_edges
 }
 CALL {
   WITH d
-  MATCH (cc:Chunk {doc_id: d.id})-[:DERIVED_FROM]->(ee:Element)
+  MATCH (cc:Chunk {doc_id: d.id, org_id: $org_id})-[:DERIVED_FROM]->(ee:Element {org_id: $org_id})
   RETURN collect({from: cc.id, to: ee.self_ref, type: 'DERIVED_FROM'}) AS derived_from_edges
 }
 RETURN d AS document, elements, pages, chunks,
@@ -148,11 +150,20 @@ _EDGE_KINDS: tuple[tuple[str, str, str], ...] = (
 )
 
 
-async def _read_page_count(session: AsyncSession, doc_id: str) -> int | None:
-    """Number of `:Page` nodes for `doc_id`, or None when the server returns no row."""
+def _resolve_org_id(org_id: str | None) -> str:
+    raw = require_current_scope().org_id if org_id is None else org_id
+    cleaned = raw.strip() if isinstance(raw, str) else ""
+    if not cleaned:
+        raise ValueError("org_id must be a non-empty string")
+    return cleaned
+
+
+async def _read_page_count(session: AsyncSession, doc_id: str, org_id: str) -> int | None:
+    """Number of `:Page` nodes for `(org_id, doc_id)`, or None when the server returns no row."""
     page_count_result = await session.run(
-        "MATCH (p:Page {doc_id: $doc_id}) RETURN count(p) AS n",
+        "MATCH (p:Page {doc_id: $doc_id, org_id: $org_id}) RETURN count(p) AS n",
         doc_id=doc_id,
+        org_id=org_id,
     )
     pc_record = await page_count_result.single()
     if pc_record is None:
@@ -160,10 +171,11 @@ async def _read_page_count(session: AsyncSession, doc_id: str) -> int | None:
     return int(pc_record["n"])
 
 
-async def _check_document_exists(session: AsyncSession, doc_id: str) -> bool:
+async def _check_document_exists(session: AsyncSession, doc_id: str, org_id: str) -> bool:
     exists_result = await session.run(
-        "MATCH (d:Document {id: $doc_id}) RETURN count(d) AS n",
+        "MATCH (d:Document {id: $doc_id, org_id: $org_id}) RETURN count(d) AS n",
         doc_id=doc_id,
+        org_id=org_id,
     )
     exists_record = await exists_result.single()
     return bool(exists_record) and exists_record["n"] != 0
@@ -253,23 +265,25 @@ async def fetch_graph(
     neo: Neo4jDriver,
     doc_id: str,
     *,
+    org_id: str | None = None,
     max_pages: int = 200,
 ) -> GraphPayload | None:
-    """Return the full graph for a document, or None if the document is unknown.
+    """Return the full graph for a document in `org_id` (or active scope), or None if unknown.
 
     Enforces the page cap from design §8.4: beyond `max_pages`, returns a
     `truncated=True` payload with empty node/edge lists so the caller can
     surface a clean error (HTTP 413) to the UI.
     """
+    tenant = _resolve_org_id(org_id)
     async with neo.driver.session(database=neo.database) as session:
-        page_count = await _read_page_count(session, doc_id)
+        page_count = await _read_page_count(session, doc_id, tenant)
         if page_count is None:
             return None
-        if not await _check_document_exists(session, doc_id):
+        if not await _check_document_exists(session, doc_id, tenant):
             return None
         if page_count > max_pages:
             return _build_truncated_payload(doc_id, page_count)
-        result = await session.run(_FETCH_GRAPH, doc_id=doc_id)
+        result = await session.run(_FETCH_GRAPH, doc_id=doc_id, org_id=tenant)
         record = await result.single()
 
     if record is None:

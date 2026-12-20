@@ -47,6 +47,8 @@ from typing import TYPE_CHECKING
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from domain.access_context import system_access_scope
+from domain.authorization import RbacAuthorizer
 from domain.mcp_config import McpServerStatus, McpToolInfo
 from infra.auth.mcp_resource import (
     BearerGuard,
@@ -71,6 +73,7 @@ if TYPE_CHECKING:
 
     from api.state import AppState
     from domain.ports import TokenVerifier
+    from infra.settings import Settings
     from services.document_tools import DocumentTools
 
 logger = logging.getLogger(__name__)
@@ -101,6 +104,7 @@ def mount_mcp_server(
     *,
     token_verifier: TokenVerifier | None = None,
     idp_http_client: httpx.AsyncClient | None = None,
+    active_settings: Settings | None = None,
 ) -> MountedMcpServer | None:
     """Attach `POST /mcp` to `app`; return the server and the session to enter.
 
@@ -109,17 +113,22 @@ def mount_mcp_server(
     mode, and `idp_http_client` the client that fetches the issuer's
     metadata (tests hand in ones wired to a local key set).
     """
-    if not settings.mcp_enabled:
+    s = active_settings if active_settings is not None else settings
+    if not s.mcp_enabled:
         logger.info("MCP document server not mounted (MCP_ENABLED=false)")
         return None
 
-    server = _build_server(app)
-    auth = build_mcp_resource_auth(token_verifier) if settings.mcp_auth_mode == "oidc" else None
+    server = _build_server(app, active_settings=s)
+    auth = (
+        build_mcp_resource_auth(token_verifier, active_settings=s)
+        if s.mcp_auth_mode == "oidc"
+        else None
+    )
     if auth is not None:
         app.router.routes.extend(protected_resource_routes(auth))
         proxy = IssuerMetadataProxy(auth.issuer_url, http_client=idp_http_client)
         app.router.routes.append(authorization_server_metadata_route(proxy))
-    _mount_gated_routes(app, server, auth)
+    _mount_gated_routes(app, server, auth, active_settings=s)
 
     if auth is None:
         logger.warning(
@@ -139,25 +148,30 @@ def mount_mcp_server(
     return MountedMcpServer(server=server, session=server.session_manager.run())
 
 
-def _build_server(app: FastAPI) -> MCPServer:
+def _build_server(app: FastAPI, *, active_settings: Settings | None = None) -> MCPServer:
     """The document server, over the tools `app` publishes once it is wired."""
     # Imported here, not at module level: the SDK loads only when a server is built.
     from mcp_adapter.server import McpSurface, build_mcp_server
 
+    s = active_settings if active_settings is not None else settings
     surface = McpSurface(
-        version=settings.app_version,
-        apps=settings.mcp_apps_enabled,
-        citation_card=settings.mcp_citation_card,
+        version=s.app_version,
+        apps=s.mcp_apps_enabled,
+        citation_card=s.mcp_citation_card,
         # The instructions are built once, here, before the database is open:
         # they state the env cap. The prompt and the sources card read the
         # effective one on every call (#364).
-        max_rounds=settings.mcp_max_rounds,
+        max_rounds=s.mcp_max_rounds,
     )
     return build_mcp_server(lambda: _resolve_tools(app), surface=surface)
 
 
 def _mount_gated_routes(
-    app: FastAPI, server: MCPServer, auth: McpResourceAuth | None = None
+    app: FastAPI,
+    server: MCPServer,
+    auth: McpResourceAuth | None = None,
+    *,
+    active_settings: Settings | None = None,
 ) -> None:
     """Append the server's streamable-HTTP routes to `app`, each behind the
     serving gate — and behind the Bearer guard when `auth` is set."""
@@ -174,7 +188,7 @@ def _mount_gated_routes(
         # `mcp_adapter/apps.py`); a future branch on negotiated capabilities
         # would have to go stateful, and pay for session affinity, first.
         stateless_http=True,
-        transport_security=_build_transport_security(),
+        transport_security=_build_transport_security(active_settings),
     )
     app.router.routes.extend(
         _gate_route(route, lambda: _is_serving(app), auth) for route in mcp_app.routes
@@ -227,15 +241,29 @@ class _ServingGate:
         await self._app(scope, receive, send)
 
 
+class _DefaultScopeGuard:
+    """Pure ASGI wrapper binding `system_access_scope()` when `MCP_AUTH_MODE=none`."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        with system_access_scope() as access_scope:
+            scope.setdefault("state", {})["mcp_access_scope"] = access_scope
+            await self._app(scope, receive, send)
+
+
 def _gate_route(route, serving: Callable[[], bool], auth: McpResourceAuth | None = None):
     """`route` behind the serving gate, itself behind the Bearer guard when
-    `auth` is set. The SDK mounts one `Route` around an ASGI app; anything
-    else passes through untouched."""
+    `auth` is set (or the system-default scope guard in `none` mode). The SDK
+    mounts one `Route` around an ASGI app; anything else passes through untouched."""
     if not isinstance(route, Route):
         return route
     endpoint: ASGIApp = _ServingGate(route.app, serving)
-    if auth is not None:
-        endpoint = BearerGuard(endpoint, auth)
+    endpoint = BearerGuard(endpoint, auth) if auth is not None else _DefaultScopeGuard(endpoint)
     return Route(
         route.path,
         endpoint=endpoint,
@@ -244,8 +272,12 @@ def _gate_route(route, serving: Callable[[], bool], auth: McpResourceAuth | None
     )
 
 
-def build_mcp_resource_auth(token_verifier: TokenVerifier | None = None) -> McpResourceAuth:
-    """The oidc-mode configuration: resource URL, issuer, scopes, verifier.
+def build_mcp_resource_auth(
+    token_verifier: TokenVerifier | None = None,
+    *,
+    active_settings: Settings | None = None,
+) -> McpResourceAuth:
+    """The oidc-mode configuration: resource URL, issuer, scopes, verifier, authorizer.
 
     The verifier is the app's own JWKS verifier and claim mapper, pointed at
     the MCP issuer and audience — independent of `AUTH_MODE`, so `/mcp` can
@@ -254,23 +286,33 @@ def build_mcp_resource_auth(token_verifier: TokenVerifier | None = None) -> McpR
     from infra.auth import OidcJwksTokenVerifier
     from infra.auth.mcp_resource import McpClaimMapper
 
-    issuer = settings.mcp_effective_issuer_url.rstrip("/")
-    audience = settings.mcp_oidc_audience or None
+    s = active_settings if active_settings is not None else settings
+    issuer = s.mcp_effective_issuer_url.rstrip("/")
+    audience = s.mcp_oidc_audience or None
     if token_verifier is None:
         token_verifier = OidcJwksTokenVerifier(
             issuer_url=issuer,
             claim_mapper=McpClaimMapper(
-                org_id_claim=settings.oidc_org_id_claim,
-                roles_claim=settings.oidc_roles_claim,
+                org_id_claim=s.oidc_org_id_claim,
+                roles_claim=s.oidc_roles_claim,
+                role_map=s.oidc_role_map,
+                single_tenant_org_id=s.mcp_single_tenant_org_id or None,
             ),
             audience=audience,
         )
+    authorizer = RbacAuthorizer(
+        read_only=s.read_only,
+        role_map=s.oidc_role_map,
+        allow_org_admin_settings=not s.oidc_settings_require_superadmin,
+        auth_mode="oidc",
+    )
     return McpResourceAuth(
-        resource_url=settings.mcp_resource_url.strip(),
+        resource_url=s.mcp_resource_url.strip(),
         issuer_url=issuer,
         verifier=token_verifier,
-        scopes=resolve_mcp_scopes(settings.oidc_scopes, settings.mcp_oidc_scopes),
-        required_role=settings.mcp_required_role or None,
+        authorizer=authorizer,
+        scopes=resolve_mcp_scopes(s.oidc_scopes, s.mcp_oidc_scopes),
+        required_role=s.mcp_required_role or None,
     )
 
 
@@ -299,7 +341,7 @@ def _resolve_tools(app: FastAPI) -> DocumentTools:
     return container.document_tools
 
 
-def _build_transport_security():
+def _build_transport_security(active_settings: Settings | None = None):
     """DNS-rebinding protection for the streamable-HTTP transport.
 
     The SDK's own default only trusts localhost, which silently 421s a
@@ -309,7 +351,8 @@ def _build_transport_security():
     """
     from mcp.server.transport_security import TransportSecuritySettings
 
-    hosts = list(settings.mcp_allowed_hosts)
+    s = active_settings if active_settings is not None else settings
+    hosts = list(s.mcp_allowed_hosts)
     if "*" in hosts:
         return TransportSecuritySettings(enable_dns_rebinding_protection=False)
 

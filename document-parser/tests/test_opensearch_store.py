@@ -10,6 +10,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from domain.access_context import (
+    UnboundAccessScopeError,
+    system_access_scope,
+    unbind_access_scope,
+)
 from domain.ports import VectorStore
 from domain.vector_schema import (
     ChunkBboxEntry,
@@ -29,8 +34,10 @@ def _make_chunk(
     chunk_index: int = 0,
     content: str = "hello world",
     embedding: list[float] | None = None,
+    org_id: str = "default",
 ) -> IndexedChunk:
     return IndexedChunk(
+        org_id=org_id,
         doc_id=doc_id,
         filename="test.pdf",
         content=content,
@@ -202,13 +209,46 @@ class TestIndexChunks:
         chunk = _make_chunk(doc_id="d1", chunk_index=3)
         mock_client.bulk.return_value = {
             "errors": False,
-            "items": [{"index": {"_id": "d1_3", "status": 201}}],
+            "items": [{"index": {"_id": "default_d1_3", "status": 201}}],
         }
         await store.index_chunks("idx", [chunk])
         call_body = mock_client.bulk.call_args[1]["body"]
-        assert call_body[0] == {"index": {"_index": "idx", "_id": "d1_3"}}
+        assert call_body[0] == {"index": {"_index": "idx", "_id": "default_d1_3"}}
+        assert call_body[1]["org_id"] == "default"
         assert call_body[1]["doc_id"] == "d1"
         assert call_body[1]["chunk_index"] == 3
+
+    async def test_index_stamps_active_tenant_org_id(
+        self, store: OpenSearchStore, mock_client: AsyncMock
+    ) -> None:
+        chunk = _make_chunk(doc_id="d1", chunk_index=0)
+        mock_client.bulk.return_value = {
+            "errors": False,
+            "items": [{"index": {"_id": "org-alpha_d1_0", "status": 201}}],
+        }
+        with system_access_scope(org_id="org-alpha"):
+            await store.index_chunks("idx", [chunk])
+        call_body = mock_client.bulk.call_args[1]["body"]
+        assert call_body[0] == {"index": {"_index": "idx", "_id": "org-alpha_d1_0"}}
+        assert call_body[1]["org_id"] == "org-alpha"
+
+    async def test_index_rejects_mismatched_chunk_org_id(
+        self, store: OpenSearchStore, mock_client: AsyncMock
+    ) -> None:
+        chunk = _make_chunk(doc_id="d1", chunk_index=0, org_id="org-beta")
+        with (
+            system_access_scope(org_id="org-alpha"),
+            pytest.raises(ValueError, match="does not match active tenant scope"),
+        ):
+            await store.index_chunks("idx", [chunk])
+        mock_client.bulk.assert_not_awaited()
+
+    async def test_index_fails_closed_when_scope_unbound(
+        self, store: OpenSearchStore, mock_client: AsyncMock
+    ) -> None:
+        with unbind_access_scope(), pytest.raises(UnboundAccessScopeError):
+            await store.index_chunks("idx", [_make_chunk()])
+        mock_client.bulk.assert_not_awaited()
 
 
 # -- search_similar ------------------------------------------------------------
@@ -217,40 +257,66 @@ class TestIndexChunks:
 class TestSearchSimilar:
     async def test_knn_search(self, store: OpenSearchStore, mock_client: AsyncMock) -> None:
         mock_client.search.return_value = {"hits": {"hits": [_make_hit(score=0.99)]}}
-        results = await store.search_similar("idx", [0.1, 0.2, 0.3], k=5)
+        with system_access_scope(org_id="org-alpha"):
+            results = await store.search_similar("idx", [0.1, 0.2, 0.3], k=5)
         assert len(results) == 1
         assert results[0].score == 0.99
         call_body = mock_client.search.call_args[1]["body"]
         assert call_body["query"]["knn"]["embedding"]["vector"] == [0.1, 0.2, 0.3]
         assert call_body["query"]["knn"]["embedding"]["k"] == 5
+        assert call_body["query"]["knn"]["embedding"]["filter"] == {"term": {"org_id": "org-alpha"}}
 
     async def test_knn_search_with_doc_filter(
         self, store: OpenSearchStore, mock_client: AsyncMock
     ) -> None:
         mock_client.search.return_value = {"hits": {"hits": []}}
-        await store.search_similar("idx", [0.1], doc_id="doc-42")
+        with system_access_scope(org_id="org-beta"):
+            await store.search_similar("idx", [0.1], doc_id="doc-42")
         call_body = mock_client.search.call_args[1]["body"]
-        assert call_body["query"]["knn"]["embedding"]["filter"] == {"term": {"doc_id": "doc-42"}}
+        assert call_body["query"]["knn"]["embedding"]["filter"] == {
+            "bool": {
+                "filter": [
+                    {"term": {"org_id": "org-beta"}},
+                    {"term": {"doc_id": "doc-42"}},
+                ]
+            }
+        }
 
-    async def test_knn_search_no_filter_by_default(
+    async def test_knn_search_rejects_empty_org_id(
         self, store: OpenSearchStore, mock_client: AsyncMock
     ) -> None:
-        mock_client.search.return_value = {"hits": {"hits": []}}
-        await store.search_similar("idx", [0.1])
-        call_body = mock_client.search.call_args[1]["body"]
-        assert "filter" not in call_body["query"]["knn"]["embedding"]
+        with system_access_scope(org_id="   "), pytest.raises(ValueError, match="org_id"):
+            await store.search_similar("idx", [0.1])
+        mock_client.search.assert_not_awaited()
+
+    async def test_knn_search_fails_closed_when_scope_unbound(
+        self, store: OpenSearchStore, mock_client: AsyncMock
+    ) -> None:
+        with unbind_access_scope(), pytest.raises(UnboundAccessScopeError):
+            await store.search_similar("idx", [0.1])
+        mock_client.search.assert_not_awaited()
 
 
 # -- delete_document -----------------------------------------------------------
 
 
 class TestDeleteDocument:
-    async def test_deletes_by_doc_id(self, store: OpenSearchStore, mock_client: AsyncMock) -> None:
+    async def test_deletes_by_org_and_doc_id(
+        self, store: OpenSearchStore, mock_client: AsyncMock
+    ) -> None:
         mock_client.delete_by_query.return_value = {"deleted": 5}
-        count = await store.delete_document("idx", "doc-1")
+        with system_access_scope(org_id="org-alpha"):
+            count = await store.delete_document("idx", "doc-1")
         assert count == 5
         call_body = mock_client.delete_by_query.call_args[1]["body"]
-        assert call_body["query"] == {"term": {"doc_id": "doc-1"}}
+        assert call_body["query"] == {
+            "bool": {
+                "filter": [
+                    {"term": {"org_id": "org-alpha"}},
+                    {"term": {"doc_id": "doc-1"}},
+                ]
+            }
+        }
 
     async def test_returns_zero_on_not_found(
         self, store: OpenSearchStore, mock_client: AsyncMock
@@ -258,8 +324,23 @@ class TestDeleteDocument:
         from opensearchpy import NotFoundError
 
         mock_client.delete_by_query.side_effect = NotFoundError(404, "index_not_found")
-        count = await store.delete_document("idx", "doc-1")
+        with system_access_scope(org_id="org-alpha"):
+            count = await store.delete_document("idx", "doc-1")
         assert count == 0
+
+    async def test_delete_rejects_empty_org_id(
+        self, store: OpenSearchStore, mock_client: AsyncMock
+    ) -> None:
+        with system_access_scope(org_id=""), pytest.raises(ValueError, match="org_id"):
+            await store.delete_document("idx", "doc-1")
+        mock_client.delete_by_query.assert_not_awaited()
+
+    async def test_delete_fails_closed_when_scope_unbound(
+        self, store: OpenSearchStore, mock_client: AsyncMock
+    ) -> None:
+        with unbind_access_scope(), pytest.raises(UnboundAccessScopeError):
+            await store.delete_document("idx", "doc-1")
+        mock_client.delete_by_query.assert_not_awaited()
 
 
 # -- search_fulltext -----------------------------------------------------------
@@ -270,20 +351,39 @@ class TestSearchFulltext:
         mock_client.search.return_value = {
             "hits": {"hits": [_make_hit(content="matching text", score=1.5)]}
         }
-        results = await store.search_fulltext("idx", "matching")
+        with system_access_scope(org_id="org-alpha"):
+            results = await store.search_fulltext("idx", "matching")
         assert len(results) == 1
         assert results[0].chunk.content == "matching text"
         call_body = mock_client.search.call_args[1]["body"]
-        assert {"match": {"content": "matching"}} in call_body["query"]["bool"]["must"]
+        assert call_body["query"]["bool"]["must"] == [{"match": {"content": "matching"}}]
+        assert call_body["query"]["bool"]["filter"] == [{"term": {"org_id": "org-alpha"}}]
 
     async def test_fulltext_search_with_doc_filter(
         self, store: OpenSearchStore, mock_client: AsyncMock
     ) -> None:
         mock_client.search.return_value = {"hits": {"hits": []}}
-        await store.search_fulltext("idx", "query", doc_id="doc-5")
+        with system_access_scope(org_id="org-beta"):
+            await store.search_fulltext("idx", "query", doc_id="doc-5")
         call_body = mock_client.search.call_args[1]["body"]
-        must_clauses = call_body["query"]["bool"]["must"]
-        assert {"term": {"doc_id": "doc-5"}} in must_clauses
+        assert call_body["query"]["bool"]["filter"] == [
+            {"term": {"org_id": "org-beta"}},
+            {"term": {"doc_id": "doc-5"}},
+        ]
+
+    async def test_fulltext_rejects_empty_org_id(
+        self, store: OpenSearchStore, mock_client: AsyncMock
+    ) -> None:
+        with system_access_scope(org_id=""), pytest.raises(ValueError, match="org_id"):
+            await store.search_fulltext("idx", "query")
+        mock_client.search.assert_not_awaited()
+
+    async def test_fulltext_fails_closed_when_scope_unbound(
+        self, store: OpenSearchStore, mock_client: AsyncMock
+    ) -> None:
+        with unbind_access_scope(), pytest.raises(UnboundAccessScopeError):
+            await store.search_fulltext("idx", "query")
+        mock_client.search.assert_not_awaited()
 
 
 # -- close ---------------------------------------------------------------------

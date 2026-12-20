@@ -11,6 +11,7 @@ from typing import Any
 
 from opensearchpy import AsyncOpenSearch, NotFoundError
 
+from domain.access_context import require_current_scope
 from domain.vector_schema import (
     ChunkBboxEntry,
     ChunkOrigin,
@@ -20,6 +21,14 @@ from domain.vector_schema import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _require_org_id(org_id: str) -> str:
+    """Validate that `org_id` is a non-empty tenant identifier."""
+    cleaned = org_id.strip() if isinstance(org_id, str) else ""
+    if not cleaned:
+        raise ValueError("org_id must be a non-empty string")
+    return cleaned
 
 
 def _hit_to_indexed_chunk(hit: dict[str, Any]) -> IndexedChunk:
@@ -32,6 +41,7 @@ def _hit_to_indexed_chunk(hit: dict[str, Any]) -> IndexedChunk:
         else None
     )
     return IndexedChunk(
+        org_id=src.get("org_id", "default"),
         doc_id=src["doc_id"],
         filename=src["filename"],
         content=src["content"],
@@ -115,15 +125,26 @@ class OpenSearchStore:
             logger.debug("Index '%s' already exists — skipping creation", index_name)
 
     async def index_chunks(self, index_name: str, chunks: list[IndexedChunk]) -> int:
-        """Bulk-index a list of chunks. Returns the number successfully indexed."""
+        """Bulk-index a list of chunks scoped to the active tenant.
+
+        Returns the number successfully indexed.
+        """
+        tenant = _require_org_id(require_current_scope().org_id)
         if not chunks:
             return 0
 
         body: list[dict[str, Any]] = []
         for chunk in chunks:
-            doc_id = f"{chunk.doc_id}_{chunk.chunk_index}"
+            chunk_org = _require_org_id(chunk.org_id)
+            if chunk_org != "default" and chunk_org != tenant:
+                raise ValueError(
+                    f"Chunk org_id {chunk_org!r} does not match active tenant scope {tenant!r}"
+                )
+            doc_id = f"{tenant}_{chunk.doc_id}_{chunk.chunk_index}"
+            payload = chunk.to_dict()
+            payload["org_id"] = tenant
             body.append({"index": {"_index": index_name, "_id": doc_id}})
-            body.append(chunk.to_dict())
+            body.append(payload)
 
         resp = await self._client.bulk(body=body, refresh="wait_for")
 
@@ -141,19 +162,29 @@ class OpenSearchStore:
         k: int = 10,
         doc_id: str | None = None,
     ) -> list[SearchResult]:
-        """kNN search for the k nearest chunks by embedding similarity."""
+        """kNN search for the k nearest chunks by embedding similarity within the active tenant."""
+        tenant = _require_org_id(require_current_scope().org_id)
+        if doc_id:
+            knn_filter: dict[str, Any] = {
+                "bool": {
+                    "filter": [
+                        {"term": {"org_id": tenant}},
+                        {"term": {"doc_id": doc_id}},
+                    ]
+                }
+            }
+        else:
+            knn_filter = {"term": {"org_id": tenant}}
+
         knn_query: dict[str, Any] = {
             "knn": {
                 "embedding": {
                     "vector": embedding,
                     "k": k,
+                    "filter": knn_filter,
                 },
             },
         }
-        if doc_id:
-            knn_query["knn"]["embedding"]["filter"] = {
-                "term": {"doc_id": doc_id},
-            }
 
         resp = await self._client.search(
             index=index_name,
@@ -163,11 +194,21 @@ class OpenSearchStore:
         return [_hit_to_result(hit) for hit in resp["hits"]["hits"]]
 
     async def delete_document(self, index_name: str, doc_id: str) -> int:
-        """Delete all chunks for a document. Returns the number deleted."""
+        """Delete all chunks for a document within the active tenant. Returns count deleted."""
+        tenant = _require_org_id(require_current_scope().org_id)
         try:
             resp = await self._client.delete_by_query(
                 index=index_name,
-                body={"query": {"term": {"doc_id": doc_id}}},
+                body={
+                    "query": {
+                        "bool": {
+                            "filter": [
+                                {"term": {"org_id": tenant}},
+                                {"term": {"doc_id": doc_id}},
+                            ]
+                        }
+                    }
+                },
                 refresh=True,
             )
             deleted: int = resp.get("deleted", 0)
@@ -185,16 +226,22 @@ class OpenSearchStore:
         k: int = 10,
         doc_id: str | None = None,
     ) -> list[SearchResult]:
-        """Full-text search on the content field."""
-        must: list[dict[str, Any]] = [{"match": {"content": query_text}}]
+        """Full-text search on the content field within the active tenant."""
+        tenant = _require_org_id(require_current_scope().org_id)
+        filters: list[dict[str, Any]] = [{"term": {"org_id": tenant}}]
         if doc_id:
-            must.append({"term": {"doc_id": doc_id}})
+            filters.append({"term": {"doc_id": doc_id}})
 
         resp = await self._client.search(
             index=index_name,
             body={
                 "size": k,
-                "query": {"bool": {"must": must}},
+                "query": {
+                    "bool": {
+                        "must": [{"match": {"content": query_text}}],
+                        "filter": filters,
+                    }
+                },
             },
             _source_excludes=["embedding"],
         )
