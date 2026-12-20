@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
+    from domain.authorization import AccessScope
     from domain.ports import GraphReader
     from domain.value_objects import GraphPayload
 
@@ -72,7 +73,7 @@ class GraphService:
         self._reader = graph_reader
         self._config = config or GraphServiceConfig()
 
-    async def fetch_document_graph(self, doc_id: str) -> GraphPayload:
+    async def fetch_document_graph(self, doc_id: str, *, scope: AccessScope) -> GraphPayload:
         """Return the rich Neo4j-backed graph (elements + chunks + pages).
 
         Raises:
@@ -84,7 +85,9 @@ class GraphService:
         """
         if self._reader is None:
             raise GraphStoreNotConfiguredError("Graph store is not configured")
-        payload = await self._reader.fetch(doc_id, max_pages=self._config.max_pages)
+        payload = await self._reader.fetch(
+            doc_id, org_id=scope.org_id, max_pages=self._config.max_pages
+        )
         if payload is None:
             raise GraphNotFoundError(f"No graph for document {doc_id}")
         if payload.truncated:

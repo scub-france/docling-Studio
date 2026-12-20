@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from api import deps
-from domain.authorization import Permission
+from domain.authorization import AccessScope, Permission
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/documents", tags=["graph"])
@@ -117,11 +117,11 @@ def _to_response(payload) -> GraphResponse:
     )
 
 
-@router.get(
-    "/{doc_id}/graph",
-    response_model=GraphResponse,
-    dependencies=[Depends(deps.RequirePermission(Permission.DOCUMENT_READ))],
-)
-async def get_document_graph(doc_id: str, service: deps.GraphServiceDep) -> GraphResponse:
-    payload = await service.fetch_document_graph(doc_id)
+@router.get("/{doc_id}/graph", response_model=GraphResponse)
+async def get_document_graph(
+    doc_id: str,
+    service: deps.GraphServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.DOCUMENT_READ))],
+) -> GraphResponse:
+    payload = await service.fetch_document_graph(doc_id, scope=scope)
     return _to_response(payload)

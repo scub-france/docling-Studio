@@ -66,7 +66,9 @@ class TestIngest:
         texts = mock_embedding.embed.call_args[0][0]
         assert len(texts) == 3
         mock_vector_store.ensure_index.assert_awaited_once()
-        mock_vector_store.delete_document.assert_awaited_once_with("test-idx", "doc-1")
+        mock_vector_store.delete_document.assert_awaited_once_with(
+            "test-idx", "doc-1", org_id="default"
+        )
         mock_vector_store.index_chunks.assert_awaited_once()
         indexed = mock_vector_store.index_chunks.call_args[0][1]
         assert len(indexed) == 3
@@ -97,7 +99,9 @@ class TestIngest:
     ) -> None:
         mock_vector_store.delete_document.return_value = 5
         await service.ingest(_SOURCE, _make_chunks_json(3))
-        mock_vector_store.delete_document.assert_awaited_once_with("test-idx", "doc-1")
+        mock_vector_store.delete_document.assert_awaited_once_with(
+            "test-idx", "doc-1", org_id="default"
+        )
 
     async def test_bbox_conversion(
         self, service: IngestionService, mock_embedding: AsyncMock, mock_vector_store: AsyncMock
@@ -153,7 +157,7 @@ class TestSearchFulltext:
         mock_vector_store.search_fulltext.return_value = []
         await service.search_fulltext("hello world", k=5)
         mock_vector_store.search_fulltext.assert_awaited_once_with(
-            "test-idx", "hello world", k=5, doc_id=None
+            "test-idx", "hello world", org_id="default", k=5, doc_id=None
         )
 
     async def test_filters_by_doc_id(
@@ -162,7 +166,7 @@ class TestSearchFulltext:
         mock_vector_store.search_fulltext.return_value = []
         await service.search_fulltext("hello", doc_id="doc-1")
         mock_vector_store.search_fulltext.assert_awaited_once_with(
-            "test-idx", "hello", k=20, doc_id="doc-1"
+            "test-idx", "hello", org_id="default", k=20, doc_id="doc-1"
         )
 
 
@@ -225,7 +229,7 @@ class TestIngestTargetsOverride:
 
         # The override carried the writes.
         override.ensure_index.assert_awaited_once()
-        override.delete_document.assert_awaited_once_with("test-idx", "doc-1")
+        override.delete_document.assert_awaited_once_with("test-idx", "doc-1", org_id="default")
         override.index_chunks.assert_awaited_once()
         # The service-level default never saw a single call.
         mock_vector_store.ensure_index.assert_not_awaited()

@@ -14,6 +14,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import TypeAdapter
 
 from domain.anchors import AnchorParseError
+from domain.authorization import AccessScope, current_mcp_scope
 from mcp_adapter.page_image import CitationImageOut, clamp_image_width, to_image_out
 from mcp_adapter.sources_card import SourcesCard, build_sources_card
 from mcp_adapter.sources_text import render_sources_text
@@ -37,13 +38,29 @@ _DESCRIPTION = (
 )
 
 
-def register_sources_view(apps: Apps, tools: Callable[[], DocumentTools], uri: str) -> None:
+def _default_scope() -> AccessScope:
+    return current_mcp_scope() or AccessScope.system_default()
+
+
+def register_sources_view(
+    apps: Apps,
+    tools: Callable[[], DocumentTools],
+    uri: str,
+    *,
+    scope_provider: Callable[[], AccessScope] | None = None,
+) -> None:
     """Publish `show_sources` and the card's own page tool, bound to `uri`."""
-    _register_show_sources(apps, tools, uri)
-    _register_get_source_page(apps, tools, uri)
+    get_scope = scope_provider or _default_scope
+    _register_show_sources(apps, tools, uri, get_scope)
+    _register_get_source_page(apps, tools, uri, get_scope)
 
 
-def _register_show_sources(apps: Apps, tools: Callable[[], DocumentTools], uri: str) -> None:
+def _register_show_sources(
+    apps: Apps,
+    tools: Callable[[], DocumentTools],
+    uri: str,
+    get_scope: Callable[[], AccessScope],
+) -> None:
     @apps.tool(
         resource_uri=uri,
         visibility=["model"],
@@ -60,7 +77,9 @@ def _register_show_sources(apps: Apps, tools: Callable[[], DocumentTools], uri: 
             for e in read
         ]
         try:
-            report = await tools().sources.show(question, reads, _parse_citations(cited or []))
+            report = await tools().sources.show(
+                question, reads, _parse_citations(cited or []), scope=get_scope()
+            )
         except NavigationServiceError as exc:
             raise ToolError(str(exc)) from exc
         card = build_sources_card(report)
@@ -70,7 +89,12 @@ def _register_show_sources(apps: Apps, tools: Callable[[], DocumentTools], uri: 
         )
 
 
-def _register_get_source_page(apps: Apps, tools: Callable[[], DocumentTools], uri: str) -> None:
+def _register_get_source_page(
+    apps: Apps,
+    tools: Callable[[], DocumentTools],
+    uri: str,
+    get_scope: Callable[[], AccessScope],
+) -> None:
     @apps.tool(
         resource_uri=uri,
         # App-only, like `get_citation_image`, and bound to this card's own
@@ -85,7 +109,7 @@ def _register_get_source_page(apps: Apps, tools: Callable[[], DocumentTools], ur
     ) -> CitationImageOut:
         try:
             image = await tools().images.render_page(
-                uri, max_width=clamp_image_width(max_width), page=page
+                uri, scope=get_scope(), max_width=clamp_image_width(max_width), page=page
             )
         except (AnchorParseError, NavigationServiceError) as exc:
             raise ToolError(str(exc)) from exc

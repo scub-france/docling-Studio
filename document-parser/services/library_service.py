@@ -130,6 +130,7 @@ class LibraryService:
                 doc_id=document_id,
                 filename=filename,
                 document_json=snapshot.projection.document_json,
+                org_id=scope.org_id,
             )
         except Exception:
             # SQLite is authoritative; the graph is a rebuildable projection.

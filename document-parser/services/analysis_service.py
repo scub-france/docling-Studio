@@ -775,6 +775,7 @@ class AnalysisService:
                 doc_id=job.document_id,
                 filename=job.document_filename or job.document_id,
                 document_json=document_json,
+                org_id=scope.org_id,
             )
         except Exception:
             logger.exception(

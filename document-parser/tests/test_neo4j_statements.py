@@ -460,9 +460,9 @@ async def test_neo4j_statements_match_snapshot(
 async def test_graph_writer_adapter_writes_the_same_tree_as_write_document(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The port adapter hands its three arguments to `write_document` unchanged."""
+    """The port adapter hands its arguments to `write_document` unchanged."""
     monkeypatch.setattr(tree_writer, "datetime", _FrozenDatetime)
-    document = {"doc_id": "doc-1", "filename": "sample.pdf"}
+    document = {"doc_id": "doc-1", "filename": "sample.pdf", "org_id": "org-alpha"}
     document["document_json"] = json.dumps(_docling_document())
 
     direct = await _run_scenario(lambda neo: write_document(neo, **document), [], caplog)
@@ -471,3 +471,53 @@ async def test_graph_writer_adapter_writes_the_same_tree_as_write_document(
     )
 
     assert through_port["events"] == direct["events"]
+
+
+async def test_neo4j_operations_scope_all_queries_by_org_id(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Write, chunk-write, and fetch queries carry `org_id` on every tenant-scoped Cypher call."""
+    monkeypatch.setattr(tree_writer, "datetime", _FrozenDatetime)
+    doc_json = json.dumps(_docling_document())
+    chunks_json = json.dumps(_chunks())
+
+    tree_out = await _run_scenario(
+        lambda neo: write_document(
+            neo, doc_id="doc-1", filename="sample.pdf", document_json=doc_json, org_id="org-alpha"
+        ),
+        [],
+        caplog,
+    )
+    run_events = [e for e in tree_out["events"] if e["op"] == "tx.run"]
+    assert run_events
+    assert all("org_id" in e["query"] for e in run_events)
+
+    chunk_out = await _run_scenario(
+        lambda neo: write_chunks(neo, doc_id="doc-1", chunks_json=chunks_json, org_id="org-alpha"),
+        [{"created": 3}],
+        caplog,
+    )
+    chunk_runs = [e for e in chunk_out["events"] if e["op"] == "tx.run"]
+    assert chunk_runs
+    assert all("org_id" in e["query"] for e in chunk_runs)
+
+    fetch_out = await _run_scenario(
+        lambda neo: fetch_graph(neo, "doc-1", org_id="org-beta"),
+        [{"n": 1}, {"n": 1}, _graph_record()],
+        caplog,
+    )
+    fetch_runs = [e for e in fetch_out["events"] if e["op"] == "session.run"]
+    assert len(fetch_runs) == 3
+    for event in fetch_runs:
+        assert "org_id: $org_id" in event["query"]
+        assert event["params"]["org_id"] == "org-beta"
+
+
+async def test_neo4j_rejects_empty_org_id() -> None:
+    neo = _FakeNeo([])
+    with pytest.raises(ValueError, match="org_id"):
+        await write_document(neo, doc_id="d", filename="a.pdf", document_json="{}", org_id="  ")
+    with pytest.raises(ValueError, match="org_id"):
+        await write_chunks(neo, doc_id="d", chunks_json="[]", org_id="")
+    with pytest.raises(ValueError, match="org_id"):
+        await fetch_graph(neo, "d", org_id="")

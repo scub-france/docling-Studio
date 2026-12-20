@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from api.errors import install_error_handlers
 from api.ingestion import router
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob, AnalysisOutput
 from services.ingestion_service import IngestionResult
 from tests.app_state import wire_state
@@ -194,5 +195,5 @@ class TestSearchEndpoint:
         resp = client.get("/api/ingestion/search", params={"q": "test", "doc_id": "doc-1"})
         assert resp.status_code == 200
         mock_ingestion_service.search_fulltext.assert_awaited_once_with(
-            "test", k=20, doc_id="doc-1"
+            "test", scope=AccessScope.system_default(), k=20, doc_id="doc-1"
         )

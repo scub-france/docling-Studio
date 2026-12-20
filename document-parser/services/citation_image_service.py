@@ -22,6 +22,7 @@ from domain.value_objects import DEFAULT_PAGE_WIDTH
 from services.navigation_errors import InvalidArgumentError, RefNotFoundError
 
 if TYPE_CHECKING:
+    from domain.authorization import AccessScope
     from domain.navigation import ResolvedElement
     from domain.ports import PageRasterizer
     from services.navigation_config import NavigationConfig
@@ -43,7 +44,12 @@ class CitationImageService:
         self._config = config
 
     async def render_page(
-        self, uri: str, *, max_width: int = 320, page: int | None = None
+        self,
+        uri: str,
+        *,
+        scope: AccessScope,
+        max_width: int = 320,
+        page: int | None = None,
     ) -> CitationImage:
         """A thumbnail of the whole page the anchor sits on — or any other.
 
@@ -58,7 +64,7 @@ class CitationImageService:
         claim the passage is somewhere it is not.
         """
         anchor = DocumentAnchor.parse(uri)
-        parse = await self._parses.load(anchor.document_id, anchor.version_id)
+        parse = await self._parses.load(anchor.document_id, anchor.version_id, scope=scope)
         element = resolve(parse.index, anchor.ref)
         if element is None or element.page is None:
             raise RefNotFoundError(f"Ref {anchor.ref!r} has no page in version {parse.version_id}.")

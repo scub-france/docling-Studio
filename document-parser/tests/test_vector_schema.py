@@ -133,6 +133,7 @@ class TestBuildIndexMapping:
         mapping = build_index_mapping()
         props = mapping["mappings"]["properties"]
         expected_fields = {
+            "org_id",
             "doc_id",
             "filename",
             "content",
@@ -180,7 +181,7 @@ class TestBuildIndexMapping:
     def test_keyword_fields(self):
         mapping = build_index_mapping()
         props = mapping["mappings"]["properties"]
-        for field_name in ("doc_id", "filename", "chunk_type"):
+        for field_name in ("org_id", "doc_id", "filename", "chunk_type"):
             assert props[field_name]["type"] == "keyword", f"{field_name} should be keyword"
 
     def test_integer_fields(self):

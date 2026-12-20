@@ -232,7 +232,7 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
     # describes it to the admin panel. `None` when MCP_ENABLED is off, in which
     # case nothing is mounted at all.
     if boot_settings.mcp_enabled:
-        mcp_mounted = mount_mcp_server(target_app)
+        mcp_mounted = mount_mcp_server(target_app, active_settings=active_settings)
 
     @target_app.get("/api/health", response_model=HealthResponse)
     @public_endpoint

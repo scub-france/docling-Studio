@@ -193,6 +193,9 @@ class Settings:
     mcp_oidc_scopes: list[str] = field(default_factory=list)
     # Role the token must carry (read through the ClaimMapper). Empty: none.
     mcp_required_role: str = ""
+    # Explicit single-tenant org_id fallback when an MCP OIDC token omits an
+    # organization claim. Empty (default): fail closed with HTTP 403.
+    mcp_single_tenant_org_id: str = ""
     # Independent rollout switch for analysis editing; existing installs
     # retain the current enabled-by-default behavior.
     analysis_editor_enabled: bool = True
@@ -608,6 +611,9 @@ def _read_mcp_env() -> dict[str, Any]:
             os.environ.get("MCP_OIDC_SCOPES"), _default("mcp_oidc_scopes")
         ),
         "mcp_required_role": _str("MCP_REQUIRED_ROLE", "mcp_required_role").strip(),
+        "mcp_single_tenant_org_id": _str(
+            "MCP_SINGLE_TENANT_ORG_ID", "mcp_single_tenant_org_id"
+        ).strip(),
     }
 
 

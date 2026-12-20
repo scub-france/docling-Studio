@@ -47,7 +47,7 @@ async def ingest_analysis(
         source = IngestionSource(
             doc_id=job.document_id, filename=job.document_filename or "unknown"
         )
-        result = await ingestion.ingest(source, job.chunks_json)
+        result = await ingestion.ingest(source, job.chunks_json, scope=scope)
     except Exception as e:
         logger.exception("Ingestion failed for analysis %s", analysis_id)
         raise ServiceError(f"Ingestion failed: {e}", http_status=500) from e
@@ -59,15 +59,14 @@ async def ingest_analysis(
     )
 
 
-@router.delete(
-    "/{doc_id}",
-    status_code=204,
-    response_model=None,
-    dependencies=[Depends(deps.RequirePermission(Permission.INGESTION_RUN))],
-)
-async def delete_ingested_document(doc_id: str, ingestion: deps.IngestionServiceDep) -> None:
+@router.delete("/{doc_id}", status_code=204, response_model=None)
+async def delete_ingested_document(
+    doc_id: str,
+    ingestion: deps.IngestionServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.INGESTION_RUN))],
+) -> None:
     """Delete all indexed chunks for a document."""
-    await ingestion.delete_document(doc_id)
+    await ingestion.delete_document(doc_id, scope=scope)
 
 
 @router.get(
@@ -87,13 +86,10 @@ async def ingestion_status(state: deps.AppStateDep) -> IngestionStatusResponse:
     return IngestionStatusResponse(available=True, opensearch_connected=connected)
 
 
-@router.get(
-    "/search",
-    response_model=SearchResponse,
-    dependencies=[Depends(deps.RequirePermission(Permission.SEARCH_READ))],
-)
+@router.get("/search", response_model=SearchResponse)
 async def search_chunks(
     ingestion: deps.IngestionServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.SEARCH_READ))],
     q: str = Query(..., min_length=1, description="Search query"),
     doc_id: str | None = Query(None, description="Filter by document ID"),
     k: int = Query(20, ge=1, le=100, description="Max results"),
@@ -103,7 +99,7 @@ async def search_chunks(
     Returns matching chunks with content and metadata.
     Optionally filter by document ID.
     """
-    results = await ingestion.search_fulltext(q, k=k, doc_id=doc_id)
+    results = await ingestion.search_fulltext(q, scope=scope, k=k, doc_id=doc_id)
     items = [
         SearchResultItem(
             doc_id=r.chunk.doc_id,

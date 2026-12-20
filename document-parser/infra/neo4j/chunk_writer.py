@@ -50,12 +50,19 @@ class ChunkWriteResult:
     derived_from_edges: int
 
 
+def _require_org_id(org_id: str) -> str:
+    cleaned = org_id.strip() if isinstance(org_id, str) else ""
+    if not cleaned:
+        raise ValueError("org_id must be a non-empty string")
+    return cleaned
+
+
 def _build_chunk_id(doc_id: str, index: int) -> str:
     return f"{doc_id}::chunk::{index}"
 
 
 def _build_chunk_rows(
-    doc_id: str, chunks_json: str
+    doc_id: str, chunks_json: str, org_id: str
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Return the `:Chunk` rows and the `DERIVED_FROM` rows for the active chunks."""
     chunks: list[dict[str, Any]] = json.loads(chunks_json)
@@ -68,6 +75,7 @@ def _build_chunk_rows(
         chunk_rows.append(
             {
                 "id": cid,
+                "org_id": org_id,
                 "doc_id": doc_id,
                 "text": c.get("text") or "",
                 "chunk_index": idx,
@@ -78,38 +86,50 @@ def _build_chunk_rows(
         for item in c.get("docItems") or []:
             ref = item.get("selfRef") if isinstance(item, dict) else None
             if ref:
-                derived_rows.append({"chunk_id": cid, "doc_id": doc_id, "self_ref": ref})
+                derived_rows.append(
+                    {"chunk_id": cid, "org_id": org_id, "doc_id": doc_id, "self_ref": ref}
+                )
     return chunk_rows, derived_rows
 
 
-async def _ensure_document_node(tx: AsyncTransaction, doc_id: str) -> None:
+async def _ensure_document_node(tx: AsyncTransaction, doc_id: str, org_id: str) -> None:
     # Chunk-ingest must not silently fail when the workspace wasn't
     # analyzed via the tree writer yet (or the graph was wiped manually).
     # MERGE is idempotent; `write_document` later fills in the metadata.
-    await tx.run("MERGE (d:Document {id: $doc_id})", doc_id=doc_id)
+    await tx.run(
+        "MERGE (d:Document {id: $doc_id, org_id: $org_id}) ON CREATE SET d.tenant_id = $org_id",
+        doc_id=doc_id,
+        org_id=org_id,
+    )
 
 
-async def _clear_document_chunks(tx: AsyncTransaction, doc_id: str) -> None:
+async def _clear_document_chunks(tx: AsyncTransaction, doc_id: str, org_id: str) -> None:
     await tx.run(
         """
-        MATCH (d:Document {id: $doc_id})-[:HAS_CHUNK]->(c:Chunk)
+        MATCH (d:Document {id: $doc_id, org_id: $org_id})-[:HAS_CHUNK]->(c:Chunk)
         DETACH DELETE c
         """,
         doc_id=doc_id,
+        org_id=org_id,
     )
-    await tx.run("MATCH (c:Chunk {doc_id: $doc_id}) DETACH DELETE c", doc_id=doc_id)
+    await tx.run(
+        "MATCH (c:Chunk {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE c",
+        doc_id=doc_id,
+        org_id=org_id,
+    )
 
 
 async def _create_chunk_nodes(
-    tx: AsyncTransaction, doc_id: str, chunk_rows: list[dict[str, Any]]
+    tx: AsyncTransaction, doc_id: str, org_id: str, chunk_rows: list[dict[str, Any]]
 ) -> None:
     """Create the chunks and raise `Neo4jWriteError` if the server created fewer."""
     result = await tx.run(
         """
-        MATCH (d:Document {id: $doc_id})
+        MATCH (d:Document {id: $doc_id, org_id: $org_id})
         UNWIND $rows AS r
         CREATE (c:Chunk {
           id: r.id,
+          org_id: r.org_id,
           doc_id: r.doc_id,
           text: r.text,
           chunk_index: r.chunk_index,
@@ -120,6 +140,7 @@ async def _create_chunk_nodes(
         RETURN count(c) AS created
         """,
         doc_id=doc_id,
+        org_id=org_id,
         rows=chunk_rows,
     )
     row = await result.single()
@@ -140,23 +161,24 @@ async def _link_chunks_to_elements(
     await tx.run(
         """
         UNWIND $rows AS r
-        MATCH (c:Chunk {id: r.chunk_id})
-        MATCH (e:Element {doc_id: r.doc_id, self_ref: r.self_ref})
+        MATCH (c:Chunk {id: r.chunk_id, org_id: r.org_id})
+        MATCH (e:Element {org_id: r.org_id, doc_id: r.doc_id, self_ref: r.self_ref})
         MERGE (c)-[:DERIVED_FROM]->(e)
         """,
         rows=derived_rows,
     )
 
 
-async def _flag_chunks_stage(tx: AsyncTransaction, doc_id: str) -> None:
+async def _flag_chunks_stage(tx: AsyncTransaction, doc_id: str, org_id: str) -> None:
     await tx.run(
         """
-        MATCH (d:Document {id: $doc_id})
+        MATCH (d:Document {id: $doc_id, org_id: $org_id})
         SET d.stages_applied = [s IN coalesce(d.stages_applied, []) WHERE s <> 'chunks']
                                + ['chunks'],
             d.last_chunk_write = datetime()
         """,
         doc_id=doc_id,
+        org_id=org_id,
     )
 
 
@@ -165,21 +187,23 @@ async def write_chunks(
     *,
     doc_id: str,
     chunks_json: str,
+    org_id: str = "default",
 ) -> ChunkWriteResult:
-    """Persist chunks for `doc_id`. Wipes prior chunks first (idempotent)."""
-    chunk_rows, derived_rows = _build_chunk_rows(doc_id, chunks_json)
+    """Persist chunks for `(org_id, doc_id)`. Wipes prior chunks first (idempotent)."""
+    tenant = _require_org_id(org_id)
+    chunk_rows, derived_rows = _build_chunk_rows(doc_id, chunks_json, tenant)
 
     async with (
         neo.driver.session(database=neo.database) as session,
         await session.begin_transaction() as tx,
     ):
-        await _ensure_document_node(tx, doc_id)
-        await _clear_document_chunks(tx, doc_id)
+        await _ensure_document_node(tx, doc_id, tenant)
+        await _clear_document_chunks(tx, doc_id, tenant)
         if chunk_rows:
-            await _create_chunk_nodes(tx, doc_id, chunk_rows)
+            await _create_chunk_nodes(tx, doc_id, tenant, chunk_rows)
         if derived_rows:
             await _link_chunks_to_elements(tx, derived_rows)
-        await _flag_chunks_stage(tx, doc_id)
+        await _flag_chunks_stage(tx, doc_id, tenant)
         await tx.commit()
 
     logger.info(

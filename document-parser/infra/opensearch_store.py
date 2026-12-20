@@ -22,6 +22,14 @@ from domain.vector_schema import (
 logger = logging.getLogger(__name__)
 
 
+def _require_org_id(org_id: str) -> str:
+    """Validate that `org_id` is a non-empty tenant identifier."""
+    cleaned = org_id.strip() if isinstance(org_id, str) else ""
+    if not cleaned:
+        raise ValueError("org_id must be a non-empty string")
+    return cleaned
+
+
 def _hit_to_indexed_chunk(hit: dict[str, Any]) -> IndexedChunk:
     """Reconstruct an IndexedChunk from an OpenSearch _source document."""
     src = hit["_source"]
@@ -32,6 +40,7 @@ def _hit_to_indexed_chunk(hit: dict[str, Any]) -> IndexedChunk:
         else None
     )
     return IndexedChunk(
+        org_id=src.get("org_id", "default"),
         doc_id=src["doc_id"],
         filename=src["filename"],
         content=src["content"],
@@ -121,7 +130,8 @@ class OpenSearchStore:
 
         body: list[dict[str, Any]] = []
         for chunk in chunks:
-            doc_id = f"{chunk.doc_id}_{chunk.chunk_index}"
+            org_id = _require_org_id(chunk.org_id)
+            doc_id = f"{org_id}_{chunk.doc_id}_{chunk.chunk_index}"
             body.append({"index": {"_index": index_name, "_id": doc_id}})
             body.append(chunk.to_dict())
 
@@ -138,22 +148,33 @@ class OpenSearchStore:
         index_name: str,
         embedding: list[float],
         *,
+        org_id: str,
         k: int = 10,
         doc_id: str | None = None,
     ) -> list[SearchResult]:
-        """kNN search for the k nearest chunks by embedding similarity."""
+        """kNN search for the k nearest chunks by embedding similarity within `org_id`."""
+        tenant = _require_org_id(org_id)
+        if doc_id:
+            knn_filter: dict[str, Any] = {
+                "bool": {
+                    "filter": [
+                        {"term": {"org_id": tenant}},
+                        {"term": {"doc_id": doc_id}},
+                    ]
+                }
+            }
+        else:
+            knn_filter = {"term": {"org_id": tenant}}
+
         knn_query: dict[str, Any] = {
             "knn": {
                 "embedding": {
                     "vector": embedding,
                     "k": k,
+                    "filter": knn_filter,
                 },
             },
         }
-        if doc_id:
-            knn_query["knn"]["embedding"]["filter"] = {
-                "term": {"doc_id": doc_id},
-            }
 
         resp = await self._client.search(
             index=index_name,
@@ -162,12 +183,22 @@ class OpenSearchStore:
         )
         return [_hit_to_result(hit) for hit in resp["hits"]["hits"]]
 
-    async def delete_document(self, index_name: str, doc_id: str) -> int:
-        """Delete all chunks for a document. Returns the number deleted."""
+    async def delete_document(self, index_name: str, doc_id: str, *, org_id: str) -> int:
+        """Delete all chunks for a document within `org_id`. Returns the number deleted."""
+        tenant = _require_org_id(org_id)
         try:
             resp = await self._client.delete_by_query(
                 index=index_name,
-                body={"query": {"term": {"doc_id": doc_id}}},
+                body={
+                    "query": {
+                        "bool": {
+                            "filter": [
+                                {"term": {"org_id": tenant}},
+                                {"term": {"doc_id": doc_id}},
+                            ]
+                        }
+                    }
+                },
                 refresh=True,
             )
             deleted: int = resp.get("deleted", 0)
@@ -182,19 +213,26 @@ class OpenSearchStore:
         index_name: str,
         query_text: str,
         *,
+        org_id: str,
         k: int = 10,
         doc_id: str | None = None,
     ) -> list[SearchResult]:
-        """Full-text search on the content field."""
-        must: list[dict[str, Any]] = [{"match": {"content": query_text}}]
+        """Full-text search on the content field within `org_id`."""
+        tenant = _require_org_id(org_id)
+        filters: list[dict[str, Any]] = [{"term": {"org_id": tenant}}]
         if doc_id:
-            must.append({"term": {"doc_id": doc_id}})
+            filters.append({"term": {"doc_id": doc_id}})
 
         resp = await self._client.search(
             index=index_name,
             body={
                 "size": k,
-                "query": {"bool": {"must": must}},
+                "query": {
+                    "bool": {
+                        "must": [{"match": {"content": query_text}}],
+                        "filter": filters,
+                    }
+                },
             },
             _source_excludes=["embedding"],
         )

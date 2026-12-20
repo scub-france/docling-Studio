@@ -40,6 +40,7 @@ from services.navigation_errors import (
 MIN_QUOTE_CHARS = 10
 
 if TYPE_CHECKING:
+    from domain.authorization import AccessScope
     from domain.navigation import ResolvedElement
     from services.navigation_config import NavigationConfig
     from services.parse_loader import LoadedParse, ParseLoader, ParseMemo
@@ -54,7 +55,7 @@ class CitationService:
     # Use cases
     # ------------------------------------------------------------------
 
-    async def get_citation(self, uri: str) -> Citation:
+    async def get_citation(self, uri: str, *, scope: AccessScope) -> Citation:
         """Resolve an anchor into the citation it names.
 
         The read-only half of `verify_citation`, for callers that hold an
@@ -62,7 +63,7 @@ class CitationService:
         without claiming a quote to check against it.
         """
         anchor = DocumentAnchor.parse(uri)
-        parse = await self._parses.load(anchor.document_id, anchor.version_id)
+        parse = await self._parses.load(anchor.document_id, anchor.version_id, scope=scope)
         element = resolve(parse.index, anchor.ref)
         if element is None:
             raise RefNotFoundError(
@@ -96,6 +97,7 @@ class CitationService:
         uri: str,
         quote: str,
         *,
+        scope: AccessScope,
         current_parse_ids: dict[str, str] | None = None,
         parses: ParseMemo | None = None,
     ) -> CitationCheck:
@@ -109,7 +111,10 @@ class CitationService:
         anchor = DocumentAnchor.parse(uri)
         try:
             parse = await self._parses.load_once(
-                {} if parses is None else parses, anchor.document_id, anchor.version_id
+                {} if parses is None else parses,
+                anchor.document_id,
+                anchor.version_id,
+                scope=scope,
             )
         except NavigationServiceError as exc:
             return CitationCheck(
@@ -135,7 +140,7 @@ class CitationService:
                 "The quote does not appear at this anchor. Use `actual_quote` as the "
                 "verbatim, or re-read the element.",
             )
-        return await self._build_match_check(anchor, parse, match, current_parse_ids)
+        return await self._build_match_check(anchor, parse, match, current_parse_ids, scope=scope)
 
     def _build_drift_check(
         self, parse: LoadedParse, element: ResolvedElement, detail: str
@@ -155,11 +160,13 @@ class CitationService:
         parse: LoadedParse,
         match: ResolvedElement,
         current_parse_ids: dict[str, str] | None,
+        *,
+        scope: AccessScope,
     ) -> CitationCheck:
         """The passed check, flagged stale when the anchor pins a superseded parse."""
         matched = self.build(parse.document.id, parse.version_id, match)
         current = await self._find_superseding_parse(
-            parse.document.id, parse.version_id, current_parse_ids
+            parse.document.id, parse.version_id, current_parse_ids, scope=scope
         )
         if current is not None:
             return CitationCheck(
@@ -219,11 +226,18 @@ class CitationService:
         return clip_to_tokens(text, self._config.max_read_tokens)
 
     async def _find_superseding_parse(
-        self, document_id: str, version_id: str, current_parse_ids: dict[str, str] | None
+        self,
+        document_id: str,
+        version_id: str,
+        current_parse_ids: dict[str, str] | None,
+        *,
+        scope: AccessScope,
     ) -> str | None:
         """The id of the current parse when the anchor pins another one."""
         if current_parse_ids is None:
-            current_parse_ids = await self._parses.find_current_parse_ids([document_id])
+            current_parse_ids = await self._parses.find_current_parse_ids(
+                [document_id], scope=scope
+            )
         current = current_parse_ids.get(document_id)
         return current if current is not None and current != version_id else None
 

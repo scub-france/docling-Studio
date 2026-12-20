@@ -16,6 +16,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from domain.authorization import AccessScope
 from domain.chunk_serialization import core_chunk_type, core_source_page
 from domain.vector_schema import (
     ChunkBboxEntry,
@@ -89,6 +90,7 @@ class IngestionService:
         source: IngestionSource,
         chunks_json: str,
         *,
+        scope: AccessScope | None = None,
         targets: IngestionTargets | None = None,
     ) -> IngestionResult:
         """Run the embedding + indexing pipeline on pre-chunked data.
@@ -100,6 +102,7 @@ class IngestionService:
             source: The document — its id, original filename and, optionally,
                 the hash of the source file for provenance.
             chunks_json: JSON-serialized list of chunk dicts.
+            scope: Tenant scope (`AccessScope.system_default()` if omitted).
             targets: Per-call override for the vector_store /
                 graph_writer pair (#279). When None, the
                 service-level backends are used — preserves the pre-
@@ -109,6 +112,8 @@ class IngestionService:
         Returns:
             IngestionResult with the number of chunks indexed.
         """
+        effective_scope = scope or AccessScope.system_default()
+        org_id = effective_scope.org_id
         doc_id = source.doc_id
         vector_store, graph_writer = self._resolve_call_targets(targets)
         await self._ensure_index_on(vector_store)
@@ -123,10 +128,14 @@ class IngestionService:
         logger.info("Embedding %d chunks for doc %s", len(texts), doc_id)
         embeddings = await self._embedding.embed(texts)
 
-        indexed_chunks = self._build_indexed_chunks(source, active_chunks, embeddings)
+        indexed_chunks = self._build_indexed_chunks(
+            source, active_chunks, embeddings, org_id=org_id
+        )
 
-        indexed = await self._write_to_vector_store(vector_store, doc_id, indexed_chunks)
-        await self._mirror_to_graph(graph_writer, doc_id, chunks_json)
+        indexed = await self._write_to_vector_store(
+            vector_store, doc_id, indexed_chunks, org_id=org_id
+        )
+        await self._mirror_to_graph(graph_writer, doc_id, chunks_json, org_id=org_id)
 
         return IngestionResult(
             doc_id=doc_id,
@@ -157,6 +166,8 @@ class IngestionService:
         source: IngestionSource,
         active_chunks: list[dict],
         embeddings: list[list[float]],
+        *,
+        org_id: str,
     ) -> list[IndexedChunk]:
         origin = None
         if source.binary_hash:
@@ -175,6 +186,7 @@ class IngestionService:
             ]
             indexed_chunks.append(
                 IndexedChunk(
+                    org_id=org_id,
                     doc_id=source.doc_id,
                     filename=source.filename,
                     content=chunk_data["text"],
@@ -194,6 +206,8 @@ class IngestionService:
         vector_store: VectorStore | None,
         doc_id: str,
         indexed_chunks: list[IndexedChunk],
+        *,
+        org_id: str,
     ) -> int:
         if vector_store is None:
             logger.info(
@@ -201,7 +215,7 @@ class IngestionService:
                 doc_id,
             )
             return len(indexed_chunks)
-        deleted = await vector_store.delete_document(self._config.index_name, doc_id)
+        deleted = await vector_store.delete_document(self._config.index_name, doc_id, org_id=org_id)
         if deleted:
             logger.info("Deleted %d old chunks for doc %s", deleted, doc_id)
         indexed = await vector_store.index_chunks(self._config.index_name, indexed_chunks)
@@ -209,7 +223,12 @@ class IngestionService:
         return indexed
 
     async def _mirror_to_graph(
-        self, graph_writer: GraphWriter | None, doc_id: str, chunks_json: str
+        self,
+        graph_writer: GraphWriter | None,
+        doc_id: str,
+        chunks_json: str,
+        *,
+        org_id: str,
     ) -> None:
         """Mirror chunks into the graph store through the `GraphWriter`
         port. Silent no-op when no graph store is wired in; failures are
@@ -218,36 +237,42 @@ class IngestionService:
         if graph_writer is None:
             return
         try:
-            await graph_writer.write_chunks(doc_id=doc_id, chunks_json=chunks_json)
+            await graph_writer.write_chunks(doc_id=doc_id, chunks_json=chunks_json, org_id=org_id)
         except Exception:
             logger.exception("GraphWriter ChunkWrite failed for doc %s", doc_id)
 
-    async def delete_document(self, doc_id: str) -> int:
-        """Remove all indexed chunks for a document.
+    async def delete_document(self, doc_id: str, *, scope: AccessScope | None = None) -> int:
+        """Remove all indexed chunks for a document within `scope.org_id`.
 
         Returns 0 when no vector store is configured (#199).
         """
         if self._vector_store is None:
             return 0
-        return await self._vector_store.delete_document(self._config.index_name, doc_id)
+        effective_scope = scope or AccessScope.system_default()
+        return await self._vector_store.delete_document(
+            self._config.index_name, doc_id, org_id=effective_scope.org_id
+        )
 
     async def search(
         self,
         query: str,
         *,
+        scope: AccessScope | None = None,
         k: int = 10,
         doc_id: str | None = None,
     ) -> list:
-        """Semantic search: embed the query then find nearest chunks.
+        """Semantic search: embed the query then find nearest chunks within `scope.org_id`.
 
         Returns an empty list when no vector store is configured (#199).
         """
         if self._vector_store is None:
             return []
+        effective_scope = scope or AccessScope.system_default()
         embeddings = await self._embedding.embed([query])
         return await self._vector_store.search_similar(
             self._config.index_name,
             embeddings[0],
+            org_id=effective_scope.org_id,
             k=k,
             doc_id=doc_id,
         )
@@ -256,18 +281,21 @@ class IngestionService:
         self,
         query: str,
         *,
+        scope: AccessScope | None = None,
         k: int = 20,
         doc_id: str | None = None,
     ) -> list:
-        """Full-text keyword search in indexed chunks.
+        """Full-text keyword search in indexed chunks within `scope.org_id`.
 
         Returns an empty list when no vector store is configured (#199).
         """
         if self._vector_store is None:
             return []
+        effective_scope = scope or AccessScope.system_default()
         return await self._vector_store.search_fulltext(
             self._config.index_name,
             query,
+            org_id=effective_scope.org_id,
             k=k,
             doc_id=doc_id,
         )

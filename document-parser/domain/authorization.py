@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -170,6 +172,34 @@ class AccessScope:
             permissions=ALL_PERMISSIONS if permissions is None else permissions,
             auth_mode="disabled",
         )
+
+
+_MCP_ACCESS_SCOPE: ContextVar[AccessScope | None] = ContextVar("mcp_access_scope", default=None)
+
+
+def current_mcp_scope() -> AccessScope | None:
+    """Return the `AccessScope` bound to the current MCP request/session context, if any."""
+    return _MCP_ACCESS_SCOPE.get()
+
+
+def set_mcp_scope(scope: AccessScope | None) -> Token[AccessScope | None]:
+    """Bind `scope` to the current MCP context and return the reset token."""
+    return _MCP_ACCESS_SCOPE.set(scope)
+
+
+def reset_mcp_scope(token: Token[AccessScope | None]) -> None:
+    """Restore the previous MCP `AccessScope` binding."""
+    _MCP_ACCESS_SCOPE.reset(token)
+
+
+@contextmanager
+def bind_mcp_scope(scope: AccessScope | None) -> Iterator[AccessScope | None]:
+    """Bind `scope` to the current MCP context for the duration of the block."""
+    token = _MCP_ACCESS_SCOPE.set(scope)
+    try:
+        yield scope
+    finally:
+        _MCP_ACCESS_SCOPE.reset(token)
 
 
 _ORG_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")

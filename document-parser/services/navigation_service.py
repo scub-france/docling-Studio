@@ -17,7 +17,6 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from domain.anchors import DocumentAnchor
-from domain.authorization import AccessScope
 from domain.element_reader import (
     list_section_refs,
     pick_within_budget,
@@ -39,6 +38,7 @@ from services.navigation_config import NavigationConfig
 from services.navigation_errors import InvalidArgumentError, RefNotFoundError
 
 if TYPE_CHECKING:
+    from domain.authorization import AccessScope
     from domain.models import Document
     from domain.navigation import ResolvedElement
     from services.citation_service import CitationService
@@ -81,6 +81,7 @@ class NavigationService:
     async def find_documents(
         self,
         *,
+        scope: AccessScope,
         query: str | None = None,
         limit: int = 20,
     ) -> DocumentSearch:
@@ -92,13 +93,13 @@ class NavigationService:
         """
         limit = max(1, min(limit, self._config.max_documents))
         docs = await self._parses.documents.find_all(
-            scope=AccessScope.system_default(),
+            scope=scope,
             limit=limit + 1,
             filename_like=(query or "").strip() or None,
         )
         truncated = len(docs) > limit
         docs = docs[:limit]
-        current = await self._parses.find_current_parse_ids([doc.id for doc in docs])
+        current = await self._parses.find_current_parse_ids([doc.id for doc in docs], scope=scope)
         summaries = [
             DocumentSummary(
                 document_id=doc.id,
@@ -116,12 +117,13 @@ class NavigationService:
         self,
         document_id: str,
         *,
+        scope: AccessScope,
         version_id: str | None = None,
         depth: int = 2,
     ) -> DocumentOutline:
         """Return the document map — sections when there are headings, pages otherwise."""
         depth = max(1, min(depth, 6))
-        parse = await self._parses.load(document_id, version_id)
+        parse = await self._parses.load(document_id, version_id, scope=scope)
         draft = build_outline(parse.index, depth=depth, max_nodes=self._config.max_outline_nodes)
         return DocumentOutline(
             document_id=parse.document.id,
@@ -142,20 +144,21 @@ class NavigationService:
         document_id: str,
         ref: str,
         *,
+        scope: AccessScope,
         version_id: str | None = None,
-        scope: ReadScope = ReadScope(),
+        read_scope: ReadScope = ReadScope(),
     ) -> Excerpt:
         """Read one element — or the whole section it opens — under a budget."""
-        if scope.include not in READ_MODES:
+        if read_scope.include not in READ_MODES:
             raise InvalidArgumentError(
-                f"include must be one of {READ_MODES}, got {scope.include!r}"
+                f"include must be one of {READ_MODES}, got {read_scope.include!r}"
             )
 
-        parse = await self._parses.load(document_id, version_id)
+        parse = await self._parses.load(document_id, version_id, scope=scope)
         target = _require_target(parse, document_id, ref)
-        refs, start = self._list_refs_to_read(parse, ref, scope)
+        refs, start = self._list_refs_to_read(parse, ref, read_scope)
         picked, spent, truncated, next_cursor = pick_within_budget(
-            parse.index, refs, self._compute_budget(scope.max_tokens), start
+            parse.index, refs, self._compute_budget(read_scope.max_tokens), start
         )
 
         pages = [element.page for element in picked if element.page is not None]

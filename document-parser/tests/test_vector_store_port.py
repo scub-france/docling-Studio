@@ -22,12 +22,24 @@ class FakeVectorStore:
         index_name: str,
         embedding: list[float],
         *,
+        org_id: str,
         k: int = 10,
         doc_id: str | None = None,
     ) -> list[SearchResult]:
         return []
 
-    async def delete_document(self, index_name: str, doc_id: str) -> int:
+    async def search_fulltext(
+        self,
+        index_name: str,
+        query_text: str,
+        *,
+        org_id: str,
+        k: int = 10,
+        doc_id: str | None = None,
+    ) -> list[SearchResult]:
+        return []
+
+    async def delete_document(self, index_name: str, doc_id: str, *, org_id: str) -> int:
         return 0
 
 
@@ -60,19 +72,21 @@ class TestVectorStorePort:
     @pytest.mark.asyncio
     async def test_search_similar(self):
         store = FakeVectorStore()
-        results = await store.search_similar("test-index", [0.1] * 384, k=5)
+        results = await store.search_similar("test-index", [0.1] * 384, org_id="default", k=5)
         assert results == []
 
     @pytest.mark.asyncio
     async def test_search_similar_with_doc_filter(self):
         store = FakeVectorStore()
-        results = await store.search_similar("test-index", [0.1] * 384, k=5, doc_id="d1")
+        results = await store.search_similar(
+            "test-index", [0.1] * 384, org_id="default", k=5, doc_id="d1"
+        )
         assert results == []
 
     @pytest.mark.asyncio
     async def test_delete_document(self):
         store = FakeVectorStore()
-        count = await store.delete_document("test-index", "d1")
+        count = await store.delete_document("test-index", "d1", org_id="default")
         assert count == 0
 
     def test_protocol_methods_list(self):

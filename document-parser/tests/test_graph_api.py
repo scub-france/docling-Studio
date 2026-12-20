@@ -23,8 +23,10 @@ class _FakeGraphReader:
 
     def __init__(self, payload: GraphPayload | None) -> None:
         self._payload = payload
+        self.calls: list[tuple[str, str]] = []
 
-    async def fetch(self, doc_id: str, *, max_pages: int = 200) -> GraphPayload | None:
+    async def fetch(self, doc_id: str, *, org_id: str, max_pages: int = 200) -> GraphPayload | None:
+        self.calls.append((doc_id, org_id))
         return self._payload
 
 

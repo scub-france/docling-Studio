@@ -20,6 +20,7 @@ from mcp import Client
 from mcp.client.extension import advertise
 from mcp.server.apps import APP_MIME_TYPE, EXTENSION_ID
 
+from domain.authorization import AccessScope
 from domain.navigation import BoundingBox
 from mcp_adapter.apps import CITATION_APP_HTML, CITATION_APP_URI
 from mcp_adapter.server import McpSurface, build_mcp_server
@@ -108,10 +109,13 @@ class TestPixelProjection:
         assert box.to_pixel_box(dpi=72, padding=0) is None
 
 
+_SCOPE = AccessScope.system_default()
+
+
 class TestRenderPage:
     async def test_returns_the_page_with_the_passage_boxed(self, tmp_path):
         tools = _service_with_file(tmp_path)
-        image = await tools.images.render_page(anchor_uri(PREAVIS_REF))
+        image = await tools.images.render_page(anchor_uri(PREAVIS_REF), scope=_SCOPE)
         assert image.data_uri.startswith("data:image/webp;base64,")
         assert base64.b64decode(image.data_uri.split(",", 1)[1]) == image.png
         assert image.page == 1
@@ -124,7 +128,9 @@ class TestRenderPage:
             config=NavigationConfig(image_page_max_bytes=10, image_dpi=150, image_min_dpi=40),
             rasterizer=raster,
         )
-        image = await tools.images.render_page(anchor_uri(PREAVIS_REF), max_width=1600)
+        image = await tools.images.render_page(
+            anchor_uri(PREAVIS_REF), scope=_SCOPE, max_width=1600
+        )
         # Unsatisfiable budget: it descends to the floor and stops there
         # rather than looping, and reports the dpi it settled on.
         assert image.dpi == 40
@@ -133,12 +139,12 @@ class TestRenderPage:
     async def test_unknown_ref(self, tmp_path):
         tools = _service_with_file(tmp_path)
         with pytest.raises(RefNotFoundError):
-            await tools.images.render_page(anchor_uri("#/texts/999"))
+            await tools.images.render_page(anchor_uri("#/texts/999"), scope=_SCOPE)
 
     async def test_a_document_without_a_file_is_refused(self):
         tools = make_document_tools()  # storage_path is empty
         with pytest.raises(InvalidArgumentError, match="no stored file"):
-            await tools.images.render_page(anchor_uri(PREAVIS_REF))
+            await tools.images.render_page(anchor_uri(PREAVIS_REF), scope=_SCOPE)
 
 
 class TestAppsSurface:

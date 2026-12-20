@@ -202,7 +202,9 @@ class AnalysisEditService:
             scope=scope,
         )
         if activate:
-            await self._refresh_graph(document_id, document.filename, projection.document_json)
+            await self._refresh_graph(
+                document_id, document.filename, projection.document_json, scope=scope
+            )
         await self._notify_result_saved(base.id, projection.pages_json, scope=scope)
         snapshot = await self._build_snapshot(document, base, projection, sequence, scope=scope)
         # The history after this save is the stream read before it and the
@@ -273,7 +275,14 @@ class AnalysisEditService:
             raise AnalysisEditConflictError("The immutable base analysis changed")
         return stream
 
-    async def _refresh_graph(self, document_id: str, filename: str, document_json: str) -> None:
+    async def _refresh_graph(
+        self,
+        document_id: str,
+        filename: str,
+        document_json: str,
+        *,
+        scope: AccessScope,
+    ) -> None:
         """Mirror the saved projection into the graph store, when one is wired."""
         if self._graph_writer is None:
             return
@@ -282,6 +291,7 @@ class AnalysisEditService:
                 doc_id=document_id,
                 filename=filename,
                 document_json=document_json,
+                org_id=scope.org_id,
             )
         except Exception:
             # SQLite is authoritative; graph storage is a rebuildable

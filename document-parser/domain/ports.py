@@ -759,14 +759,16 @@ class VectorStore(Protocol):
         index_name: str,
         embedding: list[float],
         *,
+        org_id: str,
         k: int = 10,
         doc_id: str | None = None,
     ) -> list[SearchResult]:
-        """Find the k nearest chunks by embedding similarity.
+        """Find the k nearest chunks by embedding similarity within `org_id`.
 
         Args:
             index_name: Target index.
             embedding: Query vector.
+            org_id: Mandatory tenant scope filter.
             k: Number of results to return.
             doc_id: If provided, restrict search to chunks from this document.
         """
@@ -777,14 +779,15 @@ class VectorStore(Protocol):
         index_name: str,
         query_text: str,
         *,
+        org_id: str,
         k: int = 10,
         doc_id: str | None = None,
     ) -> list[SearchResult]:
-        """Full-text search on the chunk content, optionally within one document."""
+        """Full-text search on the chunk content within `org_id`, optionally within one document."""
         ...
 
-    async def delete_document(self, index_name: str, doc_id: str) -> int:
-        """Delete all chunks for a document from the index. Returns count deleted."""
+    async def delete_document(self, index_name: str, doc_id: str, *, org_id: str) -> int:
+        """Delete all chunks for a document within `org_id` from the index. Returns count deleted."""
         ...
 
     async def ping(self) -> bool:
@@ -1014,7 +1017,9 @@ class GraphReader(Protocol):
     Returns `None` when the document is unknown to the graph store.
     """
 
-    async def fetch(self, doc_id: str, *, max_pages: int = 200) -> GraphPayload | None: ...
+    async def fetch(
+        self, doc_id: str, *, org_id: str, max_pages: int = 200
+    ) -> GraphPayload | None: ...
 
 
 @runtime_checkable
@@ -1039,6 +1044,7 @@ class GraphWriter(Protocol):
         doc_id: str,
         filename: str,
         document_json: str,
+        org_id: str,
     ) -> None: ...
 
     async def write_chunks(
@@ -1046,6 +1052,7 @@ class GraphWriter(Protocol):
         *,
         doc_id: str,
         chunks_json: str,
+        org_id: str,
     ) -> None: ...
 
     async def ping(self) -> bool:

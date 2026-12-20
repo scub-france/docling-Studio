@@ -21,7 +21,6 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from domain.authorization import AccessScope
 from domain.parse_index import build_index
 from services.navigation_errors import (
     DocumentNotFoundError,
@@ -30,6 +29,7 @@ from services.navigation_errors import (
 )
 
 if TYPE_CHECKING:
+    from domain.authorization import AccessScope
     from domain.models import Document
     from domain.parse_index import DocumentIndex
     from domain.ports import (
@@ -80,7 +80,7 @@ class ParseLoader:
         return self._documents
 
     async def find_current_parse_ids(
-        self, document_ids: list[str], *, scope: AccessScope | None = None
+        self, document_ids: list[str], *, scope: AccessScope
     ) -> dict[str, str]:
         """Each document's current analysis, when it has a parse, batched: for
         callers that need the version a document reads by default rather than
@@ -88,15 +88,14 @@ class ParseLoader:
 
         Kept as a forward on purpose: its three callers already hold the loader,
         which holds the resolver, so none of them needs it as a dependency."""
-        effective_scope = scope or AccessScope.system_default()
-        return await self._current.find_current_parse_ids(document_ids, scope=effective_scope)
+        return await self._current.find_current_parse_ids(document_ids, scope=scope)
 
     async def load(
         self,
         document_id: str,
         version_id: str | None = None,
         *,
-        scope: AccessScope | None = None,
+        scope: AccessScope,
     ) -> LoadedParse:
         """Resolve a document and the parse to read it from.
 
@@ -106,31 +105,27 @@ class ParseLoader:
         an anchor that names the wrong parse is a bug in the caller, not a
         fallback case.
         """
-        effective_scope = scope or AccessScope.system_default()
-        doc = await self._documents.find_by_id(document_id, scope=effective_scope)
+        doc = await self._documents.find_by_id(document_id, scope=scope)
         if doc is None:
             raise DocumentNotFoundError(f"Document not found: {document_id}")
 
         if version_id:
-            if (
-                await self._analyses.find_parsed_document_id(version_id, scope=effective_scope)
-                != document_id
-            ):
+            if await self._analyses.find_parsed_document_id(version_id, scope=scope) != document_id:
                 raise NoParseError(
                     f"Version {version_id} is not a parse of document {document_id}.",
                     http_status=404,
                 )
         else:
-            version_id = (
-                await self.find_current_parse_ids([document_id], scope=effective_scope)
-            ).get(document_id)
+            version_id = (await self.find_current_parse_ids([document_id], scope=scope)).get(
+                document_id
+            )
             if version_id is None:
                 raise NoParseError(
                     f"Document {document_id} has no parsed content to navigate yet. "
                     "Run an analysis in Docling Studio first."
                 )
 
-        index = await self._load_index(version_id, scope=effective_scope)
+        index = await self._load_index(version_id, scope=scope)
         return LoadedParse(document=doc, version_id=version_id, index=index)
 
     async def load_once(
@@ -139,16 +134,15 @@ class ParseLoader:
         document_id: str,
         version_id: str | None = None,
         *,
-        scope: AccessScope | None = None,
+        scope: AccessScope,
     ) -> LoadedParse:
         """`load`, at most once per (org, document, version) for the request `memo`
         belongs to: a card citing ten passages of one parse looks it up once.
         A failed load is remembered too, and raised again."""
-        effective_scope = scope or AccessScope.system_default()
-        key = (effective_scope.org_id, document_id, version_id)
+        key = (scope.org_id, document_id, version_id)
         if key not in memo:
             try:
-                memo[key] = await self.load(document_id, version_id, scope=effective_scope)
+                memo[key] = await self.load(document_id, version_id, scope=scope)
             except NavigationServiceError as exc:
                 memo[key] = exc
         loaded = memo[key]

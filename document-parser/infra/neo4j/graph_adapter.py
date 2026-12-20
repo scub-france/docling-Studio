@@ -30,8 +30,8 @@ class Neo4jGraphReader:
     def __init__(self, driver: Neo4jDriver) -> None:
         self._driver = driver
 
-    async def fetch(self, doc_id: str, *, max_pages: int = 200) -> GraphPayload | None:
-        return await _fetch_graph(self._driver, doc_id, max_pages=max_pages)
+    async def fetch(self, doc_id: str, *, org_id: str, max_pages: int = 200) -> GraphPayload | None:
+        return await _fetch_graph(self._driver, doc_id, org_id=org_id, max_pages=max_pages)
 
 
 class Neo4jGraphWriter:
@@ -52,13 +52,18 @@ class Neo4jGraphWriter:
         doc_id: str,
         filename: str,
         document_json: str,
+        org_id: str,
     ) -> None:
         await _write_document(
-            self._driver, doc_id=doc_id, filename=filename, document_json=document_json
+            self._driver,
+            doc_id=doc_id,
+            filename=filename,
+            document_json=document_json,
+            org_id=org_id,
         )
 
-    async def write_chunks(self, *, doc_id: str, chunks_json: str) -> None:
-        await _write_chunks(self._driver, doc_id=doc_id, chunks_json=chunks_json)
+    async def write_chunks(self, *, doc_id: str, chunks_json: str, org_id: str) -> None:
+        await _write_chunks(self._driver, doc_id=doc_id, chunks_json=chunks_json, org_id=org_id)
 
     async def ping(self) -> bool:
         """Drive a `verify_connectivity` probe through the underlying

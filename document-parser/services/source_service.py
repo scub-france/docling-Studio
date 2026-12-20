@@ -34,6 +34,7 @@ from services.navigation_errors import InvalidArgumentError, NavigationServiceEr
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from domain.authorization import AccessScope
     from domain.page_regions import PageRegion
     from domain.parse_index import DocumentIndex
     from domain.ports import PageTextReader
@@ -90,22 +91,27 @@ class SourceService:
         question: str,
         reads: list[tuple[str, str, str]],
         cited: list[tuple[str, str]],
+        *,
+        scope: AccessScope,
     ) -> SourceReport:
         """Project `(uri, why, found)` rounds and `(uri, quote)` citations onto
         the parse they pin."""
         self._check_bounds(question, reads, cited)
         unknown: list[str] = []
         read_anchors = [(a, w, f) for uri, w, f in reads if (a := _parse_anchor(uri, unknown))]
-        current_parses = await self._find_current_parses(cited)
+        current_parses = await self._find_current_parses(cited, scope=scope)
         loaded: ParseMemo = {}
-        checked = [await self._check(uri, quote, current_parses, loaded) for uri, quote in cited]
+        checked = [
+            await self._check(uri, quote, current_parses, loaded, scope=scope)
+            for uri, quote in cited
+        ]
         cited_anchors = [(a, q, st) for uri, q, st in checked if (a := _parse_anchor(uri, unknown))]
         anchors = [a for a, *_ in read_anchors] + [a for a, *_ in cited_anchors]
         document_id, version_id = _require_single_pin(anchors)
 
-        parse = await self._parses.load_once(loaded, document_id, version_id)
+        parse = await self._parses.load_once(loaded, document_id, version_id, scope=scope)
         outline = await self._navigation.get_outline(
-            document_id, version_id=version_id, depth=_MAP_DEPTH
+            document_id, scope=scope, version_id=version_id, depth=_MAP_DEPTH
         )
         known = _find_resolvable(parse, anchors, unknown)
         source_reads, source_cited = _build_known_rounds(read_anchors, cited_anchors, known)
@@ -156,7 +162,9 @@ class SourceService:
 
         return replace(sources, passages=await asyncio.to_thread(mark_all))
 
-    async def _find_current_parses(self, cited: list[tuple[str, str]]) -> dict[str, str]:
+    async def _find_current_parses(
+        self, cited: list[tuple[str, str]], *, scope: AccessScope
+    ) -> dict[str, str]:
         """The current parse of every document a quoted citation names, resolved
         once for the whole card instead of once per citation."""
         document_ids = set()
@@ -169,10 +177,16 @@ class SourceService:
                 continue
         if not document_ids:
             return {}
-        return await self._parses.find_current_parse_ids(sorted(document_ids))
+        return await self._parses.find_current_parse_ids(sorted(document_ids), scope=scope)
 
     async def _check(
-        self, uri: str, quote: str, current_parses: dict[str, str], loaded: ParseMemo
+        self,
+        uri: str,
+        quote: str,
+        current_parses: dict[str, str],
+        loaded: ParseMemo,
+        *,
+        scope: AccessScope,
     ) -> tuple[str, str, str | None]:
         """The anchor to show for one citation, and the server's word on its quote.
 
@@ -187,7 +201,7 @@ class SourceService:
             return uri, "", None
         try:
             check = await self._citations.verify_citation(
-                uri, quote, current_parse_ids=current_parses, parses=loaded
+                uri, quote, scope=scope, current_parse_ids=current_parses, parses=loaded
             )
         except (AnchorParseError, NavigationServiceError):
             return uri, quote, None

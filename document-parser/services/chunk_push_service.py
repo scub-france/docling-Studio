@@ -138,8 +138,11 @@ class ChunkPushService:
         targets = await self._resolve_targets(document_id, store, resolved_store_id)
         filename = doc.filename if doc else document_id
         source = IngestionSource(doc_id=document_id, filename=filename)
+        push_scope = AccessScope.system_default(org_id=doc.org_id if doc else "default")
         try:
-            ingestion_result = await ingestion.ingest(source, chunks_json_payload, targets=targets)
+            ingestion_result = await ingestion.ingest(
+                source, chunks_json_payload, scope=push_scope, targets=targets
+            )
         except Exception as exc:
             # So the UI shows "Failed", not an endless "Pushing…" or the previous state.
             await self._mark_link_failed(document_id, resolved_store_id, error=str(exc))

@@ -38,6 +38,13 @@ import httpx
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from domain.authorization import (
+    RbacAuthorizer,
+    bind_mcp_scope,
+    current_mcp_scope,
+    reset_mcp_scope,
+    set_mcp_scope,
+)
 from domain.identity import AuthenticationError, MissingOrganizationError
 from infra.auth.claim_mapper import (
     DEFAULT_ROLES_CLAIMS,
@@ -54,9 +61,26 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp, Receive, Scope, Send
 
     from domain.identity import Principal
-    from domain.ports import TokenVerifier
+    from domain.ports import Authorizer, TokenVerifier
 
 logger = logging.getLogger(__name__)
+
+__all__ = [
+    "AS_METADATA_PATH",
+    "STANDARD_SCOPES",
+    "WELL_KNOWN_PREFIX",
+    "BearerGuard",
+    "IssuerMetadataProxy",
+    "McpClaimMapper",
+    "McpResourceAuth",
+    "authorization_server_metadata_route",
+    "bind_mcp_scope",
+    "current_mcp_scope",
+    "protected_resource_routes",
+    "reset_mcp_scope",
+    "resolve_mcp_scopes",
+    "set_mcp_scope",
+]
 
 WELL_KNOWN_PREFIX = "/.well-known/oauth-protected-resource"
 AS_METADATA_PATH = "/.well-known/oauth-authorization-server"
@@ -88,20 +112,33 @@ class McpClaimMapper(ClaimMapper):
     client requests the corresponding scope, while still naming the granting
     organization as keys under each role entry (`{role: {org_id: ...}}`). When
     all role grants point to exactly one organization, it stands in as `org_id`.
+
+    When `single_tenant_org_id` is explicitly configured by the operator, a
+    token with neither an org claim nor an unambiguous role-grant org falls
+    back to that organization instead of failing closed.
     """
+
+    single_tenant_org_id: str | None = None
 
     def map_claims(self, claims: Mapping[str, Any]) -> Principal:
         try:
             return super().map_claims(claims)
         except MissingOrganizationError:
-            org_id = self._org_from_roles(claims)
+            org_id = self._org_from_roles(claims) or self._single_tenant_org_id()
             if org_id is None:
                 raise
             return ClaimMapper(
                 org_id_claim="__resolved_org_id__",
                 roles_claim=self.roles_claim,
                 user_id_claim=self.user_id_claim,
+                role_map=self.role_map,
             ).map_claims({**claims, "__resolved_org_id__": org_id})
+
+    def _single_tenant_org_id(self) -> str | None:
+        if not self.single_tenant_org_id:
+            return None
+        cleaned = self.single_tenant_org_id.strip()
+        return cleaned or None
 
     def _org_from_roles(self, claims: Mapping[str, Any]) -> str | None:
         for key in parse_claim_keys(self.roles_claim, DEFAULT_ROLES_CLAIMS):
@@ -129,6 +166,7 @@ class McpResourceAuth:
     resource_url: str
     issuer_url: str
     verifier: TokenVerifier
+    authorizer: Authorizer = field(default_factory=lambda: RbacAuthorizer(auth_mode="oidc"))
     scopes: tuple[str, ...] = STANDARD_SCOPES
     required_role: str | None = None
     _origin: str = field(init=False, repr=False)
@@ -296,14 +334,16 @@ class BearerGuard:
         try:
             principal = await self._auth.verifier.verify_token(token)
         except MissingOrganizationError as exc:
-            # Signature, issuer, audience and expiry all checked out; only the
-            # tenant claim is missing. The MCP surface is not tenant-scoped, so
-            # that is fine — unless a role is required, which is read per org.
-            if self._auth.required_role:
-                logger.info("MCP: token has no organization claim, so no roles: %s", exc)
-                await self._forbidden(scope, receive, send)
-                return
-            principal = None
+            logger.info("MCP: token is missing required organization claim: %s", exc)
+            await self._challenge(
+                scope,
+                receive,
+                send,
+                status=403,
+                error="insufficient_scope",
+                description="The access token is missing an organization claim",
+            )
+            return
         except AuthenticationError as exc:
             logger.info("MCP: rejected access token: %s", exc)
             await self._challenge(
@@ -316,18 +356,23 @@ class BearerGuard:
             )
             return
 
+        access_scope = self._auth.authorizer.resolve_scope(principal)
+
         role = self._auth.required_role
-        if role and (principal is None or role not in principal.roles):
+        if role and role not in access_scope.roles and role not in principal.roles:
             logger.info(
                 "MCP: user %s lacks the required role %r",
-                principal.user_id if principal else "?",
+                principal.user_id,
                 role,
             )
             await self._forbidden(scope, receive, send)
             return
 
-        scope.setdefault("state", {})["mcp_principal"] = principal
-        await self._app(scope, receive, send)
+        state = scope.setdefault("state", {})
+        state["mcp_principal"] = principal
+        state["mcp_access_scope"] = access_scope
+        with bind_mcp_scope(access_scope):
+            await self._app(scope, receive, send)
 
     async def _forbidden(self, scope: Scope, receive: Receive, send: Send) -> None:
         await self._challenge(

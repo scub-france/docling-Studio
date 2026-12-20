@@ -104,6 +104,8 @@ def _app(provider: FakeOidcProvider, **overrides) -> FastAPI:
         claim_mapper=McpClaimMapper(
             org_id_claim=settings.oidc_org_id_claim,
             roles_claim=settings.oidc_roles_claim,
+            role_map=settings.oidc_role_map,
+            single_tenant_org_id=settings.mcp_single_tenant_org_id or None,
         ),
         audience=settings.mcp_oidc_audience or None,
         http_client=_idp_client(provider),
@@ -293,15 +295,26 @@ class TestRoles:
         with TestClient(_app(provider, mcp_required_role="viewer")) as client:
             assert client.post("/mcp", json=INITIALIZE, headers=_auth(token)).status_code == 200
 
-    def test_no_org_and_no_roles_passes_only_without_a_required_role(self, provider):
+    def test_no_org_and_no_roles_fails_closed_with_403(self, provider):
         claims = provider.build_persona_claims(provider.get_persona("bob"), audience=AUDIENCE)
         del claims[CUSTOM_ORG_ID_CLAIM]
         del claims[CUSTOM_ROLES_CLAIM]
         token = provider.sign_claims(claims)
         with TestClient(_app(provider)) as client:
-            assert client.post("/mcp", json=INITIALIZE, headers=_auth(token)).status_code == 200
+            response = client.post("/mcp", json=INITIALIZE, headers=_auth(token))
+        assert response.status_code == 403
+        assert 'error="insufficient_scope"' in _challenge_params(response)
         with TestClient(_app(provider, mcp_required_role="viewer")) as client:
             assert client.post("/mcp", json=INITIALIZE, headers=_auth(token)).status_code == 403
+
+    def test_explicit_single_tenant_override_allows_missing_org_claim(self, provider):
+        claims = provider.build_persona_claims(provider.get_persona("bob"), audience=AUDIENCE)
+        del claims[CUSTOM_ORG_ID_CLAIM]
+        del claims[CUSTOM_ROLES_CLAIM]
+        token = provider.sign_claims(claims)
+        with TestClient(_app(provider, mcp_single_tenant_org_id="default")) as client:
+            response = client.post("/mcp", json=INITIALIZE, headers=_auth(token))
+        assert response.status_code == 200
 
 
 class TestValidToken:

@@ -263,7 +263,7 @@ async def test_selecting_mirrors_the_analysis_into_the_graph_and_survives_its_fa
 
     results.load_editor.assert_awaited_once_with("doc", "first", scope=_SCOPE)
     graph.write_document_tree.assert_awaited_once_with(
-        doc_id="doc", filename="doc.pdf", document_json='{"edited": true}'
+        doc_id="doc", filename="doc.pdf", document_json='{"edited": true}', org_id=_SCOPE.org_id
     )
     # The graph failed; the selection stands.
     assert (await library.read_overview(scope=_SCOPE))[0].current_analysis_id == "first"

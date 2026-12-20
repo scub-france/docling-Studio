@@ -34,6 +34,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, ToolAnnotations
 
 from domain.anchors import AnchorParseError
+from domain.authorization import AccessScope, current_mcp_scope
 from domain.navigation import Citation, estimate_tokens
 from mcp_adapter.page_image import CitationImageOut, clamp_image_width, to_image_out
 from mcp_adapter.results import to_compact_result
@@ -120,13 +121,21 @@ def _build_no_card_hint(deep_link: str | None) -> str:
     )
 
 
+def _default_scope() -> AccessScope:
+    return current_mcp_scope() or AccessScope.system_default()
+
+
 def build_apps_extension(
-    tools: Callable[[], DocumentTools], *, citation_card: bool = False
+    tools: Callable[[], DocumentTools],
+    *,
+    citation_card: bool = False,
+    scope_provider: Callable[[], AccessScope] | None = None,
 ) -> Apps:
     """Build the Apps extension over the same lazily-resolved service: the
     sources card, and the citation card when `citation_card` is set."""
+    get_scope = scope_provider or _default_scope
     apps = Apps()
-    register_sources_view(apps, tools, SOURCES_APP_URI)
+    register_sources_view(apps, tools, SOURCES_APP_URI, scope_provider=get_scope)
     apps.add_html_resource(
         SOURCES_APP_URI,
         SOURCES_APP_HTML,
@@ -139,14 +148,18 @@ def build_apps_extension(
         # `get_source_page`.
     )
     if citation_card:
-        _register_citation_card(apps, tools)
+        _register_citation_card(apps, tools, get_scope)
     return apps
 
 
-def _register_citation_card(apps: Apps, tools: Callable[[], DocumentTools]) -> None:
+def _register_citation_card(
+    apps: Apps,
+    tools: Callable[[], DocumentTools],
+    get_scope: Callable[[], AccessScope],
+) -> None:
     """`show_citation`, its page fetch and its template."""
-    _register_show_citation(apps, tools)
-    _register_get_citation_image(apps, tools)
+    _register_show_citation(apps, tools, get_scope)
+    _register_get_citation_image(apps, tools, get_scope)
     apps.add_html_resource(
         CITATION_APP_URI,
         CITATION_APP_HTML,
@@ -165,7 +178,11 @@ def _register_citation_card(apps: Apps, tools: Callable[[], DocumentTools]) -> N
     )
 
 
-def _register_show_citation(apps: Apps, tools: Callable[[], DocumentTools]) -> None:
+def _register_show_citation(
+    apps: Apps,
+    tools: Callable[[], DocumentTools],
+    get_scope: Callable[[], AccessScope],
+) -> None:
     citation_description = (
         "Show one passage on its page, highlighted, beside its text, when the reader asks "
         "to see it. Not to end an answer: show_sources does. `uri`: an anchor a read returned."
@@ -185,7 +202,7 @@ def _register_show_citation(apps: Apps, tools: Callable[[], DocumentTools]) -> N
         # `get_citation` is the named use case for "what does this anchor
         # point at": no quote to check, just the citation.
         try:
-            citation = await tools().citations.get_citation(uri)
+            citation = await tools().citations.get_citation(uri, scope=get_scope())
         except AnchorParseError as exc:
             raise ToolError(str(exc)) from exc
         except NavigationServiceError as exc:
@@ -210,7 +227,11 @@ def _to_citation_view(citation: Citation) -> CitationView:
     )
 
 
-def _register_get_citation_image(apps: Apps, tools: Callable[[], DocumentTools]) -> None:
+def _register_get_citation_image(
+    apps: Apps,
+    tools: Callable[[], DocumentTools],
+    get_scope: Callable[[], AccessScope],
+) -> None:
     @apps.tool(
         resource_uri=CITATION_APP_URI,
         # App-only: the model is never offered this tool, because its answer is
@@ -227,7 +248,9 @@ def _register_get_citation_image(apps: Apps, tools: Callable[[], DocumentTools])
         # on a host that ignores it the worst case is a wasteful read-only call.
         # Clamped so a caller cannot ask for a raster nobody can use.
         try:
-            image = await tools().images.render_page(uri, max_width=clamp_image_width(max_width))
+            image = await tools().images.render_page(
+                uri, scope=get_scope(), max_width=clamp_image_width(max_width)
+            )
         except AnchorParseError as exc:
             raise ToolError(str(exc)) from exc
         except NavigationServiceError as exc:

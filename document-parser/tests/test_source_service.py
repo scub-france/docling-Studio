@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from domain.authorization import AccessScope
 from services.navigation_config import NavigationConfig
 from services.navigation_errors import InvalidArgumentError, NoParseError
 from tests.navigation_fixtures import (
@@ -22,9 +23,11 @@ from tests.navigation_fixtures import (
 PREAVIS_SECTION = "#/texts/3"
 
 
-async def show(reads=(), cited=(), question="Quel est le préavis ?", **kwargs):
+async def show(reads=(), cited=(), question="Quel est le préavis ?", scope=None, **kwargs):
     tools = make_document_tools(**kwargs)
-    return await tools.sources.show(question, list(reads), list(cited))
+    return await tools.sources.show(
+        question, list(reads), list(cited), scope=scope or AccessScope.system_default()
+    )
 
 
 class TestResolution:
@@ -156,15 +159,16 @@ class TestQuotes:
         resolve = parses.find_current_parse_ids
         calls = []
 
-        async def count(document_ids):
+        async def count(document_ids, *, scope):
             calls.append(list(document_ids))
-            return await resolve(document_ids)
+            return await resolve(document_ids, scope=scope)
 
         monkeypatch.setattr(parses, "find_current_parse_ids", count)
         report = await tools.sources.show(
             "Quel est le préavis ?",
             [(anchor_uri(PREAVIS_SECTION), "", "")],
             [(anchor_uri(PREAVIS_REF), "trois mois à compter")] * 3,
+            scope=AccessScope.system_default(),
         )
 
         assert calls == [[DOC_ID]]
@@ -380,7 +384,8 @@ class TestLoads:
                 raise NoParseError("gone")
 
         loader, memo = Failing(), {}
+        scope = AccessScope.system_default()
         for _ in range(3):
             with pytest.raises(NavigationServiceError):
-                await loader.load_once(memo, DOC_ID, JOB_ID)
+                await loader.load_once(memo, DOC_ID, JOB_ID, scope=scope)
         assert loader.calls == 1

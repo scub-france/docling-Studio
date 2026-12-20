@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, ToolAnnotations
 
+from domain.authorization import AccessScope, current_mcp_scope
 from domain.untrusted import UNTRUSTED_NOTE
 from mcp_adapter.apps import build_apps_extension
 from mcp_adapter.prompts import register_prompts
@@ -104,8 +105,25 @@ class McpSurface:
     max_rounds: int = MAX_ROUNDS
 
 
+def _build_scope_provider(*, require_scope: bool) -> Callable[[], AccessScope]:
+    """Return a callable resolving the active tenant `AccessScope` for an MCP tool call."""
+
+    def get_scope() -> AccessScope:
+        scope = current_mcp_scope()
+        if scope is not None:
+            return scope
+        if require_scope:
+            raise NavigationUnavailableError("No tenant access scope bound for this MCP request.")
+        return AccessScope.system_default()
+
+    return get_scope
+
+
 def build_mcp_server(
-    tools: Callable[[], DocumentTools], surface: McpSurface = McpSurface()
+    tools: Callable[[], DocumentTools],
+    surface: McpSurface = McpSurface(),
+    *,
+    require_scope: bool = False,
 ) -> MCPServer:
     """Build the MCP server over a *lazily resolved* navigation service.
 
@@ -118,13 +136,23 @@ def build_mcp_server(
     `surface.max_rounds` is the cap the instructions state. The prompt reads
     the effective cap from the resolved services on every render, falling back
     to this one while the app is still starting.
+
+    When `require_scope` is True (HTTP `/mcp` and `mcp_stdio.py`), every tool
+    call fails closed unless an `AccessScope` was bound via `current_mcp_scope()`.
     """
+    get_scope = _build_scope_provider(require_scope=require_scope)
     server = MCPServer(
         name=surface.name,
         version=surface.version,
         instructions=build_instructions(apps=surface.apps, max_rounds=surface.max_rounds),
         extensions=(
-            [build_apps_extension(tools, citation_card=surface.citation_card)]
+            [
+                build_apps_extension(
+                    tools,
+                    citation_card=surface.citation_card,
+                    scope_provider=get_scope,
+                )
+            ]
             if surface.apps
             else None
         ),
@@ -136,14 +164,18 @@ def build_mcp_server(
     )
     register_resources(server)
 
-    _register_find_documents(server, tools)
-    _register_get_outline(server, tools)
-    _register_read_element(server, tools)
-    _register_verify_citation(server, tools)
+    _register_find_documents(server, tools, get_scope)
+    _register_get_outline(server, tools, get_scope)
+    _register_read_element(server, tools, get_scope)
+    _register_verify_citation(server, tools, get_scope)
     return server
 
 
-def _register_find_documents(server: MCPServer, tools: Callable[[], DocumentTools]) -> None:
+def _register_find_documents(
+    server: MCPServer,
+    tools: Callable[[], DocumentTools],
+    get_scope: Callable[[], AccessScope],
+) -> None:
     @server.tool(
         annotations=_READ_ONLY,
         description=(
@@ -156,11 +188,17 @@ def _register_find_documents(server: MCPServer, tools: Callable[[], DocumentTool
         query: str | None = None, limit: int = 20
     ) -> Annotated[CallToolResult, DocumentSearchResult]:
         async with ToolErrors():
-            search = await tools().navigation.find_documents(query=query, limit=limit)
+            search = await tools().navigation.find_documents(
+                scope=get_scope(), query=query, limit=limit
+            )
         return to_compact_result(to_search_result(search))
 
 
-def _register_get_outline(server: MCPServer, tools: Callable[[], DocumentTools]) -> None:
+def _register_get_outline(
+    server: MCPServer,
+    tools: Callable[[], DocumentTools],
+    get_scope: Callable[[], AccessScope],
+) -> None:
     @server.tool(
         annotations=_READ_ONLY,
         description=(
@@ -176,12 +214,16 @@ def _register_get_outline(server: MCPServer, tools: Callable[[], DocumentTools])
     ) -> Annotated[CallToolResult, OutlineResult]:
         async with ToolErrors():
             outline = await tools().navigation.get_outline(
-                document_id, version_id=version_id, depth=depth
+                document_id, scope=get_scope(), version_id=version_id, depth=depth
             )
         return to_compact_result(to_outline_result(outline))
 
 
-def _register_read_element(server: MCPServer, tools: Callable[[], DocumentTools]) -> None:
+def _register_read_element(
+    server: MCPServer,
+    tools: Callable[[], DocumentTools],
+    get_scope: Callable[[], AccessScope],
+) -> None:
     @server.tool(
         annotations=_READ_ONLY,
         description=(
@@ -202,13 +244,18 @@ def _register_read_element(server: MCPServer, tools: Callable[[], DocumentTools]
             excerpt = await tools().navigation.read_element(
                 document_id,
                 ref,
+                scope=get_scope(),
                 version_id=version_id,
-                scope=ReadScope(include=include, max_tokens=max_tokens, cursor=cursor),
+                read_scope=ReadScope(include=include, max_tokens=max_tokens, cursor=cursor),
             )
         return to_compact_result(to_excerpt_result(excerpt))
 
 
-def _register_verify_citation(server: MCPServer, tools: Callable[[], DocumentTools]) -> None:
+def _register_verify_citation(
+    server: MCPServer,
+    tools: Callable[[], DocumentTools],
+    get_scope: Callable[[], AccessScope],
+) -> None:
     @server.tool(
         annotations=_READ_ONLY,
         description=(
@@ -221,7 +268,7 @@ def _register_verify_citation(server: MCPServer, tools: Callable[[], DocumentToo
     ) -> Annotated[CallToolResult, VerificationResult]:
         parse_anchor(uri)
         async with ToolErrors():
-            check = await tools().citations.verify_citation(uri, quote)
+            check = await tools().citations.verify_citation(uri, quote, scope=get_scope())
         return to_compact_result(to_verification_result(check))
 
 

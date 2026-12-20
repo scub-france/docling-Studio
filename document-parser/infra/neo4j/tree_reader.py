@@ -18,12 +18,23 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-async def read_document_json(neo: Neo4jDriver, doc_id: str) -> str | None:
-    """Return the stored DoclingDocument JSON for `doc_id`, or None if absent."""
+def _require_org_id(org_id: str) -> str:
+    cleaned = org_id.strip() if isinstance(org_id, str) else ""
+    if not cleaned:
+        raise ValueError("org_id must be a non-empty string")
+    return cleaned
+
+
+async def read_document_json(
+    neo: Neo4jDriver, doc_id: str, *, org_id: str = "default"
+) -> str | None:
+    """Return the stored DoclingDocument JSON for `(org_id, doc_id)`, or None if absent."""
+    tenant = _require_org_id(org_id)
     async with neo.driver.session(database=neo.database) as session:
         result = await session.run(
-            "MATCH (d:Document {id: $doc_id}) RETURN d.document_json AS json",
+            "MATCH (d:Document {id: $doc_id, org_id: $org_id}) RETURN d.document_json AS json",
             doc_id=doc_id,
+            org_id=tenant,
         )
         record = await result.single()
     if record is None:
@@ -31,22 +42,25 @@ async def read_document_json(neo: Neo4jDriver, doc_id: str) -> str | None:
     return record["json"]
 
 
-async def has_document(neo: Neo4jDriver, doc_id: str) -> bool:
+async def has_document(neo: Neo4jDriver, doc_id: str, *, org_id: str = "default") -> bool:
+    tenant = _require_org_id(org_id)
     async with neo.driver.session(database=neo.database) as session:
         result = await session.run(
-            "MATCH (d:Document {id: $doc_id}) RETURN count(d) AS n",
+            "MATCH (d:Document {id: $doc_id, org_id: $org_id}) RETURN count(d) AS n",
             doc_id=doc_id,
+            org_id=tenant,
         )
         record = await result.single()
     return bool(record and record["n"] > 0)
 
 
-async def delete_document(neo: Neo4jDriver, doc_id: str) -> int:
-    """Wipe everything related to a doc_id. Returns nodes removed."""
+async def delete_document(neo: Neo4jDriver, doc_id: str, *, org_id: str = "default") -> int:
+    """Wipe everything related to `(org_id, doc_id)`. Returns nodes removed."""
+    tenant = _require_org_id(org_id)
     async with neo.driver.session(database=neo.database) as session:
         result = await session.run(
             """
-            MATCH (d:Document {id: $doc_id})
+            MATCH (d:Document {id: $doc_id, org_id: $org_id})
             OPTIONAL MATCH (d)-[:HAS_ROOT|HAS_CHUNK*0..]->(n)
             WITH d, collect(DISTINCT n) AS children
             DETACH DELETE d
@@ -56,9 +70,18 @@ async def delete_document(neo: Neo4jDriver, doc_id: str) -> int:
             RETURN size(children) + 1 AS removed
             """,
             doc_id=doc_id,
+            org_id=tenant,
         )
         record = await result.single()
-        # Also clean up orphan elements and pages tagged with this doc_id.
-        await session.run("MATCH (e:Element {doc_id: $doc_id}) DETACH DELETE e", doc_id=doc_id)
-        await session.run("MATCH (p:Page {doc_id: $doc_id}) DETACH DELETE p", doc_id=doc_id)
+        # Also clean up orphan elements and pages tagged with this (org_id, doc_id).
+        await session.run(
+            "MATCH (e:Element {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE e",
+            doc_id=doc_id,
+            org_id=tenant,
+        )
+        await session.run(
+            "MATCH (p:Page {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE p",
+            doc_id=doc_id,
+            org_id=tenant,
+        )
     return int(record["removed"]) if record else 0

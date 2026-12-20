@@ -16,37 +16,42 @@
    },
    {
     "op": "tx.run",
-    "query": "MATCH (d:Document {id: $doc_id}) OPTIONAL MATCH (d)-[:HAS_ROOT|HAS_CHUNK*0..]->(n) DETACH DELETE d, n",
-    "params": {
-     "doc_id": "doc-1"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "MATCH (pv:Provenance {doc_id: $doc_id}) DETACH DELETE pv",
-    "params": {
-     "doc_id": "doc-1"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "MATCH (e:Element {doc_id: $doc_id}) DETACH DELETE e",
-    "params": {
-     "doc_id": "doc-1"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "MATCH (p:Page {doc_id: $doc_id}) DETACH DELETE p",
-    "params": {
-     "doc_id": "doc-1"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "CREATE (d:Document { id: $doc_id, title: $title, source_uri: $source_uri, ingested_at: datetime($ingested_at), docling_version: $docling_version, stages_applied: ['tree'], last_tree_write: datetime($ingested_at), tenant_id: $tenant_id, document_json: $document_json })",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) OPTIONAL MATCH (d)-[:HAS_ROOT|HAS_CHUNK*0..]->(n) DETACH DELETE d, n",
     "params": {
      "doc_id": "doc-1",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "MATCH (pv:Provenance {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE pv",
+    "params": {
+     "doc_id": "doc-1",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "MATCH (e:Element {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE e",
+    "params": {
+     "doc_id": "doc-1",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "MATCH (p:Page {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE p",
+    "params": {
+     "doc_id": "doc-1",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "CREATE (d:Document { id: $doc_id, org_id: $org_id, title: $title, source_uri: $source_uri, ingested_at: datetime($ingested_at), docling_version: $docling_version, stages_applied: ['tree'], last_tree_write: datetime($ingested_at), tenant_id: $tenant_id, document_json: $document_json })",
+    "params": {
+     "doc_id": "doc-1",
+     "org_id": "default",
      "title": "sample.pdf",
      "source_uri": "",
      "ingested_at": "2026-01-02T03:04:05+00:00",
@@ -57,16 +62,18 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $pages AS p CREATE (:Page {doc_id: p.doc_id, page_no: p.page_no, width: p.width, height: p.height})",
+    "query": "UNWIND $pages AS p CREATE (:Page {org_id: p.org_id, doc_id: p.doc_id, page_no: p.page_no, width: p.width, height: p.height})",
     "params": {
      "pages": [
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "page_no": 1,
        "width": 595.0,
        "height": 842.0
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "page_no": 2,
        "width": 595.0,
@@ -77,12 +84,13 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $batch AS e CREATE (n:Element:SectionHeader { doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
+    "query": "UNWIND $batch AS e CREATE (n:Element:SectionHeader { org_id: e.org_id, doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
     "params": {
      "batch": [
       {
        "specific_label": "SectionHeader",
        "parent_ref": "#/body",
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/0",
        "docling_label": "title",
@@ -91,6 +99,7 @@
       {
        "specific_label": "SectionHeader",
        "parent_ref": "#/body",
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/1",
        "docling_label": "section_header",
@@ -102,12 +111,13 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $batch AS e CREATE (n:Element:Paragraph { doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
+    "query": "UNWIND $batch AS e CREATE (n:Element:Paragraph { org_id: e.org_id, doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
     "params": {
      "batch": [
       {
        "specific_label": "Paragraph",
        "parent_ref": "#/texts/1",
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/2",
        "docling_label": "paragraph",
@@ -116,6 +126,7 @@
       {
        "specific_label": "Paragraph",
        "parent_ref": "#/texts/1",
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/groups/0",
        "docling_label": "inline",
@@ -126,12 +137,13 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $batch AS e CREATE (n:Element:ListItem { doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
+    "query": "UNWIND $batch AS e CREATE (n:Element:ListItem { org_id: e.org_id, doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
     "params": {
      "batch": [
       {
        "specific_label": "ListItem",
        "parent_ref": "#/groups/1",
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/6",
        "docling_label": "list_item",
@@ -142,12 +154,13 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $batch AS e CREATE (n:Element:TextElement { doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
+    "query": "UNWIND $batch AS e CREATE (n:Element:TextElement { org_id: e.org_id, doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
     "params": {
      "batch": [
       {
        "specific_label": "TextElement",
        "parent_ref": "#/body",
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/8",
        "docling_label": "checkbox_selected",
@@ -158,12 +171,13 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $batch AS e CREATE (n:Element:Table { doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
+    "query": "UNWIND $batch AS e CREATE (n:Element:Table { org_id: e.org_id, doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
     "params": {
      "batch": [
       {
        "specific_label": "Table",
        "parent_ref": "#/body",
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/tables/0",
        "docling_label": "table",
@@ -176,12 +190,13 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $batch AS e CREATE (n:Element:Figure { doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
+    "query": "UNWIND $batch AS e CREATE (n:Element:Figure { org_id: e.org_id, doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
     "params": {
      "batch": [
       {
        "specific_label": "Figure",
        "parent_ref": "#/body",
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/pictures/0",
        "docling_label": "picture",
@@ -192,12 +207,13 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $batch AS e CREATE (n:Element:List { doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
+    "query": "UNWIND $batch AS e CREATE (n:Element:List { org_id: e.org_id, doc_id: e.doc_id, self_ref: e.self_ref, docling_label: e.docling_label, text: e.text, level: e.level, caption: e.caption, cells_json: e.cells_json })",
     "params": {
      "batch": [
       {
        "specific_label": "List",
        "parent_ref": "#/body",
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/groups/1",
        "docling_label": "list",
@@ -208,22 +224,25 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $rows AS r MATCH (p:Element {doc_id: r.doc_id, self_ref: r.parent_ref}) MATCH (c:Element {doc_id: r.doc_id, self_ref: r.child_ref}) MERGE (p)-[rel:PARENT_OF]->(c) SET rel.order = r.order",
+    "query": "UNWIND $rows AS r MATCH (p:Element {org_id: r.org_id, doc_id: r.doc_id, self_ref: r.parent_ref}) MATCH (c:Element {org_id: r.org_id, doc_id: r.doc_id, self_ref: r.child_ref}) MERGE (p)-[rel:PARENT_OF]->(c) SET rel.order = r.order",
     "params": {
      "rows": [
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "parent_ref": "#/texts/1",
        "child_ref": "#/texts/2",
        "order": 2
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "parent_ref": "#/groups/1",
        "child_ref": "#/texts/6",
        "order": 3
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "parent_ref": "#/texts/1",
        "child_ref": "#/groups/0",
@@ -234,30 +253,36 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $rows AS r MATCH (d:Document {id: r.doc_id}) MATCH (c:Element {doc_id: r.doc_id, self_ref: r.child_ref}) MERGE (d)-[:HAS_ROOT]->(c)",
+    "query": "UNWIND $rows AS r MATCH (d:Document {id: r.doc_id, org_id: r.org_id}) MATCH (c:Element {org_id: r.org_id, doc_id: r.doc_id, self_ref: r.child_ref}) MERGE (d)-[:HAS_ROOT]->(c)",
     "params": {
      "rows": [
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "child_ref": "#/texts/0"
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "child_ref": "#/texts/1"
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "child_ref": "#/texts/8"
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "child_ref": "#/tables/0"
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "child_ref": "#/pictures/0"
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "child_ref": "#/groups/1"
       }
@@ -266,10 +291,11 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $rows AS r MATCH (e:Element {doc_id: r.doc_id, self_ref: r.self_ref}) CREATE (pv:Provenance { doc_id: r.doc_id, element_ref: r.self_ref, prov_order: r.order, page_no: r.page_no, bbox_l: r.bbox_l, bbox_t: r.bbox_t, bbox_r: r.bbox_r, bbox_b: r.bbox_b, coord_origin: r.coord_origin, charspan_start: r.charspan_start, charspan_end: r.charspan_end }) CREATE (e)-[:HAS_PROV {order: r.order}]->(pv)",
+    "query": "UNWIND $rows AS r MATCH (e:Element {org_id: r.org_id, doc_id: r.doc_id, self_ref: r.self_ref}) CREATE (pv:Provenance { org_id: r.org_id, doc_id: r.doc_id, element_ref: r.self_ref, prov_order: r.order, page_no: r.page_no, bbox_l: r.bbox_l, bbox_t: r.bbox_t, bbox_r: r.bbox_r, bbox_b: r.bbox_b, coord_origin: r.coord_origin, charspan_start: r.charspan_start, charspan_end: r.charspan_end }) CREATE (e)-[:HAS_PROV {order: r.order}]->(pv)",
     "params": {
      "rows": [
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/0",
        "order": 0,
@@ -283,6 +309,7 @@
        "charspan_end": 13
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/1",
        "order": 0,
@@ -296,6 +323,7 @@
        "charspan_end": 7
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/2",
        "order": 0,
@@ -309,6 +337,7 @@
        "charspan_end": 8
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/2",
        "order": 1,
@@ -322,6 +351,7 @@
        "charspan_end": 13
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/6",
        "order": 0,
@@ -335,6 +365,7 @@
        "charspan_end": null
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/tables/0",
        "order": 0,
@@ -348,6 +379,7 @@
        "charspan_end": null
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/pictures/0",
        "order": 0,
@@ -361,6 +393,7 @@
        "charspan_end": null
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/groups/0",
        "order": 0,
@@ -374,6 +407,7 @@
        "charspan_end": 8
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/groups/0",
        "order": 1,
@@ -391,10 +425,11 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $rows AS r WITH r WHERE r.page_no IS NOT NULL MATCH (pv:Provenance { doc_id: r.doc_id, element_ref: r.self_ref, prov_order: r.order }) MATCH (p:Page {doc_id: r.doc_id, page_no: r.page_no}) MERGE (pv)-[:ON_PAGE]->(p)",
+    "query": "UNWIND $rows AS r WITH r WHERE r.page_no IS NOT NULL MATCH (pv:Provenance { org_id: r.org_id, doc_id: r.doc_id, element_ref: r.self_ref, prov_order: r.order }) MATCH (p:Page {org_id: r.org_id, doc_id: r.doc_id, page_no: r.page_no}) MERGE (pv)-[:ON_PAGE]->(p)",
     "params": {
      "rows": [
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/0",
        "order": 0,
@@ -408,6 +443,7 @@
        "charspan_end": 13
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/1",
        "order": 0,
@@ -421,6 +457,7 @@
        "charspan_end": 7
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/2",
        "order": 0,
@@ -434,6 +471,7 @@
        "charspan_end": 8
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/2",
        "order": 1,
@@ -447,6 +485,7 @@
        "charspan_end": 13
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/6",
        "order": 0,
@@ -460,6 +499,7 @@
        "charspan_end": null
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/tables/0",
        "order": 0,
@@ -473,6 +513,7 @@
        "charspan_end": null
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/pictures/0",
        "order": 0,
@@ -486,6 +527,7 @@
        "charspan_end": null
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/groups/0",
        "order": 0,
@@ -499,6 +541,7 @@
        "charspan_end": 8
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/groups/0",
        "order": 1,
@@ -516,45 +559,53 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $pairs AS p MATCH (a:Element {doc_id: p.doc_id, self_ref: p.a}) MATCH (b:Element {doc_id: p.doc_id, self_ref: p.b}) MERGE (a)-[:NEXT]->(b)",
+    "query": "UNWIND $pairs AS p MATCH (a:Element {org_id: p.org_id, doc_id: p.doc_id, self_ref: p.a}) MATCH (b:Element {org_id: p.org_id, doc_id: p.doc_id, self_ref: p.b}) MERGE (a)-[:NEXT]->(b)",
     "params": {
      "pairs": [
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "a": "#/texts/0",
        "b": "#/texts/1"
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "a": "#/texts/1",
        "b": "#/texts/2"
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "a": "#/texts/2",
        "b": "#/groups/0"
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "a": "#/groups/0",
        "b": "#/tables/0"
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "a": "#/tables/0",
        "b": "#/pictures/0"
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "a": "#/pictures/0",
        "b": "#/groups/1"
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "a": "#/groups/1",
        "b": "#/texts/6"
       },
       {
+       "org_id": "default",
        "doc_id": "doc-1",
        "a": "#/texts/6",
        "b": "#/texts/8"
@@ -603,37 +654,42 @@
    },
    {
     "op": "tx.run",
-    "query": "MATCH (d:Document {id: $doc_id}) OPTIONAL MATCH (d)-[:HAS_ROOT|HAS_CHUNK*0..]->(n) DETACH DELETE d, n",
-    "params": {
-     "doc_id": "doc-2"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "MATCH (pv:Provenance {doc_id: $doc_id}) DETACH DELETE pv",
-    "params": {
-     "doc_id": "doc-2"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "MATCH (e:Element {doc_id: $doc_id}) DETACH DELETE e",
-    "params": {
-     "doc_id": "doc-2"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "MATCH (p:Page {doc_id: $doc_id}) DETACH DELETE p",
-    "params": {
-     "doc_id": "doc-2"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "CREATE (d:Document { id: $doc_id, title: $title, source_uri: $source_uri, ingested_at: datetime($ingested_at), docling_version: $docling_version, stages_applied: ['tree'], last_tree_write: datetime($ingested_at), tenant_id: $tenant_id, document_json: $document_json })",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) OPTIONAL MATCH (d)-[:HAS_ROOT|HAS_CHUNK*0..]->(n) DETACH DELETE d, n",
     "params": {
      "doc_id": "doc-2",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "MATCH (pv:Provenance {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE pv",
+    "params": {
+     "doc_id": "doc-2",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "MATCH (e:Element {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE e",
+    "params": {
+     "doc_id": "doc-2",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "MATCH (p:Page {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE p",
+    "params": {
+     "doc_id": "doc-2",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "CREATE (d:Document { id: $doc_id, org_id: $org_id, title: $title, source_uri: $source_uri, ingested_at: datetime($ingested_at), docling_version: $docling_version, stages_applied: ['tree'], last_tree_write: datetime($ingested_at), tenant_id: $tenant_id, document_json: $document_json })",
+    "params": {
+     "doc_id": "doc-2",
+     "org_id": "default",
      "title": "empty.pdf",
      "source_uri": "",
      "ingested_at": "2026-01-02T03:04:05+00:00",
@@ -683,33 +739,38 @@
    },
    {
     "op": "tx.run",
-    "query": "MERGE (d:Document {id: $doc_id})",
-    "params": {
-     "doc_id": "doc-1"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "MATCH (d:Document {id: $doc_id})-[:HAS_CHUNK]->(c:Chunk) DETACH DELETE c",
-    "params": {
-     "doc_id": "doc-1"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "MATCH (c:Chunk {doc_id: $doc_id}) DETACH DELETE c",
-    "params": {
-     "doc_id": "doc-1"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "MATCH (d:Document {id: $doc_id}) UNWIND $rows AS r CREATE (c:Chunk { id: r.id, doc_id: r.doc_id, text: r.text, chunk_index: r.chunk_index, token_count: r.token_count, embedding_ref: r.embedding_ref }) MERGE (d)-[:HAS_CHUNK]->(c) RETURN count(c) AS created",
+    "query": "MERGE (d:Document {id: $doc_id, org_id: $org_id}) ON CREATE SET d.tenant_id = $org_id",
     "params": {
      "doc_id": "doc-1",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id})-[:HAS_CHUNK]->(c:Chunk) DETACH DELETE c",
+    "params": {
+     "doc_id": "doc-1",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "MATCH (c:Chunk {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE c",
+    "params": {
+     "doc_id": "doc-1",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) UNWIND $rows AS r CREATE (c:Chunk { id: r.id, org_id: r.org_id, doc_id: r.doc_id, text: r.text, chunk_index: r.chunk_index, token_count: r.token_count, embedding_ref: r.embedding_ref }) MERGE (d)-[:HAS_CHUNK]->(c) RETURN count(c) AS created",
+    "params": {
+     "doc_id": "doc-1",
+     "org_id": "default",
      "rows": [
       {
        "id": "doc-1::chunk::0",
+       "org_id": "default",
        "doc_id": "doc-1",
        "text": "Annual report. Results.",
        "chunk_index": 0,
@@ -718,6 +779,7 @@
       },
       {
        "id": "doc-1::chunk::1",
+       "org_id": "default",
        "doc_id": "doc-1",
        "text": "Revenue grew.",
        "chunk_index": 1,
@@ -726,6 +788,7 @@
       },
       {
        "id": "doc-1::chunk::2",
+       "org_id": "default",
        "doc_id": "doc-1",
        "text": "",
        "chunk_index": 2,
@@ -740,16 +803,18 @@
    },
    {
     "op": "tx.run",
-    "query": "UNWIND $rows AS r MATCH (c:Chunk {id: r.chunk_id}) MATCH (e:Element {doc_id: r.doc_id, self_ref: r.self_ref}) MERGE (c)-[:DERIVED_FROM]->(e)",
+    "query": "UNWIND $rows AS r MATCH (c:Chunk {id: r.chunk_id, org_id: r.org_id}) MATCH (e:Element {org_id: r.org_id, doc_id: r.doc_id, self_ref: r.self_ref}) MERGE (c)-[:DERIVED_FROM]->(e)",
     "params": {
      "rows": [
       {
        "chunk_id": "doc-1::chunk::0",
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/0"
       },
       {
        "chunk_id": "doc-1::chunk::0",
+       "org_id": "default",
        "doc_id": "doc-1",
        "self_ref": "#/texts/1"
       }
@@ -758,9 +823,10 @@
    },
    {
     "op": "tx.run",
-    "query": "MATCH (d:Document {id: $doc_id}) SET d.stages_applied = [s IN coalesce(d.stages_applied, []) WHERE s <> 'chunks'] + ['chunks'], d.last_chunk_write = datetime()",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) SET d.stages_applied = [s IN coalesce(d.stages_applied, []) WHERE s <> 'chunks'] + ['chunks'], d.last_chunk_write = datetime()",
     "params": {
-     "doc_id": "doc-1"
+     "doc_id": "doc-1",
+     "org_id": "default"
     }
    },
    {
@@ -803,33 +869,38 @@
    },
    {
     "op": "tx.run",
-    "query": "MERGE (d:Document {id: $doc_id})",
-    "params": {
-     "doc_id": "doc-1"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "MATCH (d:Document {id: $doc_id})-[:HAS_CHUNK]->(c:Chunk) DETACH DELETE c",
-    "params": {
-     "doc_id": "doc-1"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "MATCH (c:Chunk {doc_id: $doc_id}) DETACH DELETE c",
-    "params": {
-     "doc_id": "doc-1"
-    }
-   },
-   {
-    "op": "tx.run",
-    "query": "MATCH (d:Document {id: $doc_id}) UNWIND $rows AS r CREATE (c:Chunk { id: r.id, doc_id: r.doc_id, text: r.text, chunk_index: r.chunk_index, token_count: r.token_count, embedding_ref: r.embedding_ref }) MERGE (d)-[:HAS_CHUNK]->(c) RETURN count(c) AS created",
+    "query": "MERGE (d:Document {id: $doc_id, org_id: $org_id}) ON CREATE SET d.tenant_id = $org_id",
     "params": {
      "doc_id": "doc-1",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id})-[:HAS_CHUNK]->(c:Chunk) DETACH DELETE c",
+    "params": {
+     "doc_id": "doc-1",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "MATCH (c:Chunk {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE c",
+    "params": {
+     "doc_id": "doc-1",
+     "org_id": "default"
+    }
+   },
+   {
+    "op": "tx.run",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) UNWIND $rows AS r CREATE (c:Chunk { id: r.id, org_id: r.org_id, doc_id: r.doc_id, text: r.text, chunk_index: r.chunk_index, token_count: r.token_count, embedding_ref: r.embedding_ref }) MERGE (d)-[:HAS_CHUNK]->(c) RETURN count(c) AS created",
+    "params": {
+     "doc_id": "doc-1",
+     "org_id": "default",
      "rows": [
       {
        "id": "doc-1::chunk::0",
+       "org_id": "default",
        "doc_id": "doc-1",
        "text": "Annual report. Results.",
        "chunk_index": 0,
@@ -838,6 +909,7 @@
       },
       {
        "id": "doc-1::chunk::1",
+       "org_id": "default",
        "doc_id": "doc-1",
        "text": "Revenue grew.",
        "chunk_index": 1,
@@ -846,6 +918,7 @@
       },
       {
        "id": "doc-1::chunk::2",
+       "org_id": "default",
        "doc_id": "doc-1",
        "text": "",
        "chunk_index": 2,
@@ -888,30 +961,34 @@
    },
    {
     "op": "tx.run",
-    "query": "MERGE (d:Document {id: $doc_id})",
+    "query": "MERGE (d:Document {id: $doc_id, org_id: $org_id}) ON CREATE SET d.tenant_id = $org_id",
     "params": {
-     "doc_id": "doc-3"
+     "doc_id": "doc-3",
+     "org_id": "default"
     }
    },
    {
     "op": "tx.run",
-    "query": "MATCH (d:Document {id: $doc_id})-[:HAS_CHUNK]->(c:Chunk) DETACH DELETE c",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id})-[:HAS_CHUNK]->(c:Chunk) DETACH DELETE c",
     "params": {
-     "doc_id": "doc-3"
+     "doc_id": "doc-3",
+     "org_id": "default"
     }
    },
    {
     "op": "tx.run",
-    "query": "MATCH (c:Chunk {doc_id: $doc_id}) DETACH DELETE c",
+    "query": "MATCH (c:Chunk {doc_id: $doc_id, org_id: $org_id}) DETACH DELETE c",
     "params": {
-     "doc_id": "doc-3"
+     "doc_id": "doc-3",
+     "org_id": "default"
     }
    },
    {
     "op": "tx.run",
-    "query": "MATCH (d:Document {id: $doc_id}) SET d.stages_applied = [s IN coalesce(d.stages_applied, []) WHERE s <> 'chunks'] + ['chunks'], d.last_chunk_write = datetime()",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) SET d.stages_applied = [s IN coalesce(d.stages_applied, []) WHERE s <> 'chunks'] + ['chunks'], d.last_chunk_write = datetime()",
     "params": {
-     "doc_id": "doc-3"
+     "doc_id": "doc-3",
+     "org_id": "default"
     }
    },
    {
@@ -948,9 +1025,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (p:Page {doc_id: $doc_id}) RETURN count(p) AS n",
+    "query": "MATCH (p:Page {doc_id: $doc_id, org_id: $org_id}) RETURN count(p) AS n",
     "params": {
-     "doc_id": "doc-1"
+     "doc_id": "doc-1",
+     "org_id": "default"
     }
    },
    {
@@ -958,9 +1036,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (d:Document {id: $doc_id}) RETURN count(d) AS n",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) RETURN count(d) AS n",
     "params": {
-     "doc_id": "doc-1"
+     "doc_id": "doc-1",
+     "org_id": "default"
     }
    },
    {
@@ -968,9 +1047,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (d:Document {id: $doc_id}) CALL { WITH d MATCH (e:Element {doc_id: d.id}) OPTIONAL MATCH (e)-[hp:HAS_PROV]->(pv:Provenance) WITH e, pv ORDER BY hp.order WITH e, collect( CASE WHEN pv IS NULL THEN NULL ELSE { order: pv.prov_order, page_no: pv.page_no, bbox_l: pv.bbox_l, bbox_t: pv.bbox_t, bbox_r: pv.bbox_r, bbox_b: pv.bbox_b, coord_origin: pv.coord_origin, charspan_start: pv.charspan_start, charspan_end: pv.charspan_end } END ) AS all_provs RETURN collect({element: e, provs: [p IN all_provs WHERE p IS NOT NULL]}) AS elements } CALL { WITH d MATCH (p:Page {doc_id: d.id}) RETURN collect(p) AS pages } CALL { WITH d MATCH (c:Chunk {doc_id: d.id}) RETURN collect(c) AS chunks } CALL { WITH d MATCH (pe:Element {doc_id: d.id})-[r:PARENT_OF]->(ce:Element) RETURN collect({from: pe.self_ref, to: ce.self_ref, order: r.order, type: 'PARENT_OF'}) AS parent_edges } CALL { WITH d MATCH (a:Element {doc_id: d.id})-[:NEXT]->(b:Element) RETURN collect({from: a.self_ref, to: b.self_ref, type: 'NEXT'}) AS next_edges } CALL { WITH d // ON_PAGE is stored on Provenance since v0.6; surface it at the Element // level (dedup'd per Element/Page pair) for the Cytoscape viz. MATCH (er:Element {doc_id: d.id})-[:HAS_PROV]->(:Provenance)-[:ON_PAGE]->(pr:Page) WITH DISTINCT er, pr RETURN collect({from: er.self_ref, to: pr.page_no, type: 'ON_PAGE'}) AS on_page_edges } CALL { WITH d MATCH (d)-[:HAS_ROOT]->(rr:Element) RETURN collect({from: d.id, to: rr.self_ref, type: 'HAS_ROOT'}) AS has_root_edges } CALL { WITH d MATCH (d)-[:HAS_CHUNK]->(rc:Chunk) RETURN collect({from: d.id, to: rc.id, type: 'HAS_CHUNK'}) AS has_chunk_edges } CALL { WITH d MATCH (cc:Chunk {doc_id: d.id})-[:DERIVED_FROM]->(ee:Element) RETURN collect({from: cc.id, to: ee.self_ref, type: 'DERIVED_FROM'}) AS derived_from_edges } RETURN d AS document, elements, pages, chunks, parent_edges, next_edges, on_page_edges, has_root_edges, has_chunk_edges, derived_from_edges",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) CALL { WITH d MATCH (e:Element {doc_id: d.id, org_id: $org_id}) OPTIONAL MATCH (e)-[hp:HAS_PROV]->(pv:Provenance) WITH e, pv ORDER BY hp.order WITH e, collect( CASE WHEN pv IS NULL THEN NULL ELSE { order: pv.prov_order, page_no: pv.page_no, bbox_l: pv.bbox_l, bbox_t: pv.bbox_t, bbox_r: pv.bbox_r, bbox_b: pv.bbox_b, coord_origin: pv.coord_origin, charspan_start: pv.charspan_start, charspan_end: pv.charspan_end } END ) AS all_provs RETURN collect({element: e, provs: [p IN all_provs WHERE p IS NOT NULL]}) AS elements } CALL { WITH d MATCH (p:Page {doc_id: d.id, org_id: $org_id}) RETURN collect(p) AS pages } CALL { WITH d MATCH (c:Chunk {doc_id: d.id, org_id: $org_id}) RETURN collect(c) AS chunks } CALL { WITH d MATCH (pe:Element {doc_id: d.id, org_id: $org_id})-[r:PARENT_OF]->(ce:Element {org_id: $org_id}) RETURN collect({from: pe.self_ref, to: ce.self_ref, order: r.order, type: 'PARENT_OF'}) AS parent_edges } CALL { WITH d MATCH (a:Element {doc_id: d.id, org_id: $org_id})-[:NEXT]->(b:Element {org_id: $org_id}) RETURN collect({from: a.self_ref, to: b.self_ref, type: 'NEXT'}) AS next_edges } CALL { WITH d // ON_PAGE is stored on Provenance since v0.6; surface it at the Element // level (dedup'd per Element/Page pair) for the Cytoscape viz. MATCH (er:Element {doc_id: d.id, org_id: $org_id})-[:HAS_PROV]->(:Provenance {org_id: $org_id})-[:ON_PAGE]->(pr:Page {org_id: $org_id}) WITH DISTINCT er, pr RETURN collect({from: er.self_ref, to: pr.page_no, type: 'ON_PAGE'}) AS on_page_edges } CALL { WITH d MATCH (d)-[:HAS_ROOT]->(rr:Element {org_id: $org_id}) RETURN collect({from: d.id, to: rr.self_ref, type: 'HAS_ROOT'}) AS has_root_edges } CALL { WITH d MATCH (d)-[:HAS_CHUNK]->(rc:Chunk {org_id: $org_id}) RETURN collect({from: d.id, to: rc.id, type: 'HAS_CHUNK'}) AS has_chunk_edges } CALL { WITH d MATCH (cc:Chunk {doc_id: d.id, org_id: $org_id})-[:DERIVED_FROM]->(ee:Element {org_id: $org_id}) RETURN collect({from: cc.id, to: ee.self_ref, type: 'DERIVED_FROM'}) AS derived_from_edges } RETURN d AS document, elements, pages, chunks, parent_edges, next_edges, on_page_edges, has_root_edges, has_chunk_edges, derived_from_edges",
     "params": {
-     "doc_id": "doc-1"
+     "doc_id": "doc-1",
+     "org_id": "default"
     }
    },
    {
@@ -1124,9 +1204,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (p:Page {doc_id: $doc_id}) RETURN count(p) AS n",
+    "query": "MATCH (p:Page {doc_id: $doc_id, org_id: $org_id}) RETURN count(p) AS n",
     "params": {
-     "doc_id": "doc-1"
+     "doc_id": "doc-1",
+     "org_id": "default"
     }
    },
    {
@@ -1134,9 +1215,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (d:Document {id: $doc_id}) RETURN count(d) AS n",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) RETURN count(d) AS n",
     "params": {
-     "doc_id": "doc-1"
+     "doc_id": "doc-1",
+     "org_id": "default"
     }
    },
    {
@@ -1144,9 +1226,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (d:Document {id: $doc_id}) CALL { WITH d MATCH (e:Element {doc_id: d.id}) OPTIONAL MATCH (e)-[hp:HAS_PROV]->(pv:Provenance) WITH e, pv ORDER BY hp.order WITH e, collect( CASE WHEN pv IS NULL THEN NULL ELSE { order: pv.prov_order, page_no: pv.page_no, bbox_l: pv.bbox_l, bbox_t: pv.bbox_t, bbox_r: pv.bbox_r, bbox_b: pv.bbox_b, coord_origin: pv.coord_origin, charspan_start: pv.charspan_start, charspan_end: pv.charspan_end } END ) AS all_provs RETURN collect({element: e, provs: [p IN all_provs WHERE p IS NOT NULL]}) AS elements } CALL { WITH d MATCH (p:Page {doc_id: d.id}) RETURN collect(p) AS pages } CALL { WITH d MATCH (c:Chunk {doc_id: d.id}) RETURN collect(c) AS chunks } CALL { WITH d MATCH (pe:Element {doc_id: d.id})-[r:PARENT_OF]->(ce:Element) RETURN collect({from: pe.self_ref, to: ce.self_ref, order: r.order, type: 'PARENT_OF'}) AS parent_edges } CALL { WITH d MATCH (a:Element {doc_id: d.id})-[:NEXT]->(b:Element) RETURN collect({from: a.self_ref, to: b.self_ref, type: 'NEXT'}) AS next_edges } CALL { WITH d // ON_PAGE is stored on Provenance since v0.6; surface it at the Element // level (dedup'd per Element/Page pair) for the Cytoscape viz. MATCH (er:Element {doc_id: d.id})-[:HAS_PROV]->(:Provenance)-[:ON_PAGE]->(pr:Page) WITH DISTINCT er, pr RETURN collect({from: er.self_ref, to: pr.page_no, type: 'ON_PAGE'}) AS on_page_edges } CALL { WITH d MATCH (d)-[:HAS_ROOT]->(rr:Element) RETURN collect({from: d.id, to: rr.self_ref, type: 'HAS_ROOT'}) AS has_root_edges } CALL { WITH d MATCH (d)-[:HAS_CHUNK]->(rc:Chunk) RETURN collect({from: d.id, to: rc.id, type: 'HAS_CHUNK'}) AS has_chunk_edges } CALL { WITH d MATCH (cc:Chunk {doc_id: d.id})-[:DERIVED_FROM]->(ee:Element) RETURN collect({from: cc.id, to: ee.self_ref, type: 'DERIVED_FROM'}) AS derived_from_edges } RETURN d AS document, elements, pages, chunks, parent_edges, next_edges, on_page_edges, has_root_edges, has_chunk_edges, derived_from_edges",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) CALL { WITH d MATCH (e:Element {doc_id: d.id, org_id: $org_id}) OPTIONAL MATCH (e)-[hp:HAS_PROV]->(pv:Provenance) WITH e, pv ORDER BY hp.order WITH e, collect( CASE WHEN pv IS NULL THEN NULL ELSE { order: pv.prov_order, page_no: pv.page_no, bbox_l: pv.bbox_l, bbox_t: pv.bbox_t, bbox_r: pv.bbox_r, bbox_b: pv.bbox_b, coord_origin: pv.coord_origin, charspan_start: pv.charspan_start, charspan_end: pv.charspan_end } END ) AS all_provs RETURN collect({element: e, provs: [p IN all_provs WHERE p IS NOT NULL]}) AS elements } CALL { WITH d MATCH (p:Page {doc_id: d.id, org_id: $org_id}) RETURN collect(p) AS pages } CALL { WITH d MATCH (c:Chunk {doc_id: d.id, org_id: $org_id}) RETURN collect(c) AS chunks } CALL { WITH d MATCH (pe:Element {doc_id: d.id, org_id: $org_id})-[r:PARENT_OF]->(ce:Element {org_id: $org_id}) RETURN collect({from: pe.self_ref, to: ce.self_ref, order: r.order, type: 'PARENT_OF'}) AS parent_edges } CALL { WITH d MATCH (a:Element {doc_id: d.id, org_id: $org_id})-[:NEXT]->(b:Element {org_id: $org_id}) RETURN collect({from: a.self_ref, to: b.self_ref, type: 'NEXT'}) AS next_edges } CALL { WITH d // ON_PAGE is stored on Provenance since v0.6; surface it at the Element // level (dedup'd per Element/Page pair) for the Cytoscape viz. MATCH (er:Element {doc_id: d.id, org_id: $org_id})-[:HAS_PROV]->(:Provenance {org_id: $org_id})-[:ON_PAGE]->(pr:Page {org_id: $org_id}) WITH DISTINCT er, pr RETURN collect({from: er.self_ref, to: pr.page_no, type: 'ON_PAGE'}) AS on_page_edges } CALL { WITH d MATCH (d)-[:HAS_ROOT]->(rr:Element {org_id: $org_id}) RETURN collect({from: d.id, to: rr.self_ref, type: 'HAS_ROOT'}) AS has_root_edges } CALL { WITH d MATCH (d)-[:HAS_CHUNK]->(rc:Chunk {org_id: $org_id}) RETURN collect({from: d.id, to: rc.id, type: 'HAS_CHUNK'}) AS has_chunk_edges } CALL { WITH d MATCH (cc:Chunk {doc_id: d.id, org_id: $org_id})-[:DERIVED_FROM]->(ee:Element {org_id: $org_id}) RETURN collect({from: cc.id, to: ee.self_ref, type: 'DERIVED_FROM'}) AS derived_from_edges } RETURN d AS document, elements, pages, chunks, parent_edges, next_edges, on_page_edges, has_root_edges, has_chunk_edges, derived_from_edges",
     "params": {
-     "doc_id": "doc-1"
+     "doc_id": "doc-1",
+     "org_id": "default"
     }
    },
    {
@@ -1178,9 +1261,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (p:Page {doc_id: $doc_id}) RETURN count(p) AS n",
+    "query": "MATCH (p:Page {doc_id: $doc_id, org_id: $org_id}) RETURN count(p) AS n",
     "params": {
-     "doc_id": "nope"
+     "doc_id": "nope",
+     "org_id": "default"
     }
    },
    {
@@ -1188,9 +1272,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (d:Document {id: $doc_id}) RETURN count(d) AS n",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) RETURN count(d) AS n",
     "params": {
-     "doc_id": "nope"
+     "doc_id": "nope",
+     "org_id": "default"
     }
    },
    {
@@ -1214,9 +1299,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (p:Page {doc_id: $doc_id}) RETURN count(p) AS n",
+    "query": "MATCH (p:Page {doc_id: $doc_id, org_id: $org_id}) RETURN count(p) AS n",
     "params": {
-     "doc_id": "nope"
+     "doc_id": "nope",
+     "org_id": "default"
     }
    },
    {
@@ -1240,9 +1326,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (p:Page {doc_id: $doc_id}) RETURN count(p) AS n",
+    "query": "MATCH (p:Page {doc_id: $doc_id, org_id: $org_id}) RETURN count(p) AS n",
     "params": {
-     "doc_id": "nope"
+     "doc_id": "nope",
+     "org_id": "default"
     }
    },
    {
@@ -1250,9 +1337,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (d:Document {id: $doc_id}) RETURN count(d) AS n",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) RETURN count(d) AS n",
     "params": {
-     "doc_id": "nope"
+     "doc_id": "nope",
+     "org_id": "default"
     }
    },
    {
@@ -1276,9 +1364,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (p:Page {doc_id: $doc_id}) RETURN count(p) AS n",
+    "query": "MATCH (p:Page {doc_id: $doc_id, org_id: $org_id}) RETURN count(p) AS n",
     "params": {
-     "doc_id": "doc-1"
+     "doc_id": "doc-1",
+     "org_id": "default"
     }
    },
    {
@@ -1286,9 +1375,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (d:Document {id: $doc_id}) RETURN count(d) AS n",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) RETURN count(d) AS n",
     "params": {
-     "doc_id": "doc-1"
+     "doc_id": "doc-1",
+     "org_id": "default"
     }
    },
    {
@@ -1320,9 +1410,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (p:Page {doc_id: $doc_id}) RETURN count(p) AS n",
+    "query": "MATCH (p:Page {doc_id: $doc_id, org_id: $org_id}) RETURN count(p) AS n",
     "params": {
-     "doc_id": "doc-1"
+     "doc_id": "doc-1",
+     "org_id": "default"
     }
    },
    {
@@ -1330,9 +1421,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (d:Document {id: $doc_id}) RETURN count(d) AS n",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) RETURN count(d) AS n",
     "params": {
-     "doc_id": "doc-1"
+     "doc_id": "doc-1",
+     "org_id": "default"
     }
    },
    {
@@ -1340,9 +1432,10 @@
    },
    {
     "op": "session.run",
-    "query": "MATCH (d:Document {id: $doc_id}) CALL { WITH d MATCH (e:Element {doc_id: d.id}) OPTIONAL MATCH (e)-[hp:HAS_PROV]->(pv:Provenance) WITH e, pv ORDER BY hp.order WITH e, collect( CASE WHEN pv IS NULL THEN NULL ELSE { order: pv.prov_order, page_no: pv.page_no, bbox_l: pv.bbox_l, bbox_t: pv.bbox_t, bbox_r: pv.bbox_r, bbox_b: pv.bbox_b, coord_origin: pv.coord_origin, charspan_start: pv.charspan_start, charspan_end: pv.charspan_end } END ) AS all_provs RETURN collect({element: e, provs: [p IN all_provs WHERE p IS NOT NULL]}) AS elements } CALL { WITH d MATCH (p:Page {doc_id: d.id}) RETURN collect(p) AS pages } CALL { WITH d MATCH (c:Chunk {doc_id: d.id}) RETURN collect(c) AS chunks } CALL { WITH d MATCH (pe:Element {doc_id: d.id})-[r:PARENT_OF]->(ce:Element) RETURN collect({from: pe.self_ref, to: ce.self_ref, order: r.order, type: 'PARENT_OF'}) AS parent_edges } CALL { WITH d MATCH (a:Element {doc_id: d.id})-[:NEXT]->(b:Element) RETURN collect({from: a.self_ref, to: b.self_ref, type: 'NEXT'}) AS next_edges } CALL { WITH d // ON_PAGE is stored on Provenance since v0.6; surface it at the Element // level (dedup'd per Element/Page pair) for the Cytoscape viz. MATCH (er:Element {doc_id: d.id})-[:HAS_PROV]->(:Provenance)-[:ON_PAGE]->(pr:Page) WITH DISTINCT er, pr RETURN collect({from: er.self_ref, to: pr.page_no, type: 'ON_PAGE'}) AS on_page_edges } CALL { WITH d MATCH (d)-[:HAS_ROOT]->(rr:Element) RETURN collect({from: d.id, to: rr.self_ref, type: 'HAS_ROOT'}) AS has_root_edges } CALL { WITH d MATCH (d)-[:HAS_CHUNK]->(rc:Chunk) RETURN collect({from: d.id, to: rc.id, type: 'HAS_CHUNK'}) AS has_chunk_edges } CALL { WITH d MATCH (cc:Chunk {doc_id: d.id})-[:DERIVED_FROM]->(ee:Element) RETURN collect({from: cc.id, to: ee.self_ref, type: 'DERIVED_FROM'}) AS derived_from_edges } RETURN d AS document, elements, pages, chunks, parent_edges, next_edges, on_page_edges, has_root_edges, has_chunk_edges, derived_from_edges",
+    "query": "MATCH (d:Document {id: $doc_id, org_id: $org_id}) CALL { WITH d MATCH (e:Element {doc_id: d.id, org_id: $org_id}) OPTIONAL MATCH (e)-[hp:HAS_PROV]->(pv:Provenance) WITH e, pv ORDER BY hp.order WITH e, collect( CASE WHEN pv IS NULL THEN NULL ELSE { order: pv.prov_order, page_no: pv.page_no, bbox_l: pv.bbox_l, bbox_t: pv.bbox_t, bbox_r: pv.bbox_r, bbox_b: pv.bbox_b, coord_origin: pv.coord_origin, charspan_start: pv.charspan_start, charspan_end: pv.charspan_end } END ) AS all_provs RETURN collect({element: e, provs: [p IN all_provs WHERE p IS NOT NULL]}) AS elements } CALL { WITH d MATCH (p:Page {doc_id: d.id, org_id: $org_id}) RETURN collect(p) AS pages } CALL { WITH d MATCH (c:Chunk {doc_id: d.id, org_id: $org_id}) RETURN collect(c) AS chunks } CALL { WITH d MATCH (pe:Element {doc_id: d.id, org_id: $org_id})-[r:PARENT_OF]->(ce:Element {org_id: $org_id}) RETURN collect({from: pe.self_ref, to: ce.self_ref, order: r.order, type: 'PARENT_OF'}) AS parent_edges } CALL { WITH d MATCH (a:Element {doc_id: d.id, org_id: $org_id})-[:NEXT]->(b:Element {org_id: $org_id}) RETURN collect({from: a.self_ref, to: b.self_ref, type: 'NEXT'}) AS next_edges } CALL { WITH d // ON_PAGE is stored on Provenance since v0.6; surface it at the Element // level (dedup'd per Element/Page pair) for the Cytoscape viz. MATCH (er:Element {doc_id: d.id, org_id: $org_id})-[:HAS_PROV]->(:Provenance {org_id: $org_id})-[:ON_PAGE]->(pr:Page {org_id: $org_id}) WITH DISTINCT er, pr RETURN collect({from: er.self_ref, to: pr.page_no, type: 'ON_PAGE'}) AS on_page_edges } CALL { WITH d MATCH (d)-[:HAS_ROOT]->(rr:Element {org_id: $org_id}) RETURN collect({from: d.id, to: rr.self_ref, type: 'HAS_ROOT'}) AS has_root_edges } CALL { WITH d MATCH (d)-[:HAS_CHUNK]->(rc:Chunk {org_id: $org_id}) RETURN collect({from: d.id, to: rc.id, type: 'HAS_CHUNK'}) AS has_chunk_edges } CALL { WITH d MATCH (cc:Chunk {doc_id: d.id, org_id: $org_id})-[:DERIVED_FROM]->(ee:Element {org_id: $org_id}) RETURN collect({from: cc.id, to: ee.self_ref, type: 'DERIVED_FROM'}) AS derived_from_edges } RETURN d AS document, elements, pages, chunks, parent_edges, next_edges, on_page_edges, has_root_edges, has_chunk_edges, derived_from_edges",
     "params": {
-     "doc_id": "doc-1"
+     "doc_id": "doc-1",
+     "org_id": "default"
     }
    },
    {
