@@ -52,12 +52,27 @@ class TestDocumentRepo:
         assert found is None
 
     async def test_find_all(self, document_repo):
-        for i in range(3):
+        for i in range(201):
             doc = Document(id=f"doc-{i}", filename=f"file{i}.pdf", storage_path=f"/tmp/{i}")
             await document_repo.insert(doc)
 
         all_docs = await document_repo.find_all()
-        assert len(all_docs) == 3
+        assert {doc.id for doc in all_docs} == {f"doc-{i}" for i in range(201)}
+
+        page = await document_repo.find_all(limit=2, offset=1)
+        assert page == all_docs[1:3]
+
+    async def test_find_all_breaks_creation_time_ties_by_id(self, document_repo):
+        created_at = datetime(2026, 12, 1, tzinfo=UTC)
+        for doc_id in ("b", "a", "c"):
+            await document_repo.insert(
+                Document(
+                    id=doc_id, filename=doc_id, storage_path=f"/tmp/{doc_id}", created_at=created_at
+                )
+            )
+
+        page = await document_repo.find_all(limit=2, offset=1)
+        assert [doc.id for doc in page] == ["b", "c"]
 
     async def test_update_page_count(self, document_repo):
         doc = Document(id="doc-1", filename="test.pdf", storage_path="/tmp/test.pdf")
