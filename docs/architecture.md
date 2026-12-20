@@ -110,6 +110,36 @@ flowchart TB
 
 See [ADR-002](architecture/adrs/ADR-002-asgi-middleware-and-contextvar-tenancy.md) for the full design, guardrails, and rejected alternatives.
 
+#### Intra-tenant collaboration, workspaces, and sharing
+
+Intra-tenant collaboration layers onto `ADR-002` without adding `org_id`, `user_id`, or `workspace_id` parameters to `domain/` or `services/`:
+
+```mermaid
+flowchart LR
+    Req["HTTP /api/* or /mcp"] --> MW["Boundary middleware / guard"]
+    MW -->|"resource-targeted routes"| Resolver{{"domain/ports.py: ResourceAccessResolver"}}
+    MW -->|"binds enriched scope"| Ctx{{"domain/access_context.py: AccessScope"}}
+    MW --> Services["services/ and domain/"]
+    Services --> Persistence["persistence/ repositories"]
+    Persistence -->|"unified read filter"| Sql["persistence/access_sql.py"]
+    Sql -.->|"require_current_scope()"| Ctx
+    Resolver -.->|"grants, ownership, M2M ceiling"| Persistence
+
+    classDef blue fill:#2196F31F,stroke:#2196F3,stroke-width:1.5px
+    classDef orange fill:#FF57221F,stroke:#FF5722,stroke-width:2px
+    classDef teal fill:#0096881F,stroke:#009688,stroke-width:1.5px
+    class Req,MW,Services blue
+    class Resolver,Ctx orange
+    class Persistence,Sql teal
+```
+
+- **Enriched `AccessScope`**: carries non-secret caller profile fields (`email`, `display_name`), optional `workspace_id` pin, and M2M `allowed_permissions` ceiling / `api_key_id`.
+- **Unified SQL read visibility (`persistence/access_sql.py`)**: applies `documents.visibility` (`'org'` vs `'private'`), `workspaces.visibility` (`'org'` vs `'restricted'` + `workspace_members`), `document_shares` (`user_id` or case-insensitive `email`), and `scope.workspace_id` pins identically across REST `/api/*`, store links, and `/mcp`.
+- **Resource-level grants (`ResourceAccessResolver`)**: invoked by `AccessPolicyMiddleware` on resource-targeted routes to support both grant upgrades (org `viewer` shared as `editor`) and private-share restrictions (org `editor` shared only as `viewer`), enforce owner/org-admin destructive delete guardrails, cap M2M `dsk_...` keys at `allowed_permissions`, and return fail-closed `404` on missing, cross-org, or unshared private resources.
+- **Provider-agnostic directory & personal context**: `org_members` auto-upserts verified OIDC logins for teammate autocomplete without IdP admin APIs; `ask_threads` is scoped per `(analysis_id, org_id, user_id)` and edits/reviews/versions record human-readable author attribution.
+
+See [ADR-003](architecture/adrs/ADR-003-intra-tenant-collaboration-and-workspaces.md) for details, trade-offs, and mitigations.
+
 ### API rules
 
 - JSON is camelCase; Python is snake_case. Page data from Docling keeps snake_case (`page_number`).
@@ -181,4 +211,4 @@ On start, the app reads `/api/health`. The answer decides which pages exist (`ST
 
 - [Bounding boxes](bbox-pipeline.md): how a Docling box becomes a rectangle on the page.
 - [Design docs](https://github.com/scub-france/Docling-Studio/tree/main/docs/design): one per feature, named after its issue.
-- [Architecture decisions](architecture/adr-guide.md): [ADR-001](architecture/adrs/ADR-001-graph-visualization-library.md) (graph library) and [ADR-002](architecture/adrs/ADR-002-asgi-middleware-and-contextvar-tenancy.md) (ASGI middleware and `ContextVar` multi-tenancy).
+- [Architecture decisions](architecture/adr-guide.md): [ADR-001](architecture/adrs/ADR-001-graph-visualization-library.md) (graph library), [ADR-002](architecture/adrs/ADR-002-asgi-middleware-and-contextvar-tenancy.md) (ASGI middleware and `ContextVar` multi-tenancy), and [ADR-003](architecture/adrs/ADR-003-intra-tenant-collaboration-and-workspaces.md) (intra-tenant collaboration, workspaces, and sharing).
