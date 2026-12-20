@@ -8,14 +8,19 @@ environment and a restart. The editable budgets live under `/api/config/mcp`.
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.schemas import McpServerResponse
+from domain.authorization import Permission
 
 router = APIRouter(prefix="/api/mcp", tags=["mcp"])
 
 
-@router.get("/server", response_model=McpServerResponse)
+@router.get(
+    "/server",
+    response_model=McpServerResponse,
+    dependencies=[Depends(deps.RequirePermission(Permission.SETTINGS_READ))],
+)
 async def get_mcp_server(service: deps.McpConfigServiceDep) -> McpServerResponse:
     return McpServerResponse.from_status(await service.get_server_status())

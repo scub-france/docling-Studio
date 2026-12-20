@@ -33,6 +33,7 @@ from api.schemas import (
     ModelPullStepResponse,
 )
 from domain.app_config import HOSTED_PROVIDERS, AskModelConfig
+from domain.authorization import Permission
 from domain.mcp_config import McpRuntimeConfig
 
 if TYPE_CHECKING:
@@ -43,9 +44,10 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 
-# Every write to the runtime settings, and the buttons that make the server
-# call out, need the admin token when the server has one (#466).
-_ADMIN_ONLY = [Depends(deps.require_settings_admin)]
+# Reads require `settings:read`; every write to runtime settings, and the
+# buttons that make the server call out, require `settings:write` (#466).
+_SETTINGS_READ = [Depends(deps.RequirePermission(Permission.SETTINGS_READ))]
+_ADMIN_ONLY = [Depends(deps.RequirePermission(Permission.SETTINGS_WRITE))]
 
 
 @router.post("/unlock", status_code=204, dependencies=_ADMIN_ONLY)
@@ -54,7 +56,7 @@ async def unlock_settings() -> None:
     it does not. A server without a token unlocks for anyone."""
 
 
-@router.get("/ask", response_model=AskModelConfigResponse)
+@router.get("/ask", response_model=AskModelConfigResponse, dependencies=_SETTINGS_READ)
 async def get_ask_model_config(
     service: deps.AppConfigServiceDep, admin: deps.SettingsAdminDep
 ) -> AskModelConfigResponse:
@@ -130,7 +132,7 @@ async def _stream_ndjson(steps: AsyncIterator[PullProgress]) -> AsyncIterator[st
         yield ModelPullStepResponse.from_progress(step).model_dump_json(by_alias=True) + "\n"
 
 
-@router.get("/mcp", response_model=McpConfigResponse)
+@router.get("/mcp", response_model=McpConfigResponse, dependencies=_SETTINGS_READ)
 async def get_mcp_config(
     service: deps.McpConfigServiceDep, admin: deps.SettingsAdminDep
 ) -> McpConfigResponse:

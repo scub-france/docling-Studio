@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Annotated
 
-from fastapi import APIRouter, Path
+from fastapi import APIRouter, Depends, Path
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.schemas import PageReviewResponse, PageReviewStateResponse
+from domain.authorization import Permission
 
 if TYPE_CHECKING:
     from domain.page_review import PageReviewState
@@ -33,7 +34,11 @@ def _to_response(state: PageReviewState) -> PageReviewStateResponse:
     )
 
 
-@router.get("/{analysis_id}/page-reviews", response_model=PageReviewStateResponse)
+@router.get(
+    "/{analysis_id}/page-reviews",
+    response_model=PageReviewStateResponse,
+    dependencies=[Depends(deps.RequirePermission(Permission.ANALYSIS_READ))],
+)
 async def read_page_reviews(
     analysis_id: str, service: deps.PageReviewServiceDep
 ) -> PageReviewStateResponse:
@@ -41,7 +46,11 @@ async def read_page_reviews(
     return _to_response(await service.read(analysis_id))
 
 
-@router.put("/{analysis_id}/page-reviews/{page_number}", response_model=PageReviewStateResponse)
+@router.put(
+    "/{analysis_id}/page-reviews/{page_number}",
+    response_model=PageReviewStateResponse,
+    dependencies=[Depends(deps.RequirePermission(Permission.PAGE_REVIEW_WRITE))],
+)
 async def verify_page(
     analysis_id: str, page_number: PageNumber, service: deps.PageReviewServiceDep
 ) -> PageReviewStateResponse:
@@ -49,7 +58,11 @@ async def verify_page(
     return _to_response(await service.verify(analysis_id, page_number))
 
 
-@router.delete("/{analysis_id}/page-reviews/{page_number}", response_model=PageReviewStateResponse)
+@router.delete(
+    "/{analysis_id}/page-reviews/{page_number}",
+    response_model=PageReviewStateResponse,
+    dependencies=[Depends(deps.RequirePermission(Permission.PAGE_REVIEW_WRITE))],
+)
 async def unverify_page(
     analysis_id: str, page_number: PageNumber, service: deps.PageReviewServiceDep
 ) -> PageReviewStateResponse:

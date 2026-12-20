@@ -226,7 +226,7 @@ CurrentPrincipalDep = Annotated[Principal, Depends(get_current_principal)]
 
 async def get_access_scope(
     request: Request,
-    state: AppStateDep,
+    state: OptionalAppStateDep,
     admin_token: Annotated[str | None, Header(alias="X-Admin-Token")] = None,
 ) -> AccessScope:
     """Resolve the caller's `AccessScope` for this request via the wired `Authorizer`."""
@@ -249,7 +249,7 @@ def require_permission(permission: Permission) -> Callable[..., Any]:
 
     async def _require_permission(
         scope: CurrentAccessScopeDep,
-        state: AppStateDep,
+        state: OptionalAppStateDep,
     ) -> AccessScope:
         _resolve_authorizer(state).authorize(scope, permission)
         return scope

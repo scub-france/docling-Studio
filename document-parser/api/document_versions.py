@@ -15,10 +15,11 @@ from __future__ import annotations
 import json
 import logging
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.schemas import DocumentVersionResponse
+from domain.authorization import Permission
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -44,7 +45,11 @@ def _to_response(version) -> DocumentVersionResponse:
     )
 
 
-@router.get("/{doc_id}/versions", response_model=list[DocumentVersionResponse])
+@router.get(
+    "/{doc_id}/versions",
+    response_model=list[DocumentVersionResponse],
+    dependencies=[Depends(deps.RequirePermission(Permission.VERSION_READ))],
+)
 async def list_versions(
     doc_id: str, service: deps.VersionServiceDep
 ) -> list[DocumentVersionResponse]:
@@ -56,6 +61,7 @@ async def list_versions(
 @router.post(
     "/{doc_id}/versions/{version_id}/restore",
     response_model=DocumentVersionResponse,
+    dependencies=[Depends(deps.RequirePermission(Permission.VERSION_RESTORE))],
 )
 async def restore_version(
     doc_id: str, version_id: str, service: deps.VersionServiceDep

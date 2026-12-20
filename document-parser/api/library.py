@@ -3,22 +3,27 @@ documents list, and the choice of the current one."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from api import deps  # noqa: TC001
+from api import deps
 from api.schemas import (
     AnalysisSummaryResponse,
     CurrentAnalysisResponse,
     DocumentAnalysisOverviewResponse,
     SelectCurrentAnalysisRequest,
 )
+from domain.authorization import Permission
 
 # Mounted before the documents router: `/analysis-overview` would otherwise be
 # taken for a document id.
 router = APIRouter(prefix="/api/documents", tags=["library"])
 
 
-@router.get("/analysis-overview", response_model=list[DocumentAnalysisOverviewResponse])
+@router.get(
+    "/analysis-overview",
+    response_model=list[DocumentAnalysisOverviewResponse],
+    dependencies=[Depends(deps.RequirePermission(Permission.DOCUMENT_READ))],
+)
 async def list_analysis_overview(
     service: deps.LibraryServiceDep,
 ) -> list[DocumentAnalysisOverviewResponse]:
@@ -56,7 +61,11 @@ async def list_analysis_overview(
     ]
 
 
-@router.put("/{doc_id}/current-analysis", response_model=CurrentAnalysisResponse)
+@router.put(
+    "/{doc_id}/current-analysis",
+    response_model=CurrentAnalysisResponse,
+    dependencies=[Depends(deps.RequirePermission(Permission.DOCUMENT_WRITE))],
+)
 async def select_current_analysis(
     doc_id: str, body: SelectCurrentAnalysisRequest, service: deps.LibraryServiceDep
 ) -> CurrentAnalysisResponse:
