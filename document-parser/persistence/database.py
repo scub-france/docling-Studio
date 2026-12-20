@@ -442,6 +442,24 @@ CREATE TABLE IF NOT EXISTS edited_analysis_cache (
     result_hash TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- Organization-scoped M2M API keys. Plaintext secrets are never stored; only
+-- the non-secret prefix and SHA-256 hex digest are persisted.
+CREATE TABLE IF NOT EXISTS api_keys (
+    id                  TEXT PRIMARY KEY,
+    prefix              TEXT NOT NULL DEFAULT 'dsk_',
+    key_prefix          TEXT NOT NULL,
+    key_hash            TEXT NOT NULL UNIQUE,
+    org_id              TEXT NOT NULL,
+    created_by_user_id  TEXT NOT NULL,
+    allowed_permissions TEXT NOT NULL,
+    name                TEXT NOT NULL,
+    expires_at          TEXT,
+    revoked_at          TEXT,
+    created_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_api_keys_org_created
+    ON api_keys(org_id, created_at DESC);
 """
 )
 

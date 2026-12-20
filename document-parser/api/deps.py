@@ -29,6 +29,7 @@ from domain.identity import Principal, RequestCredentials
 from domain.ports import CurrentAnalysisReader
 from services.analysis_edit_service import AnalysisEditService
 from services.analysis_service import AnalysisService
+from services.api_key_service import ApiKeyService
 from services.app_config_service import AppConfigService
 from services.ask_service import AskService
 from services.chunk_push_service import ChunkPushService
@@ -435,3 +436,10 @@ def get_mcp_config_service(state: AppStateDep) -> McpConfigService:
 
 
 McpConfigServiceDep = Annotated[McpConfigService, Depends(get_mcp_config_service)]
+
+
+def get_api_key_service(state: AppStateDep) -> ApiKeyService:
+    return require(state.api_key_service, detail="API key service not available")
+
+
+ApiKeyServiceDep = Annotated[ApiKeyService, Depends(get_api_key_service)]

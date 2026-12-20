@@ -208,6 +208,7 @@ class CachedStudioToken(BaseModel):
     client_id: str | None = None
     issuer_url: str | None = None
     persona: str | None = None
+    grant_type: str | None = None
     access_token: str = Field(min_length=1)
     refresh_token: str | None = None
     token_type: str = "Bearer"

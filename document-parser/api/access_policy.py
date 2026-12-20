@@ -59,6 +59,10 @@ AUTHENTICATED_ONLY_API_ROUTES: set[tuple[str, str]] = {
 }
 
 PERMISSION_API_ROUTES: dict[tuple[str, str], Permission] = {
+    # api/auth.py
+    ("POST", "/api/auth/tokens"): Permission(Resource.ORG, Action.MANAGE),
+    ("GET", "/api/auth/tokens"): Permission(Resource.ORG, Action.MANAGE),
+    ("DELETE", "/api/auth/tokens/{token_id}"): Permission(Resource.ORG, Action.MANAGE),
     # api/documents.py
     ("POST", "/api/documents/upload"): Permission(Resource.DOCUMENT, Action.WRITE),
     ("GET", "/api/documents"): Permission(Resource.DOCUMENT, Action.READ),

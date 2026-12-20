@@ -94,9 +94,21 @@ class CliSettings(BaseSettings):
         default=None,
         description="Optional explicit Bearer token for Docling Studio APIs (not persisted to settings.json)",
     )
+    studio_api_key: str | None = Field(
+        default=None,
+        description="Optional scoped API key (dsk_...) for headless Docling Studio auth (not persisted to settings.json)",
+    )
     studio_client_id: str | None = Field(
         default=None,
-        description="Optional OIDC client_id override for CLI PKCE login (defaults to Studio /api/auth/config clientId)",
+        description="Optional OIDC client_id override for CLI PKCE or client_credentials login (defaults to Studio /api/auth/config clientId)",
+    )
+    studio_client_secret: str | None = Field(
+        default=None,
+        description="Optional OAuth2 client_secret for headless client_credentials grant (not persisted to settings.json)",
+    )
+    studio_scopes: list[str] | None = Field(
+        default=None,
+        description="Optional OAuth2 scopes override for client_credentials or PKCE authentication",
     )
     studio_persona: str | None = Field(
         default=None,
@@ -156,6 +168,19 @@ class CliSettings(BaseSettings):
             return None
         return validate_http_url(text)
 
+    @field_validator("studio_scopes", mode="before")
+    @classmethod
+    def _normalize_studio_scopes(cls, value: Any) -> list[str] | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            parts = [item.strip() for item in value.replace(",", " ").split() if item.strip()]
+            return parts or None
+        if isinstance(value, list):
+            parts = [str(item).strip() for item in value if str(item).strip()]
+            return parts or None
+        return value
+
     @field_validator("output_dir", mode="after")
     @classmethod
     def _expand_output_dir(cls, value: Path) -> Path:
@@ -195,8 +220,10 @@ class CliSettings(BaseSettings):
         target = (config_path or default_config_path()).expanduser().resolve()
         target.parent.mkdir(parents=True, exist_ok=True)
         payload = self.model_dump(mode="json")
-        # Never persist raw Bearer tokens in plaintext settings.json.
+        # Never persist raw Bearer tokens, API keys, or OAuth client secrets in plaintext settings.json.
         payload.pop("studio_token", None)
+        payload.pop("studio_api_key", None)
+        payload.pop("studio_client_secret", None)
         target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         return target
 
@@ -219,6 +246,30 @@ def load_settings(
         and os.environ.get("DOCLING_STUDIO_TOKEN")
     ):
         clean_overrides["studio_token"] = os.environ["DOCLING_STUDIO_TOKEN"]
+    if (
+        "studio_api_key" not in clean_overrides
+        and "DOCLING_STUDIO_STUDIO_API_KEY" not in os.environ
+        and os.environ.get("DOCLING_STUDIO_API_KEY")
+    ):
+        clean_overrides["studio_api_key"] = os.environ["DOCLING_STUDIO_API_KEY"]
+    if (
+        "studio_client_id" not in clean_overrides
+        and "DOCLING_STUDIO_STUDIO_CLIENT_ID" not in os.environ
+        and os.environ.get("DOCLING_STUDIO_CLIENT_ID")
+    ):
+        clean_overrides["studio_client_id"] = os.environ["DOCLING_STUDIO_CLIENT_ID"]
+    if (
+        "studio_client_secret" not in clean_overrides
+        and "DOCLING_STUDIO_STUDIO_CLIENT_SECRET" not in os.environ
+        and os.environ.get("DOCLING_STUDIO_CLIENT_SECRET")
+    ):
+        clean_overrides["studio_client_secret"] = os.environ["DOCLING_STUDIO_CLIENT_SECRET"]
+    if (
+        "studio_scopes" not in clean_overrides
+        and "DOCLING_STUDIO_STUDIO_SCOPES" not in os.environ
+        and os.environ.get("DOCLING_STUDIO_SCOPES")
+    ):
+        clean_overrides["studio_scopes"] = os.environ["DOCLING_STUDIO_SCOPES"]
 
     resolved_path = (config_path or default_config_path()).expanduser().resolve()
     prev_path = getattr(CliSettings, "_active_config_path", None)

@@ -1,6 +1,7 @@
 """Docling Studio CLI for cloud/local PDF conversion and Studio import."""
 
 from docling_studio_cli.auth import (
+    authenticate_with_client_credentials,
     check_studio_auth,
     clear_cached_tokens,
     fetch_studio_auth_config,
@@ -75,6 +76,7 @@ __all__ = [
     "StudioDocumentUploadResponse",
     "StudioHealthResponse",
     "StudioImportResult",
+    "authenticate_with_client_credentials",
     "check_studio_auth",
     "check_studio_health",
     "clear_cached_tokens",

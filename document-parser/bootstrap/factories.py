@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     import httpx
 
     from domain.ports import (
+        ApiKeyRepository,
         Authorizer,
         ChatModel,
         RequestAuthenticator,
@@ -624,26 +625,39 @@ def build_auth_components(
     active_settings: Settings | None = None,
     *,
     fake_oidc_provider: FakeOidcProvider | None = None,
+    api_key_repo: ApiKeyRepository | None = None,
 ) -> AuthComponents:
     """Build `RequestAuthenticator`, `TokenVerifier`, and public `auth_config` for `auth_mode`."""
     import httpx
     from fastapi import FastAPI
 
     from infra.auth import (
+        ApiKeyAuthenticator,
         BearerTokenAuthenticator,
         ClaimMapper,
+        CompositeRequestAuthenticator,
         DisabledTokenVerifier,
         OidcJwksTokenVerifier,
         create_fake_oidc_router,
     )
+    from persistence.api_key_repo import SqliteApiKeyRepository
 
     s = active_settings if active_settings is not None else settings
     authorizer = build_authorizer(s)
 
+    def _build_api_key_auth(*, enabled: bool) -> ApiKeyAuthenticator | None:
+        if not enabled:
+            return None
+        repo = api_key_repo if api_key_repo is not None else SqliteApiKeyRepository()
+        return ApiKeyAuthenticator(repo)
+
     if s.auth_mode == "disabled":
         verifier: TokenVerifier = DisabledTokenVerifier()
         return AuthComponents(
-            request_authenticator=BearerTokenAuthenticator(verifier),
+            request_authenticator=CompositeRequestAuthenticator(
+                BearerTokenAuthenticator(verifier),
+                _build_api_key_auth(enabled=s.api_keys_enabled),
+            ),
             token_verifier=verifier,
             authorizer=authorizer,
             auth_config={
@@ -660,6 +674,7 @@ def build_auth_components(
         roles_claim=s.oidc_roles_claim,
         role_map=s.oidc_role_map,
     )
+    api_key_auth = _build_api_key_auth(enabled=True)
 
     if s.auth_mode == "fake-oidc":
         provider = fake_oidc_provider or build_fake_oidc_provider(s)
@@ -686,7 +701,10 @@ def build_auth_components(
             verify_issuer=False,
         )
         return AuthComponents(
-            request_authenticator=BearerTokenAuthenticator(verifier),
+            request_authenticator=CompositeRequestAuthenticator(
+                BearerTokenAuthenticator(verifier),
+                api_key_auth,
+            ),
             token_verifier=verifier,
             authorizer=authorizer,
             auth_config={
@@ -706,7 +724,10 @@ def build_auth_components(
         audience=s.oidc_audience or None,
     )
     return AuthComponents(
-        request_authenticator=BearerTokenAuthenticator(verifier),
+        request_authenticator=CompositeRequestAuthenticator(
+            BearerTokenAuthenticator(verifier),
+            api_key_auth,
+        ),
         token_verifier=verifier,
         authorizer=authorizer,
         auth_config={

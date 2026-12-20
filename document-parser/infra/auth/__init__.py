@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from infra.auth.api_key_authenticator import (
+    API_KEY_HEADER,
+    ApiKeyAuthenticator,
+    CompositeRequestAuthenticator,
+)
 from infra.auth.claim_mapper import (
     DEFAULT_ORG_ID_CLAIMS,
     DEFAULT_ROLES_CLAIMS,
@@ -24,13 +29,16 @@ from infra.auth.oidc_verifier import (
 )
 
 __all__ = [
+    "API_KEY_HEADER",
     "DEFAULT_DEV_KID",
     "DEFAULT_DEV_PERSONAS",
     "DEFAULT_ORG_ID_CLAIMS",
     "DEFAULT_ROLES_CLAIMS",
     "DEV_PERSONA_GRANT_TYPE",
+    "ApiKeyAuthenticator",
     "BearerTokenAuthenticator",
     "ClaimMapper",
+    "CompositeRequestAuthenticator",
     "DevPersona",
     "DisabledTokenVerifier",
     "FakeOidcProvider",

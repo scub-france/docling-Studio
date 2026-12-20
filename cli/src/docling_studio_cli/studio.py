@@ -114,7 +114,10 @@ def import_into_studio(
     *,
     timeout: int = 600,
     studio_token: str | None = None,
+    studio_api_key: str | None = None,
     studio_client_id: str | None = None,
+    studio_client_secret: str | None = None,
+    studio_scopes: list[str] | None = None,
     studio_persona: str | None = None,
     callback_port: int = 0,
     open_browser: bool = True,
@@ -131,11 +134,17 @@ def import_into_studio(
     health_raw = request_json(f"{base}/api/health", timeout=5)
     StudioHealthResponse.model_validate(health_raw)
 
+    if studio_api_key and not studio_token:
+        studio_token = studio_api_key
+
     def _get_token(*, force_refresh: bool = False) -> str | None:
         return resolve_studio_token(
             base,
             explicit_token=studio_token,
+            api_key=studio_api_key,
             client_id_override=studio_client_id,
+            client_secret=studio_client_secret,
+            scopes=studio_scopes,
             persona=studio_persona,
             callback_port=callback_port,
             open_browser=open_browser,

@@ -64,6 +64,7 @@ from infra.settings import Settings, settings
 from persistence.analysis_edit_repo import SqliteAnalysisEditRepository
 from persistence.analysis_repo import SqliteAnalysisRepository
 from persistence.analysis_setup_repo import SqliteAnalysisSetupRepository
+from persistence.api_key_repo import SqliteApiKeyRepository
 from persistence.app_settings_repo import SqliteAppSettingsRepository
 from persistence.artifact_store import LocalFileArtifactStore
 from persistence.ask_thread_repo import SqliteAskThreadRepository
@@ -77,6 +78,7 @@ from persistence.document_version_repo import SqliteDocumentVersionRepository
 from persistence.page_review_repo import SqlitePageReviewRepository
 from persistence.store_repo import SqliteStoreRepository
 from services.analysis_edit_service import AnalysisEditService
+from services.api_key_service import ApiKeyService
 from services.app_config_service import AppConfigService
 from services.ask_document import AskDocumentLoader
 from services.ask_service import AskConfig, AskService
@@ -176,10 +178,13 @@ class AppStateBuilder:
         )
         await init_db()
         await check_store_secret_key()
+        api_key_repo = SqliteApiKeyRepository()
         auth = build_auth_components(
             s,
             fake_oidc_provider=self._fake_oidc_provider,
+            api_key_repo=api_key_repo,
         )
+        api_key_service = ApiKeyService(repo=api_key_repo)
         self._fake_oidc_provider = auth.fake_oidc_provider
         self._auth_http_client = auth.http_client
         repos = _build_repositories()
@@ -217,6 +222,7 @@ class AppStateBuilder:
             request_authenticator=auth.request_authenticator,
             token_verifier=auth.token_verifier,
             authorizer=auth.authorizer,
+            api_key_service=api_key_service,
             auth_config=auth.auth_config,
         )
         await self._wire_ask(repos, core.analysis_edit_service)

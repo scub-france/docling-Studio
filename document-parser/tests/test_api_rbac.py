@@ -132,6 +132,10 @@ EXPECTED_AUTHENTICATED_ONLY_ROUTES: set[tuple[str, str]] = {
 }
 
 EXPECTED_ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
+    # api/auth.py
+    ("POST", "/api/auth/tokens"): Permission(Resource.ORG, Action.MANAGE),
+    ("GET", "/api/auth/tokens"): Permission(Resource.ORG, Action.MANAGE),
+    ("DELETE", "/api/auth/tokens/{token_id}"): Permission(Resource.ORG, Action.MANAGE),
     # api/documents.py
     ("POST", "/api/documents/upload"): Permission(Resource.DOCUMENT, Action.WRITE),
     ("GET", "/api/documents"): Permission(Resource.DOCUMENT, Action.READ),

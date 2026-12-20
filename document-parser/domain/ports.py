@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from domain.app_config import LLMHostProbeResult, PullProgress
     from domain.ask import AskHistoryEntry, AskMessage, ChatMessage, Ranking
     from domain.authorization import AccessScope, Action, Resource, ResourceContext
-    from domain.identity import Principal, RequestCredentials
+    from domain.identity import Principal, RequestCredentials, ScopedApiKey
     from domain.models import (
         AnalysisJob,
         Chunk,
@@ -1109,3 +1109,27 @@ class Authorizer(Protocol):
         *,
         resource_context: ResourceContext | None = None,
     ) -> None: ...
+
+
+@runtime_checkable
+class ApiKeyRepository(Protocol):
+    """Port for organization-scoped API key persistence.
+
+    `find_by_hash` is intentionally unscoped because `ApiKeyAuthenticator` runs
+    inside `AccessPolicyMiddleware` before `AccessScope` is bound. All other
+    methods read the tenant from `domain.access_context.require_current_scope()`.
+    """
+
+    async def insert(self, api_key: ScopedApiKey) -> None: ...
+
+    async def find_by_hash(self, key_hash: str) -> ScopedApiKey | None: ...
+
+    async def find_by_id(self, key_id: str) -> ScopedApiKey | None: ...
+
+    async def list_for_current_org(
+        self,
+        *,
+        include_revoked: bool = True,
+    ) -> list[ScopedApiKey]: ...
+
+    async def revoke(self, key_id: str, *, revoked_at: datetime) -> bool: ...

@@ -167,6 +167,7 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
             "Authorization",
             "Range",
             "X-Admin-Token",
+            "X-API-Key",
             # MCP streamable HTTP: browser-based MCP clients send these on
             # `/mcp` and must read the session id and the OAuth challenge back.
             "Mcp-Session-Id",
