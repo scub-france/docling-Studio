@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from domain import chunk_editing
 from domain.analysis_editing import AnalysisEditUnavailableError, EditorSnapshot, hash_result
+from domain.authorization import AccessScope
 from domain.chunk_editing import ChunkEditingError, ChunkMergeGapError
 from domain.exceptions import AnalysisNotSelectableError
 from domain.models import Chunk, ChunkReplacement, DocumentChunkSource, get_utc_now
@@ -210,7 +211,9 @@ class ChunkService:
     async def _load_chunkable_result(self, document_id: str) -> EditorSnapshot:
         """The current edited analysis result, refused (409) when it has no document."""
         try:
-            current = await self._current_result_service.load_current_edited(document_id)
+            current = await self._current_result_service.load_current_edited(
+                document_id, scope=AccessScope.system_default()
+            )
         except AnalysisEditUnavailableError as exc:
             raise ChunkServiceError(str(exc), http_status=409) from exc
         if not current.job.document_json:
@@ -240,7 +243,10 @@ class ChunkService:
             return
         try:
             await self._version_recorder.record_on_rechunk(
-                chunk_source.document_id, chunk_source.analysis_id, chunk_source.result_hash
+                chunk_source.document_id,
+                chunk_source.analysis_id,
+                chunk_source.result_hash,
+                scope=AccessScope.system_default(),
             )
         except Exception:
             # Best-effort hook — never fail the rechunk if the

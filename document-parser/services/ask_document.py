@@ -25,11 +25,11 @@ from typing import TYPE_CHECKING
 from domain.analysis_editing import AnalysisEditNotFoundError, AnalysisEditUnavailableError
 from domain.ask import AskNotFoundError, AskUnavailableError
 from domain.ask_sections import AskOutline, list_sections
-from domain.authorization import AccessScope
 from domain.models import AnalysisStatus
 from domain.parse_index import build_index
 
 if TYPE_CHECKING:
+    from domain.authorization import AccessScope
     from domain.models import AnalysisJob
     from domain.parse_index import DocumentIndex
     from domain.ports import (
@@ -75,49 +75,50 @@ class AskDocumentLoader:
         self._documents = document_repo
         self._results = results
         self._tree = tree_reader
-        self._cache: OrderedDict[tuple[str, int], tuple[DocumentIndex, AskOutline]] = OrderedDict()
+        self._cache: OrderedDict[tuple[str, str, int], tuple[DocumentIndex, AskOutline]] = (
+            OrderedDict()
+        )
 
-    async def require_analysis(self, analysis_id: str) -> AnalysisJob:
+    async def require_analysis(self, analysis_id: str, *, scope: AccessScope) -> AnalysisJob:
         """The analysis, without its content: that it exists, whose it is
         and how far it got."""
-        job = await self._analyses.find_summary_by_id(
-            analysis_id, scope=AccessScope.system_default()
-        )
+        job = await self._analyses.find_summary_by_id(analysis_id, scope=scope)
         if job is None:
             raise AskNotFoundError(f"Analysis not found: {analysis_id}")
         return job
 
-    async def read_sequence(self, analysis_id: str) -> int:
+    async def read_sequence(self, analysis_id: str, *, scope: AccessScope) -> int:
         """The sequence of the last saved edit of an analysis, 0 without any."""
-        return await self._results.read_applied_sequence(analysis_id)
+        return await self._results.read_applied_sequence(analysis_id, scope=scope)
 
-    async def load(self, analysis_id: str) -> AskDocument:
+    async def load(self, analysis_id: str, *, scope: AccessScope) -> AskDocument:
         """The analysis with its saved edits, indexed.
 
         Raises:
             AskNotFoundError: no such analysis.
             AskUnavailableError: nothing to read in it.
         """
-        scope = AccessScope.system_default()
-        job = await self.require_analysis(analysis_id)
+        job = await self.require_analysis(analysis_id, scope=scope)
         if job.status != AnalysisStatus.COMPLETED:
             raise AskUnavailableError("Only a completed analysis can be asked about")
         if await self._analyses.find_parsed_document_id(job.id, scope=scope) is None:
             raise AskUnavailableError(
                 "This analysis has no Docling document. Re-run the analysis to ask about it."
             )
-        sequence = await self.read_sequence(job.id)
-        cached = self._take_cached((job.id, sequence))
+        sequence = await self.read_sequence(job.id, scope=scope)
+        cached = self._take_cached((scope.org_id, job.id, sequence))
         if cached is None:
             try:
-                snapshot = await self._results.load_editor(job.document_id, job.id)
+                snapshot = await self._results.load_editor(job.document_id, job.id, scope=scope)
             except AnalysisEditNotFoundError as exc:
                 raise AskNotFoundError(str(exc)) from exc
             except AnalysisEditUnavailableError as exc:
                 raise AskUnavailableError(str(exc)) from exc
             # An edit saved since the sequence was read: the snapshot's own.
             sequence = snapshot.applied_through_sequence
-            cached = await self._build_index(job.id, sequence, snapshot.projection.document_json)
+            cached = await self._build_index(
+                scope.org_id, job.id, sequence, snapshot.projection.document_json
+            )
         index, outline = cached
         if not outline.sections:
             if outline.unreadable_sections:
@@ -137,9 +138,9 @@ class AskDocumentLoader:
         )
 
     async def _build_index(
-        self, analysis_id: str, sequence: int, document_json: str
+        self, org_id: str, analysis_id: str, sequence: int, document_json: str
     ) -> tuple[DocumentIndex, AskOutline]:
-        key = (analysis_id, sequence)
+        key = (org_id, analysis_id, sequence)
         cached = self._take_cached(key)
         if cached is not None:
             return cached
@@ -150,7 +151,7 @@ class AskDocumentLoader:
             self._cache.popitem(last=False)
         return built
 
-    def _take_cached(self, key: tuple[str, int]) -> tuple[DocumentIndex, AskOutline] | None:
+    def _take_cached(self, key: tuple[str, str, int]) -> tuple[DocumentIndex, AskOutline] | None:
         cached = self._cache.get(key)
         if cached is not None:
             self._cache.move_to_end(key)

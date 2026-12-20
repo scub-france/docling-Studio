@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
+    from domain.authorization import AccessScope
     from domain.models import Document
     from domain.ports import CurrentAnalysisReader, SampleDocumentSource
     from domain.value_objects import SampleDescription
@@ -62,11 +63,15 @@ class SampleDocumentService:
         self._documents = documents
         self._analyses = analyses
         self._current = current_analysis
-        # Two visitors opening the sample at once must not create it twice.
-        self._opening = asyncio.Lock()
+        # One lock per org so concurrent opens in one org do not duplicate
+        # the sample or serialize unrelated orgs.
+        self._opening_locks: dict[str, asyncio.Lock] = {}
 
-    async def describe(self) -> SampleOffer:
-        sample = await self._documents.find_sample()
+    def _lock_for(self, org_id: str) -> asyncio.Lock:
+        return self._opening_locks.setdefault(org_id, asyncio.Lock())
+
+    async def describe(self, *, scope: AccessScope) -> SampleOffer:
+        sample = await self._documents.find_sample(scope=scope)
         return SampleOffer(
             description=self._source.describe(),
             document_id=sample.id if sample else None,
@@ -76,38 +81,40 @@ class SampleDocumentService:
         """A small image of the first page. Blocks on the filesystem."""
         return self._source.read_thumbnail()
 
-    async def open(self) -> OpenedSample:
-        """The sample document and its analysis, created on the first call."""
-        async with self._opening:
-            sample = await self._documents.find_sample()
+    async def open(self, *, scope: AccessScope) -> OpenedSample:
+        """The sample document and its analysis for `scope.org_id`, created on first call."""
+        async with self._lock_for(scope.org_id):
+            sample = await self._documents.find_sample(scope=scope)
             if sample is None:
-                return await self._create()
-            analysis_id = await self._current.find_current_analysis_id(sample.id)
+                return await self._create(scope=scope)
+            analysis_id = await self._current.find_current_analysis_id(sample.id, scope=scope)
             if analysis_id is None:
                 # Its analyses were deleted while the document was kept.
-                analysis_id = await self._import_analysis(sample)
+                analysis_id = await self._import_analysis(sample, scope=scope)
             return OpenedSample(document=sample, analysis_id=analysis_id, created=False)
 
-    async def _create(self) -> OpenedSample:
+    async def _create(self, *, scope: AccessScope) -> OpenedSample:
         description = self._source.describe()
         pdf = await asyncio.to_thread(self._source.open_pdf)
         try:
-            document = await self._documents.add_sample(description.filename, pdf)
+            document = await self._documents.add_sample(description.filename, pdf, scope=scope)
         finally:
             pdf.close()
         try:
-            analysis_id = await self._import_analysis(document)
+            analysis_id = await self._import_analysis(document, scope=scope)
         except Exception:
             # A sample without its analysis would only offer a conversion.
-            await self._documents.delete(document.id)
+            await self._documents.delete(document.id, scope=scope)
             raise
-        logger.info("Sample document created: %s", document.id)
+        logger.info("Sample document created: %s (org=%s)", document.id, scope.org_id)
         return OpenedSample(document=document, analysis_id=analysis_id, created=True)
 
-    async def _import_analysis(self, document: Document) -> str:
+    async def _import_analysis(self, document: Document, *, scope: AccessScope) -> str:
         try:
             docling_document = await asyncio.to_thread(self._source.load_docling_document)
-            job = await self._analyses.import_docling_document(document.id, docling_document)
+            job = await self._analyses.import_docling_document(
+                document.id, docling_document, scope=scope
+            )
         except (ServiceError, ValueError, OSError) as exc:
             logger.exception("The shipped sample analysis could not be imported")
             raise SampleUnavailableError("The sample document could not be opened") from exc

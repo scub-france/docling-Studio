@@ -126,7 +126,7 @@ class TestLocalFileArtifactStore:
         store = LocalFileArtifactStore(str(tmp_path))
         stored = store.put("a-1", ArtifactKind.MARKDOWN, "# é")
 
-        assert stored.storage_uri == "a-1/markdown.md"
+        assert stored.storage_uri == "default/a-1/markdown.md"
         assert stored.sha256 == hashlib.sha256("# é".encode()).hexdigest()
         assert stored.size_bytes == len("# é".encode())
         assert stored.canonical_format == "markdown"
@@ -134,12 +134,42 @@ class TestLocalFileArtifactStore:
         # Putting again replaces, leaving no temporary file behind.
         store.put("a-1", ArtifactKind.MARKDOWN, "# b")
         assert store.get(stored.storage_uri) == "# b"
-        assert sorted(p.name for p in (tmp_path / "a-1").iterdir()) == ["markdown.md"]
+        assert sorted(p.name for p in (tmp_path / "default" / "a-1").iterdir()) == ["markdown.md"]
 
         store.delete_analysis("a-1")
-        assert not (tmp_path / "a-1").exists()
+        assert not (tmp_path / "default" / "a-1").exists()
         assert store.get(stored.storage_uri) is None
         store.delete_analysis("a-1")  # never raises
+
+    def test_org_namespacing_and_legacy_default_compatibility(self, tmp_path):
+        store = LocalFileArtifactStore(str(tmp_path))
+        acme = store.put("a-1", ArtifactKind.MARKDOWN, "# acme", org_id="org-acme")
+        beta = store.put("a-1", ArtifactKind.MARKDOWN, "# beta", org_id="org-beta")
+        unsafe = store.put("a-1", ArtifactKind.MARKDOWN, "# evil", org_id="../escape")
+
+        assert acme.storage_uri == "org-acme/a-1/markdown.md"
+        assert beta.storage_uri == "org-beta/a-1/markdown.md"
+        assert unsafe.storage_uri.startswith("org_")
+        assert store.get(acme.storage_uri) == "# acme"
+        assert store.get(beta.storage_uri) == "# beta"
+        assert store.get(unsafe.storage_uri) == "# evil"
+
+        # Legacy flat `default` artifact stays readable with zero file moves.
+        legacy_dir = tmp_path / "legacy-a"
+        legacy_dir.mkdir()
+        (legacy_dir / "markdown.md").write_text("# legacy", encoding="utf-8")
+        assert store.get("legacy-a/markdown.md") == "# legacy"
+
+        # Non-default delete never removes another org's or legacy flat artifacts.
+        store.delete_analysis("a-1", org_id="org-beta")
+        assert store.get(beta.storage_uri) is None
+        assert store.get(acme.storage_uri) == "# acme"
+        store.delete_analysis("legacy-a", org_id="org-beta")
+        assert legacy_dir.is_dir()
+
+        # Default delete cleans up legacy flat directory too.
+        store.delete_analysis("legacy-a", org_id="default")
+        assert not legacy_dir.exists()
 
     def test_refuses_paths_outside_its_root(self, tmp_path):
         store = LocalFileArtifactStore(str(tmp_path / "root"))
@@ -228,15 +258,15 @@ class TestLeanAnalysisRows:
         repo = SqliteAnalysisRepository()
         await _completed(repo, "a-1")
         await _completed(repo, "a-2")
-        assert (db / "artifacts" / "a-1").is_dir()
+        assert (db / "artifacts" / "default" / "a-1").is_dir()
 
         assert await repo.delete("a-1", scope=_SCOPE)
 
-        assert not (db / "artifacts" / "a-1").exists()
+        assert not (db / "artifacts" / "default" / "a-1").exists()
         assert _artifact_rows(db, "a-1") == {}
-        assert (db / "artifacts" / "a-2").is_dir()
+        assert (db / "artifacts" / "default" / "a-2").is_dir()
         assert await repo.delete_by_document("doc-1", scope=_SCOPE) == 1
-        assert not (db / "artifacts" / "a-2").exists()
+        assert not (db / "artifacts" / "default" / "a-2").exists()
 
     async def test_a_job_deleted_while_running_leaves_no_files(self, db):
         repo = SqliteAnalysisRepository()
@@ -322,9 +352,9 @@ def _service(tmp_path: Path) -> AnalysisService:
 
 
 async def _run(service: AnalysisService, **options) -> AnalysisJob:
-    job = await service.create("doc-1", pipeline_options=options or None)
+    job = await service.create("doc-1", scope=_SCOPE, pipeline_options=options or None)
     await asyncio.gather(*list(service._running_tasks.values()))
-    return await service.find_by_id(job.id)
+    return await service.find_by_id(job.id, scope=_SCOPE)
 
 
 class TestRecordedProvenance:
@@ -353,20 +383,20 @@ class TestRecordedProvenance:
         service = _service(db)
         service._docling_importer = importer
 
-        job = await service.import_docling_document("doc-1", {"name": "a"})
+        job = await service.import_docling_document("doc-1", {"name": "a"}, scope=_SCOPE)
 
         setup = await service.find_setup(job.setup_hash)
         assert setup.engine_kind == EngineKind.JSON_IMPORT
         assert job.source_sha256 == hashlib.sha256(_PDF_BYTES).hexdigest()
         assert job.result_hash is not None
         with pytest.raises(AnalysisNotReproducibleError):
-            await service.reproduce(job.id)
+            await service.reproduce(job.id, scope=_SCOPE)
 
     async def test_reproduce_runs_again_with_the_stored_options(self, db):
         service = _service(db)
         first = await _run(service, table_mode="fast", images_scale=2.0)
 
-        again = await service.reproduce(first.id)
+        again = await service.reproduce(first.id, scope=_SCOPE)
         await asyncio.gather(*list(service._running_tasks.values()))
 
         assert again.id != first.id
@@ -380,9 +410,61 @@ class TestRecordedProvenance:
         await service._analysis_repo.insert(legacy, scope=_SCOPE)
 
         with pytest.raises(AnalysisNotFoundError):
-            await service.reproduce("missing")
+            await service.reproduce("missing", scope=_SCOPE)
         with pytest.raises(AnalysisSetupNotFoundError):
-            await service.reproduce("legacy")
+            await service.reproduce("legacy", scope=_SCOPE)
+
+    def test_analysis_setup_contains_no_tenant_pii_or_secrets(self):
+        """Guardrail: globally deduplicated `analysis_setups` must never carry tenant PII/secrets."""
+        import json
+        from dataclasses import fields
+
+        setup_field_names = {f.name for f in fields(AnalysisSetup)}
+        assert setup_field_names == {
+            "conversion_options",
+            "batch_page_size",
+            "engine_kind",
+            "engine_version",
+            "output_format",
+            "schema_version",
+        }
+        option_field_names = {f.name for f in fields(ConversionOptions)}
+        forbidden_substrings = (
+            "org",
+            "tenant",
+            "user",
+            "email",
+            "subject",
+            "token",
+            "secret",
+            "password",
+            "key",
+            "credential",
+            "auth",
+            "filename",
+            "path",
+            "url",
+            "host",
+            "header",
+        )
+        all_names = setup_field_names | option_field_names
+        for name in all_names:
+            lowered = name.lower()
+            for bad in forbidden_substrings:
+                assert bad not in lowered, (
+                    f"Field {name!r} on AnalysisSetup/ConversionOptions may leak tenant PII/secrets"
+                )
+
+        canonical = json.loads(_setup().canonical_json())
+        assert set(canonical) == {
+            "schema_version",
+            "conversion_options",
+            "batch_page_size",
+            "engine_kind",
+            "engine_version",
+            "output_format",
+        }
+        assert set(canonical["conversion_options"]) == option_field_names
 
 
 # ---------------------------------------------------------------------------

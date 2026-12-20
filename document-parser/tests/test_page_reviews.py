@@ -39,6 +39,7 @@ from tests.analysis_state_helpers import set_selection
 
 DOC = "doc-1"
 ANALYSIS = "analysis-1"
+_SCOPE = AccessScope.system_default()
 
 # --- The fingerprint ---------------------------------------------------------
 
@@ -169,7 +170,7 @@ async def wired(tmp_path, monkeypatch):
 
 
 async def _id_of(edits: AnalysisEditService, text: str) -> str:
-    snapshot = await edits.load_editor(DOC, ANALYSIS)
+    snapshot = await edits.load_editor(DOC, ANALYSIS, scope=_SCOPE)
     return next(element.id for element in snapshot.projection.elements if element.text == text)
 
 
@@ -180,7 +181,7 @@ def _states(state) -> dict[int, bool]:
 async def test_nothing_is_verified_at_first(wired):
     _, reviews, _ = wired
 
-    state = await reviews.read(ANALYSIS)
+    state = await reviews.read(ANALYSIS, scope=_SCOPE)
 
     assert state.page_count == 2
     assert state.reviews == ()
@@ -190,32 +191,33 @@ async def test_nothing_is_verified_at_first(wired):
 async def test_verifying_a_page_marks_it_and_counts_it(wired):
     _, reviews, _ = wired
 
-    state = await reviews.verify(ANALYSIS, 2)
+    state = await reviews.verify(ANALYSIS, 2, scope=_SCOPE)
 
     assert _states(state) == {2: False}
     assert state.verified_count == 1
-    assert _states(await reviews.read(ANALYSIS)) == {2: False}
+    assert _states(await reviews.read(ANALYSIS, scope=_SCOPE)) == {2: False}
 
 
 async def test_unverifying_takes_the_mark_off_and_is_idempotent(wired):
     _, reviews, _ = wired
-    await reviews.verify(ANALYSIS, 1)
+    await reviews.verify(ANALYSIS, 1, scope=_SCOPE)
 
-    assert (await reviews.unverify(ANALYSIS, 1)).reviews == ()
-    assert (await reviews.unverify(ANALYSIS, 1)).reviews == ()
+    assert (await reviews.unverify(ANALYSIS, 1, scope=_SCOPE)).reviews == ()
+    assert (await reviews.unverify(ANALYSIS, 1, scope=_SCOPE)).reviews == ()
 
 
 async def test_a_saved_edit_on_a_verified_page_reads_modified_since(wired):
     edits, reviews, _ = wired
-    await reviews.verify(ANALYSIS, 1)
-    await reviews.verify(ANALYSIS, 2)
+    await reviews.verify(ANALYSIS, 1, scope=_SCOPE)
+    await reviews.verify(ANALYSIS, 2, scope=_SCOPE)
 
     await edits.save(
         DOC,
         [EditCommand("replaceText", {"elementId": await _id_of(edits, "First"), "text": "Fixed"})],
         0,
+        scope=_SCOPE,
     )
-    state = await reviews.read(ANALYSIS)
+    state = await reviews.read(ANALYSIS, scope=_SCOPE)
 
     assert _states(state) == {1: True, 2: False}
     assert state.verified_count == 1
@@ -224,45 +226,50 @@ async def test_a_saved_edit_on_a_verified_page_reads_modified_since(wired):
 async def test_the_flag_is_stored_as_soon_as_the_edit_is_saved(wired):
     """Listings count verified pages from the stored flags, without a read."""
     edits, reviews, _ = wired
-    await reviews.verify(ANALYSIS, 1)
-    await reviews.verify(ANALYSIS, 2)
-    assert await reviews.count_verified([ANALYSIS, "other"]) == {ANALYSIS: 2}
+    await reviews.verify(ANALYSIS, 1, scope=_SCOPE)
+    await reviews.verify(ANALYSIS, 2, scope=_SCOPE)
+    assert await reviews.count_verified([ANALYSIS, "other"], scope=_SCOPE) == {ANALYSIS: 2}
 
     await edits.save(
         DOC,
         [EditCommand("replaceText", {"elementId": await _id_of(edits, "Third"), "text": "3rd"})],
         0,
+        scope=_SCOPE,
     )
 
-    assert await reviews.count_verified([ANALYSIS]) == {ANALYSIS: 1}
+    assert await reviews.count_verified([ANALYSIS], scope=_SCOPE) == {ANALYSIS: 1}
 
 
 async def test_reverting_the_edit_gives_the_verified_mark_back(wired):
     edits, reviews, _ = wired
-    await reviews.verify(ANALYSIS, 1)
+    await reviews.verify(ANALYSIS, 1, scope=_SCOPE)
     await edits.save(
         DOC,
         [EditCommand("replaceText", {"elementId": await _id_of(edits, "First"), "text": "Fixed"})],
         0,
+        scope=_SCOPE,
     )
-    assert _states(await reviews.read(ANALYSIS)) == {1: True}
+    assert _states(await reviews.read(ANALYSIS, scope=_SCOPE)) == {1: True}
 
-    await edits.set_command_active(DOC, CommandActivation(target_sequence=1, active=False), 1)
+    await edits.set_command_active(
+        DOC, CommandActivation(target_sequence=1, active=False), 1, scope=_SCOPE
+    )
 
-    assert _states(await reviews.read(ANALYSIS)) == {1: False}
-    assert await reviews.count_verified([ANALYSIS]) == {ANALYSIS: 1}
+    assert _states(await reviews.read(ANALYSIS, scope=_SCOPE)) == {1: False}
+    assert await reviews.count_verified([ANALYSIS], scope=_SCOPE) == {ANALYSIS: 1}
 
 
 async def test_verifying_again_accepts_the_page_as_edited(wired):
     edits, reviews, _ = wired
-    await reviews.verify(ANALYSIS, 1)
+    await reviews.verify(ANALYSIS, 1, scope=_SCOPE)
     await edits.save(
         DOC,
         [EditCommand("replaceText", {"elementId": await _id_of(edits, "First"), "text": "Fixed"})],
         0,
+        scope=_SCOPE,
     )
 
-    state = await reviews.verify(ANALYSIS, 1)
+    state = await reviews.verify(ANALYSIS, 1, scope=_SCOPE)
 
     assert _states(state) == {1: False}
 
@@ -271,20 +278,23 @@ async def test_deleting_an_element_touches_its_page_only(wired):
     """Deleting renumbers references in the Docling document: a page nobody
     touched must keep its mark."""
     edits, reviews, _ = wired
-    await reviews.verify(ANALYSIS, 1)
-    await reviews.verify(ANALYSIS, 2)
+    await reviews.verify(ANALYSIS, 1, scope=_SCOPE)
+    await reviews.verify(ANALYSIS, 2, scope=_SCOPE)
 
     await edits.save(
-        DOC, [EditCommand("deleteElement", {"elementId": await _id_of(edits, "First")})], 0
+        DOC,
+        [EditCommand("deleteElement", {"elementId": await _id_of(edits, "First")})],
+        0,
+        scope=_SCOPE,
     )
 
-    assert _states(await reviews.read(ANALYSIS)) == {1: True, 2: False}
+    assert _states(await reviews.read(ANALYSIS, scope=_SCOPE)) == {1: True, 2: False}
 
 
 async def test_moving_an_element_changes_the_reading_order_of_its_page(wired):
     edits, reviews, _ = wired
-    await reviews.verify(ANALYSIS, 1)
-    await reviews.verify(ANALYSIS, 2)
+    await reviews.verify(ANALYSIS, 1, scope=_SCOPE)
+    await reviews.verify(ANALYSIS, 2, scope=_SCOPE)
 
     await edits.save(
         DOC,
@@ -299,9 +309,10 @@ async def test_moving_an_element_changes_the_reading_order_of_its_page(wired):
             )
         ],
         0,
+        scope=_SCOPE,
     )
 
-    assert _states(await reviews.read(ANALYSIS)) == {1: True, 2: False}
+    assert _states(await reviews.read(ANALYSIS, scope=_SCOPE)) == {1: True, 2: False}
 
 
 @pytest.mark.parametrize("page_number", [0, 3, 99])
@@ -309,44 +320,43 @@ async def test_a_page_the_analysis_does_not_have_cannot_be_marked(wired, page_nu
     _, reviews, _ = wired
 
     with pytest.raises(PageReviewNotFoundError):
-        await reviews.verify(ANALYSIS, page_number)
+        await reviews.verify(ANALYSIS, page_number, scope=_SCOPE)
     with pytest.raises(PageReviewNotFoundError):
-        await reviews.unverify(ANALYSIS, page_number)
+        await reviews.unverify(ANALYSIS, page_number, scope=_SCOPE)
 
 
 async def test_an_unknown_analysis_is_not_found(wired):
     _, reviews, _ = wired
 
     with pytest.raises(PageReviewNotFoundError):
-        await reviews.read("nope")
+        await reviews.read("nope", scope=_SCOPE)
     with pytest.raises(PageReviewNotFoundError):
-        await reviews.verify("nope", 1)
+        await reviews.verify("nope", 1, scope=_SCOPE)
 
 
 async def test_deleting_the_analysis_deletes_its_marks(wired):
     _, reviews, analyses = wired
-    await reviews.verify(ANALYSIS, 1)
+    await reviews.verify(ANALYSIS, 1, scope=_SCOPE)
 
-    scope = AccessScope.system_default()
-    await analyses.delete_by_document(DOC, scope=scope)
+    await analyses.delete_by_document(DOC, scope=_SCOPE)
 
-    assert await SqlitePageReviewRepository().list_for_analysis(ANALYSIS, scope=scope) == []
+    assert await SqlitePageReviewRepository().list_for_analysis(ANALYSIS, scope=_SCOPE) == []
 
 
 async def test_an_analysis_that_is_not_completed_cannot_be_verified(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "running.db"))
     _, reviews, _ = await _seed(status=AnalysisStatus.RUNNING)
 
-    assert (await reviews.read(ANALYSIS)).page_count == 0
+    assert (await reviews.read(ANALYSIS, scope=_SCOPE)).page_count == 0
     with pytest.raises(PageReviewUnavailableError):
-        await reviews.verify(ANALYSIS, 1)
+        await reviews.verify(ANALYSIS, 1, scope=_SCOPE)
 
 
 async def test_an_analysis_without_docling_document_is_verified_as_converted(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "plain.db"))
     _, reviews, _ = await _seed(with_docling=False)
 
-    state = await reviews.verify(ANALYSIS, 2)
+    state = await reviews.verify(ANALYSIS, 2, scope=_SCOPE)
 
     assert state.page_count == 2
     assert _states(state) == {2: False}

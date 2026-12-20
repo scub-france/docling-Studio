@@ -52,9 +52,9 @@ class LoadedParse:
     index: DocumentIndex
 
 
-# One request's loads, keyed by (document id, version id or None for the
+# One request's loads, keyed by (org id, document id, version id or None for the
 # current one): a parse, or the error loading it raised.
-ParseMemo = dict[tuple[str, str | None], "LoadedParse | NavigationServiceError"]
+ParseMemo = dict[tuple[str, str, str | None], "LoadedParse | NavigationServiceError"]
 
 
 class ParseLoader:
@@ -72,23 +72,32 @@ class ParseLoader:
         self._current = current_analysis
         self._tree = tree_reader
         self._config = config
-        # ref -> (index, source length). Ordered by recency of use.
-        self._cache: OrderedDict[str, tuple[DocumentIndex, int]] = OrderedDict()
+        # (org_id, version_id) -> (index, source length). Ordered by recency of use.
+        self._cache: OrderedDict[tuple[str, str], tuple[DocumentIndex, int]] = OrderedDict()
 
     @property
     def documents(self) -> DocumentRepository:
         return self._documents
 
-    async def find_current_parse_ids(self, document_ids: list[str]) -> dict[str, str]:
+    async def find_current_parse_ids(
+        self, document_ids: list[str], *, scope: AccessScope | None = None
+    ) -> dict[str, str]:
         """Each document's current analysis, when it has a parse, batched: for
         callers that need the version a document reads by default rather than
         the one an anchor pins.
 
         Kept as a forward on purpose: its three callers already hold the loader,
         which holds the resolver, so none of them needs it as a dependency."""
-        return await self._current.find_current_parse_ids(document_ids)
+        effective_scope = scope or AccessScope.system_default()
+        return await self._current.find_current_parse_ids(document_ids, scope=effective_scope)
 
-    async def load(self, document_id: str, version_id: str | None = None) -> LoadedParse:
+    async def load(
+        self,
+        document_id: str,
+        version_id: str | None = None,
+        *,
+        scope: AccessScope | None = None,
+    ) -> LoadedParse:
         """Resolve a document and the parse to read it from.
 
         `version_id` pins a specific analysis; omitting it takes the
@@ -97,38 +106,49 @@ class ParseLoader:
         an anchor that names the wrong parse is a bug in the caller, not a
         fallback case.
         """
-        scope = AccessScope.system_default()
-        doc = await self._documents.find_by_id(document_id, scope=scope)
+        effective_scope = scope or AccessScope.system_default()
+        doc = await self._documents.find_by_id(document_id, scope=effective_scope)
         if doc is None:
             raise DocumentNotFoundError(f"Document not found: {document_id}")
 
         if version_id:
-            if await self._analyses.find_parsed_document_id(version_id, scope=scope) != document_id:
+            if (
+                await self._analyses.find_parsed_document_id(version_id, scope=effective_scope)
+                != document_id
+            ):
                 raise NoParseError(
                     f"Version {version_id} is not a parse of document {document_id}.",
                     http_status=404,
                 )
         else:
-            version_id = (await self.find_current_parse_ids([document_id])).get(document_id)
+            version_id = (
+                await self.find_current_parse_ids([document_id], scope=effective_scope)
+            ).get(document_id)
             if version_id is None:
                 raise NoParseError(
                     f"Document {document_id} has no parsed content to navigate yet. "
                     "Run an analysis in Docling Studio first."
                 )
 
-        index = await self._load_index(version_id)
+        index = await self._load_index(version_id, scope=effective_scope)
         return LoadedParse(document=doc, version_id=version_id, index=index)
 
     async def load_once(
-        self, memo: ParseMemo, document_id: str, version_id: str | None = None
+        self,
+        memo: ParseMemo,
+        document_id: str,
+        version_id: str | None = None,
+        *,
+        scope: AccessScope | None = None,
     ) -> LoadedParse:
-        """`load`, at most once per (document, version) for the request `memo`
+        """`load`, at most once per (org, document, version) for the request `memo`
         belongs to: a card citing ten passages of one parse looks it up once.
         A failed load is remembered too, and raised again."""
-        key = (document_id, version_id)
+        effective_scope = scope or AccessScope.system_default()
+        key = (effective_scope.org_id, document_id, version_id)
         if key not in memo:
             try:
-                memo[key] = await self.load(document_id, version_id)
+                memo[key] = await self.load(document_id, version_id, scope=effective_scope)
             except NavigationServiceError as exc:
                 memo[key] = exc
         loaded = memo[key]
@@ -136,19 +156,18 @@ class ParseLoader:
             raise loaded
         return loaded
 
-    async def _load_index(self, version_id: str) -> DocumentIndex:
-        cached = self._cache.get(version_id)
+    async def _load_index(self, version_id: str, *, scope: AccessScope) -> DocumentIndex:
+        cache_key = (scope.org_id, version_id)
+        cached = self._cache.get(cache_key)
         if cached is not None:
-            self._cache.move_to_end(version_id)
+            self._cache.move_to_end(cache_key)
             return cached[0]
 
         # Only a miss reads the stored JSON — the one heavy column — and the
         # parse is CPU work, kept off the event loop.
-        raw = (
-            await self._analyses.parse_json(version_id, scope=AccessScope.system_default()) or "{}"
-        )
+        raw = await self._analyses.parse_json(version_id, scope=scope) or "{}"
         index = await asyncio.to_thread(self._build, version_id, raw)
-        self._cache[version_id] = (index, len(raw))
+        self._cache[cache_key] = (index, len(raw))
         self._evict()
         return index
 

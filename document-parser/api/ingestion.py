@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -13,7 +14,7 @@ from api.schemas import (
     SearchResponse,
     SearchResultItem,
 )
-from domain.authorization import Permission
+from domain.authorization import AccessScope, Permission
 from domain.models import AnalysisStatus
 from domain.value_objects import IngestionSource
 from services.errors import ServiceError
@@ -22,22 +23,19 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/ingestion", tags=["ingestion"])
 
 
-@router.post(
-    "/{analysis_id}",
-    response_model=IngestionResponse,
-    dependencies=[Depends(deps.RequirePermission(Permission.INGESTION_RUN))],
-)
+@router.post("/{analysis_id}", response_model=IngestionResponse)
 async def ingest_analysis(
     analysis_id: str,
     ingestion: deps.IngestionServiceDep,
     analysis: deps.AnalysisServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.INGESTION_RUN))],
 ) -> IngestionResponse:
     """Ingest a completed analysis into the vector index.
 
     Takes the chunks from an existing analysis, embeds them,
     and indexes them into OpenSearch.
     """
-    job = await analysis.find_by_id(analysis_id)
+    job = await analysis.find_by_id(analysis_id, scope=scope)
     if not job:
         raise HTTPException(status_code=404, detail="Analysis not found")
     if job.status != AnalysisStatus.COMPLETED:

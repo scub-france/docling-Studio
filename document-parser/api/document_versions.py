@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import json
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
 from api import deps
 from api.schemas import DocumentVersionResponse
-from domain.authorization import Permission
+from domain.authorization import AccessScope, Permission
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/documents", tags=["documents"])
@@ -45,27 +46,27 @@ def _to_response(version) -> DocumentVersionResponse:
     )
 
 
-@router.get(
-    "/{doc_id}/versions",
-    response_model=list[DocumentVersionResponse],
-    dependencies=[Depends(deps.RequirePermission(Permission.VERSION_READ))],
-)
+@router.get("/{doc_id}/versions", response_model=list[DocumentVersionResponse])
 async def list_versions(
-    doc_id: str, service: deps.VersionServiceDep
+    doc_id: str,
+    service: deps.VersionServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.VERSION_READ))],
 ) -> list[DocumentVersionResponse]:
     """List frozen versions for a document, newest-first."""
-    versions = await service.list_for_document(doc_id)
+    versions = await service.list_for_document(doc_id, scope=scope)
     return [_to_response(v) for v in versions]
 
 
 @router.post(
     "/{doc_id}/versions/{version_id}/restore",
     response_model=DocumentVersionResponse,
-    dependencies=[Depends(deps.RequirePermission(Permission.VERSION_RESTORE))],
 )
 async def restore_version(
-    doc_id: str, version_id: str, service: deps.VersionServiceDep
+    doc_id: str,
+    version_id: str,
+    service: deps.VersionServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.VERSION_RESTORE))],
 ) -> DocumentVersionResponse:
     """Restore a frozen chunk snapshot and its current analysis."""
-    version = await service.restore(doc_id, version_id)
+    version = await service.restore(doc_id, version_id, scope=scope)
     return _to_response(version)

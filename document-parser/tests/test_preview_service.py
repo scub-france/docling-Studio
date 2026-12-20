@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from api.errors import to_http_error
+from domain.authorization import AccessScope
 from domain.models import Document
 from domain.ports import DocumentFileStore, PageRasterizer, PdfInspector
 from domain.value_objects import PageDetail
@@ -26,12 +27,14 @@ from services.preview_service import (
     PreviewService,
 )
 
+_SCOPE = AccessScope.system_default()
+
 
 def _files() -> MagicMock:
     """A `DocumentFileStore` double: a path resolves to itself, and every file
     has the same fingerprint."""
     files = MagicMock()
-    files.resolve.side_effect = lambda storage_path: storage_path
+    files.resolve.side_effect = lambda storage_path, *, org_id="default": storage_path
     files.read_fingerprint.return_value = (9, 1)
     return files
 
@@ -64,7 +67,7 @@ class TestGetPreview:
         rasterizer.render_page.return_value = b"webp"
         service = _service(Document(id="d1", storage_path=str(pdf)), rasterizer=rasterizer)
 
-        image = await service.get_preview("d1", page=2, dpi=96, image_format="webp")
+        image = await service.get_preview("d1", page=2, dpi=96, image_format="webp", scope=_SCOPE)
 
         assert image == b"webp"
         rasterizer.render_page.assert_called_once_with(str(pdf), page=2, dpi=96, fmt="WEBP")
@@ -77,14 +80,16 @@ class TestGetPreview:
         service = _service(Document(id="d1", storage_path=str(pdf)), rasterizer=rasterizer)
 
         with pytest.raises(PreviewPageNotFoundError) as caught:
-            await service.get_preview("d1", page=4, dpi=96, image_format="png")
+            await service.get_preview("d1", page=4, dpi=96, image_format="png", scope=_SCOPE)
 
         http = to_http_error(caught.value)
         assert (http.status_code, http.detail) == (404, "Page 4 not found")
 
     async def test_unknown_document(self):
         with pytest.raises(PreviewDocumentNotFoundError) as caught:
-            await _service(None).get_preview("nope", page=1, dpi=96, image_format="png")
+            await _service(None).get_preview(
+                "nope", page=1, dpi=96, image_format="png", scope=_SCOPE
+            )
 
         http = to_http_error(caught.value)
         assert (http.status_code, http.detail) == (404, "Document not found")
@@ -93,7 +98,7 @@ class TestGetPreview:
         service = _service(Document(id="d1", page_count=3, storage_path="/tmp/x.pdf"))
 
         with pytest.raises(PreviewPageOutOfRangeError) as caught:
-            await service.get_preview("d1", page=10, dpi=96, image_format="png")
+            await service.get_preview("d1", page=10, dpi=96, image_format="png", scope=_SCOPE)
 
         http = to_http_error(caught.value)
         assert http.status_code == 400
@@ -107,14 +112,14 @@ class TestPageSizes:
         inspector.read_page_sizes.return_value = [PageDetail(page_number=1, width=612, height=792)]
         service = _service(Document(id="d1", storage_path=str(pdf)), inspector=inspector)
 
-        pages = await service.read_page_sizes("d1")
+        pages = await service.read_page_sizes("d1", scope=_SCOPE)
 
         assert [(p.page_number, p.width, p.height) for p in pages] == [(1, 612, 792)]
         inspector.read_page_sizes.assert_called_once_with(str(pdf))
 
     async def test_unknown_document(self):
         with pytest.raises(PreviewDocumentNotFoundError):
-            await _service(None).read_page_sizes("nope")
+            await _service(None).read_page_sizes("nope", scope=_SCOPE)
 
 
 def test_preview_errors_share_the_service_base():
@@ -173,7 +178,7 @@ class TestPdfReadErrors:
 
         with pytest.raises(PreviewFileNotFoundError) as caught:
             await _service(self._DOC, files=files).get_preview(
-                "d1", page=1, dpi=96, image_format="png"
+                "d1", page=1, dpi=96, image_format="png", scope=_SCOPE
             )
 
         assert _http(caught.value) == (404, "PDF file not found on disk")
@@ -184,7 +189,7 @@ class TestPdfReadErrors:
 
         with pytest.raises(PreviewFileNotFoundError):
             await _service(self._DOC, rasterizer=rasterizer).get_preview(
-                "d1", page=1, dpi=96, image_format="png"
+                "d1", page=1, dpi=96, image_format="png", scope=_SCOPE
             )
 
     async def test_io_error_at_the_render_is_a_422(self):
@@ -193,7 +198,7 @@ class TestPdfReadErrors:
 
         with pytest.raises(PreviewFileUnreadableError) as caught:
             await _service(self._DOC, rasterizer=rasterizer).get_preview(
-                "d1", page=1, dpi=96, image_format="png"
+                "d1", page=1, dpi=96, image_format="png", scope=_SCOPE
             )
 
         assert _http(caught.value) == (422, "Failed to read PDF file")
@@ -204,7 +209,7 @@ class TestPdfReadErrors:
 
         with pytest.raises(PreviewFileUnreadableError) as caught:
             await _service(self._DOC, rasterizer=rasterizer).get_preview(
-                "d1", page=1, dpi=96, image_format="png"
+                "d1", page=1, dpi=96, image_format="png", scope=_SCOPE
             )
 
         assert _http(caught.value) == (422, "Failed to generate preview")
@@ -215,7 +220,7 @@ class TestPdfReadErrors:
 
         with pytest.raises(RuntimeError):
             await _service(self._DOC, cache=cache).get_preview(
-                "d1", page=1, dpi=96, image_format="png"
+                "d1", page=1, dpi=96, image_format="png", scope=_SCOPE
             )
 
     async def test_lookup_failure_is_not_a_pdf_read_error(self):
@@ -223,16 +228,16 @@ class TestPdfReadErrors:
         service._documents.find_by_id.side_effect = RuntimeError("database")
 
         with pytest.raises(RuntimeError):
-            await service.get_preview("d1", page=1, dpi=96, image_format="png")
+            await service.get_preview("d1", page=1, dpi=96, image_format="png", scope=_SCOPE)
         with pytest.raises(RuntimeError):
-            await service.read_page_sizes("d1")
+            await service.read_page_sizes("d1", scope=_SCOPE)
 
     async def test_missing_file_for_the_page_sizes_is_a_404(self):
         inspector = MagicMock()
         inspector.read_page_sizes.side_effect = FileNotFoundError("/srv/uploads/doc.pdf")
 
         with pytest.raises(PreviewFileNotFoundError):
-            await _service(self._DOC, inspector=inspector).read_page_sizes("d1")
+            await _service(self._DOC, inspector=inspector).read_page_sizes("d1", scope=_SCOPE)
 
     @pytest.mark.parametrize("error", [OSError("disk"), RuntimeError("pdfium")])
     async def test_unreadable_pdf_for_the_page_sizes_is_a_422(self, error):
@@ -240,16 +245,17 @@ class TestPdfReadErrors:
         inspector.read_page_sizes.side_effect = error
 
         with pytest.raises(PreviewFileUnreadableError) as caught:
-            await _service(self._DOC, inspector=inspector).read_page_sizes("d1")
+            await _service(self._DOC, inspector=inspector).read_page_sizes("d1", scope=_SCOPE)
 
         assert _http(caught.value) == (422, "Failed to read PDF file")
 
-    async def test_the_cache_key_carries_the_resolved_path_and_fingerprint(self):
+    async def test_the_cache_key_carries_the_org_resolved_path_and_fingerprint(self):
         cache = MagicMock()
         cache.get.return_value = b"cached"
+        org_scope = AccessScope.system_default(org_id="org-acme", user_id="usr_alice")
 
         await _service(self._DOC, cache=cache).get_preview(
-            "d1", page=2, dpi=96, image_format="webp"
+            "d1", page=2, dpi=96, image_format="webp", scope=org_scope
         )
 
-        cache.get.assert_called_once_with(("/srv/uploads/doc.pdf", 9, 1, 2, 96, "webp"))
+        cache.get.assert_called_once_with(("org-acme", "/srv/uploads/doc.pdf", 9, 1, 2, 96, "webp"))

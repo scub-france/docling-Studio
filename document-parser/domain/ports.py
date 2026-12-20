@@ -162,10 +162,11 @@ class DocumentFileStore(Protocol):
     on the filesystem: callers decide which calls leave the event loop.
     """
 
-    def save(self, file_name: str, content: BinaryIO) -> str:
-        """Copy `content`, from its current position, as `file_name` in the
-        upload directory, creating the directory if needed, and return the
-        absolute path it was stored at. Leaves no file behind on failure."""
+    def save(self, file_name: str, content: BinaryIO, *, org_id: str = "default") -> str:
+        """Copy `content`, from its current position, as `file_name` under
+        `org_id`'s upload directory, creating the directory if needed, and
+        return the absolute path it was stored at. Leaves no file behind on
+        failure."""
         ...
 
     def discard(self, storage_path: str) -> None:
@@ -173,20 +174,21 @@ class DocumentFileStore(Protocol):
         is still running. Raises `OSError` when it cannot."""
         ...
 
-    def delete(self, storage_path: str) -> None:
-        """Remove a stored document's file, but only when it lies inside the
-        upload directory. Logs every refusal or failure; never raises."""
+    def delete(self, storage_path: str, *, org_id: str = "default") -> None:
+        """Remove a stored document's file, but only when it lies inside
+        `org_id`'s upload directory (or the legacy flat upload directory for
+        `org_id == "default"`). Logs every refusal or failure; never raises."""
         ...
 
     def has_file(self, storage_path: str) -> bool:
         """Whether `storage_path` is an existing regular file."""
         ...
 
-    def resolve(self, storage_path: str) -> str:
+    def resolve(self, storage_path: str, *, org_id: str = "default") -> str:
         """The path to read a stored document from: `storage_path` when the
-        file exists, else the file of the same name in the upload directory
-        when that one exists (a Docker path read on the host), else
-        `storage_path` unchanged."""
+        file exists, else the file of the same name under `org_id`'s upload
+        directory (or the legacy flat upload directory only when
+        `org_id == "default"`), else `storage_path` unchanged."""
         ...
 
     def read_fingerprint(self, storage_path: str) -> tuple[int, int]:
@@ -194,7 +196,7 @@ class DocumentFileStore(Protocol):
         Raises `FileNotFoundError` when the file is missing."""
         ...
 
-    def compute_sha256(self, storage_path: str) -> str:
+    def compute_sha256(self, storage_path: str, *, org_id: str = "default") -> str:
         """The SHA-256 of the stored file's bytes, as hex, read through
         `resolve`. Raises `OSError` when the file cannot be read."""
         ...
@@ -209,22 +211,30 @@ class ArtifactStore(Protocol):
     loop.
     """
 
-    def put(self, analysis_id: str, kind: ArtifactKind, content: str) -> StoredArtifact:
-        """Store `content` as the `kind` payload of `analysis_id`, atomically,
-        and return where it went with its SHA-256 and size in bytes."""
+    def put(
+        self,
+        analysis_id: str,
+        kind: ArtifactKind,
+        content: str,
+        *,
+        org_id: str = "default",
+    ) -> StoredArtifact:
+        """Store `content` as the `kind` payload of `analysis_id` under
+        `org_id`, atomically, and return where it went with its SHA-256 and
+        size in bytes."""
         ...
 
     def get(self, storage_uri: str) -> str | None:
         """The payload stored at `storage_uri`, None when it is gone."""
         ...
 
-    def delete_analysis(self, analysis_id: str) -> None:
-        """Remove every payload of `analysis_id`. Never raises."""
+    def delete_analysis(self, analysis_id: str, *, org_id: str = "default") -> None:
+        """Remove every payload of `analysis_id` under `org_id`. Never raises."""
         ...
 
 
-# Source path, byte size, modification time, page, DPI, and image format.
-type PreviewImageKey = tuple[str, int, int, int, int, str]
+# Tenant org id, source path, byte size, modification time, page, DPI, and image format.
+type PreviewImageKey = tuple[str, str, int, int, int, int, str]
 
 
 class SampleDocumentSource(Protocol):
@@ -290,14 +300,24 @@ class CurrentAnalysisReader(Protocol):
     `services.current_analysis.CurrentAnalysisResolver`.
     """
 
-    async def find_current_analysis_id(self, document_id: str) -> str | None: ...
+    async def find_current_analysis_ids(
+        self, document_ids: list[str], *, scope: AccessScope
+    ) -> dict[str, str]: ...
 
-    async def find_current_parse_ids(self, document_ids: list[str]) -> dict[str, str]:
+    async def find_current_analysis_id(
+        self, document_id: str, *, scope: AccessScope
+    ) -> str | None: ...
+
+    async def find_current_parse_ids(
+        self, document_ids: list[str], *, scope: AccessScope
+    ) -> dict[str, str]:
         """Each document's current analysis when it has a parse, in a fixed
         number of queries whatever the count."""
         ...
 
-    async def load_current_original(self, document_id: str) -> AnalysisJob | None:
+    async def load_current_original(
+        self, document_id: str, *, scope: AccessScope
+    ) -> AnalysisJob | None:
         """The current analysis as stored: the original result, without edits.
 
         `CurrentAnalysisResultReader.load_current_edited` reads the same
@@ -621,7 +641,9 @@ class PageReviewRepository(Protocol):
 class AnalysisResultListener(Protocol):
     """Told when a saved edit changes the result of an analysis (#459)."""
 
-    async def on_result_saved(self, analysis_id: str, pages_json: str) -> None: ...
+    async def on_result_saved(
+        self, analysis_id: str, pages_json: str, *, scope: AccessScope
+    ) -> None: ...
 
 
 class CurrentAnalysisResultReader(Protocol):
@@ -631,7 +653,7 @@ class CurrentAnalysisResultReader(Protocol):
     this read side only.
     """
 
-    async def load_current_edited(self, document_id: str) -> EditorSnapshot:
+    async def load_current_edited(self, document_id: str, *, scope: AccessScope) -> EditorSnapshot:
         """The document's current analysis with its saved edits.
 
         `CurrentAnalysisReader.load_current_original` reads the same analysis
@@ -639,10 +661,10 @@ class CurrentAnalysisResultReader(Protocol):
         ...
 
     async def load_editor(
-        self, document_id: str, analysis_id: str | None = None
+        self, document_id: str, analysis_id: str | None = None, *, scope: AccessScope
     ) -> EditorSnapshot: ...
 
-    async def read_applied_sequence(self, analysis_id: str) -> int:
+    async def read_applied_sequence(self, analysis_id: str, *, scope: AccessScope) -> int:
         """The saved-edit sequence `load_editor` would report for this
         analysis, 0 without edits, read without projecting the document."""
         ...

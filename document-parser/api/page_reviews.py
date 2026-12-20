@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Path
 
 from api import deps
 from api.schemas import PageReviewResponse, PageReviewStateResponse
-from domain.authorization import Permission
+from domain.authorization import AccessScope, Permission
 
 if TYPE_CHECKING:
     from domain.page_review import PageReviewState
@@ -34,37 +34,33 @@ def _to_response(state: PageReviewState) -> PageReviewStateResponse:
     )
 
 
-@router.get(
-    "/{analysis_id}/page-reviews",
-    response_model=PageReviewStateResponse,
-    dependencies=[Depends(deps.RequirePermission(Permission.ANALYSIS_READ))],
-)
+@router.get("/{analysis_id}/page-reviews", response_model=PageReviewStateResponse)
 async def read_page_reviews(
-    analysis_id: str, service: deps.PageReviewServiceDep
+    analysis_id: str,
+    service: deps.PageReviewServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.ANALYSIS_READ))],
 ) -> PageReviewStateResponse:
     """The verified pages of an analysis, and which changed since."""
-    return _to_response(await service.read(analysis_id))
+    return _to_response(await service.read(analysis_id, scope=scope))
 
 
-@router.put(
-    "/{analysis_id}/page-reviews/{page_number}",
-    response_model=PageReviewStateResponse,
-    dependencies=[Depends(deps.RequirePermission(Permission.PAGE_REVIEW_WRITE))],
-)
+@router.put("/{analysis_id}/page-reviews/{page_number}", response_model=PageReviewStateResponse)
 async def verify_page(
-    analysis_id: str, page_number: PageNumber, service: deps.PageReviewServiceDep
+    analysis_id: str,
+    page_number: PageNumber,
+    service: deps.PageReviewServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.PAGE_REVIEW_WRITE))],
 ) -> PageReviewStateResponse:
     """Mark a page verified, as it reads now with its saved edits."""
-    return _to_response(await service.verify(analysis_id, page_number))
+    return _to_response(await service.verify(analysis_id, page_number, scope=scope))
 
 
-@router.delete(
-    "/{analysis_id}/page-reviews/{page_number}",
-    response_model=PageReviewStateResponse,
-    dependencies=[Depends(deps.RequirePermission(Permission.PAGE_REVIEW_WRITE))],
-)
+@router.delete("/{analysis_id}/page-reviews/{page_number}", response_model=PageReviewStateResponse)
 async def unverify_page(
-    analysis_id: str, page_number: PageNumber, service: deps.PageReviewServiceDep
+    analysis_id: str,
+    page_number: PageNumber,
+    service: deps.PageReviewServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.PAGE_REVIEW_WRITE))],
 ) -> PageReviewStateResponse:
     """Take the verified mark off a page. Answers the same when it had none."""
-    return _to_response(await service.unverify(analysis_id, page_number))
+    return _to_response(await service.unverify(analysis_id, page_number, scope=scope))

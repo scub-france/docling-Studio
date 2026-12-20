@@ -119,16 +119,18 @@ async def _restore(repos, analysis_id: str | None, doc_id: str = "doc-1") -> Non
 
 async def test_one_analysis(repos):
     await _complete(repos, "a1")
-    assert await repos["current"].find_current_analysis_id("doc-1") == "a1"
-    assert (await repos["current"].load_current_original("doc-1")).content_markdown == "# a1"
+    assert await repos["current"].find_current_analysis_id("doc-1", scope=_SCOPE) == "a1"
+    assert (
+        await repos["current"].load_current_original("doc-1", scope=_SCOPE)
+    ).content_markdown == "# a1"
 
 
 async def test_two_analyses_with_the_older_one_restored(repos):
     await _complete(repos, "older")
     await _complete(repos, "newer")
     await _restore(repos, "older")
-    assert await repos["current"].find_current_analysis_id("doc-1") == "older"
-    assert (await repos["current"].load_current_original("doc-1")).id == "older"
+    assert await repos["current"].find_current_analysis_id("doc-1", scope=_SCOPE) == "older"
+    assert (await repos["current"].load_current_original("doc-1", scope=_SCOPE)).id == "older"
 
 
 async def test_a_newer_analysis_still_running(repos):
@@ -137,18 +139,18 @@ async def test_a_newer_analysis_still_running(repos):
         AnalysisJob(id="running", document_id="doc-1", status=AnalysisStatus.RUNNING),
         scope=_SCOPE,
     )
-    assert await repos["current"].find_current_analysis_id("doc-1") == "done"
+    assert await repos["current"].find_current_analysis_id("doc-1", scope=_SCOPE) == "done"
 
 
 async def test_no_analysis(repos):
-    assert await repos["current"].find_current_analysis_id("doc-1") is None
-    assert await repos["current"].load_current_original("doc-1") is None
+    assert await repos["current"].find_current_analysis_id("doc-1", scope=_SCOPE) is None
+    assert await repos["current"].load_current_original("doc-1", scope=_SCOPE) is None
 
 
 async def test_a_cleared_selection_does_not_fall_back(repos):
     await _complete(repos, "a1")
     await _restore(repos, None)
-    assert await repos["current"].find_current_analysis_id("doc-1") is None
+    assert await repos["current"].find_current_analysis_id("doc-1", scope=_SCOPE) is None
 
 
 async def test_a_document_without_a_state_row_reads_its_latest_parse(repos):
@@ -161,7 +163,7 @@ async def test_a_document_without_a_state_row_reads_its_latest_parse(repos):
             AnalysisOutput(markdown="", html="", pages_json="[]", document_json="{}")
         )
         await repos["analyses"].update_status(job, scope=_SCOPE)
-    assert await repos["current"].find_current_analysis_id("doc-1") == "new"
+    assert await repos["current"].find_current_analysis_id("doc-1", scope=_SCOPE) == "new"
 
 
 async def test_the_parse_lookup_is_batched_and_skips_an_unparsed_selection(repos, monkeypatch):
@@ -177,7 +179,7 @@ async def test_the_parse_lookup_is_batched_and_skips_an_unparsed_selection(repos
 
     monkeypatch.setattr(states, "find_states", count)
 
-    found = await repos["current"].find_current_parse_ids(["doc-1", "doc-2", "doc-3"])
+    found = await repos["current"].find_current_parse_ids(["doc-1", "doc-2", "doc-3"], scope=_SCOPE)
 
     assert found == {"doc-1": "a1"}
     assert calls == [["doc-1", "doc-2", "doc-3"]]
@@ -197,9 +199,13 @@ async def test_export_reads_the_restored_analysis(repos):
         file_store=MagicMock(),
     )
 
-    assert (await exports.export("doc-1", ExportFormat.MD)).content == "# older"
-    assert (await exports.export("doc-1", ExportFormat.JSON)).content == '{"v": "older"}'
-    assert (await exports.export("doc-1", ExportFormat.MD, "newer")).content == "# newer"
+    assert (await exports.export("doc-1", ExportFormat.MD, scope=_SCOPE)).content == "# older"
+    assert (
+        await exports.export("doc-1", ExportFormat.JSON, scope=_SCOPE)
+    ).content == '{"v": "older"}'
+    assert (
+        await exports.export("doc-1", ExportFormat.MD, "newer", scope=_SCOPE)
+    ).content == "# newer"
 
 
 def _document_app(repos) -> TestClient:

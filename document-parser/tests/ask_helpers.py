@@ -281,7 +281,7 @@ class Wired:
         )
 
     async def id_of(self, text: str) -> str:
-        snapshot = await self.edits.load_editor(DOC, ANALYSIS)
+        snapshot = await self.edits.load_editor(DOC, ANALYSIS, scope=AccessScope.system_default())
         return next(e.id for e in snapshot.projection.elements if e.text == text)
 
 
@@ -329,6 +329,7 @@ async def seed(
 
 async def collect(service: AskService, question: str, **options: Any) -> list:
     """The events of one turn."""
+    options.setdefault("scope", AccessScope.system_default())
     turn = await service.prepare(ANALYSIS, question, **options)
     return [event async for event in service.run(turn)]
 

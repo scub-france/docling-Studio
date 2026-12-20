@@ -623,12 +623,13 @@ async def edit_service(tmp_path: Path, monkeypatch):
 @pytest.mark.asyncio
 async def test_save_persists_commands_and_rebuilds_edited_cache(edit_service):
     service, edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     saved = await service.save(
         "doc-1",
         [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})],
         expected_sequence=0,
+        scope=_SCOPE,
     )
     assert saved.applied_through_sequence == 1
     assert "Edited" in saved.job.content_markdown
@@ -644,12 +645,13 @@ async def test_save_persists_commands_and_rebuilds_edited_cache(edit_service):
 @pytest.mark.asyncio
 async def test_edit_stream_and_cache_belong_to_one_analysis(edit_service):
     service, edits, analyses = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     await service.save(
         "doc-1",
         [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})],
         expected_sequence=0,
+        scope=_SCOPE,
     )
 
     stream = await edits.find_stream("analysis-1", scope=_SCOPE)
@@ -706,13 +708,13 @@ async def test_engine_never_runs_on_the_event_loop_thread(edit_service):
     """#394: replay and projection are CPU-bound, so they run in a worker thread."""
     engine = _ThreadRecordingEngine()
     service = _service_with_chunks(0, engine=engine)
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     command = EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})
 
-    await service.preview("doc-1", [command])
-    await service.save("doc-1", [command], 0)
-    await service.load_editor("doc-1")
+    await service.preview("doc-1", [command], scope=_SCOPE)
+    await service.save("doc-1", [command], 0, scope=_SCOPE)
+    await service.load_editor("doc-1", scope=_SCOPE)
 
     assert len(engine.threads) >= 4
     assert threading.get_ident() not in engine.threads
@@ -723,7 +725,7 @@ async def test_working_result_id_names_its_base_analysis(edit_service):
     """#395: two analyses of one document no longer share a working id."""
     service, _, _ = edit_service
 
-    snapshot = await service.load_editor("doc-1")
+    snapshot = await service.load_editor("doc-1", scope=_SCOPE)
 
     assert snapshot.job.id == "working:doc-1:analysis-1"
 
@@ -732,10 +734,13 @@ async def test_working_result_id_names_its_base_analysis(edit_service):
 async def test_corrupt_edited_cache_is_replayed_instead_of_failing(edit_service):
     """#395: the cache is rebuildable, so an unreadable one falls back to the stream."""
     service, edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     await service.save(
-        "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})], 0
+        "doc-1",
+        [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})],
+        0,
+        scope=_SCOPE,
     )
     assert await edits.find_cache("analysis-1", scope=_SCOPE) is not None
     async with database.get_connection() as connection:
@@ -745,7 +750,7 @@ async def test_corrupt_edited_cache_is_replayed_instead_of_failing(edit_service)
         )
         await connection.commit()
 
-    reloaded = await _service_with_chunks(0).load_editor("doc-1")
+    reloaded = await _service_with_chunks(0).load_editor("doc-1", scope=_SCOPE)
 
     assert "Edited" in reloaded.job.content_markdown
 
@@ -753,15 +758,15 @@ async def test_corrupt_edited_cache_is_replayed_instead_of_failing(edit_service)
 @pytest.mark.asyncio
 async def test_chunks_with_no_recorded_source_are_stale(edit_service):
     """#393: chunks made before 0.7.4 have no source row, so their provenance is unknown."""
-    assert (await _service_with_chunks(3).load_editor("doc-1")).chunks_stale
-    assert not (await _service_with_chunks(0).load_editor("doc-1")).chunks_stale
+    assert (await _service_with_chunks(3).load_editor("doc-1", scope=_SCOPE)).chunks_stale
+    assert not (await _service_with_chunks(0).load_editor("doc-1", scope=_SCOPE)).chunks_stale
 
     service = _service_with_chunks(3)
     current_hash = hashlib.sha256(
-        (await service.load_editor("doc-1")).job.document_json.encode("utf-8")
+        (await service.load_editor("doc-1", scope=_SCOPE)).job.document_json.encode("utf-8")
     ).hexdigest()
     await set_chunk_source("doc-1", "analysis-1", current_hash)
-    assert not (await service.load_editor("doc-1")).chunks_stale
+    assert not (await service.load_editor("doc-1", scope=_SCOPE)).chunks_stale
 
 
 @pytest.mark.asyncio
@@ -778,11 +783,11 @@ async def test_staleness_hashes_the_result_only_against_a_recorded_source(
     monkeypatch.setattr("services.analysis_edit_service.hash_result", spy)
     service = _service_with_chunks(3)
 
-    assert await service._has_stale_chunks("doc-1", "analysis-1", "{}")
+    assert await service._has_stale_chunks("doc-1", "analysis-1", "{}", scope=_SCOPE)
     assert hashed == []
 
     await set_chunk_source("doc-1", "analysis-1", "0" * 64)
-    assert not await service._has_stale_chunks("doc-1", "analysis-1", "{}")
+    assert not await service._has_stale_chunks("doc-1", "analysis-1", "{}", scope=_SCOPE)
     assert hashed == ["{}"]
 
 
@@ -805,7 +810,7 @@ async def test_empty_save_returns_the_requested_analysis(edit_service):
     await analyses.update_status(other, scope=_SCOPE)
     await set_selection("doc-1", "analysis-1")
 
-    snapshot = await service.save("doc-1", [], 0, "analysis-2")
+    snapshot = await service.save("doc-1", [], 0, "analysis-2", scope=_SCOPE)
 
     assert snapshot.base_analysis_id == "analysis-2"
     assert "Other analysis" in snapshot.job.content_markdown
@@ -815,34 +820,41 @@ async def test_empty_save_returns_the_requested_analysis(edit_service):
 async def test_current_result_always_uses_saved_edits_for_selected_analysis(edit_service):
     service, _, _ = edit_service
     states = SqliteDocumentAnalysisRepository()
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     await service.save(
-        "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})], 0
+        "doc-1",
+        [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})],
+        0,
+        scope=_SCOPE,
     )
     assert (await states.find_state("doc-1", scope=_SCOPE)).current_analysis_id == "analysis-1"
-    assert "Edited" in (await service.load_current_edited("doc-1")).job.content_markdown
+    assert (
+        "Edited" in (await service.load_current_edited("doc-1", scope=_SCOPE)).job.content_markdown
+    )
 
     await set_selection("doc-1", "analysis-1")
-    assert "Edited" in (await service.load_current_edited("doc-1")).job.content_markdown
-    assert "Edited" in (await service.load_editor("doc-1")).job.content_markdown
+    assert (
+        "Edited" in (await service.load_current_edited("doc-1", scope=_SCOPE)).job.content_markdown
+    )
+    assert "Edited" in (await service.load_editor("doc-1", scope=_SCOPE)).job.content_markdown
 
     await set_chunk_source("doc-1", "analysis-1", "0" * 64)
-    assert (await service.load_current_edited("doc-1")).chunks_stale
+    assert (await service.load_current_edited("doc-1", scope=_SCOPE)).chunks_stale
     edited_hash = hashlib.sha256(
-        (await service.load_current_edited("doc-1")).job.document_json.encode("utf-8")
+        (await service.load_current_edited("doc-1", scope=_SCOPE)).job.document_json.encode("utf-8")
     ).hexdigest()
     await set_chunk_source("doc-1", "analysis-1", edited_hash)
-    assert not (await service.load_editor("doc-1")).chunks_stale
+    assert not (await service.load_editor("doc-1", scope=_SCOPE)).chunks_stale
 
-    await service.set_command_active("doc-1", CommandActivation(1, False), 1)
-    assert (await service.load_current_edited("doc-1")).chunks_stale
-    await service.set_command_active("doc-1", CommandActivation(1, True), 2)
-    assert not (await service.load_current_edited("doc-1")).chunks_stale
+    await service.set_command_active("doc-1", CommandActivation(1, False), 1, scope=_SCOPE)
+    assert (await service.load_current_edited("doc-1", scope=_SCOPE)).chunks_stale
+    await service.set_command_active("doc-1", CommandActivation(1, True), 2, scope=_SCOPE)
+    assert not (await service.load_current_edited("doc-1", scope=_SCOPE)).chunks_stale
 
     await set_selection("doc-1", None)
     with pytest.raises(AnalysisEditUnavailableError, match="no active analysis"):
-        await service.load_current_edited("doc-1")
+        await service.load_current_edited("doc-1", scope=_SCOPE)
 
 
 @pytest.mark.asyncio
@@ -854,7 +866,7 @@ async def test_saved_edits_can_be_reverted_reapplied_and_rebuilt(edit_service):
         current_result_service=service,
         file_store=Mock(),
     )
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     ids = {element.text: element.id for element in initial.projection.elements if element.text}
     saved = await service.save(
         "doc-1",
@@ -863,25 +875,30 @@ async def test_saved_edits_can_be_reverted_reapplied_and_rebuilt(edit_service):
             EditCommand("replaceText", {"elementId": ids["Second"], "text": "Second edited"}),
         ],
         expected_sequence=0,
+        scope=_SCOPE,
     )
     assert "First edited" in saved.job.content_markdown
 
     reverted = await service.set_command_active(
-        "doc-1", CommandActivation(1, False), expected_sequence=2
+        "doc-1", CommandActivation(1, False), expected_sequence=2, scope=_SCOPE
     )
     assert reverted.applied_through_sequence == 3
     assert "First edited" not in reverted.job.content_markdown
     assert "Second edited" in reverted.job.content_markdown
     assert (
-        await service.load_current_edited("doc-1")
+        await service.load_current_edited("doc-1", scope=_SCOPE)
     ).job.content_markdown == reverted.job.content_markdown
-    assert (await exports.export("doc-1", ExportFormat.MD)).content == reverted.job.content_markdown
-    assert (await exports.export("doc-1", ExportFormat.JSON)).content == reverted.job.document_json
     assert (
-        await exports.export_edited("doc-1", ExportFormat.MD, "analysis-1")
+        await exports.export("doc-1", ExportFormat.MD, scope=_SCOPE)
     ).content == reverted.job.content_markdown
     assert (
-        await exports.export("doc-1", ExportFormat.MD, "analysis-1")
+        await exports.export("doc-1", ExportFormat.JSON, scope=_SCOPE)
+    ).content == reverted.job.document_json
+    assert (
+        await exports.export_edited("doc-1", ExportFormat.MD, "analysis-1", scope=_SCOPE)
+    ).content == reverted.job.content_markdown
+    assert (
+        await exports.export("doc-1", ExportFormat.MD, "analysis-1", scope=_SCOPE)
     ).content != reverted.job.content_markdown
 
     stream = await edits.find_stream("analysis-1", scope=_SCOPE)
@@ -895,16 +912,16 @@ async def test_saved_edits_can_be_reverted_reapplied_and_rebuilt(edit_service):
     assert (await _load_replayed(service)).job.document_json == reverted.job.document_json
 
     reapplied = await service.set_command_active(
-        "doc-1", CommandActivation(1, True), expected_sequence=3
+        "doc-1", CommandActivation(1, True), expected_sequence=3, scope=_SCOPE
     )
     assert reapplied.applied_through_sequence == 4
     assert "First edited" in reapplied.job.content_markdown
     assert "Second edited" in reapplied.job.content_markdown
     assert (
-        await exports.export("doc-1", ExportFormat.MD)
+        await exports.export("doc-1", ExportFormat.MD, scope=_SCOPE)
     ).content == reapplied.job.content_markdown
     assert (
-        await exports.export_edited("doc-1", ExportFormat.JSON, "analysis-1")
+        await exports.export_edited("doc-1", ExportFormat.JSON, "analysis-1", scope=_SCOPE)
     ).content == reapplied.job.document_json
     assert (await _load_replayed(service)).job.document_json == reapplied.job.document_json
     assert len(await edits.list_commands(stream.analysis_id, scope=_SCOPE)) == 4
@@ -913,26 +930,33 @@ async def test_saved_edits_can_be_reverted_reapplied_and_rebuilt(edit_service):
 @pytest.mark.asyncio
 async def test_saved_history_action_rejects_stale_and_invalid_targets(edit_service):
     service, edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     await service.save(
-        "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})], 0
+        "doc-1",
+        [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})],
+        0,
+        scope=_SCOPE,
     )
     with pytest.raises(AnalysisEditConflictError):
-        await service.set_command_active("doc-1", CommandActivation(1, False), expected_sequence=0)
+        await service.set_command_active(
+            "doc-1", CommandActivation(1, False), expected_sequence=0, scope=_SCOPE
+        )
     with pytest.raises(AnalysisEditError, match="does not exist"):
-        await service.set_command_active("doc-1", CommandActivation(99, False), expected_sequence=1)
+        await service.set_command_active(
+            "doc-1", CommandActivation(99, False), expected_sequence=1, scope=_SCOPE
+        )
 
     stream = await edits.find_stream("analysis-1", scope=_SCOPE)
     assert stream is not None
     assert len(await edits.list_commands(stream.analysis_id, scope=_SCOPE)) == 1
-    assert "Edited" in (await service.load_editor("doc-1")).job.content_markdown
+    assert "Edited" in (await service.load_editor("doc-1", scope=_SCOPE)).job.content_markdown
 
 
 @pytest.mark.asyncio
 async def test_reverting_an_edit_needed_by_a_later_edit_keeps_history_unchanged(edit_service):
     service, edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     ids = {element.text: element.id for element in initial.projection.elements if element.text}
     saved = await service.save(
         "doc-1",
@@ -944,15 +968,20 @@ async def test_reverting_an_edit_needed_by_a_later_edit_keeps_history_unchanged(
             ),
         ],
         expected_sequence=0,
+        scope=_SCOPE,
     )
 
     with pytest.raises(AnalysisEditError, match="Cannot revert edit #1"):
-        await service.set_command_active("doc-1", CommandActivation(1, False), expected_sequence=2)
+        await service.set_command_active(
+            "doc-1", CommandActivation(1, False), expected_sequence=2, scope=_SCOPE
+        )
 
     stream = await edits.find_stream("analysis-1", scope=_SCOPE)
     assert stream is not None
     assert len(await edits.list_commands(stream.analysis_id, scope=_SCOPE)) == 2
-    assert (await service.load_editor("doc-1")).job.document_json == saved.job.document_json
+    assert (
+        await service.load_editor("doc-1", scope=_SCOPE)
+    ).job.document_json == saved.job.document_json
 
 
 @pytest.mark.asyncio
@@ -961,16 +990,19 @@ async def test_repeated_unedited_load_reuses_projection_until_save(edit_service)
     original = service._replay
     service._replay = Mock(wraps=original)
 
-    initial = await service.load_editor("doc-1")
-    again = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
+    again = await service.load_editor("doc-1", scope=_SCOPE)
     assert initial.projection is again.projection
     service._replay.assert_called_once()
 
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     await service.save(
-        "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Updated"})], 0
+        "doc-1",
+        [EditCommand("replaceText", {"elementId": text_id, "text": "Updated"})],
+        0,
+        scope=_SCOPE,
     )
-    saved = await service.load_editor("doc-1")
+    saved = await service.load_editor("doc-1", scope=_SCOPE)
     assert "Updated" in saved.job.content_markdown
 
 
@@ -988,7 +1020,7 @@ async def test_repeated_unedited_load_reuses_projection_until_save(edit_service)
 @pytest.mark.asyncio
 async def test_every_durable_command_saves_and_replays(edit_service, command_type, payload):
     service, _edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     ids = {element.text: element.id for element in initial.projection.elements if element.text}
     if command_type == "mergeText":
         command_payload = {
@@ -1009,7 +1041,7 @@ async def test_every_durable_command_saves_and_replays(edit_service, command_typ
         }
 
     saved = await service.save(
-        "doc-1", [EditCommand(command_type, command_payload)], expected_sequence=0
+        "doc-1", [EditCommand(command_type, command_payload)], expected_sequence=0, scope=_SCOPE
     )
     rebuilt = await _load_replayed(service)
 
@@ -1024,7 +1056,7 @@ async def _load_replayed(service, document_id="doc-1", analysis_id="analysis-1")
             "DELETE FROM edited_analysis_cache WHERE analysis_id = ?", (analysis_id,)
         )
         await connection.commit()
-    return await service.load_editor(document_id)
+    return await service.load_editor(document_id, scope=_SCOPE)
 
 
 def _projection_values(snapshot):
@@ -1041,12 +1073,12 @@ def _projection_values(snapshot):
 @pytest.mark.asyncio
 async def test_preview_and_save_project_the_same_document(edit_service):
     service, _edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     commands = [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})]
 
-    preview = await service.preview("doc-1", commands)
-    saved = await service.save("doc-1", commands, expected_sequence=0)
+    preview = await service.preview("doc-1", commands, scope=_SCOPE)
+    saved = await service.save("doc-1", commands, expected_sequence=0, scope=_SCOPE)
 
     assert preview.applied_through_sequence == saved.applied_through_sequence == 1
     assert _projection_values(preview) == _projection_values(saved)
@@ -1055,12 +1087,13 @@ async def test_preview_and_save_project_the_same_document(edit_service):
 @pytest.mark.asyncio
 async def test_load_replays_saved_stream_when_edited_cache_is_missing(edit_service):
     service, _edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     saved = await service.save(
         "doc-1",
         [EditCommand("replaceText", {"elementId": text_id, "text": "Replayed"})],
         expected_sequence=0,
+        scope=_SCOPE,
     )
 
     async with database.get_connection() as connection:
@@ -1070,7 +1103,7 @@ async def test_load_replays_saved_stream_when_edited_cache_is_missing(edit_servi
         )
         await connection.commit()
 
-    reloaded = await service.load_editor("doc-1")
+    reloaded = await service.load_editor("doc-1", scope=_SCOPE)
     assert reloaded.applied_through_sequence == saved.applied_through_sequence
     assert _projection_values(reloaded) == _projection_values(saved)
 
@@ -1079,12 +1112,13 @@ async def test_load_replays_saved_stream_when_edited_cache_is_missing(edit_servi
 async def test_load_replays_a_stream_saved_by_another_engine_version(edit_service, monkeypatch):
     """A working copy projected by another engine version is not trusted."""
     service, _edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     saved = await service.save(
         "doc-1",
         [EditCommand("replaceText", {"elementId": text_id, "text": "Replayed"})],
         expected_sequence=0,
+        scope=_SCOPE,
     )
     async with database.get_connection() as connection:
         await connection.execute(
@@ -1095,7 +1129,7 @@ async def test_load_replays_a_stream_saved_by_another_engine_version(edit_servic
     read_working_copy = AsyncMock()
     monkeypatch.setattr(service, "_project_cache", read_working_copy)
 
-    reloaded = await service.load_editor("doc-1")
+    reloaded = await service.load_editor("doc-1", scope=_SCOPE)
 
     read_working_copy.assert_not_awaited()
     assert _projection_values(reloaded) == _projection_values(saved)
@@ -1105,10 +1139,13 @@ async def test_load_replays_a_stream_saved_by_another_engine_version(edit_servic
 async def test_a_save_stamps_the_stream_with_the_current_engine_version(edit_service):
     """After a save by this engine, the working copy is trusted again."""
     service, edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     await service.save(
-        "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "First"})], 0
+        "doc-1",
+        [EditCommand("replaceText", {"elementId": text_id, "text": "First"})],
+        0,
+        scope=_SCOPE,
     )
     async with database.get_connection() as connection:
         await connection.execute(
@@ -1118,7 +1155,10 @@ async def test_a_save_stamps_the_stream_with_the_current_engine_version(edit_ser
         await connection.commit()
 
     await service.save(
-        "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Second"})], 1
+        "doc-1",
+        [EditCommand("replaceText", {"elementId": text_id, "text": "Second"})],
+        1,
+        scope=_SCOPE,
     )
 
     assert (await edits.find_stream("analysis-1", scope=_SCOPE)).engine_version == ENGINE_VERSION
@@ -1138,12 +1178,13 @@ async def test_load_replays_saved_stream_when_edited_cache_is_corrupt(
     edit_service, caplog, column, value
 ):
     service, edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     saved = await service.save(
         "doc-1",
         [EditCommand("replaceText", {"elementId": text_id, "text": "Replayed"})],
         expected_sequence=0,
+        scope=_SCOPE,
     )
 
     async with database.get_connection() as connection:
@@ -1155,7 +1196,7 @@ async def test_load_replays_saved_stream_when_edited_cache_is_corrupt(
     assert await edits.find_cache("analysis-1", scope=_SCOPE) is not None  # the row is still there
 
     with caplog.at_level(logging.WARNING):
-        reloaded = await service.load_editor("doc-1")
+        reloaded = await service.load_editor("doc-1", scope=_SCOPE)
 
     assert reloaded.applied_through_sequence == saved.applied_through_sequence
     assert _projection_values(reloaded) == _projection_values(saved)
@@ -1174,6 +1215,7 @@ async def test_preview_failure_logs_safe_editor_context(edit_service, caplog):
         await service.preview(
             "doc-1",
             [EditCommand("replaceText", {"elementId": "missing", "text": "private editor text"})],
+            scope=_SCOPE,
         )
 
     record = caplog.records[-1]
@@ -1188,18 +1230,20 @@ async def test_preview_failure_logs_safe_editor_context(edit_service, caplog):
 @pytest.mark.asyncio
 async def test_save_sequence_conflict_does_not_append(edit_service):
     service, edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     await service.save(
         "doc-1",
         [EditCommand("replaceText", {"elementId": text_id, "text": "One"})],
         expected_sequence=0,
+        scope=_SCOPE,
     )
     with pytest.raises(AnalysisEditConflictError):
         await service.save(
             "doc-1",
             [EditCommand("replaceText", {"elementId": text_id, "text": "Two"})],
             expected_sequence=0,
+            scope=_SCOPE,
         )
     stream = await edits.find_stream("analysis-1", scope=_SCOPE)
     assert stream is not None
@@ -1224,7 +1268,7 @@ async def test_each_base_analysis_has_an_independent_edited_cache(edit_service):
     )
     await analyses.insert(second, scope=_SCOPE)
     await analyses.update_status(second, scope=_SCOPE)
-    second_loaded = await service.load_editor("doc-1", "analysis-2")
+    second_loaded = await service.load_editor("doc-1", "analysis-2", scope=_SCOPE)
     text_id = next(
         element.id for element in second_loaded.projection.elements if element.type == "text"
     )
@@ -1233,9 +1277,10 @@ async def test_each_base_analysis_has_an_independent_edited_cache(edit_service):
         [EditCommand("replaceText", {"elementId": text_id, "text": "Second edit"})],
         expected_sequence=0,
         analysis_id="analysis-2",
+        scope=_SCOPE,
     )
-    first = await service.load_editor("doc-1", "analysis-1")
-    second_after = await service.load_editor("doc-1", "analysis-2")
+    first = await service.load_editor("doc-1", "analysis-1", scope=_SCOPE)
+    second_after = await service.load_editor("doc-1", "analysis-2", scope=_SCOPE)
     assert "Second edit" not in first.job.content_markdown
     assert "Second edit" in second_after.job.content_markdown
     assert first.job.id != second_after.job.id
@@ -1264,15 +1309,15 @@ async def test_missing_document_or_analysis_is_not_found(edit_service):
     await analyses.update_status(other, scope=_SCOPE)
 
     with pytest.raises(AnalysisEditNotFoundError, match="Document not found: missing-doc"):
-        await service.load_editor("missing-doc")
+        await service.load_editor("missing-doc", scope=_SCOPE)
     with pytest.raises(AnalysisEditNotFoundError, match="Analysis not found: missing-analysis"):
-        await service.load_editor("doc-1", "missing-analysis")
+        await service.load_editor("doc-1", "missing-analysis", scope=_SCOPE)
     # A completed analysis of another document must not be editable through this one.
     with pytest.raises(AnalysisEditNotFoundError, match="Analysis not found: analysis-other"):
-        await service.load_editor("doc-1", "analysis-other")
+        await service.load_editor("doc-1", "analysis-other", scope=_SCOPE)
     # An analysis that exists but is not completed is unusable, not missing.
     with pytest.raises(AnalysisEditUnavailableError) as unusable:
-        await service.load_editor("doc-1", "analysis-pending")
+        await service.load_editor("doc-1", "analysis-pending", scope=_SCOPE)
     assert not isinstance(unusable.value, AnalysisEditNotFoundError)
 
 
@@ -1400,7 +1445,7 @@ async def test_edits_on_elements_a_delete_renumbered_apply_on_the_working_copy(e
     await _insert_analysis(analyses, SHIFT, raw)
     engine = _CountingEngine()
     service = _service_with_chunks(0, engine=engine)
-    initial = await service.load_editor("doc-1", SHIFT)
+    initial = await service.load_editor("doc-1", SHIFT, scope=_SCOPE)
     ids = {element.text: element.id for element in initial.projection.elements if element.text}
     first_table, second_table = (
         element.id for element in initial.projection.elements if element.type == "table"
@@ -1414,6 +1459,7 @@ async def test_edits_on_elements_a_delete_renumbered_apply_on_the_working_copy(e
         ],
         0,
         SHIFT,
+        scope=_SCOPE,
     )
     # The delete renumbered what follows it, under the same logical ids.
     model = json.loads((await edits.find_cache(SHIFT, scope=_SCOPE)).editor_model_json)
@@ -1443,6 +1489,7 @@ async def test_edits_on_elements_a_delete_renumbered_apply_on_the_working_copy(e
         ],
         2,
         SHIFT,
+        scope=_SCOPE,
     )
     assert len(engine.incremental) == 1
     assert _projected_values(second.projection) == _projected_values(
@@ -1469,6 +1516,7 @@ async def test_edits_on_elements_a_delete_renumbered_apply_on_the_working_copy(e
         ],
         5,
         SHIFT,
+        scope=_SCOPE,
     )
     assert len(engine.incremental) == 2
     assert _projected_values(third.projection) == _projected_values(
@@ -1477,14 +1525,14 @@ async def test_edits_on_elements_a_delete_renumbered_apply_on_the_working_copy(e
     assert engine.replays == 2  # the first load, and the first save (no working copy yet)
 
     # The same values come back from the working copy, then from a replay.
-    reloaded = await _service_with_chunks(0).load_editor("doc-1", SHIFT)
+    reloaded = await _service_with_chunks(0).load_editor("doc-1", SHIFT, scope=_SCOPE)
     assert _projected_values(reloaded.projection) == _projected_values(third.projection)
     async with database.get_connection() as connection:
         await connection.execute(
             "DELETE FROM edited_analysis_cache WHERE analysis_id = ?", (SHIFT,)
         )
         await connection.commit()
-    replayed = await _service_with_chunks(0).load_editor("doc-1", SHIFT)
+    replayed = await _service_with_chunks(0).load_editor("doc-1", SHIFT, scope=_SCOPE)
     assert _projected_values(replayed.projection) == _projected_values(third.projection)
 
 
@@ -1497,13 +1545,15 @@ async def test_preview_applies_on_the_working_copy(edit_service):
     service = _service_with_chunks(0, engine=engine)
     ids = {
         element.text: element.id
-        for element in (await service.load_editor("doc-1", SHIFT)).projection.elements
+        for element in (await service.load_editor("doc-1", SHIFT, scope=_SCOPE)).projection.elements
         if element.text
     }
-    await service.save("doc-1", [EditCommand("deleteElement", {"elementId": ids["Two"]})], 0, SHIFT)
+    await service.save(
+        "doc-1", [EditCommand("deleteElement", {"elementId": ids["Two"]})], 0, SHIFT, scope=_SCOPE
+    )
     pending = [EditCommand("replaceText", {"elementId": ids["Three"], "text": "Three edited"})]
 
-    preview = await service.preview("doc-1", pending, SHIFT)
+    preview = await service.preview("doc-1", pending, SHIFT, scope=_SCOPE)
 
     assert engine.incremental == [pending]
     commands, _ = resolve_active_edit_commands(
@@ -1524,13 +1574,17 @@ async def test_a_revert_replays_the_stream_from_the_base(edit_service):
     service = _service_with_chunks(0, engine=engine)
     ids = {
         element.text: element.id
-        for element in (await service.load_editor("doc-1", SHIFT)).projection.elements
+        for element in (await service.load_editor("doc-1", SHIFT, scope=_SCOPE)).projection.elements
         if element.text
     }
-    await service.save("doc-1", [EditCommand("deleteElement", {"elementId": ids["One"]})], 0, SHIFT)
+    await service.save(
+        "doc-1", [EditCommand("deleteElement", {"elementId": ids["One"]})], 0, SHIFT, scope=_SCOPE
+    )
     replays = engine.replays
 
-    reverted = await service.set_command_active("doc-1", CommandActivation(1, False), 1, SHIFT)
+    reverted = await service.set_command_active(
+        "doc-1", CommandActivation(1, False), 1, SHIFT, scope=_SCOPE
+    )
 
     assert engine.incremental == []
     assert engine.replays == replays + 1
@@ -1549,10 +1603,12 @@ async def test_a_stale_working_copy_is_not_applied_on(edit_service):
     service = _service_with_chunks(0, engine=engine)
     ids = {
         element.text: element.id
-        for element in (await service.load_editor("doc-1", SHIFT)).projection.elements
+        for element in (await service.load_editor("doc-1", SHIFT, scope=_SCOPE)).projection.elements
         if element.text
     }
-    await service.save("doc-1", [EditCommand("deleteElement", {"elementId": ids["One"]})], 0, SHIFT)
+    await service.save(
+        "doc-1", [EditCommand("deleteElement", {"elementId": ids["One"]})], 0, SHIFT, scope=_SCOPE
+    )
     async with database.get_connection() as connection:
         await connection.execute(
             "UPDATE edited_analysis_cache SET applied_through_sequence = 0 WHERE analysis_id = ?",
@@ -1561,7 +1617,11 @@ async def test_a_stale_working_copy_is_not_applied_on(edit_service):
         await connection.commit()
 
     saved = await service.save(
-        "doc-1", [EditCommand("replaceText", {"elementId": ids["Two"], "text": "Two!"})], 1, SHIFT
+        "doc-1",
+        [EditCommand("replaceText", {"elementId": ids["Two"], "text": "Two!"})],
+        1,
+        SHIFT,
+        scope=_SCOPE,
     )
 
     assert engine.incremental == []
@@ -1578,10 +1638,12 @@ async def test_a_working_copy_that_cannot_be_applied_on_falls_back_to_the_replay
     service = _service_with_chunks(0)
     ids = {
         element.text: element.id
-        for element in (await service.load_editor("doc-1", SHIFT)).projection.elements
+        for element in (await service.load_editor("doc-1", SHIFT, scope=_SCOPE)).projection.elements
         if element.text
     }
-    await service.save("doc-1", [EditCommand("deleteElement", {"elementId": ids["One"]})], 0, SHIFT)
+    await service.save(
+        "doc-1", [EditCommand("deleteElement", {"elementId": ids["One"]})], 0, SHIFT, scope=_SCOPE
+    )
     # A working copy whose model names an element its document does not have.
     cache = await edits.find_cache(SHIFT, scope=_SCOPE)
     model = json.loads(cache.editor_model_json)
@@ -1599,6 +1661,7 @@ async def test_a_working_copy_that_cannot_be_applied_on_falls_back_to_the_replay
             [EditCommand("replaceText", {"elementId": ids["Two"], "text": "Two!"})],
             1,
             SHIFT,
+            scope=_SCOPE,
         )
 
     assert _projected_values(saved.projection) == _projected_values(
@@ -1867,23 +1930,31 @@ def test_randomized_command_streams_match_full_replay_bit_for_bit():
 @pytest.mark.asyncio
 async def test_a_save_returns_the_history_it_appended_to(edit_service):
     service, edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     await service.save(
-        "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "One"})], 0
+        "doc-1",
+        [EditCommand("replaceText", {"elementId": text_id, "text": "One"})],
+        0,
+        scope=_SCOPE,
     )
 
     saved = await service.save(
-        "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Two"})], 1
+        "doc-1",
+        [EditCommand("replaceText", {"elementId": text_id, "text": "Two"})],
+        1,
+        scope=_SCOPE,
     )
-    assert saved.history == tuple(await service.list_history_entries("doc-1"))
-    reverted = await service.set_command_active("doc-1", CommandActivation(1, False), 2)
+    assert saved.history == tuple(await service.list_history_entries("doc-1", scope=_SCOPE))
+    reverted = await service.set_command_active(
+        "doc-1", CommandActivation(1, False), 2, scope=_SCOPE
+    )
 
     assert [(entry.record.sequence, entry.active) for entry in saved.history] == [
         (1, True),
         (2, True),
     ]
-    assert reverted.history == tuple(await service.list_history_entries("doc-1"))
+    assert reverted.history == tuple(await service.list_history_entries("doc-1", scope=_SCOPE))
     assert [entry.active for entry in reverted.history] == [False, True, None]
     assert len(await edits.list_commands("analysis-1", scope=_SCOPE)) == 3
 
@@ -2010,7 +2081,7 @@ async def test_a_cached_load_reads_the_working_copy_back_without_docling(edit_se
     """A working copy with its outline is read back as stored: no parsing,
     copy, export or page extraction of its document."""
     service, _edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     ids = {element.text: element.id for element in initial.projection.elements if element.text}
     saved = await service.save(
         "doc-1",
@@ -2019,6 +2090,7 @@ async def test_a_cached_load_reads_the_working_copy_back_without_docling(edit_se
             EditCommand("replaceText", {"elementId": ids["Second"], "text": "Edited"}),
         ],
         0,
+        scope=_SCOPE,
     )
 
     def refuse(*_args, **_kwargs):
@@ -2030,7 +2102,7 @@ async def test_a_cached_load_reads_the_working_copy_back_without_docling(edit_se
     monkeypatch.setattr(DoclingDocument, "export_to_html", refuse)
     monkeypatch.setattr("infra.docling_projector.extract_pages_detail", refuse)
 
-    reloaded = await _service_with_chunks(0).load_editor("doc-1")
+    reloaded = await _service_with_chunks(0).load_editor("doc-1", scope=_SCOPE)
 
     assert reloaded.applied_through_sequence == 2
     assert _projection_values(reloaded) == _projection_values(saved)
@@ -2043,10 +2115,13 @@ async def test_a_working_copy_stored_without_its_outline_is_projected_again(
 ):
     """A row written before the outline was stored still loads, from its document."""
     service, edits, _ = edit_service
-    initial = await service.load_editor("doc-1")
+    initial = await service.load_editor("doc-1", scope=_SCOPE)
     text_id = next(element.id for element in initial.projection.elements if element.type == "text")
     saved = await service.save(
-        "doc-1", [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})], 0
+        "doc-1",
+        [EditCommand("replaceText", {"elementId": text_id, "text": "Edited"})],
+        0,
+        scope=_SCOPE,
     )
     model = json.loads((await edits.find_cache("analysis-1", scope=_SCOPE)).editor_model_json)
     del model["tree"]
@@ -2067,7 +2142,7 @@ async def test_a_working_copy_stored_without_its_outline_is_projected_again(
     service._replay = replay
     monkeypatch.setattr(DoclingDocument, "model_validate_json", spy)
 
-    reloaded = await service.load_editor("doc-1")
+    reloaded = await service.load_editor("doc-1", scope=_SCOPE)
 
     replay.assert_not_called()
     assert parsed

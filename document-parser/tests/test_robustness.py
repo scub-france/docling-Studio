@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from domain.authorization import AccessScope
 from domain.models import AnalysisJob
 from domain.services import classify_error
 from domain.value_objects import ConversionOptions, ConversionResult, PageDetail
@@ -106,7 +107,9 @@ class TestDefaultTableMode:
         svc = self._make_service(mock_converter)
         svc._analysis_repo.find_by_id = AsyncMock(return_value=mock_job)
 
-        await svc._run_analysis(AnalysisRun("j1", "/tmp/test.pdf", "test.pdf", {}))
+        await svc._run_analysis(
+            AnalysisRun("j1", "/tmp/test.pdf", "test.pdf", {}, scope=AccessScope.system_default())
+        )
 
         opts = mock_converter.convert.call_args[0][1]
         assert opts.table_mode == "accurate"
@@ -118,7 +121,9 @@ class TestDefaultTableMode:
         svc = self._make_service(mock_converter)
         svc._analysis_repo.find_by_id = AsyncMock(return_value=mock_job)
 
-        await svc._run_analysis(AnalysisRun("j1", "/tmp/test.pdf", "test.pdf", None))
+        await svc._run_analysis(
+            AnalysisRun("j1", "/tmp/test.pdf", "test.pdf", None, scope=AccessScope.system_default())
+        )
 
         opts = mock_converter.convert.call_args[0][1]
         assert opts.table_mode == "accurate"
@@ -131,7 +136,13 @@ class TestDefaultTableMode:
         svc._analysis_repo.find_by_id = AsyncMock(return_value=mock_job)
 
         await svc._run_analysis(
-            AnalysisRun("j1", "/tmp/test.pdf", "test.pdf", {"table_mode": "fast"})
+            AnalysisRun(
+                "j1",
+                "/tmp/test.pdf",
+                "test.pdf",
+                {"table_mode": "fast"},
+                scope=AccessScope.system_default(),
+            )
         )
 
         opts = mock_converter.convert.call_args[0][1]
@@ -144,7 +155,9 @@ class TestDefaultTableMode:
         svc = self._make_service(mock_converter, default_table_mode="fast")
         svc._analysis_repo.find_by_id = AsyncMock(return_value=mock_job)
 
-        await svc._run_analysis(AnalysisRun("j1", "/tmp/test.pdf", "test.pdf", {}))
+        await svc._run_analysis(
+            AnalysisRun("j1", "/tmp/test.pdf", "test.pdf", {}, scope=AccessScope.system_default())
+        )
 
         opts = mock_converter.convert.call_args[0][1]
         assert opts.table_mode == "fast"

@@ -84,7 +84,7 @@ async def doc(repos):
 
 class TestRecordOnAnalysis:
     async def test_first_version_has_empty_chunks_snapshot(self, service, doc):
-        version = await service.record_on_analysis(doc.id, "a1")
+        version = await service.record_on_analysis(doc.id, "a1", scope=_SCOPE)
         assert version.kind is DocumentVersionKind.ANALYSIS
         assert version.analysis_id == "a1"
         assert json.loads(version.chunks_snapshot or "[]") == []
@@ -110,14 +110,14 @@ class TestRecordOnAnalysis:
                 Chunk(document_id=doc.id, sequence=1, text="t2", token_count=4),
             ]
         )
-        version = await service.record_on_analysis(doc.id, "a2")
+        version = await service.record_on_analysis(doc.id, "a2", scope=_SCOPE)
         snapshot = json.loads(version.chunks_snapshot)
         assert [s["text"] for s in snapshot] == ["t1", "t2"]
         assert snapshot[0]["docItems"][0]["selfRef"] == "#/texts/0"
         assert version.analysis_id == "a2"
         assert version.chunks_source_analysis_id == "old"
         assert version.chunks_source_result_hash == "a" * 64
-        await service.restore(doc.id, version.id)
+        await service.restore(doc.id, version.id, scope=_SCOPE)
         state = await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
         assert state.current_analysis_id == "a2"
         assert state.chunk_source.analysis_id == "old"
@@ -126,7 +126,7 @@ class TestRecordOnAnalysis:
 class TestRecordOnRechunk:
     async def test_records_kind_chunks(self, service, repos, doc):
         await repos["chunks"].insert_many([Chunk(document_id=doc.id, sequence=0, text="new")])
-        version = await service.record_on_rechunk(doc.id, "a1", "a" * 64)
+        version = await service.record_on_rechunk(doc.id, "a1", "a" * 64, scope=_SCOPE)
         assert version.kind is DocumentVersionKind.CHUNKS
         assert version.analysis_id == "a1"
         assert json.loads(version.chunks_snapshot)[0]["text"] == "new"
@@ -145,15 +145,15 @@ class TestRestore:
                 Chunk(document_id=doc.id, sequence=1, text="v1-b"),
             ]
         )
-        v1 = await service.record_on_rechunk(doc.id, "a1", "a" * 64)
+        v1 = await service.record_on_rechunk(doc.id, "a1", "a" * 64, scope=_SCOPE)
 
         # Move to V2 state — soft-delete V1's chunks, insert a single new
         await _retire_chunks(repos["chunks"], doc.id)
         await repos["chunks"].insert_many([Chunk(document_id=doc.id, sequence=0, text="v2-only")])
-        await service.record_on_rechunk(doc.id, "a1", "b" * 64)
+        await service.record_on_rechunk(doc.id, "a1", "b" * 64, scope=_SCOPE)
 
         # Restore V1 → live should match V1's two chunks
-        await service.restore(doc.id, v1.id)
+        await service.restore(doc.id, v1.id, scope=_SCOPE)
         live = await repos["chunks"].find_for_document(doc.id)
         assert sorted(c.text for c in live) == ["v1-a", "v1-b"]
         state = await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
@@ -166,8 +166,8 @@ class TestRestore:
             scope=_SCOPE,
         )
         await set_selection(doc.id, "a1")
-        version = await service.record_on_rechunk(doc.id, "a1", "c" * 64)
-        await service.restore(doc.id, version.id)
+        version = await service.record_on_rechunk(doc.id, "a1", "c" * 64, scope=_SCOPE)
+        await service.restore(doc.id, version.id, scope=_SCOPE)
         state = await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
         assert state.current_analysis_id == "a1"
         assert state.chunk_source.analysis_id == "a1"
@@ -183,12 +183,12 @@ class TestRestore:
                 AnalysisOutput(markdown="", html="", pages_json="[]", document_json="{}")
             )
             await repos["analyses"].complete_and_select(job, scope=_SCOPE)
-        older = await service.record_on_rechunk(doc.id, "a1", "e" * 64)
+        older = await service.record_on_rechunk(doc.id, "a1", "e" * 64, scope=_SCOPE)
         assert (
             await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
         ).current_analysis_id == "a2"
 
-        await service.restore(doc.id, older.id)
+        await service.restore(doc.id, older.id, scope=_SCOPE)
 
         assert (
             await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
@@ -206,14 +206,14 @@ class TestRestore:
         await repos["chunks"].insert_many(
             [Chunk(document_id=doc.id, sequence=i, text=f"live-{i}") for i in range(3)]
         )
-        version = await service.record_on_rechunk(doc.id, "a1", "d" * 64)
+        version = await service.record_on_rechunk(doc.id, "a1", "d" * 64, scope=_SCOPE)
         chunk_repo = repos["chunks"]
         replace = AsyncMock(wraps=chunk_repo.replace_and_select)
         single = AsyncMock(wraps=chunk_repo.soft_delete)
         monkeypatch.setattr(chunk_repo, "replace_and_select", replace)
         monkeypatch.setattr(chunk_repo, "soft_delete", single)
 
-        await service.restore(doc.id, version.id)
+        await service.restore(doc.id, version.id, scope=_SCOPE)
 
         replace.assert_awaited_once()
         assert replace.await_args.args[0].document_id == doc.id
@@ -232,7 +232,7 @@ class TestRestore:
             scope=_SCOPE,
         )
         await repos["chunks"].insert_many([Chunk(document_id=doc.id, sequence=0, text="before")])
-        version = await service.record_on_rechunk(doc.id, "a1", "f" * 64)
+        version = await service.record_on_rechunk(doc.id, "a1", "f" * 64, scope=_SCOPE)
         await _retire_chunks(repos["chunks"], doc.id)
         await repos["chunks"].insert_many([Chunk(document_id=doc.id, sequence=0, text="after")])
 
@@ -241,7 +241,7 @@ class TestRestore:
 
         monkeypatch.setattr("persistence.chunk_repo.write_chunk_source", fail)
         with pytest.raises(RuntimeError, match="state write failed"):
-            await service.restore(doc.id, version.id)
+            await service.restore(doc.id, version.id, scope=_SCOPE)
 
         live = await repos["chunks"].find_for_document(doc.id)
         assert [c.text for c in live] == ["after"]
@@ -268,7 +268,7 @@ class TestRestore:
         await repos["versions"].insert(version, scope=_SCOPE)
         assert await repos["analysis_state"].find_state(doc.id, scope=_SCOPE) is None
 
-        await service.restore(doc.id, version.id)
+        await service.restore(doc.id, version.id, scope=_SCOPE)
 
         state = await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
         assert state.current_analysis_id == "a1"
@@ -283,7 +283,7 @@ class TestRestore:
             scope=_SCOPE,
         )
         await repos["chunks"].insert_many([Chunk(document_id=doc.id, sequence=0, text="live")])
-        version = await service.record_on_rechunk(doc.id, "a1", "a" * 64)
+        version = await service.record_on_rechunk(doc.id, "a1", "a" * 64, scope=_SCOPE)
         find_by_id = repos["analyses"].find_by_id
 
         async def find_then_delete(job_id, *, scope):
@@ -294,7 +294,7 @@ class TestRestore:
         monkeypatch.setattr(repos["analyses"], "find_by_id", find_then_delete)
 
         with pytest.raises(VersionServiceError) as exc:
-            await service.restore(doc.id, version.id)
+            await service.restore(doc.id, version.id, scope=_SCOPE)
 
         assert exc.value.http_status == 409
         assert "no longer available" in str(exc.value)
@@ -322,7 +322,7 @@ class TestRestore:
         # A fresh database's CHECK refuses such a row: serve it as an upgraded one would.
         monkeypatch.setattr(repos["versions"], "find_by_id", AsyncMock(return_value=version))
 
-        await service.restore(doc.id, version.id)
+        await service.restore(doc.id, version.id, scope=_SCOPE)
 
         state = await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
         assert state.current_analysis_id == "a1"
@@ -330,22 +330,22 @@ class TestRestore:
 
     async def test_restore_unknown_version_raises(self, service, doc):
         with pytest.raises(VersionNotFoundError):
-            await service.restore(doc.id, "nope")
+            await service.restore(doc.id, "nope", scope=_SCOPE)
 
     async def test_restore_other_doc_version_raises(self, service, repos, doc):
         other = Document(id="doc-2", filename="b.pdf", storage_path="/tmp/b")
         await repos["documents"].insert(other, scope=_SCOPE)
-        v = await service.record_on_analysis(other.id, "a1")
+        v = await service.record_on_analysis(other.id, "a1", scope=_SCOPE)
         with pytest.raises(VersionNotFoundError):
-            await service.restore(doc.id, v.id)
+            await service.restore(doc.id, v.id, scope=_SCOPE)
 
 
 class TestListForDocument:
     async def test_returns_newest_first(self, service, doc):
-        await service.record_on_analysis(doc.id, "a1")
-        await service.record_on_rechunk(doc.id, "a1", "a" * 64)
-        await service.record_on_analysis(doc.id, "a2")
-        versions = await service.list_for_document(doc.id)
+        await service.record_on_analysis(doc.id, "a1", scope=_SCOPE)
+        await service.record_on_rechunk(doc.id, "a1", "a" * 64, scope=_SCOPE)
+        await service.record_on_analysis(doc.id, "a2", scope=_SCOPE)
+        versions = await service.list_for_document(doc.id, scope=_SCOPE)
         # 3 entries, newest first (analysis a2 wins)
         assert len(versions) == 3
         assert versions[0].kind is DocumentVersionKind.ANALYSIS
@@ -353,4 +353,4 @@ class TestListForDocument:
 
     async def test_unknown_doc_raises(self, service):
         with pytest.raises(VersionServiceError):
-            await service.list_for_document("nope")
+            await service.list_for_document("nope", scope=_SCOPE)

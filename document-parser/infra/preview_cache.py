@@ -2,8 +2,9 @@
 
 The server render is the fallback behind PDF.js, and the browser keeps each
 image (`Cache-Control: immutable`): the cache only spares re-rendering the
-few pages several viewers ask for. Read and written from the event loop
-only, so it needs no lock.
+few pages several viewers ask for. Keys carry `org_id` as their leading
+element (`domain.ports.PreviewImageKey`) so tenants never share entries.
+Read and written from the event loop only, so it needs no lock.
 """
 
 from __future__ import annotations

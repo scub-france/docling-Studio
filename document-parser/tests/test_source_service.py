@@ -352,9 +352,9 @@ class TestLoads:
         calls = []
         original = ParseLoader.load
 
-        async def counting(self, document_id, version_id=None):
+        async def counting(self, document_id, version_id=None, *, scope=None):
             calls.append((document_id, version_id))
-            return await original(self, document_id, version_id)
+            return await original(self, document_id, version_id, scope=scope)
 
         monkeypatch.setattr(ParseLoader, "load", counting)
         cited = [(anchor_uri(PREAVIS_REF), "trois mois")] * citations
@@ -375,7 +375,7 @@ class TestLoads:
             def __init__(self) -> None:
                 self.calls = 0
 
-            async def load(self, document_id, version_id=None):
+            async def load(self, document_id, version_id=None, *, scope=None):
                 self.calls += 1
                 raise NoParseError("gone")
 

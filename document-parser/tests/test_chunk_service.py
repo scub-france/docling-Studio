@@ -523,7 +523,7 @@ class TestRechunkDocument:
         state = await repos["analysis_state"].find_state(doc.id, scope=_SCOPE)
         assert state.current_analysis_id == job.id
         assert state.chunk_source.analysis_id == job.id
-        assert await repos["current"].find_current_analysis_id(doc.id) == job.id
+        assert await repos["current"].find_current_analysis_id(doc.id, scope=_SCOPE) == job.id
 
     async def test_rechunk_409_when_the_analysis_disappears_before_the_write(
         self, service, repos, doc, monkeypatch

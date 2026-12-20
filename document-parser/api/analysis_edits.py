@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import APIRouter, Depends
 
@@ -19,7 +19,7 @@ from api.schemas import (
     EditorTreeNodeResponse,
 )
 from domain.analysis_editing import CommandActivation, EditCommand
-from domain.authorization import Permission
+from domain.authorization import AccessScope, Permission
 
 if TYPE_CHECKING:
     from domain.analysis_editing import EditorTreeNode
@@ -81,59 +81,53 @@ def _to_edit_commands(body: AnalysisEditRequest) -> list[EditCommand]:
     ]
 
 
-@router.get(
-    "/{doc_id}/analysis-editor",
-    response_model=AnalysisEditorResponse,
-    dependencies=[Depends(deps.RequirePermission(Permission.ANALYSIS_READ))],
-)
+@router.get("/{doc_id}/analysis-editor", response_model=AnalysisEditorResponse)
 async def load_editor(
     doc_id: str,
     service: deps.AnalysisEditServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.ANALYSIS_READ))],
     analysis_id: deps.AnalysisIdQuery = None,
 ) -> AnalysisEditorResponse:
-    return await _to_editor_response(await service.load_editor(doc_id, analysis_id))
+    return await _to_editor_response(await service.load_editor(doc_id, analysis_id, scope=scope))
 
 
-@router.post(
-    "/{doc_id}/analysis-edits/preview",
-    response_model=AnalysisEditorResponse,
-    dependencies=[Depends(deps.RequirePermission(Permission.ANALYSIS_EDIT))],
-)
+@router.post("/{doc_id}/analysis-edits/preview", response_model=AnalysisEditorResponse)
 async def preview_edits(
     doc_id: str,
     body: AnalysisEditRequest,
     service: deps.AnalysisEditServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.ANALYSIS_EDIT))],
     analysis_id: deps.AnalysisIdQuery = None,
 ) -> AnalysisEditorResponse:
     return await _to_editor_response(
-        await service.preview(doc_id, _to_edit_commands(body), analysis_id)
+        await service.preview(doc_id, _to_edit_commands(body), analysis_id, scope=scope)
     )
 
 
 @router.get(
     "/{doc_id}/analysis-edits/history",
     response_model=list[AnalysisEditHistoryEntryResponse],
-    dependencies=[Depends(deps.RequirePermission(Permission.ANALYSIS_READ))],
 )
 async def edit_history(
     doc_id: str,
     service: deps.AnalysisEditServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.ANALYSIS_READ))],
     analysis_id: deps.AnalysisIdQuery = None,
 ) -> list[AnalysisEditHistoryEntryResponse]:
-    entries = await service.list_history_entries(doc_id, analysis_id)
+    entries = await service.list_history_entries(doc_id, analysis_id, scope=scope)
     return [_to_history_entry(entry) for entry in entries]
 
 
 @router.patch(
     "/{doc_id}/analysis-edits/history/{sequence}",
     response_model=AnalysisEditorResponse,
-    dependencies=[Depends(deps.RequirePermission(Permission.ANALYSIS_EDIT))],
 )
 async def set_edit_active(
     doc_id: str,
     sequence: int,
     body: AnalysisEditHistoryActionRequest,
     service: deps.AnalysisEditServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.ANALYSIS_EDIT))],
     analysis_id: deps.AnalysisIdQuery = None,
 ) -> AnalysisEditorResponse:
     return await _to_editor_response(
@@ -142,19 +136,17 @@ async def set_edit_active(
             CommandActivation(sequence, body.active),
             body.expected_applied_through_sequence,
             analysis_id,
+            scope=scope,
         )
     )
 
 
-@router.post(
-    "/{doc_id}/analysis-edits",
-    response_model=AnalysisEditSaveResponse,
-    dependencies=[Depends(deps.RequirePermission(Permission.ANALYSIS_EDIT))],
-)
+@router.post("/{doc_id}/analysis-edits", response_model=AnalysisEditSaveResponse)
 async def save_edits(
     doc_id: str,
     body: AnalysisEditRequest,
     service: deps.AnalysisEditServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.ANALYSIS_EDIT))],
     analysis_id: deps.AnalysisIdQuery = None,
 ) -> AnalysisEditSaveResponse:
     snapshot = await service.save(
@@ -162,6 +154,7 @@ async def save_edits(
         _to_edit_commands(body),
         body.expected_applied_through_sequence,
         analysis_id,
+        scope=scope,
     )
     # The editor state and the history come from what the save already
     # holds: the client shows them without reading them again.

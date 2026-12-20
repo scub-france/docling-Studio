@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
+from domain.authorization import safe_org_segment
 from domain.ports import DocumentFileStore
 from infra.document_file_store import LocalDocumentFileStore
 
@@ -34,7 +35,7 @@ class TestSave:
 
         stored = LocalDocumentFileStore(str(uploads)).save("abc.pdf", io.BytesIO(content))
 
-        assert stored == os.path.abspath(uploads / "abc.pdf")
+        assert stored == os.path.abspath(uploads / "default" / "abc.pdf")
         with open(stored, "rb") as f:
             assert f.read() == content
 
@@ -43,7 +44,7 @@ class TestSave:
 
         stored = LocalDocumentFileStore("uploads").save("abc.pdf", io.BytesIO(b"%PDF"))
 
-        assert stored == str(tmp_path / "uploads" / "abc.pdf")
+        assert stored == str(tmp_path / "uploads" / "default" / "abc.pdf")
 
     def test_a_failed_copy_leaves_no_file(self, tmp_path):
         class Broken(io.BytesIO):
@@ -56,7 +57,24 @@ class TestSave:
         with pytest.raises(OSError, match="disk full"):
             LocalDocumentFileStore(str(tmp_path)).save("abc.pdf", Broken(b"%PDF-1.4"))
 
-        assert list(tmp_path.iterdir()) == []
+        assert list((tmp_path / "default").iterdir()) == []
+
+    def test_namespaces_uploads_per_org_and_sanitizes_unsafe_org_ids(self, tmp_path):
+        store = LocalDocumentFileStore(str(tmp_path))
+        path_acme = store.save("doc.pdf", io.BytesIO(b"%PDF-acme"), org_id="org-acme")
+        path_evil = store.save("doc.pdf", io.BytesIO(b"%PDF-evil"), org_id="../etc/passwd")
+
+        assert path_acme == os.path.abspath(tmp_path / "org-acme" / "doc.pdf")
+        evil_seg = safe_org_segment("../etc/passwd")
+        assert evil_seg.startswith("org_")
+        assert path_evil == os.path.abspath(tmp_path / evil_seg / "doc.pdf")
+        assert (tmp_path / "org-acme" / "doc.pdf").read_bytes() == b"%PDF-acme"
+        assert (tmp_path / evil_seg / "doc.pdf").read_bytes() == b"%PDF-evil"
+
+    @pytest.mark.parametrize("bad_name", ["", ".", "..", "../escape.pdf", "sub/a.pdf", r"a\b.pdf"])
+    def test_refuses_traversal_file_names(self, tmp_path, bad_name):
+        with pytest.raises(ValueError):
+            LocalDocumentFileStore(str(tmp_path)).save(bad_name, io.BytesIO(b"%PDF"))
 
 
 class TestDiscard:
@@ -233,3 +251,58 @@ class TestReadFingerprint:
     def test_a_missing_file_raises(self, tmp_path):
         with pytest.raises(FileNotFoundError):
             LocalDocumentFileStore(str(tmp_path)).read_fingerprint(str(tmp_path / "gone.pdf"))
+
+
+class TestOrgIsolationAndSafeOrgSegment:
+    def test_safe_org_segment_allowlist_and_deterministic_fallback(self):
+        assert safe_org_segment("default") == "default"
+        assert safe_org_segment("org-acme_1.2") == "org-acme_1.2"
+        assert safe_org_segment("a" * 64) == "a" * 64
+
+        for unsafe in ("", ".", "..", "../escape", "org/a", r"org\a", "org a", "a" * 65, "org\x00"):
+            seg = safe_org_segment(unsafe)
+            assert seg.startswith("org_")
+            assert len(seg) == 36
+            assert seg == safe_org_segment(unsafe)
+
+    def test_legacy_flat_fallback_allowed_only_for_default_org(self, tmp_path):
+        legacy_file = tmp_path / "legacy.pdf"
+        legacy_file.write_bytes(b"%PDF-legacy")
+        store = LocalDocumentFileStore(str(tmp_path))
+
+        assert store.resolve("/app/uploads/legacy.pdf", org_id="default") == str(
+            legacy_file.resolve()
+        )
+        assert store.resolve("/app/uploads/legacy.pdf", org_id="org-beta") == (
+            "/app/uploads/legacy.pdf"
+        )
+
+    def test_org_fallback_resolves_within_same_org_only(self, tmp_path):
+        store = LocalDocumentFileStore(str(tmp_path))
+        acme_path = store.save("report.pdf", io.BytesIO(b"%PDF-acme"), org_id="org-acme")
+
+        assert store.resolve("/app/uploads/org-acme/report.pdf", org_id="org-acme") == str(
+            (tmp_path / "org-acme" / "report.pdf").resolve()
+        )
+        assert store.resolve("/app/uploads/org-acme/report.pdf", org_id="org-beta") == (
+            "/app/uploads/org-acme/report.pdf"
+        )
+        assert os.path.isfile(acme_path)
+
+    def test_delete_refuses_other_org_files_and_legacy_flat_files_for_non_default(self, tmp_path):
+        store = LocalDocumentFileStore(str(tmp_path))
+        acme_path = store.save("secret.pdf", io.BytesIO(b"%PDF-acme"), org_id="org-acme")
+        legacy_path = tmp_path / "legacy.pdf"
+        legacy_path.write_bytes(b"%PDF-legacy")
+
+        store.delete(acme_path, org_id="org-beta")
+        store.delete(acme_path, org_id="default")
+        store.delete(str(legacy_path), org_id="org-beta")
+
+        assert os.path.isfile(acme_path)
+        assert legacy_path.is_file()
+
+        store.delete(acme_path, org_id="org-acme")
+        store.delete(str(legacy_path), org_id="default")
+        assert not os.path.exists(acme_path)
+        assert not legacy_path.exists()

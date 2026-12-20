@@ -112,9 +112,9 @@ class TestGetOutline:
     async def test_parse_is_indexed_once_and_reused(self):
         service = _service()
         await service.get_outline(DOC_ID)
-        first = service._parses._cache[JOB_ID]
+        first = service._parses._cache[("default", JOB_ID)]
         await service.get_outline(DOC_ID)
-        assert service._parses._cache[JOB_ID] is first
+        assert service._parses._cache[("default", JOB_ID)] is first
 
 
 class TestReadElement:
@@ -483,7 +483,7 @@ class TestIndexCache:
         # Touching an-0 makes an-1 the least recently used…
         await service.get_outline(DOC_ID, version_id="an-0")
         await service.get_outline(DOC_ID, version_id="an-2")
-        assert set(service._parses._cache) == {"an-0", "an-2"}
+        assert set(service._parses._cache) == {("default", "an-0"), ("default", "an-2")}
 
     async def test_never_grows_past_the_configured_bound(self):
         jobs = [_job(SECTIONED, f"an-{i}") for i in range(6)]
@@ -497,7 +497,65 @@ class TestIndexCache:
         service = _service(jobs=[_job(SECTIONED, "an-1"), _job(FLAT, "an-2")])
         await service.get_outline(DOC_ID, version_id="an-1")
         await service.get_outline(DOC_ID, version_id="an-2")
-        assert service._parses._cache["an-1"][0] is not service._parses._cache["an-2"][0]
+        assert (
+            service._parses._cache[("default", "an-1")][0]
+            is not service._parses._cache[("default", "an-2")][0]
+        )
+
+    async def test_cross_tenant_load_authorizes_before_cache_and_isolates_cache_keys(
+        self, tmp_path, monkeypatch
+    ):
+        import json
+
+        from domain.authorization import AccessScope
+        from domain.models import AnalysisJob, AnalysisOutput, Document
+        from infra.docling_tree import DoclingTreeReader
+        from persistence import database
+        from persistence.analysis_repo import SqliteAnalysisRepository
+        from persistence.document_analysis_repo import SqliteDocumentAnalysisRepository
+        from persistence.document_repo import SqliteDocumentRepository
+        from services.current_analysis import CurrentAnalysisResolver
+        from services.parse_loader import ParseLoader
+
+        monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "parse-loader.db"))
+        monkeypatch.setattr(database, "ARTIFACT_DIR", None)
+        await database.init_db()
+
+        org_a = AccessScope.system_default(org_id="org-acme", user_id="usr_alice")
+        org_b = AccessScope.system_default(org_id="org-beta", user_id="usr_charlie")
+        docs = SqliteDocumentRepository()
+        analyses = SqliteAnalysisRepository()
+        states = SqliteDocumentAnalysisRepository()
+        await docs.insert(
+            Document(id=DOC_ID, filename="a.pdf", storage_path="/tmp/a.pdf"), scope=org_a
+        )
+        job = AnalysisJob(id="an-a", document_id=DOC_ID)
+        await analyses.insert(job, scope=org_a)
+        job.mark_running()
+        job.mark_completed(
+            AnalysisOutput(
+                markdown="# A",
+                html="<h1>A</h1>",
+                pages_json="[]",
+                document_json=json.dumps(SECTIONED),
+            )
+        )
+        await analyses.complete_and_select(job, scope=org_a)
+
+        loader = ParseLoader(
+            document_repo=docs,
+            analysis_repo=analyses,
+            current_analysis=CurrentAnalysisResolver(state_repo=states, analysis_repo=analyses),
+            tree_reader=DoclingTreeReader(),
+            config=NavigationConfig(),
+        )
+        loaded_a = await loader.load(DOC_ID, "an-a", scope=org_a)
+        assert loaded_a.version_id == "an-a"
+        assert ("org-acme", "an-a") in loader._cache
+
+        with pytest.raises(DocumentNotFoundError):
+            await loader.load(DOC_ID, "an-a", scope=org_b)
+        assert ("org-beta", "an-a") not in loader._cache
 
 
 class TestMessyParse:

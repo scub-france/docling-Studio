@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
 
 from api import deps
 from api.schemas import OpenedSampleResponse, SampleDocumentResponse
-from domain.authorization import Permission
+from domain.authorization import AccessScope, Permission
 
 router = APIRouter(prefix="/api/sample-document", tags=["sample-document"])
 
@@ -16,14 +17,13 @@ router = APIRouter(prefix="/api/sample-document", tags=["sample-document"])
 _THUMBNAIL_CACHE = "public, max-age=86400"
 
 
-@router.get(
-    "",
-    response_model=SampleDocumentResponse,
-    dependencies=[Depends(deps.RequirePermission(Permission.DOCUMENT_READ))],
-)
-async def describe_sample(service: deps.SampleDocumentServiceDep) -> SampleDocumentResponse:
+@router.get("", response_model=SampleDocumentResponse)
+async def describe_sample(
+    service: deps.SampleDocumentServiceDep,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.DOCUMENT_READ))],
+) -> SampleDocumentResponse:
     """What the sample is, and the document it became once opened."""
-    offer = await service.describe()
+    offer = await service.describe(scope=scope)
     description = offer.description
     return SampleDocumentResponse(
         filename=description.filename,
@@ -49,16 +49,14 @@ async def get_sample_thumbnail(service: deps.SampleDocumentServiceDep) -> Respon
     )
 
 
-@router.post(
-    "",
-    response_model=OpenedSampleResponse,
-    dependencies=[Depends(deps.RequirePermission(Permission.DOCUMENT_WRITE))],
-)
+@router.post("", response_model=OpenedSampleResponse)
 async def open_sample(
-    service: deps.SampleDocumentServiceDep, response: Response
+    service: deps.SampleDocumentServiceDep,
+    response: Response,
+    scope: Annotated[AccessScope, Depends(deps.RequirePermission(Permission.DOCUMENT_WRITE))],
 ) -> OpenedSampleResponse:
     """Create the sample document and its analysis, or return the ones that
     exist. Runs no conversion. 201 when created, 200 when it was already there."""
-    opened = await service.open()
+    opened = await service.open(scope=scope)
     response.status_code = 201 if opened.created else 200
     return OpenedSampleResponse(document_id=opened.document.id, analysis_id=opened.analysis_id)

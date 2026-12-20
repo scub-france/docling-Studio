@@ -17,7 +17,6 @@ import json
 import logging
 from typing import TYPE_CHECKING
 
-from domain.authorization import AccessScope
 from domain.chunk_serialization import dump_version_chunks, version_chunk_to_chunk
 from domain.exceptions import AnalysisNotSelectableError
 from domain.models import (
@@ -32,6 +31,7 @@ from domain.models import (
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
+    from domain.authorization import AccessScope
     from domain.ports import (
         AnalysisRepository,
         ChunkRepository,
@@ -75,16 +75,18 @@ class VersionService:
         self._analyses = analysis_repo
         self._states = analysis_state_repo
 
-    async def list_for_document(self, document_id: str) -> list[DocumentVersion]:
-        await self._require_doc(document_id)
-        return await self._versions.find_for_document(
-            document_id, scope=AccessScope.system_default()
-        )
+    async def list_for_document(
+        self, document_id: str, *, scope: AccessScope
+    ) -> list[DocumentVersion]:
+        await self._require_doc(document_id, scope=scope)
+        return await self._versions.find_for_document(document_id, scope=scope)
 
     async def record_on_analysis(
         self,
         document_id: str,
         analysis_id: str,
+        *,
+        scope: AccessScope,
     ) -> DocumentVersion:
         """Called by `AnalysisService` after a successful analysis run.
 
@@ -94,7 +96,6 @@ class VersionService:
         (first analysis of a doc), the snapshot is the literal empty
         JSON array.
         """
-        scope = AccessScope.system_default()
         chunks = await self._chunks.find_for_document(document_id)
         state = await self._states.find_state(document_id, scope=scope)
         source = state.chunk_source if state else None
@@ -117,6 +118,8 @@ class VersionService:
         document_id: str,
         analysis_id: str,
         source_result_hash: str,
+        *,
+        scope: AccessScope,
     ) -> DocumentVersion:
         """Called by `ChunkService.rechunk_document` after the live
         chunkset has been replaced. Snapshots the new chunks; the
@@ -133,10 +136,12 @@ class VersionService:
             summary="Chunks generated",
             created_at=get_utc_now(),
         )
-        await self._versions.insert(version, scope=AccessScope.system_default())
+        await self._versions.insert(version, scope=scope)
         return version
 
-    async def restore(self, document_id: str, version_id: str) -> DocumentVersion:
+    async def restore(
+        self, document_id: str, version_id: str, *, scope: AccessScope
+    ) -> DocumentVersion:
         """Replace the live chunkset and select its source analysis.
 
         The chunk replacement and the analysis state (current analysis, chunk
@@ -146,8 +151,8 @@ class VersionService:
         check and the write is refused by the state trigger, the transaction
         rolls back and the caller gets the same 409 as the check gives.
         """
-        await self._require_doc(document_id)
-        version = await self._load_restorable_version(document_id, version_id)
+        await self._require_doc(document_id, scope=scope)
+        version = await self._load_restorable_version(document_id, version_id, scope=scope)
 
         # The snapshot's chunks come back under fresh ids.
         raw_chunks = json.loads(version.chunks_snapshot or "[]")
@@ -156,7 +161,9 @@ class VersionService:
             for raw in raw_chunks
         ]
 
-        current_analysis_id = await self._resolve_restored_selection(document_id, version)
+        current_analysis_id = await self._resolve_restored_selection(
+            document_id, version, scope=scope
+        )
         try:
             await self._chunks.replace_and_select(
                 ChunkReplacement(
@@ -178,9 +185,10 @@ class VersionService:
         )
         return version
 
-    async def _load_restorable_version(self, document_id: str, version_id: str) -> DocumentVersion:
+    async def _load_restorable_version(
+        self, document_id: str, version_id: str, *, scope: AccessScope
+    ) -> DocumentVersion:
         """The document's version, refused when its analysis can no longer be selected."""
-        scope = AccessScope.system_default()
         version = await self._versions.find_by_id(version_id, scope=scope)
         if not version or version.document_id != document_id:
             raise VersionNotFoundError(f"Version not found: {version_id}")
@@ -191,18 +199,18 @@ class VersionService:
         return version
 
     async def _resolve_restored_selection(
-        self, document_id: str, version: DocumentVersion
+        self, document_id: str, version: DocumentVersion, *, scope: AccessScope
     ) -> str | None:
         # History restore is an aggregate operation: the backend, rather
         # than the frontend, owns which immutable analysis is current.
-        state = await self._states.find_state(document_id, scope=AccessScope.system_default())
+        state = await self._states.find_state(document_id, scope=scope)
         # The fallback is only read when the rule can pick it.
         fallback_id = None
         if version.analysis_id is None and state is None:
-            fallback_id = await self._current.find_current_analysis_id(document_id)
+            fallback_id = await self._current.find_current_analysis_id(document_id, scope=scope)
         return resolve_selection_after_restore(state, version.analysis_id, fallback_id)
 
-    async def _require_doc(self, document_id: str) -> None:
-        doc = await self._documents.find_by_id(document_id, scope=AccessScope.system_default())
+    async def _require_doc(self, document_id: str, *, scope: AccessScope) -> None:
+        doc = await self._documents.find_by_id(document_id, scope=scope)
         if not doc:
             raise VersionServiceError(f"Document not found: {document_id}", http_status=404)
