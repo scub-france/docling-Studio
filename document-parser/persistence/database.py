@@ -640,6 +640,7 @@ CREATE TABLE IF NOT EXISTS access_requests (
     decided_by_user_id TEXT,
     decided_at         TEXT,
     granted_role       TEXT CHECK (granted_role IS NULL OR granted_role IN ('viewer', 'editor')),
+    granted_expires_at TEXT,
     created_at         TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_access_requests_one_pending

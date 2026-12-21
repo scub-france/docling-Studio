@@ -31,6 +31,8 @@ from domain.value_objects import DocumentShareRole
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from domain.access_requests import RequestableDocument
     from domain.ports import AccessRequestRepository, DocumentRepository
     from services.document_share_service import DocumentShareService
@@ -219,14 +221,23 @@ class AccessRequestService:
             raise AccessRequestConflictError(f"Access request is already {request.status}")
         return request
 
-    async def approve(self, request_id: str, role: str) -> AccessRequest:
+    async def approve(
+        self, request_id: str, role: str, expires_at: datetime | None = None
+    ) -> AccessRequest:
+        """Grant `role` through the share service; `expires_at` follows share expiry rules
+        (must be in the future; `None` never expires)."""
         if role not in _VALID_ROLES:
             raise AccessRequestValidationError(f"Invalid document share role: {role!r}")
         scope = require_current_scope()
         request = await self._decidable(request_id)
         # The normal share path: same validation, same policy, same table.
-        await self._shares.upsert_share(
-            request.document_id, user_id=request.requester_user_id, role=role
+        # `set_expiry=True`: an old, expired grant for the requester gets this expiry too.
+        share = await self._shares.upsert_share(
+            request.document_id,
+            user_id=request.requester_user_id,
+            role=role,
+            expires_at=expires_at,
+            set_expiry=True,
         )
         decided = await self._requests.decide(
             request_id,
@@ -234,12 +245,19 @@ class AccessRequestService:
             decided_by_user_id=scope.user_id,
             decided_at=get_utc_now(),
             granted_role=role,
+            granted_expires_at=share.expires_at,
         )
         if not decided:
             raise AccessRequestConflictError("Access request was decided concurrently")
         updated = await self._requests.get(request_id)
         assert updated is not None
-        _audit("access_request.approved", updated, scope, role=role)
+        _audit(
+            "access_request.approved",
+            updated,
+            scope,
+            role=role,
+            expires_at=share.expires_at.isoformat() if share.expires_at else None,
+        )
         return updated
 
     async def deny(self, request_id: str) -> AccessRequest:

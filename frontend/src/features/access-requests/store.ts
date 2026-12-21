@@ -33,13 +33,15 @@ export const useAccessRequestStore = defineStore('accessRequests', () => {
 
   async function decide(
     requestId: string,
-    decision: { approve: true; role: AccessRequestRole } | { approve: false },
+    decision:
+      | { approve: true; role: AccessRequestRole; expiresAt?: string | null }
+      | { approve: false },
   ): Promise<AccessRequest | null> {
     deciding.value = { ...deciding.value, [requestId]: true }
     error.value = null
     try {
       const updated = decision.approve
-        ? await api.approveAccessRequest(requestId, decision.role)
+        ? await api.approveAccessRequest(requestId, decision.role, decision.expiresAt)
         : await api.denyAccessRequest(requestId)
       inbox.value = inbox.value.filter((r) => r.id !== requestId)
       return updated
@@ -53,8 +55,12 @@ export const useAccessRequestStore = defineStore('accessRequests', () => {
     }
   }
 
-  function approve(requestId: string, role: AccessRequestRole): Promise<AccessRequest | null> {
-    return decide(requestId, { approve: true, role })
+  function approve(
+    requestId: string,
+    role: AccessRequestRole,
+    expiresAt?: string | null,
+  ): Promise<AccessRequest | null> {
+    return decide(requestId, { approve: true, role, expiresAt })
   }
 
   function deny(requestId: string): Promise<AccessRequest | null> {

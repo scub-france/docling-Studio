@@ -45,6 +45,7 @@ class AccessRequest:
     requester_email: str | None = None
     requester_display_name: str | None = None
     granted_role: str | None = None
+    granted_expires_at: datetime | None = None
 
 
 @dataclass(frozen=True)

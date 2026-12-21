@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import logging
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import pypdfium2 as pdfium
@@ -18,10 +19,12 @@ from fastapi.testclient import TestClient
 
 import bootstrap.factories as factories_module
 import main as main_module
+import persistence.access_sql as access_sql
 import persistence.database as db_module
 from domain.access_context import bind_access_scope
 from domain.access_requests import AccessRequest, DuplicatePendingRequestError
 from domain.authorization import AccessScope
+from domain.models import get_utc_now
 from infra.auth import DEV_PERSONA_GRANT_TYPE, DevPersona, FakeOidcProvider
 from infra.settings import Settings
 from persistence.access_request_repo import SqliteAccessRequestRepository
@@ -389,6 +392,76 @@ class TestDecisions:
             ).status_code
             == 201
         )
+
+
+class TestApprovalExpiry:
+    def _request(self, world: _World) -> str:
+        resp = world.client.post(
+            "/api/access-requests", headers=world.bob, json={"documentId": world.secret}
+        )
+        assert resp.status_code == 201, resp.text
+        return resp.json()["id"]
+
+    def test_approval_with_expiry_grants_a_share_that_expires(
+        self, world: _World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        c = world.client
+        req_id = self._request(world)
+        expires = (get_utc_now() + timedelta(days=7)).replace(microsecond=0)
+        resp = c.post(
+            f"/api/access-requests/{req_id}/approve",
+            headers=world.eve,
+            json={"role": "viewer", "expiresAt": expires.isoformat()},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["grantedExpiresAt"] == expires.isoformat()
+
+        shares = c.get(f"/api/documents/{world.secret}/shares", headers=world.eve).json()
+        assert [(s["userId"], s["expiresAt"], s["expired"]) for s in shares] == [
+            ("usr_bob", expires.isoformat(), False)
+        ]
+        assert c.get(f"/api/documents/{world.secret}", headers=world.bob).status_code == 200
+        mine = c.get("/api/access-requests/mine", headers=world.bob).json()
+        assert mine[0]["grantedExpiresAt"] == expires.isoformat()
+
+        # Once the grant expires the access policy drops it, and Bob may ask again.
+        monkeypatch.setattr(access_sql, "share_clock", lambda: expires + timedelta(seconds=1))
+        assert c.get(f"/api/documents/{world.secret}", headers=world.bob).status_code == 404
+        status = c.get(
+            f"/api/access-requests/documents/{world.secret}/status", headers=world.bob
+        ).json()
+        assert status["access"] == "none"
+        assert status["canRequest"] is True
+        again = c.post("/api/access-requests", headers=world.bob, json={"documentId": world.secret})
+        assert again.status_code == 201
+
+        # Re-approval without expiry replaces the expired grant with a permanent one.
+        resp = c.post(
+            f"/api/access-requests/{again.json()['id']}/approve",
+            headers=world.eve,
+            json={"role": "editor"},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["grantedExpiresAt"] is None
+        shares = c.get(f"/api/documents/{world.secret}/shares", headers=world.eve).json()
+        assert [(s["role"], s["expiresAt"]) for s in shares] == [("editor", None)]
+        assert c.get(f"/api/documents/{world.secret}", headers=world.bob).status_code == 200
+
+    def test_expiry_in_the_past_is_rejected_and_the_request_stays_pending(
+        self, world: _World
+    ) -> None:
+        c = world.client
+        req_id = self._request(world)
+        past = (get_utc_now() - timedelta(hours=1)).isoformat()
+        resp = c.post(
+            f"/api/access-requests/{req_id}/approve",
+            headers=world.eve,
+            json={"role": "viewer", "expiresAt": past},
+        )
+        assert resp.status_code == 422
+        assert c.get(f"/api/documents/{world.secret}/shares", headers=world.eve).json() == []
+        inbox = c.get("/api/access-requests/inbox", headers=world.eve).json()
+        assert [r["id"] for r in inbox] == [req_id]
 
 
 class TestRepositoryInvariant:

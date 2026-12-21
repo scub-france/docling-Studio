@@ -1281,6 +1281,7 @@ class AccessRequestRepository(Protocol):
         decided_by_user_id: str,
         decided_at: datetime,
         granted_role: str | None,
+        granted_expires_at: datetime | None = None,
     ) -> bool:
         """Move a pending request to `status`; `False` when it was no longer pending."""
         ...

@@ -26,13 +26,17 @@ export function fetchAccessRequestInbox(): Promise<AccessRequest[]> {
   return apiFetch<AccessRequest[]>('/api/access-requests/inbox')
 }
 
+/** `expiresAt` (ISO, strictly in the future) follows share expiry; omit it for a permanent grant. */
 export function approveAccessRequest(
   requestId: string,
   role: AccessRequestRole,
+  expiresAt?: string | null,
 ): Promise<AccessRequest> {
+  const body: { role: AccessRequestRole; expiresAt?: string } = { role }
+  if (expiresAt) body.expiresAt = expiresAt
   return apiFetch<AccessRequest>(`/api/access-requests/${encodeURIComponent(requestId)}/approve`, {
     method: 'POST',
-    body: JSON.stringify({ role }),
+    body: JSON.stringify(body),
   })
 }
 

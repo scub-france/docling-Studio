@@ -35,6 +35,7 @@ function req(overrides: Partial<AccessRequest> = {}): AccessRequest {
     message: 'Need it for the audit',
     status: 'pending',
     grantedRole: null,
+    grantedExpiresAt: null,
     decidedAt: null,
     createdAt: '2026-12-21T10:00:00Z',
     ...overrides,
@@ -74,9 +75,35 @@ describe('AccessRequestsInbox', () => {
     await items[0]!.get('[data-e2e="access-request-role"]').setValue('editor')
     await items[0]!.get('[data-e2e="access-request-approve"]').trigger('click')
     await flushPromises()
-    expect(api.approveAccessRequest).toHaveBeenCalledWith('req-1', 'editor')
+    expect(api.approveAccessRequest).toHaveBeenCalledWith('req-1', 'editor', null)
     expect(wrapper.findAll('[data-e2e="access-request-item"]')).toHaveLength(1)
     expect(wrapper.get('[data-e2e="access-requests-badge"]').text()).toBe('1')
+    wrapper.unmount()
+  })
+
+  it('sends the end of the picked day as the share expiry', async () => {
+    vi.mocked(api.fetchAccessRequestInbox).mockResolvedValue([req()])
+    vi.mocked(api.fetchMyAccessRequests).mockResolvedValue([])
+    vi.mocked(api.approveAccessRequest).mockResolvedValue(
+      req({ status: 'approved', grantedRole: 'viewer' }),
+    )
+
+    const wrapper = mount(AccessRequestsInbox, { attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('[data-e2e="access-requests-toggle"]').trigger('click')
+    await flushPromises()
+    const picker = wrapper.get('[data-e2e="access-request-expiry"]')
+    expect(picker.attributes('type')).toBe('date')
+    expect(picker.attributes('min')).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    await picker.setValue('2099-01-31')
+    await wrapper.get('[data-e2e="access-request-approve"]').trigger('click')
+    await flushPromises()
+
+    expect(api.approveAccessRequest).toHaveBeenCalledWith(
+      'req-1',
+      'viewer',
+      new Date('2099-01-31T23:59:59.999').toISOString(),
+    )
     wrapper.unmount()
   })
 
@@ -103,7 +130,12 @@ describe('AccessRequestsInbox', () => {
     vi.mocked(api.fetchAccessRequestInbox).mockResolvedValue([])
     vi.mocked(api.fetchMyAccessRequests).mockResolvedValue([
       req({ id: 'm1', documentFilename: null, status: 'pending' }),
-      req({ id: 'm2', status: 'approved', grantedRole: 'viewer' }),
+      req({
+        id: 'm2',
+        status: 'approved',
+        grantedRole: 'viewer',
+        grantedExpiresAt: '2099-01-31T22:59:59.999Z',
+      }),
     ])
     appLocale.value = 'fr'
 
@@ -118,6 +150,8 @@ describe('AccessRequestsInbox', () => {
       expect.stringContaining('Approuvée'),
     ])
     expect(mine[1]!.text()).toContain('secret-plan.pdf')
+    expect(mine[1]!.find('[data-e2e="access-request-mine-expiry"]').text()).toContain('Expire le')
+    expect(mine[0]!.find('[data-e2e="access-request-mine-expiry"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

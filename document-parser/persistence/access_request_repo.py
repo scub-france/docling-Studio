@@ -55,6 +55,7 @@ def _row_to_request(row) -> AccessRequest:
         requester_email=row["requester_email"],
         requester_display_name=row["requester_display_name"],
         granted_role=row["granted_role"],
+        granted_expires_at=parse_iso(row["granted_expires_at"]),
     )
 
 
@@ -186,18 +187,21 @@ class SqliteAccessRequestRepository:
         decided_by_user_id: str,
         decided_at: datetime,
         granted_role: str | None,
+        granted_expires_at: datetime | None = None,
     ) -> bool:
         org_id = require_current_scope().org_id
         async with get_connection() as db:
             cur = await db.execute(
                 "UPDATE access_requests "
-                "SET status = ?, decided_by_user_id = ?, decided_at = ?, granted_role = ? "
+                "SET status = ?, decided_by_user_id = ?, decided_at = ?, granted_role = ?, "
+                "granted_expires_at = ? "
                 "WHERE id = ? AND org_id = ? AND status = 'pending'",
                 (
                     status,
                     decided_by_user_id,
                     decided_at.isoformat(),
                     granted_role,
+                    granted_expires_at.isoformat() if granted_expires_at else None,
                     request_id,
                     org_id,
                 ),

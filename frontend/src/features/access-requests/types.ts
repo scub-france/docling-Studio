@@ -12,6 +12,8 @@ export interface AccessRequest {
   message: string | null
   status: AccessRequestStatus
   grantedRole: AccessRequestRole | null
+  /** Expiry of the granted share (ISO), `null` when it never expires. */
+  grantedExpiresAt: string | null
   decidedAt: string | null
   createdAt: string
 }

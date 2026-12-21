@@ -72,12 +72,21 @@
                 <option value="viewer">{{ t('accessRequest.roleViewer') }}</option>
                 <option value="editor">{{ t('accessRequest.roleEditor') }}</option>
               </select>
+              <input
+                v-model="expiries[req.id]"
+                type="date"
+                class="ui-input access-inbox-expiry"
+                :min="minExpiryDate"
+                :aria-label="t('share.expires')"
+                :title="t('share.expiresHint')"
+                data-e2e="access-request-expiry"
+              />
               <button
                 type="button"
                 class="ui-btn ui-btn--primary ui-btn--sm"
                 data-e2e="access-request-approve"
                 :disabled="Boolean(store.deciding[req.id])"
-                @click="store.approve(req.id, roles[req.id] ?? 'viewer')"
+                @click="approve(req.id)"
               >
                 {{ t('accessRequest.approve') }}
               </button>
@@ -114,8 +123,18 @@
             >
               {{ req.documentFilename || t('accessRequest.untitledDocument') }}
             </RouterLink>
-            <span :class="['access-inbox-pill', `access-inbox-pill--${req.status}`]">
-              {{ t(`accessRequest.status.${req.status}`) }}
+            <span class="access-inbox-status-meta">
+              <time
+                v-if="req.status === 'approved' && req.grantedExpiresAt"
+                class="access-inbox-muted"
+                :datetime="req.grantedExpiresAt"
+                data-e2e="access-request-mine-expiry"
+              >
+                {{ t('share.expiresAt', { date: formatDate(req.grantedExpiresAt) }) }}
+              </time>
+              <span :class="['access-inbox-pill', `access-inbox-pill--${req.status}`]">
+                {{ t(`accessRequest.status.${req.status}`) }}
+              </span>
             </span>
           </li>
         </ul>
@@ -139,6 +158,8 @@ const store = useAccessRequestStore()
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
 const roles = reactive<Record<string, AccessRequestRole>>({})
+/** `YYYY-MM-DD` per request from the date picker; empty = the grant never expires. */
+const expiries = reactive<Record<string, string>>({})
 let timer: ReturnType<typeof setInterval> | null = null
 
 const recentMine = computed(() => store.mine.slice(0, 5))
@@ -155,6 +176,34 @@ watch(
   },
   { immediate: true },
 )
+
+function localDateString(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+const minExpiryDate = computed(() => localDateString(new Date()))
+
+/** End of the picked day in local time as a UTC ISO instant (same rule as the share dialog). */
+function expiryToIso(value: string | undefined): string | null {
+  if (!value) return null
+  const endOfDay = new Date(`${value}T23:59:59.999`)
+  return Number.isNaN(endOfDay.getTime()) ? null : endOfDay.toISOString()
+}
+
+function formatDate(iso: string): string {
+  const parsed = new Date(iso)
+  return Number.isNaN(parsed.getTime()) ? iso : parsed.toLocaleDateString()
+}
+
+async function approve(requestId: string): Promise<void> {
+  const updated = await store.approve(
+    requestId,
+    roles[requestId] ?? 'viewer',
+    expiryToIso(expiries[requestId]),
+  )
+  if (updated) delete expiries[requestId]
+}
 
 function requesterLabel(req: AccessRequest): string {
   return req.requesterDisplayName || req.requesterEmail || req.requesterUserId
@@ -296,6 +345,19 @@ onBeforeUnmount(() => {
 
 .access-inbox-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.access-inbox-expiry {
+  width: auto;
+  font-size: 12px;
+}
+
+.access-inbox-status-meta {
+  display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
 }

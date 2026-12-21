@@ -127,6 +127,7 @@ describe('DocWorkspacePage not-found / no-access screen', () => {
       message: 'For the audit',
       status: 'pending',
       grantedRole: null,
+      grantedExpiresAt: null,
       decidedAt: null,
       createdAt: '2026-12-21T10:00:00Z',
     })

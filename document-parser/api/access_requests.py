@@ -9,6 +9,7 @@ the service and repository instead (same 404 for another org's ids).
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from fastapi import APIRouter, Depends
@@ -42,6 +43,8 @@ class AccessRequestApproveRequest(_CamelModel):
     """Body of `POST /api/access-requests/{request_id}/approve`."""
 
     role: Literal["viewer", "editor"] = "viewer"
+    # ISO 8601, strictly in the future (same rule as share expiry); omitted/null never expires.
+    expires_at: datetime | None = None
 
 
 class AccessRequestResponse(_CamelModel):
@@ -57,6 +60,7 @@ class AccessRequestResponse(_CamelModel):
     message: str | None = None
     status: Literal["pending", "approved", "denied"]
     granted_role: Literal["viewer", "editor"] | None = None
+    granted_expires_at: str | None = None
     decided_at: str | None = None
     created_at: str
 
@@ -82,6 +86,7 @@ def _to_response(req: AccessRequest, *, for_requester: bool = False) -> AccessRe
         message=req.message,
         status=req.status,  # type: ignore[arg-type]
         granted_role=req.granted_role,  # type: ignore[arg-type]
+        granted_expires_at=req.granted_expires_at.isoformat() if req.granted_expires_at else None,
         decided_at=req.decided_at.isoformat() if req.decided_at else None,
         created_at=req.created_at.isoformat(),
     )
@@ -138,7 +143,7 @@ async def approve_access_request(
     service: AccessRequestServiceDep,
 ) -> AccessRequestResponse:
     """Approve a pending request: grants a normal document share with `role`."""
-    return _to_response(await service.approve(request_id, body.role))
+    return _to_response(await service.approve(request_id, body.role, body.expires_at))
 
 
 @router.post("/{request_id}/deny", response_model=AccessRequestResponse)

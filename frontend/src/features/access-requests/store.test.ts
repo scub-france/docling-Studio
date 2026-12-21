@@ -25,6 +25,7 @@ function makeRequest(overrides: Partial<AccessRequest> = {}): AccessRequest {
     message: 'please',
     status: 'pending',
     grantedRole: null,
+    grantedExpiresAt: null,
     decidedAt: null,
     createdAt: '2026-12-21T10:00:00Z',
     ...overrides,
@@ -65,9 +66,23 @@ describe('access request store', () => {
     const store = useAccessRequestStore()
     store.inbox = [makeRequest(), makeRequest({ id: 'req-2' })]
     const updated = await store.approve('req-1', 'editor')
-    expect(api.approveAccessRequest).toHaveBeenCalledWith('req-1', 'editor')
+    expect(api.approveAccessRequest).toHaveBeenCalledWith('req-1', 'editor', undefined)
     expect(updated?.status).toBe('approved')
     expect(store.inbox.map((r) => r.id)).toEqual(['req-2'])
+  })
+
+  it('approve passes an expiry through to the API', async () => {
+    vi.mocked(api.approveAccessRequest).mockResolvedValue(
+      makeRequest({ status: 'approved', grantedExpiresAt: '2027-01-31T22:59:59.999Z' }),
+    )
+    const store = useAccessRequestStore()
+    store.inbox = [makeRequest()]
+    await store.approve('req-1', 'viewer', '2027-01-31T22:59:59.999Z')
+    expect(api.approveAccessRequest).toHaveBeenCalledWith(
+      'req-1',
+      'viewer',
+      '2027-01-31T22:59:59.999Z',
+    )
   })
 
   it('deny removes the request; a failed decision keeps it and records the error', async () => {
