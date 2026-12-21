@@ -61,6 +61,9 @@ export interface Document {
   canEdit?: boolean
   canDelete?: boolean
   canManageAccess?: boolean
+  /** Soft-delete timestamp and actor when the document is in Trash. */
+  deletedAt?: string | null
+  deletedByUserId?: string | null
 }
 
 /** The sample document as the empty library offers it (#458). */

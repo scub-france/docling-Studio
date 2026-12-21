@@ -4,6 +4,8 @@ import {
   fetchDocument,
   uploadDocument,
   deleteDocument,
+  listTrash,
+  restoreDocument,
   getPreviewUrl,
   getExportUrl,
   downloadExport,
@@ -107,6 +109,34 @@ describe('document API', () => {
     await deleteDocument('42')
 
     expect(apiFetch).toHaveBeenCalledWith('/api/documents/42', { method: 'DELETE' })
+  })
+
+  it('deleteDocument appends permanent=true when requested', async () => {
+    apiFetch.mockResolvedValue(null)
+
+    await deleteDocument('42', { permanent: true })
+
+    expect(apiFetch).toHaveBeenCalledWith('/api/documents/42?permanent=true', { method: 'DELETE' })
+  })
+
+  it('listTrash calls GET /api/documents/trash', async () => {
+    const trashed = [{ id: 't1', filename: 'old.pdf', deletedAt: '2026-12-01T10:00:00Z' }]
+    apiFetch.mockResolvedValue(trashed)
+
+    const result = await listTrash()
+
+    expect(apiFetch).toHaveBeenCalledWith('/api/documents/trash')
+    expect(result).toEqual(trashed)
+  })
+
+  it('restoreDocument calls POST /api/documents/:id/restore', async () => {
+    const restored = { id: 't1', filename: 'old.pdf', deletedAt: null }
+    apiFetch.mockResolvedValue(restored)
+
+    const result = await restoreDocument('t1')
+
+    expect(apiFetch).toHaveBeenCalledWith('/api/documents/t1/restore', { method: 'POST' })
+    expect(result).toEqual(restored)
   })
 
   it('getPreviewUrl builds correct URL with defaults', () => {

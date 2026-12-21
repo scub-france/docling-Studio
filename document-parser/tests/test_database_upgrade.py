@@ -873,3 +873,28 @@ async def test_upgrade_adds_collab_wave2_tables_and_workspace_columns_idempotent
         docs = await SqliteDocumentRepository().find_all()
         assert len(docs) == 4
         assert all(d.workspace_id is None for d in docs)
+
+
+@pytest.mark.asyncio
+async def test_upgrade_adds_soft_delete_columns_and_index_idempotently(db_path):
+    """Pre-trash databases gain `documents.deleted_at` and `documents.deleted_by_user_id`
+    with existing documents remaining active (`deleted_at IS NULL`)."""
+    assert "deleted_at" not in _columns(db_path, "documents")
+    assert "deleted_by_user_id" not in _columns(db_path, "documents")
+
+    with unbind_access_scope():
+        await database.init_db()
+        await database.init_db()  # idempotent on repeated boot
+
+    doc_cols = _columns(db_path, "documents")
+    assert {"deleted_at", "deleted_by_user_id"} <= set(doc_cols)
+    assert doc_cols.count("deleted_at") == 1
+    assert doc_cols.count("deleted_by_user_id") == 1
+    assert "idx_documents_org_deleted" in _indexes(db_path)
+
+    with system_access_scope(org_id="default"):
+        repo = SqliteDocumentRepository()
+        docs = await repo.find_all()
+        assert len(docs) == 4
+        assert all(d.deleted_at is None and d.deleted_by_user_id is None for d in docs)
+        assert await repo.find_trash() == []

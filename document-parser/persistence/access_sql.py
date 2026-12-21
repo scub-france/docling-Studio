@@ -22,31 +22,33 @@ def normalized_scope_email(scope: AccessScope) -> str | None:
 
 
 def document_read_access_sql(doc_alias: str, scope: AccessScope) -> tuple[str, tuple[object, ...]]:
-    """Return a SQL predicate and bind parameters restricting `doc_alias` rows to `scope`.
+    """Return a SQL predicate and bind parameters restricting active `doc_alias` rows to `scope`.
 
-    Enforces tenant isolation (`org_id`), optional workspace pin (`workspace_id`),
+    Always excludes soft-deleted documents (`deleted_at IS NULL`), and enforces
+    tenant isolation (`org_id`), optional workspace pin (`workspace_id`),
     M2M API key guardrails (never `'private'` drafts or unpinned `'restricted'`
     workspaces), org/platform admin override, direct `document_shares`, and
     `workspaces` / `workspace_members` visibility.
     """
+    active = f"{doc_alias}.deleted_at IS NULL"
     # M2M API keys (`dsk_...`) never read `'private'` drafts, and unpinned keys
     # never read documents inside `'restricted'` workspaces.
     if scope.api_key_id is not None:
         if scope.workspace_id is not None:
             return (
-                f"({doc_alias}.org_id = ? AND {doc_alias}.workspace_id = ? "
+                f"({active} AND {doc_alias}.org_id = ? AND {doc_alias}.workspace_id = ? "
                 f"AND {doc_alias}.visibility = 'org')",
                 (scope.org_id, scope.workspace_id),
             )
         return (
-            f"({doc_alias}.org_id = ? AND {doc_alias}.visibility = 'org' AND ("
+            f"({active} AND {doc_alias}.org_id = ? AND {doc_alias}.visibility = 'org' AND ("
             f"{doc_alias}.workspace_id IS NULL OR EXISTS ("
             f"SELECT 1 FROM workspaces w WHERE w.id = {doc_alias}.workspace_id "
             f"AND w.org_id = {doc_alias}.org_id AND w.visibility = 'org')))",
             (scope.org_id,),
         )
 
-    # Local `AUTH_MODE=disabled` or human org/platform admin sees all documents in org
+    # Local `AUTH_MODE=disabled` or human org/platform admin sees all active documents in org
     # (narrowed to `scope.workspace_id` when pinned via `X-Docling-Workspace` / `DOCLING_WORKSPACE_ID`).
     if (
         scope.auth_mode == "disabled"
@@ -55,10 +57,10 @@ def document_read_access_sql(doc_alias: str, scope: AccessScope) -> tuple[str, t
     ):
         if scope.workspace_id is not None:
             return (
-                f"({doc_alias}.org_id = ? AND {doc_alias}.workspace_id = ?)",
+                f"({active} AND {doc_alias}.org_id = ? AND {doc_alias}.workspace_id = ?)",
                 (scope.org_id, scope.workspace_id),
             )
-        return (f"{doc_alias}.org_id = ?", (scope.org_id,))
+        return (f"({active} AND {doc_alias}.org_id = ?)", (scope.org_id,))
 
     email = normalized_scope_email(scope)
     visibility_clause = (
@@ -90,12 +92,48 @@ def document_read_access_sql(doc_alias: str, scope: AccessScope) -> tuple[str, t
     )
     if scope.workspace_id is not None:
         return (
-            f"({doc_alias}.org_id = ? AND {doc_alias}.workspace_id = ? AND {visibility_clause})",
+            f"({active} AND {doc_alias}.org_id = ? AND {doc_alias}.workspace_id = ? AND {visibility_clause})",
             (scope.org_id, scope.workspace_id, *visibility_params),
         )
     return (
-        f"({doc_alias}.org_id = ? AND {visibility_clause})",
+        f"({active} AND {doc_alias}.org_id = ? AND {visibility_clause})",
         (scope.org_id, *visibility_params),
+    )
+
+
+def document_trash_access_sql(doc_alias: str, scope: AccessScope) -> tuple[str, tuple[object, ...]]:
+    """Return a SQL predicate and bind parameters restricting trashed `doc_alias` rows to `scope`.
+
+    Only soft-deleted rows (`deleted_at IS NOT NULL`) inside the caller's org are
+    matched, and only when the caller is the document owner or a same-org /
+    platform administrator (or running under `AUTH_MODE=disabled`). M2M API keys
+    never see or manage trashed documents.
+    """
+    if scope.api_key_id is not None:
+        return ("1 = 0", ())
+
+    trashed = f"{doc_alias}.deleted_at IS NOT NULL"
+    if (
+        scope.auth_mode == "disabled"
+        or scope.can(Action.MANAGE, Resource.ORG)
+        or scope.can(Action.MANAGE, Resource.PLATFORM)
+    ):
+        if scope.workspace_id is not None:
+            return (
+                f"({trashed} AND {doc_alias}.org_id = ? AND {doc_alias}.workspace_id = ?)",
+                (scope.org_id, scope.workspace_id),
+            )
+        return (f"({trashed} AND {doc_alias}.org_id = ?)", (scope.org_id,))
+
+    if scope.workspace_id is not None:
+        return (
+            f"({trashed} AND {doc_alias}.org_id = ? AND {doc_alias}.workspace_id = ? "
+            f"AND {doc_alias}.created_by_user_id = ?)",
+            (scope.org_id, scope.workspace_id, scope.user_id),
+        )
+    return (
+        f"({trashed} AND {doc_alias}.org_id = ? AND {doc_alias}.created_by_user_id = ?)",
+        (scope.org_id, scope.user_id),
     )
 
 

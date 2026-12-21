@@ -37,8 +37,21 @@ export async function uploadDocument(
   })
 }
 
-export function deleteDocument(id: string): Promise<unknown> {
-  return apiFetch(`/api/documents/${id}`, { method: 'DELETE' })
+export interface DeleteDocumentOptions {
+  permanent?: boolean
+}
+
+export function deleteDocument(id: string, options?: DeleteDocumentOptions): Promise<unknown> {
+  const url = options?.permanent ? `/api/documents/${id}?permanent=true` : `/api/documents/${id}`
+  return apiFetch(url, { method: 'DELETE' })
+}
+
+export function listTrash(): Promise<Document[]> {
+  return apiFetch<Document[]>('/api/documents/trash')
+}
+
+export function restoreDocument(id: string): Promise<Document> {
+  return apiFetch<Document>(`/api/documents/${id}/restore`, { method: 'POST' })
 }
 
 /** A small image of the sample document's first page (#458). */

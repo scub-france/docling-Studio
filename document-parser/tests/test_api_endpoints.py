@@ -552,13 +552,21 @@ class TestDocumentEndpoints:
         assert client.get(f"/api/documents/d1/{route}").status_code == 500
 
     def test_delete_document(self, client, mock_document_service):
-        mock_document_service.delete = AsyncMock(return_value=True)
+        mock_document_service.soft_delete = AsyncMock(return_value=True)
 
         resp = client.delete("/api/documents/d1")
         assert resp.status_code == 204
+        mock_document_service.soft_delete.assert_awaited_once_with("d1")
+
+    def test_delete_document_permanent(self, client, mock_document_service):
+        mock_document_service.delete = AsyncMock(return_value=True)
+
+        resp = client.delete("/api/documents/d1?permanent=true")
+        assert resp.status_code == 204
+        mock_document_service.delete.assert_awaited_once_with("d1", include_deleted=True)
 
     def test_delete_document_not_found(self, client, mock_document_service):
-        mock_document_service.delete = AsyncMock(return_value=False)
+        mock_document_service.soft_delete = AsyncMock(return_value=False)
 
         resp = client.delete("/api/documents/missing")
         assert resp.status_code == 404

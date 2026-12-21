@@ -6,6 +6,8 @@ vi.mock('./api', () => ({
   fetchDocuments: vi.fn(),
   uploadDocument: vi.fn(),
   deleteDocument: vi.fn(),
+  listTrash: vi.fn(),
+  restoreDocument: vi.fn(),
 }))
 
 import * as api from './api'
@@ -134,5 +136,46 @@ describe('useDocumentStore', () => {
     const store = useDocumentStore()
     await store.load()
     expect(store.loading).toBe(false)
+  })
+
+  it('loadTrash() fetches trashed documents', async () => {
+    const trashed = [{ id: 't1', filename: 'deleted.pdf', deletedAt: '2026-12-01T10:00:00Z' }]
+    api.listTrash.mockResolvedValue(trashed)
+
+    const store = useDocumentStore()
+    await store.loadTrash()
+
+    expect(store.trash).toEqual(trashed)
+    expect(store.trashLoaded).toBe(true)
+    expect(store.trashLoading).toBe(false)
+  })
+
+  it('restore() moves a document from trash back to documents', async () => {
+    const restored = { id: 't1', filename: 'deleted.pdf', deletedAt: null }
+    api.restoreDocument.mockResolvedValue(restored)
+
+    const store = useDocumentStore()
+    store.trash = [{ id: 't1', filename: 'deleted.pdf', deletedAt: '2026-12-01T10:00:00Z' }]
+    store.documents = [{ id: 'd2', filename: 'other.pdf' }]
+
+    const result = await store.restore('t1')
+
+    expect(api.restoreDocument).toHaveBeenCalledWith('t1')
+    expect(result).toEqual(restored)
+    expect(store.trash).toEqual([])
+    expect(store.documents.map((d) => d.id)).toEqual(['t1', 'd2'])
+  })
+
+  it('removePermanently() calls deleteDocument with permanent=true and removes from trash', async () => {
+    api.deleteDocument.mockResolvedValue(null)
+
+    const store = useDocumentStore()
+    store.trash = [{ id: 't1', filename: 'deleted.pdf', deletedAt: '2026-12-01T10:00:00Z' }]
+
+    const ok = await store.removePermanently('t1')
+
+    expect(api.deleteDocument).toHaveBeenCalledWith('t1', { permanent: true })
+    expect(ok).toBe(true)
+    expect(store.trash).toEqual([])
   })
 })

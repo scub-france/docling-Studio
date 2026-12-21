@@ -1,9 +1,13 @@
 export { useDocumentStore } from './store'
 export {
+  deleteDocument,
   fetchDocument,
   fetchDocumentPages,
   fetchDocumentTree,
   getPreviewUrl,
+  listTrash,
+  restoreDocument,
+  type DeleteDocumentOptions,
   type UploadDocumentOptions,
 } from './api'
 export { isPdf, matchesFilename } from './files'

@@ -98,6 +98,26 @@ def _resolve_resource_target(
         return None
     doc_id = path_params.get("doc_id") or path_params.get("document_id")
     if doc_id is not None and str(doc_id).strip():
+        if route_path == "/api/documents/{doc_id}/restore" and method == "POST":
+            return ResourceTarget(
+                ResourceTargetKind.DOCUMENT,
+                str(doc_id),
+                include_deleted=True,
+                trash_only=True,
+            )
+        if route_path == "/api/documents/{doc_id}" and method == "DELETE":
+            raw_qs = scope.get("query_string") or b""
+            permanent = False
+            if raw_qs:
+                parsed = parse_qs(raw_qs.decode("latin-1"), keep_blank_values=False)
+                vals = parsed.get("permanent")
+                if vals and vals[0].strip().lower() in ("true", "1", "yes", "on", "t", "y"):
+                    permanent = True
+            return ResourceTarget(
+                ResourceTargetKind.DOCUMENT,
+                str(doc_id),
+                include_deleted=permanent,
+            )
         return ResourceTarget(ResourceTargetKind.DOCUMENT, str(doc_id))
     analysis_id = path_params.get("analysis_id")
     if analysis_id is not None and str(analysis_id).strip():

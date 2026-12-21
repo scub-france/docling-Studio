@@ -1022,6 +1022,23 @@ const messages: Messages = {
     'editConflict.reloadLatest': 'Recharger la dernière version',
     'editConflict.copyEdits': 'Copier les modifications',
     'editConflict.discardEdits': 'Ignorer les modifications',
+    // Trash
+    'trash.viewLabel': 'Vue de la bibliothèque',
+    'trash.tabLibrary': 'Documents',
+    'trash.tabTrash': 'Corbeille',
+    'trash.infoBanner':
+      'Les documents dans la corbeille sont masqués de la bibliothèque, des analyses et de MCP jusqu’à leur restauration.',
+    'trash.colDeleted': 'Supprimé',
+    'trash.colActions': 'Actions',
+    'trash.restore': 'Restaurer',
+    'trash.deletePermanent': 'Supprimer définitivement',
+    'trash.deletePermanentConfirm':
+      'Supprimer définitivement « {name} » ? Le fichier et ses analyses seront effacés sans récupération possible.',
+    'trash.emptyTitle': 'La corbeille est vide',
+    'trash.emptySubtitle':
+      'Les documents supprimés apparaissent ici et peuvent être restaurés à tout moment.',
+    'trash.restoreFailed': 'Impossible de restaurer ce document.',
+    'trash.deletePermanentFailed': 'Impossible de supprimer définitivement ce document.',
   },
   en: {
     // Sidebar — 0.6.0 doc-centric nav (#209)
@@ -2004,6 +2021,22 @@ const messages: Messages = {
     'editConflict.reloadLatest': 'Reload latest',
     'editConflict.copyEdits': 'Copy edits',
     'editConflict.discardEdits': 'Discard edits',
+    // Trash
+    'trash.viewLabel': 'Library view',
+    'trash.tabLibrary': 'Documents',
+    'trash.tabTrash': 'Trash',
+    'trash.infoBanner':
+      'Documents in Trash are hidden from the library, analyses, and MCP until restored.',
+    'trash.colDeleted': 'Deleted',
+    'trash.colActions': 'Actions',
+    'trash.restore': 'Restore',
+    'trash.deletePermanent': 'Delete permanently',
+    'trash.deletePermanentConfirm':
+      'Permanently delete "{name}"? The file and its analyses will be erased and cannot be recovered.',
+    'trash.emptyTitle': 'Trash is empty',
+    'trash.emptySubtitle': 'Deleted documents appear here and can be restored at any time.',
+    'trash.restoreFailed': 'Unable to restore this document.',
+    'trash.deletePermanentFailed': 'Unable to permanently delete this document.',
   },
 }
 

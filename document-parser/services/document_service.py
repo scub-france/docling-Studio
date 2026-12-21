@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from domain.access_context import current_access_scope
 from domain.authorization import Action, AuthorizationError, Resource
-from domain.models import Document
+from domain.models import Document, get_utc_now
 from domain.value_objects import DocumentVisibility, WorkspaceRole, WorkspaceVisibility
 from services.errors import ServiceError
 
@@ -349,9 +349,50 @@ class DocumentService:
             update_workspace=update_workspace,
         )
 
-    async def delete(self, doc_id: str) -> bool:
-        """Delete document file, associated analyses, and database record."""
+    async def list_trash(self) -> list[Document]:
+        """Return soft-deleted documents in Trash visible to the caller (owner or org admin)."""
+        return await self._document_repo.find_trash()
+
+    async def soft_delete(self, doc_id: str) -> bool:
+        """Move an active document to Trash without removing its file or analyses."""
         doc = await self._document_repo.find_by_id(doc_id)
+        if not doc:
+            return False
+
+        scope = current_access_scope()
+        if scope is not None and not scope.can_manage_owned(doc.created_by_user_id):
+            raise AuthorizationError(
+                "Only the document owner or an organization administrator can delete this document."
+            )
+
+        deleted_by = scope.user_id if scope is not None else "system"
+        return await self._document_repo.soft_delete(
+            doc_id,
+            deleted_at=get_utc_now(),
+            deleted_by_user_id=deleted_by,
+        )
+
+    async def restore(self, doc_id: str) -> Document | None:
+        """Restore a soft-deleted document from Trash."""
+        doc = await self._document_repo.find_by_id_including_deleted(doc_id)
+        if doc is None or doc.deleted_at is None:
+            return None
+
+        scope = current_access_scope()
+        if scope is not None and not scope.can_manage_owned(doc.created_by_user_id):
+            raise AuthorizationError(
+                "Only the document owner or an organization administrator can restore this document."
+            )
+
+        return await self._document_repo.restore(doc_id)
+
+    async def delete(self, doc_id: str, *, include_deleted: bool = False) -> bool:
+        """Permanently delete document file, associated analyses, and database record."""
+        doc = (
+            await self._document_repo.find_by_id_including_deleted(doc_id)
+            if include_deleted
+            else await self._document_repo.find_by_id(doc_id)
+        )
         if not doc:
             return False
 

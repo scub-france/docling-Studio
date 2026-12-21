@@ -151,6 +151,8 @@ class DocumentResponse(_CamelModel):
     can_edit: bool = True
     can_delete: bool = True
     can_manage_access: bool = True
+    deleted_at: str | datetime | None = None
+    deleted_by_user_id: str | None = None
 
 
 class DocumentUpdateRequest(_CamelModel):
