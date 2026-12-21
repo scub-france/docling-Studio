@@ -99,7 +99,7 @@ The status on each row updates by itself until its analysis ends, with the perce
 
 The result opens by itself at the end of **New analysis**. To open it later, go to **Documents** and click the row of the document. To open another of its analyses, unfold the row and click that analysis.
 
-The header shows the state of the analysis, how many blocks and pages it found, and the file name. Its buttons open the document and download the result. On a completed analysis they also carry the editing actions: the page is editable as it is, with no mode to enter.
+The header shows the file name and how many of its pages you checked against the PDF. On a completed analysis it also carries the editing actions: the page is editable as it is, with no mode to enter. The **⋯** button at its right end opens the less frequent actions: open the document, the edit history, download the result in each format, and delete the analysis. The number of blocks sits beside the title of the **Structure** drawer.
 
 The dock at the bottom of the page switches between three views:
 
