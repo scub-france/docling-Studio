@@ -106,6 +106,17 @@ PERMISSION_API_ROUTES: dict[tuple[str, str], Permission] = {
         Resource.DOCUMENT, Action.WRITE
     ),
     ("POST", "/api/share-links/redeem"): Permission(Resource.DOCUMENT, Action.READ),
+    # api/access_requests.py (service enforces owner/org-admin for decisions)
+    ("GET", "/api/access-requests/documents/{requested_doc_id}/status"): Permission(
+        Resource.DOCUMENT, Action.READ
+    ),
+    ("POST", "/api/access-requests"): Permission(Resource.DOCUMENT, Action.READ),
+    ("GET", "/api/access-requests/mine"): Permission(Resource.DOCUMENT, Action.READ),
+    ("GET", "/api/access-requests/inbox"): Permission(Resource.DOCUMENT, Action.READ),
+    ("POST", "/api/access-requests/{request_id}/approve"): Permission(
+        Resource.DOCUMENT, Action.READ
+    ),
+    ("POST", "/api/access-requests/{request_id}/deny"): Permission(Resource.DOCUMENT, Action.READ),
     # api/documents.py
     ("POST", "/api/documents/upload"): Permission(Resource.DOCUMENT, Action.WRITE),
     ("GET", "/api/documents"): Permission(Resource.DOCUMENT, Action.READ),

@@ -7,7 +7,8 @@
       </svg>
     </div>
     <h2 class="not-found-title" data-e2e="resource-not-found-title">{{ title }}</h2>
-    <p class="not-found-description">{{ t('accessDenied.description') }}</p>
+    <p class="not-found-description">{{ description }}</p>
+    <slot />
     <RouterLink
       :to="{ name: ROUTES.DOCS_LIBRARY }"
       class="ui-btn ui-btn--primary"
@@ -30,14 +31,23 @@ import { ROUTES } from '../routing/names'
 const props = withDefaults(
   defineProps<{
     kind?: 'document' | 'analysis'
+    /** In-org document the caller cannot read (vs not found / another org). */
+    noAccess?: boolean
   }>(),
-  { kind: 'document' },
+  { kind: 'document', noAccess: false },
 )
 
 const { t } = useI18n()
 
-const title = computed(() =>
-  props.kind === 'analysis' ? t('accessDenied.analysisTitle') : t('accessDenied.documentTitle'),
+const title = computed(() => {
+  if (props.noAccess) return t('accessRequest.noAccessTitle')
+  return props.kind === 'analysis'
+    ? t('accessDenied.analysisTitle')
+    : t('accessDenied.documentTitle')
+})
+
+const description = computed(() =>
+  props.noAccess ? t('accessRequest.noAccessDescription') : t('accessDenied.description'),
 )
 </script>
 
