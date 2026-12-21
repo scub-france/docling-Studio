@@ -79,6 +79,7 @@ from persistence.document_version_repo import SqliteDocumentVersionRepository
 from persistence.org_member_repo import SqliteOrgMemberRepository
 from persistence.page_review_repo import SqlitePageReviewRepository
 from persistence.resource_access_resolver import SqliteResourceAccessResolver
+from persistence.share_link_repo import SqliteShareLinkRepository
 from persistence.store_repo import SqliteStoreRepository
 from persistence.workspace_repo import SqliteWorkspaceRepository
 from services.analysis_edit_service import AnalysisEditService
@@ -99,6 +100,7 @@ from services.navigation_config import NavigationConfig
 from services.page_review_service import PageReviewService
 from services.preview_service import PreviewService
 from services.sample_document_service import SampleDocumentService
+from services.share_link_service import ShareLinkService
 from services.store_service import StoreService
 from services.version_service import VersionService
 from services.workspace_service import WorkspaceService
@@ -204,6 +206,10 @@ class AppStateBuilder:
             document_repo=repos.document_repo,
             share_repo=repos.document_share_repo,
         )
+        share_link_service = ShareLinkService(
+            document_repo=repos.document_repo,
+            link_repo=SqliteShareLinkRepository(),
+        )
         resource_access_resolver = SqliteResourceAccessResolver()
         graph_writer, graph_reader = await self._build_graph_adapters()
         ingestion_service = build_ingestion_service(graph_writer)
@@ -245,6 +251,7 @@ class AppStateBuilder:
             org_member_repo=repos.org_member_repo,
             workspace_service=workspace_service,
             document_share_service=document_share_service,
+            share_link_service=share_link_service,
         )
         await self._wire_ask(repos, core.analysis_edit_service)
         await self._wire_mcp(repos.document_repo, repos.analysis_repo, current_analysis)

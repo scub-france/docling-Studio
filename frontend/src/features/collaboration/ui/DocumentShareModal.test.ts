@@ -23,6 +23,10 @@ vi.mock('../api', () => ({
   transferDocumentOwner: vi.fn(),
   transferWorkspaceOwner: vi.fn(),
   searchOrgMembers: vi.fn(),
+  fetchShareLinks: vi.fn(async () => []),
+  createShareLink: vi.fn(),
+  revokeShareLink: vi.fn(),
+  shareLinkUrl: vi.fn((token: string) => `http://app.test/share-link#${token}`),
 }))
 
 import * as api from '../api'
@@ -92,6 +96,27 @@ describe('DocumentShareModal', () => {
     vi.mocked(api.fetchWorkspaces).mockResolvedValue(workspacesFixture)
     vi.mocked(api.fetchDocumentShares).mockResolvedValue([existingShare])
     vi.mocked(api.searchOrgMembers).mockResolvedValue(orgMembersFixture)
+  })
+
+  it('shows the share-link section only when sign-in is on', async () => {
+    vi.mocked(api.fetchShareLinks).mockResolvedValue([])
+    const disabled = mount(DocumentShareModal, {
+      props: { doc: makeDoc() },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(q('[data-e2e="share-links-section"]')).toBeNull()
+    disabled.unmount()
+
+    useAuthStore().mode = 'fake-oidc'
+    const wrapper = mount(DocumentShareModal, {
+      props: { doc: makeDoc() },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(q('[data-e2e="share-links-section"]')).not.toBeNull()
+    expect(api.fetchShareLinks).toHaveBeenCalledWith('doc-1')
+    wrapper.unmount()
   })
 
   afterEach(() => {

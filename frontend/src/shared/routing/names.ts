@@ -26,6 +26,9 @@ export const ROUTES = {
 
   // Auth — OIDC PKCE callback.
   AUTH_CALLBACK: 'auth-callback',
+
+  // View-only share link: `/share-link#<token>`, redeemed after sign-in.
+  SHARE_LINK: 'share-link',
 } as const
 
 export type RouteName = (typeof ROUTES)[keyof typeof ROUTES]

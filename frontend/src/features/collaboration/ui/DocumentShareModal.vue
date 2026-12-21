@@ -258,6 +258,8 @@
               </ul>
             </section>
 
+            <ShareLinkSection v-if="authStore.mode !== 'disabled'" :doc-id="doc.id" />
+
             <section
               v-if="canTransferOwnership"
               class="modal-section modal-section--divider"
@@ -333,6 +335,7 @@ import { useI18n } from '@/shared/i18n'
 import type { Document } from '@/shared/types'
 import { CloseButton } from '@/shared/ui'
 import { useCollaborationStore } from '../store'
+import ShareLinkSection from './ShareLinkSection.vue'
 import type {
   CreateDocumentShareInput,
   DocumentShare,

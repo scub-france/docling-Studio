@@ -89,6 +89,13 @@ PERMISSION_API_ROUTES: dict[tuple[str, str], Permission] = {
     ("DELETE", "/api/documents/{doc_id}/shares/{share_id}"): Permission(
         Resource.DOCUMENT, Action.WRITE
     ),
+    # api/share_links.py
+    ("GET", "/api/documents/{doc_id}/share-links"): Permission(Resource.DOCUMENT, Action.READ),
+    ("POST", "/api/documents/{doc_id}/share-links"): Permission(Resource.DOCUMENT, Action.WRITE),
+    ("DELETE", "/api/documents/{doc_id}/share-links/{link_id}"): Permission(
+        Resource.DOCUMENT, Action.WRITE
+    ),
+    ("POST", "/api/share-links/redeem"): Permission(Resource.DOCUMENT, Action.READ),
     # api/documents.py
     ("POST", "/api/documents/upload"): Permission(Resource.DOCUMENT, Action.WRITE),
     ("GET", "/api/documents"): Permission(Resource.DOCUMENT, Action.READ),

@@ -3,9 +3,11 @@ import type { Document } from '@/shared/types'
 import type {
   AddWorkspaceMemberInput,
   CreateDocumentShareInput,
+  CreateShareLinkInput,
   CreateWorkspaceInput,
   DocumentShare,
   OrgMember,
+  ShareLink,
   TransferOwnershipInput,
   UpdateDocumentAccessInput,
   UpdateWorkspaceInput,
@@ -75,6 +77,34 @@ export function upsertDocumentShare(
 
 export async function revokeDocumentShare(docId: string, shareId: string): Promise<void> {
   await apiFetch(`/api/documents/${docId}/shares/${shareId}`, { method: 'DELETE' })
+}
+
+export function fetchShareLinks(docId: string): Promise<ShareLink[]> {
+  return apiFetch<ShareLink[]>(`/api/documents/${docId}/share-links`)
+}
+
+export function createShareLink(docId: string, payload: CreateShareLinkInput): Promise<ShareLink> {
+  return apiFetch<ShareLink>(`/api/documents/${docId}/share-links`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function revokeShareLink(docId: string, linkId: string): Promise<void> {
+  await apiFetch(`/api/documents/${docId}/share-links/${linkId}`, { method: 'DELETE' })
+}
+
+/** Exchange a link token for viewer access; resolves to the document to open. */
+export function redeemShareLink(token: string): Promise<{ documentId: string }> {
+  return apiFetch<{ documentId: string }>('/api/share-links/redeem', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  })
+}
+
+/** The URL to hand out. The token sits in the fragment, so it never reaches a server log. */
+export function shareLinkUrl(token: string, origin = window.location.origin): string {
+  return `${origin}/share-link#${encodeURIComponent(token)}`
 }
 
 export function updateDocumentAccess(

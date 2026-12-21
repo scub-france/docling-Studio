@@ -1770,6 +1770,44 @@ class DocumentShareResponse(_CamelModel):
     expired: bool = False
 
 
+class ShareLinkCreateRequest(_CamelModel):
+    """Request payload for `POST /api/documents/{doc_id}/share-links`."""
+
+    # ISO 8601, must be in the future; omitted or `null` = the link never expires.
+    expires_at: datetime | None = None
+
+
+class ShareLinkResponse(_CamelModel):
+    """View-only share link returned by `/api/documents/{doc_id}/share-links`.
+
+    `token` is set only in the creation response: the server keeps a hash.
+    """
+
+    id: str
+    document_id: str
+    role: Literal["viewer"] = "viewer"
+    created_by_user_id: str
+    created_at: str
+    expires_at: str | None = None
+    revoked_at: str | None = None
+    expired: bool = False
+    revoked: bool = False
+    active: bool = True
+    token: str | None = None
+
+
+class ShareLinkRedeemRequest(_CamelModel):
+    """Request payload for `POST /api/share-links/redeem`."""
+
+    token: str = Field(min_length=1, max_length=256)
+
+
+class ShareLinkRedeemResponse(_CamelModel):
+    """The document the caller can now open."""
+
+    document_id: str
+
+
 class OwnershipTransferRequest(_CamelModel):
     """Request payload for transferring document or workspace ownership."""
 

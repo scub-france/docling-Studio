@@ -50,6 +50,7 @@ from services.mcp_config_service import McpConfigService
 from services.page_review_service import PageReviewService
 from services.preview_service import PreviewService
 from services.sample_document_service import SampleDocumentService
+from services.share_link_service import ShareLinkService
 from services.store_service import StoreService
 from services.version_service import VersionService
 from services.workspace_service import WorkspaceService
@@ -471,6 +472,13 @@ def get_document_share_service(state: AppStateDep) -> DocumentShareService:
 
 
 DocumentShareServiceDep = Annotated[DocumentShareService, Depends(get_document_share_service)]
+
+
+def get_share_link_service(state: AppStateDep) -> ShareLinkService:
+    return require(state.share_link_service, detail="Share link service not available")
+
+
+ShareLinkServiceDep = Annotated[ShareLinkService, Depends(get_share_link_service)]
 
 
 async def authorize_document_target(

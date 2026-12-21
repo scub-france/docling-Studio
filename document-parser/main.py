@@ -43,6 +43,7 @@ from api.org import router as org_router
 from api.page_reviews import router as page_reviews_router
 from api.sample_document import router as sample_document_router
 from api.schemas import HealthResponse
+from api.share_links import router as share_links_router
 from api.state import AppState
 from api.stores import router as stores_router
 from api.workspaces import router as workspaces_router
@@ -215,6 +216,7 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
     target_app.include_router(library_router)
     target_app.include_router(documents_router)
     target_app.include_router(document_shares_router)
+    target_app.include_router(share_links_router)
     target_app.include_router(sample_document_router)
     target_app.include_router(document_chunks_router)
     target_app.include_router(analyses_router)
