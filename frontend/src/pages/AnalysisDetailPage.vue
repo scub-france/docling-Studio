@@ -8,12 +8,13 @@
       <header class="detail-header ui-page-header">
         <!-- The document names the page. No status beside it: the page body
              already says when the analysis is running or failed. -->
-        <div class="ui-page-header__main">
+        <div class="ui-page-header__main detail-title">
           <h1 class="ui-title" :title="documentName">{{ documentName }}</h1>
+          <!-- How many pages were checked against the PDF (#459): a state of the
+               document, so it sits beside its name, not among the actions. -->
+          <PageReviewProgress />
         </div>
         <div class="detail-actions">
-          <!-- How many pages were checked against the PDF (#459): a state, not a button. -->
-          <PageReviewProgress />
           <!-- The panels beside the document: confidence and Ask. -->
           <div class="detail-panels">
             <ConfidenceChip
@@ -204,6 +205,15 @@ onMounted(async () => {
 .detail-header .ui-page-header__main {
   flex-basis: 240px;
 }
+/* The name and its review state on one line; the name gives way first. */
+.detail-title {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.detail-title > :not(.ui-title) {
+  flex: none;
+}
 .detail-actions {
   display: flex;
   flex-wrap: wrap;
@@ -213,7 +223,7 @@ onMounted(async () => {
   margin-left: auto;
 }
 /* The panel toggles hold together; the gaps around them part them from the
- * state on their left and the download on their right. */
+ * edit actions and the ⋯ menu on their right. */
 .detail-panels {
   display: flex;
   align-items: center;
