@@ -1016,6 +1016,12 @@ const messages: Messages = {
     'apiKeys.reveal.copyFailed':
       'Copie automatique indisponible : sélectionnez et copiez la clé manuellement.',
     'apiKeys.reveal.done': 'J’ai enregistré cette clé',
+    'editConflict.title': 'Un autre collaborateur a enregistré des modifications plus récentes.',
+    'editConflict.detail':
+      'Vos modifications en attente ont été conservées. Rechargez la dernière version avant de réessayer.',
+    'editConflict.reloadLatest': 'Recharger la dernière version',
+    'editConflict.copyEdits': 'Copier les modifications',
+    'editConflict.discardEdits': 'Ignorer les modifications',
   },
   en: {
     // Sidebar — 0.6.0 doc-centric nav (#209)
@@ -1992,6 +1998,12 @@ const messages: Messages = {
     'apiKeys.reveal.copyFailed':
       'Automatic copy unavailable — please select and copy the key manually.',
     'apiKeys.reveal.done': 'I’ve saved this key',
+    'editConflict.title': 'Another collaborator saved newer changes.',
+    'editConflict.detail':
+      'Your pending edits have been preserved. Reload the latest version before saving again.',
+    'editConflict.reloadLatest': 'Reload latest',
+    'editConflict.copyEdits': 'Copy edits',
+    'editConflict.discardEdits': 'Discard edits',
   },
 }
 

@@ -1082,6 +1082,55 @@ describe('AnalysisWorkspace, editing', () => {
     wrapper.unmount()
   })
 
+  it('shows a non-destructive conflict banner on 409 and reloads the latest revision on click', async () => {
+    vi.mocked(fetchAnalysisEditor).mockResolvedValueOnce({
+      ...editorResponse,
+      appliedThroughSequence: 1,
+      headEditId: 'edit-1',
+    } as never)
+    const { wrapper, store } = await mountEditor()
+    expect(store.headEditId).toBe('edit-1')
+
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    await wrapper.get(hook('analysis-editor-edit-text')).trigger('click')
+    await flushPromises()
+    await wrapper.get(hook('analysis-editor-text')).setValue('My pending text')
+
+    vi.mocked(saveAnalysisEdits).mockRejectedValueOnce(
+      Object.assign(new Error('409: Another editor saved a newer revision.'), {
+        status: 409 as const,
+        info: {
+          message: 'Another editor saved a newer revision.',
+          currentHeadEditId: 'edit-2',
+          expectedHeadEditId: 'edit-1',
+        },
+      }),
+    )
+
+    await wrapper.get(hook('analysis-editor-save')).trigger('click')
+    await flushPromises()
+
+    // Non-destructive: pending edits stay queued and the conflict banner explains why.
+    const banner = wrapper.get(hook('analysis-editor-conflict'))
+    expect(banner.text()).toContain('Un autre collaborateur')
+    expect(wrapper.find(hook('analysis-editor-unsaved')).exists()).toBe(true)
+    expect(store.pendingCommands).toHaveLength(1)
+
+    vi.mocked(fetchAnalysisEditor).mockResolvedValueOnce({
+      ...editorResponse,
+      appliedThroughSequence: 2,
+      headEditId: 'edit-2',
+    } as never)
+
+    await wrapper.get(hook('analysis-editor-conflict-reload')).trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find(hook('analysis-editor-conflict')).exists()).toBe(false)
+    expect(store.headEditId).toBe('edit-2')
+    expect(store.saved?.appliedThroughSequence).toBe(2)
+    wrapper.unmount()
+  })
+
   it('clears the selection with Escape, then closes the history', async () => {
     const { wrapper, store } = await mountEditor()
     await wrapper.get(hook('analysis-editor-history')).trigger('click')
