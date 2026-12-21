@@ -14,18 +14,25 @@
     </header>
     <div class="page-content">
       <SettingsPanel />
+      <div v-if="canManageApiKeys" class="settings-extra">
+        <ApiKeysSection />
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { ApiKeysSection } from '@/features/api-keys'
+import { useAuthStore } from '@/features/auth'
 import { SettingsPanel } from '../features/settings/index'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useI18n } from '../shared/i18n'
 
+const authStore = useAuthStore()
 const featureStore = useFeatureFlagStore()
 const version = computed(() => featureStore.appVersion)
+const canManageApiKeys = computed(() => authStore.can('org:manage'))
 const { t } = useI18n()
 </script>
 
@@ -41,5 +48,10 @@ const { t } = useI18n()
   flex: 1;
   overflow-y: auto;
   padding: 24px 20px 48px;
+}
+
+.settings-extra {
+  max-width: 760px;
+  margin: 12px auto 0;
 }
 </style>
