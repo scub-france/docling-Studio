@@ -277,6 +277,12 @@ const ZOOM_LEVELS: readonly ZoomLevel[] = ['library', 'month', 'document']
 const ZOOM_STEP = 1.25
 /** The label above the selection floats this high over its top sheet, in px. */
 const SIGN_RISE = 26
+/**
+ * Once it faces the screen, the label steps this far toward the eye, in px.
+ * The view has no perspective, so it stays where it was on screen, but it now
+ * passes in front of every stack, those nearer the eye included.
+ */
+const SIGN_LIFT = 4000
 /** The footprint of a stack, for the CSS: drawn from the same numbers as the layout. */
 const footprintSize = { '--foot-w': `${FOOT_W}px`, '--foot-h': `${FOOT_H}px` }
 
@@ -355,7 +361,7 @@ const footprints = computed(() => spaceFootprints(selectedEntry.value?.analysisC
 /** The label above the selection faces the screen: the tilt undone, the zoom too. */
 const signTransform = computed(
   () =>
-    `translateZ(${topZ.value + SIGN_RISE}px) rotateZ(${-TURN_Z}deg) rotateX(${-TILT_X}deg) scale(${1 / scale.value}) translate(-50%, -100%)`,
+    `translateZ(${topZ.value + SIGN_RISE}px) rotateZ(${-TURN_Z}deg) rotateX(${-TILT_X}deg) translateZ(${SIGN_LIFT}px) scale(${1 / scale.value}) translate(-50%, -100%)`,
 )
 
 // ---------------------------------------------------------------------------
