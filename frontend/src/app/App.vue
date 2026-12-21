@@ -25,35 +25,6 @@
         {{ getRouteLabel(route) }}
       </div>
       <div class="topbar-spacer" />
-      <button
-        type="button"
-        class="ui-btn ui-btn--ghost ui-btn--icon"
-        data-e2e="theme-toggle"
-        :aria-label="themeToggleLabel"
-        :title="themeToggleLabel"
-        @click="toggleTheme"
-      >
-        <!-- The icon shows where the click leads: a moon in the light theme. -->
-        <svg
-          v-if="settings.theme === 'light'"
-          class="ui-icon ui-icon--thin topbar-icon"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
-        </svg>
-        <svg
-          v-else
-          class="ui-icon ui-icon--thin topbar-icon"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="4" />
-          <path
-            d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
-          />
-        </svg>
-      </button>
       <AppTopNav v-if="!isNarrow" />
     </header>
 
@@ -99,7 +70,8 @@ import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import { getRouteLabel } from '../shared/routing/routeLabel'
 
-const settings = useSettingsStore()
+// Created here so the saved theme applies from the first screen.
+useSettingsStore()
 const flagStore = useFeatureFlagStore()
 const { t } = useI18n()
 const route = useRoute()
@@ -139,14 +111,6 @@ onBeforeUnmount(() => {
 const disclaimerEnabled = useFeatureFlag('disclaimer')
 const disclaimerDismissed = ref(false)
 const showDisclaimer = computed(() => disclaimerEnabled.value && !disclaimerDismissed.value)
-
-const themeToggleLabel = computed(() =>
-  settings.theme === 'light' ? t('nav.themeToDark') : t('nav.themeToLight'),
-)
-
-function toggleTheme() {
-  settings.setTheme(settings.theme === 'light' ? 'dark' : 'light')
-}
 
 function dismissDisclaimer() {
   disclaimerDismissed.value = true

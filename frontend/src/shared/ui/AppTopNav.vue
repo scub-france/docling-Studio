@@ -8,12 +8,14 @@
         :key="item.key"
         :to="item.to"
         class="top-nav-item"
-        :class="{ active: isActive(item) }"
+        :class="{ active: isActive(item), 'top-nav-item--icon': iconOnly(item) }"
         :aria-current="isActive(item) ? 'page' : undefined"
+        :title="iconOnly(item) ? t(item.labelKey) : undefined"
+        :aria-label="iconOnly(item) ? t(item.labelKey) : undefined"
         :data-e2e="`nav-${item.key}`"
       >
         <component :is="item.icon" class="top-nav-icon" />
-        <span>{{ t(item.labelKey) }}</span>
+        <span v-if="!iconOnly(item)">{{ t(item.labelKey) }}</span>
       </RouterLink>
     </nav>
     <OpenSearchStatus />
@@ -26,10 +28,12 @@ import { RouterLink } from 'vue-router'
 import { useI18n } from '../i18n'
 import AppVersionBadge from './AppVersionBadge.vue'
 import OpenSearchStatus from './OpenSearchStatus.vue'
-import { NAV_ITEMS, useNavActive } from './navItems'
+import { NAV_ITEMS, useNavActive, type NavItem } from './navItems'
 
 const { t } = useI18n()
 const isActive = useNavActive()
+/** Settings is a gear alone in the top bar, named by its title. */
+const iconOnly = (item: NavItem) => item.key === 'settings'
 </script>
 
 <style scoped>
@@ -60,6 +64,12 @@ const isActive = useNavActive()
   transition:
     background-color var(--transition),
     color var(--transition);
+}
+
+.top-nav-item--icon {
+  justify-content: center;
+  width: 34px;
+  padding: 0;
 }
 
 .top-nav-item:hover {

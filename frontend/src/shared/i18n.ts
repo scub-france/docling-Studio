@@ -13,8 +13,6 @@ const messages: Messages = {
     'nav.settings': 'Paramètres',
     'nav.collapse': 'Réduire la barre latérale',
     'nav.expand': 'Développer la barre latérale',
-    'nav.themeToLight': 'Passer au thème clair',
-    'nav.themeToDark': 'Passer au thème sombre',
     // Legacy nav labels — kept because the legacy pages (/documents, /history,
     // /search) still render headings using them. They are no longer surfaced
     // in the navigation.
@@ -848,8 +846,6 @@ const messages: Messages = {
     'nav.settings': 'Settings',
     'nav.collapse': 'Collapse sidebar',
     'nav.expand': 'Expand sidebar',
-    'nav.themeToLight': 'Switch to the light theme',
-    'nav.themeToDark': 'Switch to the dark theme',
     // Legacy nav labels — kept because legacy pages still use them.
     'nav.studio': 'Studio',
     'nav.documents': 'Documents',
