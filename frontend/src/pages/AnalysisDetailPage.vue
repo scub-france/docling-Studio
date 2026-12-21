@@ -6,14 +6,10 @@
     </div>
     <template v-else>
       <header class="detail-header ui-page-header">
-        <div class="ui-page-header__main detail-title">
+        <!-- The document names the page. No status beside it: the page body
+             already says when the analysis is running or failed. -->
+        <div class="ui-page-header__main">
           <h1 class="ui-title" :title="documentName">{{ documentName }}</h1>
-          <!-- A finished analysis needs no badge: only a state to wait for, or a failure, shows. -->
-          <AnalysisStatusChip
-            v-if="analysis.status !== 'COMPLETED'"
-            :analysis="analysis"
-            hook="analysis-detail-status"
-          />
         </div>
         <div class="detail-actions">
           <!-- How many pages were checked against the PDF (#459): a state, not a button. -->
@@ -89,7 +85,6 @@ import {
   AnalysisWorkspace,
   useAnalysisEditorStore,
 } from '../features/analysis-editor'
-import { AnalysisStatusChip } from '../features/library'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useAskStore } from '../features/ask'
 import { ConfidenceChip, parseConfidence } from '../features/confidence'
@@ -205,14 +200,9 @@ onMounted(async () => {
   overflow: hidden;
 }
 /* The title gives way first, so the actions stay on their row when they grow
- * (a history count, a longer status) instead of dropping under the title. */
+ * (a history count, the save buttons) instead of dropping under the title. */
 .detail-header .ui-page-header__main {
   flex-basis: 240px;
-}
-.detail-title {
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
 }
 .detail-actions {
   display: flex;

@@ -99,10 +99,8 @@ describe('AnalysisDetailPage', () => {
       const wrapper = await render()
       expect(wrapper.findComponent({ name: 'AnalysisWorkspace' }).props('editing')).toBe(false)
       expect(wrapper.find('[data-e2e="analysis-editor-toolbar"]').exists()).toBe(false)
-      // Only an analysis that is not finished says its state beside the title.
-      const chip = wrapper.find('[data-e2e="analysis-detail-status"]')
-      expect(chip.exists()).toBe(analysis.status !== 'COMPLETED')
-      if (chip.exists()) expect(chip.attributes('data-status')).toBe(analysis.status)
+      // The header carries no status: the page body says it.
+      expect(wrapper.find('[data-e2e="analysis-detail-status"]').exists()).toBe(false)
       wrapper.unmount()
     }
   })
@@ -125,8 +123,8 @@ describe('AnalysisDetailPage', () => {
     } as never)
 
     const wrapper = await render()
-    // The document names the page, with no trail above it, and a finished
-    // analysis carries no status badge.
+    // The document names the page, with no trail above it, and no
+    // status badge.
     expect(wrapper.find('.ui-eyebrow').exists()).toBe(false)
     expect(wrapper.get('h1').text()).toBe('fixture.pdf')
     expect(wrapper.find('[data-e2e="analysis-detail-status"]').exists()).toBe(false)
