@@ -5,7 +5,7 @@ from __future__ import annotations
 from domain.access_context import require_current_scope
 from domain.models import DocumentShare
 from persistence.database import get_connection
-from persistence.iso_datetime import require_iso
+from persistence.iso_datetime import parse_iso, require_iso, to_utc_iso
 
 
 def _row_to_share(row) -> DocumentShare:
@@ -23,6 +23,7 @@ def _row_to_share(row) -> DocumentShare:
         created_at=require_iso(row["created_at"]),
         display_name=member_name,
         email=row["grantee_email"] or member_email,
+        expires_at=parse_iso(row["expires_at"]) if "expires_at" in keys else None,
     )
 
 
@@ -127,7 +128,7 @@ class SqliteDocumentShareRepository:
             )
             return [_row_to_share(row) for row in await cursor.fetchall()]
 
-    async def upsert(self, share: DocumentShare) -> DocumentShare:
+    async def upsert(self, share: DocumentShare, *, set_expiry: bool = True) -> DocumentShare:
         scope = require_current_scope()
         grantee_user_id = (
             share.grantee_user_id.strip()
@@ -142,6 +143,7 @@ class SqliteDocumentShareRepository:
         granted_by = (
             scope.user_id if share.granted_by_user_id == "system" else share.granted_by_user_id
         )
+        expires_at = to_utc_iso(share.expires_at) if share.expires_at is not None else None
         async with get_connection() as db:
             if grantee_user_id is None and grantee_email is not None:
                 grantee_user_id = await _resolve_org_member_user_id(db, scope.org_id, grantee_email)
@@ -169,12 +171,15 @@ class SqliteDocumentShareRepository:
                 await db.execute(
                     """UPDATE document_shares
                        SET role = ?, granted_by_user_id = ?,
+                           expires_at = CASE WHEN ? THEN ? ELSE expires_at END,
                            grantee_user_id = COALESCE(grantee_user_id, ?),
                            grantee_email = COALESCE(grantee_email, ?)
                        WHERE id = ? AND org_id = ?""",
                     (
                         share.role,
                         granted_by,
+                        1 if set_expiry else 0,
+                        expires_at,
                         grantee_user_id,
                         grantee_email,
                         existing_id,
@@ -186,8 +191,8 @@ class SqliteDocumentShareRepository:
                 await db.execute(
                     """INSERT INTO document_shares
                            (id, document_id, org_id, grantee_user_id, grantee_email,
-                            role, granted_by_user_id, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                            role, granted_by_user_id, created_at, expires_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         share.id,
                         share.document_id,
@@ -197,6 +202,7 @@ class SqliteDocumentShareRepository:
                         share.role,
                         granted_by,
                         share.created_at.isoformat(),
+                        expires_at,
                     ),
                 )
                 target_id = share.id

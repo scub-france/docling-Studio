@@ -554,3 +554,13 @@ class DocumentShare:
     created_at: datetime = field(default_factory=get_utc_now)
     display_name: str | None = None
     email: str | None = None
+    expires_at: datetime | None = None
+
+    def is_expired(self, now: datetime | None = None) -> bool:
+        """True once `now` (UTC, default current time) reaches `expires_at`.
+
+        A share without `expires_at` never expires.
+        """
+        if self.expires_at is None:
+            return False
+        return (now if now is not None else get_utc_now()) >= self.expires_at

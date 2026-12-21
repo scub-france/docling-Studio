@@ -25,3 +25,13 @@ def require_iso(value: str | datetime) -> datetime:
     if parsed is None:
         raise ValueError("Expected a stored datetime, got an empty value")
     return parsed
+
+
+def to_utc_iso(value: datetime) -> str:
+    """Encode `value` as fixed-width UTC ISO-8601 text (microseconds, `+00:00`).
+
+    The fixed width keeps string comparison in SQL chronological, which the
+    share-expiry predicates rely on. A naive value is taken as UTC.
+    """
+    aware = value if value.tzinfo else value.replace(tzinfo=UTC)
+    return aware.astimezone(UTC).isoformat(timespec="microseconds")

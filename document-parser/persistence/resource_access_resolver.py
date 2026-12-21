@@ -13,6 +13,7 @@ from domain.ports import (
     ResourceTargetKind,
 )
 from persistence.access_sql import (
+    active_share_sql,
     document_read_access_sql,
     document_trash_access_sql,
     normalized_scope_email,
@@ -21,7 +22,8 @@ from persistence.access_sql import (
 from persistence.database import get_connection
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
+    from datetime import datetime
 
     import aiosqlite
 
@@ -109,13 +111,19 @@ async def _fetch_ws_role(
 
 
 async def _load_doc_grants(
-    db: aiosqlite.Connection, scope: AccessScope, doc_id: str, workspace_id: str | None
+    db: aiosqlite.Connection,
+    scope: AccessScope,
+    doc_id: str,
+    workspace_id: str | None,
+    now: datetime | None = None,
 ) -> tuple[str | None, str | None, str | None, str | None]:
     email = normalized_scope_email(scope)
+    share_active, share_active_params = active_share_sql("ds", now)
     s_cur = await db.execute(
-        "SELECT role FROM document_shares WHERE document_id = ? AND org_id = ? "
-        "AND (grantee_user_id = ? OR (? IS NOT NULL AND grantee_email = ?))",
-        (doc_id, scope.org_id, scope.user_id, email, email),
+        "SELECT ds.role FROM document_shares ds WHERE ds.document_id = ? AND ds.org_id = ? "
+        "AND (ds.grantee_user_id = ? OR (? IS NOT NULL AND ds.grantee_email = ?)) "
+        f"AND {share_active}",
+        (doc_id, scope.org_id, scope.user_id, email, email, *share_active_params),
     )
     share_role = _pick_highest([r["role"] for r in await s_cur.fetchall()], _SHARE_RANK)
     if not workspace_id:
@@ -133,7 +141,17 @@ async def _load_doc_grants(
 
 
 class SqliteResourceAccessResolver:
-    """SQLite-backed `ResourceAccessResolver` port adapter."""
+    """SQLite-backed `ResourceAccessResolver` port adapter.
+
+    `clock` decides which `document_shares` grants have expired; it defaults to
+    `persistence.access_sql.share_clock` (UTC now) and is injectable for tests.
+    """
+
+    def __init__(self, clock: Callable[[], datetime] | None = None) -> None:
+        self._clock = clock
+
+    def _now(self) -> datetime | None:
+        return self._clock() if self._clock is not None else None
 
     async def resolve(self, scope: AccessScope, target: ResourceTarget) -> ResolvedResourceAccess:
         if target.kind is ResourceTargetKind.WORKSPACE:
@@ -143,7 +161,8 @@ class SqliteResourceAccessResolver:
     async def _resolve_doc_or_analysis(
         self, scope: AccessScope, target: ResourceTarget
     ) -> ResolvedResourceAccess:
-        doc_sql, doc_params = document_read_access_sql("d", scope)
+        now = self._now()
+        doc_sql, doc_params = document_read_access_sql("d", scope, now=now)
         is_analysis = target.kind is ResourceTargetKind.ANALYSIS
         async with get_connection() as db:
             if is_analysis:
@@ -196,7 +215,7 @@ class SqliteResourceAccessResolver:
                         can_manage_target=can_delete,
                     ),
                 )
-            grants = await _load_doc_grants(db, scope, row["doc_id"], row["workspace_id"])
+            grants = await _load_doc_grants(db, scope, row["doc_id"], row["workspace_id"], now)
         can_write, is_owner, is_ws_admin = _human_doc_caps(
             scope, row["doc_created_by"], row["doc_visibility"], *grants
         )
@@ -262,7 +281,7 @@ class SqliteResourceAccessResolver:
         email = normalized_scope_email(scope)
         ws_ids = sorted({d.workspace_id for d in docs if d.workspace_id})
         share_roles, ws_info, ws_roles = await self._load_bulk_grants(
-            scope, [d.id for d in docs], ws_ids, email
+            scope, [d.id for d in docs], ws_ids, email, self._now()
         )
         flags: dict[str, DocumentAccessFlags] = {}
         for doc in docs:
@@ -286,18 +305,24 @@ class SqliteResourceAccessResolver:
 
     @staticmethod
     async def _load_bulk_grants(
-        scope: AccessScope, doc_ids: list[str], ws_ids: list[str], email: str | None
+        scope: AccessScope,
+        doc_ids: list[str],
+        ws_ids: list[str],
+        email: str | None,
+        now: datetime | None = None,
     ) -> tuple[dict[str, str], dict[str, tuple[str, str]], dict[str, str]]:
         share_grouped: dict[str, list[str]] = {}
         ws_info: dict[str, tuple[str, str]] = {}
         ws_grouped: dict[str, list[str]] = {}
         async with get_connection() as db:
             doc_ph = ",".join("?" for _ in doc_ids)
+            share_active, share_active_params = active_share_sql("ds", now)
             s_cur = await db.execute(
-                f"SELECT document_id, role FROM document_shares "
-                f"WHERE org_id = ? AND document_id IN ({doc_ph}) "
-                f"AND (grantee_user_id = ? OR (? IS NOT NULL AND grantee_email = ?))",
-                (scope.org_id, *doc_ids, scope.user_id, email, email),
+                f"SELECT ds.document_id, ds.role FROM document_shares ds "
+                f"WHERE ds.org_id = ? AND ds.document_id IN ({doc_ph}) "
+                f"AND (ds.grantee_user_id = ? OR (? IS NOT NULL AND ds.grantee_email = ?)) "
+                f"AND {share_active}",
+                (scope.org_id, *doc_ids, scope.user_id, email, email, *share_active_params),
             )
             for r in await s_cur.fetchall():
                 share_grouped.setdefault(r["document_id"], []).append(r["role"])

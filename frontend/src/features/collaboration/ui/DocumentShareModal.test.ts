@@ -213,6 +213,115 @@ describe('DocumentShareModal', () => {
     wrapper.unmount()
   })
 
+  it('sends an optional expiry from the date picker and resets it after sharing', async () => {
+    vi.mocked(api.fetchDocumentShares).mockResolvedValue([])
+    vi.mocked(api.upsertDocumentShare).mockImplementation(async (_docId, payload) => ({
+      ...existingShare,
+      id: 'sh-new',
+      userId: payload.userId ?? null,
+      expiresAt: payload.expiresAt ?? null,
+      expired: false,
+    }))
+
+    const wrapper = mount(DocumentShareModal, {
+      props: { doc: makeDoc() },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    const expiryInput = q('[data-e2e="share-expiry-input"]') as HTMLInputElement
+    expect(expiryInput).not.toBeNull()
+    expect(expiryInput.type).toBe('date')
+    // The picker cannot go before today.
+    expect(expiryInput.min).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+
+    const input = q('[data-e2e="share-member-input"]') as HTMLInputElement
+    input.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    q('[data-e2e="share-org-member-option"]')?.click()
+    await flushPromises()
+
+    expiryInput.value = '2099-03-15'
+    expiryInput.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    q('[data-e2e="share-add-btn"]')?.click()
+    await flushPromises()
+
+    // End of the picked day, local time, sent as a UTC ISO instant.
+    const expected = new Date('2099-03-15T23:59:59.999').toISOString()
+    expect(api.upsertDocumentShare).toHaveBeenCalledWith('doc-1', {
+      userId: 'usr_claire',
+      role: 'viewer',
+      expiresAt: expected,
+    })
+    expect(expiryInput.value).toBe('')
+
+    // The new row shows its expiry.
+    const expires = q(
+      '[data-e2e="doc-share-row"][data-share-id="sh-new"] [data-e2e="doc-share-expires"]',
+    )
+    expect(expires?.getAttribute('datetime')).toBe(expected)
+    expect(expires?.textContent).toContain('2099')
+    wrapper.unmount()
+  })
+
+  it('shows expiry and expired state in the share list, and keeps expiry on role change', async () => {
+    vi.mocked(api.fetchDocumentShares).mockResolvedValue([
+      { ...existingShare, expiresAt: '2099-01-10T12:00:00Z', expired: false },
+      {
+        ...existingShare,
+        id: 'sh-old',
+        userId: 'usr_dan',
+        email: 'dan@acme.test',
+        displayName: 'Dan Former',
+        expiresAt: '2020-01-01T00:00:00Z',
+        expired: true,
+      },
+      { ...existingShare, id: 'sh-forever', userId: 'usr_zoe', expiresAt: null, expired: false },
+    ])
+    vi.mocked(api.upsertDocumentShare).mockResolvedValueOnce({
+      ...existingShare,
+      role: 'editor',
+      expiresAt: '2099-01-10T12:00:00Z',
+      expired: false,
+    })
+
+    const wrapper = mount(DocumentShareModal, {
+      props: { doc: makeDoc() },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    const row = (id: string) =>
+      q(`[data-e2e="doc-share-row"][data-share-id="${id}"]`) as HTMLElement
+
+    expect(row('sh-1').querySelector('[data-e2e="doc-share-expires"]')?.textContent).toContain(
+      '2099',
+    )
+    expect(row('sh-1').querySelector('[data-e2e="doc-share-expired"]')).toBeNull()
+
+    expect(row('sh-old').classList.contains('share-row--expired')).toBe(true)
+    expect(row('sh-old').querySelector('[data-e2e="doc-share-expired"]')).not.toBeNull()
+    expect(row('sh-old').querySelector('[data-e2e="doc-share-expires"]')).toBeNull()
+
+    expect(row('sh-forever').querySelector('[data-e2e="doc-share-expires"]')).toBeNull()
+    expect(row('sh-forever').querySelector('[data-e2e="doc-share-expired"]')).toBeNull()
+
+    // Changing the role omits `expiresAt`, so the backend keeps the current expiry.
+    const roleSelect = row('sh-1').querySelector(
+      '[data-e2e="doc-share-role-select"]',
+    ) as HTMLSelectElement
+    roleSelect.value = 'editor'
+    roleSelect.dispatchEvent(new Event('change'))
+    await flushPromises()
+    expect(api.upsertDocumentShare).toHaveBeenCalledWith('doc-1', {
+      userId: 'usr_bob',
+      role: 'editor',
+    })
+    wrapper.unmount()
+  })
+
   it('hides sharing controls for sample documents and closes on Escape', async () => {
     const wrapper = mount(DocumentShareModal, {
       props: { doc: makeDoc({ isSample: true }) },
