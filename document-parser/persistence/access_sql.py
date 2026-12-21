@@ -34,7 +34,9 @@ def normalized_scope_email(scope: AccessScope) -> str | None:
 def active_share_sql(
     share_alias: str, now: datetime | None = None
 ) -> tuple[str, tuple[object, ...]]:
-    """Return a SQL predicate keeping only unexpired `document_shares` rows.
+    """Return a SQL predicate keeping only unexpired share rows.
+
+    Applies to both `document_shares` and `document_group_shares` (same column).
 
     A share with `expires_at IS NULL` never expires; otherwise it grants access
     strictly before `expires_at` (UTC) and stops at that instant.
@@ -46,6 +48,29 @@ def active_share_sql(
     )
 
 
+def workspace_member_grant_sql(ws_alias: str, scope: AccessScope) -> tuple[str, tuple[object, ...]]:
+    """Return a predicate true when `scope` holds a direct or group membership of `ws_alias`.
+
+    A direct membership matches the caller's user ID or normalized email; a
+    group membership matches any `workspace_group_members` row whose group
+    contains the caller.
+    """
+    email = normalized_scope_email(scope)
+    return (
+        f"(EXISTS ("
+        f"SELECT 1 FROM workspace_members wm "
+        f"WHERE wm.workspace_id = {ws_alias}.id AND wm.org_id = {ws_alias}.org_id "
+        f"AND (wm.grantee_user_id = ? OR (? IS NOT NULL AND wm.grantee_email = ?))"
+        f") OR EXISTS ("
+        f"SELECT 1 FROM workspace_group_members wgm "
+        f"JOIN group_members wgmu ON wgmu.group_id = wgm.group_id "
+        f"WHERE wgm.workspace_id = {ws_alias}.id AND wgm.org_id = {ws_alias}.org_id "
+        f"AND wgmu.user_id = ?"
+        f"))",
+        (scope.user_id, email, email, scope.user_id),
+    )
+
+
 def document_read_access_sql(
     doc_alias: str, scope: AccessScope, *, now: datetime | None = None
 ) -> tuple[str, tuple[object, ...]]:
@@ -54,9 +79,10 @@ def document_read_access_sql(
     Always excludes soft-deleted documents (`deleted_at IS NULL`), and enforces
     tenant isolation (`org_id`), optional workspace pin (`workspace_id`),
     M2M API key guardrails (never `'private'` drafts or unpinned `'restricted'`
-    workspaces), org/platform admin override, direct `document_shares`, and
-    `workspaces` / `workspace_members` visibility. Expired shares grant nothing
-    (`now` defaults to `share_clock()`).
+    workspaces), org/platform admin override, direct `document_shares` and
+    group `document_group_shares`, and `workspaces` / `workspace_members` /
+    `workspace_group_members` visibility. Expired shares (direct or group)
+    grant nothing (`now` defaults to `share_clock()`).
     """
     active = f"{doc_alias}.deleted_at IS NULL"
     # M2M API keys (`dsk_...`) never read `'private'` drafts, and unpinned keys
@@ -92,6 +118,8 @@ def document_read_access_sql(
 
     email = normalized_scope_email(scope)
     share_active, share_active_params = active_share_sql("ds", now)
+    group_share_active, group_share_active_params = active_share_sql("dgs", now)
+    ws_member_sql, ws_member_params = workspace_member_grant_sql("w", scope)
     visibility_clause = (
         f"({doc_alias}.created_by_user_id = ? "
         f"OR EXISTS ("
@@ -100,15 +128,18 @@ def document_read_access_sql(
         f"AND (ds.grantee_user_id = ? OR (? IS NOT NULL AND ds.grantee_email = ?)) "
         f"AND {share_active}"
         f") "
+        f"OR EXISTS ("
+        f"SELECT 1 FROM document_group_shares dgs "
+        f"JOIN group_members gm ON gm.group_id = dgs.group_id "
+        f"WHERE dgs.document_id = {doc_alias}.id AND dgs.org_id = {doc_alias}.org_id "
+        f"AND gm.user_id = ? AND {group_share_active}"
+        f") "
         f"OR ({doc_alias}.visibility = 'org' AND ("
         f"{doc_alias}.workspace_id IS NULL OR EXISTS ("
         f"SELECT 1 FROM workspaces w "
         f"WHERE w.id = {doc_alias}.workspace_id AND w.org_id = {doc_alias}.org_id "
-        f"AND (w.visibility = 'org' OR w.created_by_user_id = ? OR EXISTS ("
-        f"SELECT 1 FROM workspace_members wm "
-        f"WHERE wm.workspace_id = w.id AND wm.org_id = w.org_id "
-        f"AND (wm.grantee_user_id = ? OR (? IS NOT NULL AND wm.grantee_email = ?))"
-        f"))))))"
+        f"AND (w.visibility = 'org' OR w.created_by_user_id = ? OR {ws_member_sql}"
+        f")))))"
     )
     visibility_params: tuple[object, ...] = (
         scope.user_id,
@@ -117,9 +148,9 @@ def document_read_access_sql(
         email,
         *share_active_params,
         scope.user_id,
+        *group_share_active_params,
         scope.user_id,
-        email,
-        email,
+        *ws_member_params,
     )
     if scope.workspace_id is not None:
         return (
@@ -193,17 +224,11 @@ def workspace_read_access_sql(ws_alias: str, scope: AccessScope) -> tuple[str, t
             )
         return (f"{ws_alias}.org_id = ?", (scope.org_id,))
 
-    email = normalized_scope_email(scope)
+    member_sql, member_params = workspace_member_grant_sql(ws_alias, scope)
     visibility_clause = (
-        f"({ws_alias}.visibility = 'org' "
-        f"OR {ws_alias}.created_by_user_id = ? "
-        f"OR EXISTS ("
-        f"SELECT 1 FROM workspace_members wm "
-        f"WHERE wm.workspace_id = {ws_alias}.id AND wm.org_id = {ws_alias}.org_id "
-        f"AND (wm.grantee_user_id = ? OR (? IS NOT NULL AND wm.grantee_email = ?))"
-        f"))"
+        f"({ws_alias}.visibility = 'org' OR {ws_alias}.created_by_user_id = ? OR {member_sql})"
     )
-    visibility_params: tuple[object, ...] = (scope.user_id, scope.user_id, email, email)
+    visibility_params: tuple[object, ...] = (scope.user_id, *member_params)
     if scope.workspace_id is not None:
         return (
             f"({ws_alias}.org_id = ? AND {ws_alias}.id = ? AND {visibility_clause})",

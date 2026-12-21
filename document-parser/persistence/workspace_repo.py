@@ -36,6 +36,12 @@ _MEMBER_HYDRATE_SQL = (
 )
 
 
+_GROUP_MEMBER_HYDRATE_SQL = (
+    "SELECT wgm.*, g.name AS group_name FROM workspace_group_members wgm "
+    "JOIN groups g ON g.id = wgm.group_id AND g.org_id = wgm.org_id"
+)
+
+
 def _highest_ws_role(roles: Sequence[str]) -> str | None:
     return max(roles, key=lambda r: _WS_ROLE_RANK.get(r, 0), default=None)
 
@@ -69,6 +75,20 @@ def _row_to_member(row) -> WorkspaceMember:
         created_at=require_iso(row["created_at"]),
         display_name=row["member_display_name"] if "member_display_name" in keys else None,
         email=row["grantee_email"] or (row["member_email"] if "member_email" in keys else None),
+    )
+
+
+def _row_to_group_member(row) -> WorkspaceMember:
+    return WorkspaceMember(
+        id=row["id"],
+        workspace_id=row["workspace_id"],
+        org_id=row["org_id"],
+        role=row["role"],
+        added_by_user_id=row["added_by_user_id"],
+        created_at=require_iso(row["created_at"]),
+        display_name=row["group_name"],
+        grantee_group_id=row["group_id"],
+        group_name=row["group_name"],
     )
 
 
@@ -279,7 +299,13 @@ class SqliteWorkspaceRepository:
                 "ORDER BY wm.created_at ASC, wm.id ASC",
                 (workspace_id, org_id),
             )
-            return [_row_to_member(row) for row in await cur.fetchall()]
+            members = [_row_to_member(row) for row in await cur.fetchall()]
+            g_cur = await db.execute(
+                f"{_GROUP_MEMBER_HYDRATE_SQL} WHERE wgm.workspace_id = ? AND wgm.org_id = ?",
+                (workspace_id, org_id),
+            )
+            members.extend(_row_to_group_member(row) for row in await g_cur.fetchall())
+        return sorted(members, key=lambda m: (m.created_at, m.id))
 
     async def find_member_role_for_current_user(self, workspace_id: str) -> str | None:
         return (await self.find_member_roles_for_current_user([workspace_id])).get(workspace_id)
@@ -296,8 +322,20 @@ class SqliteWorkspaceRepository:
             cur = await db.execute(
                 f"SELECT workspace_id, role FROM workspace_members "
                 f"WHERE org_id = ? AND workspace_id IN ({ph}) "
-                f"AND (grantee_user_id = ? OR (? IS NOT NULL AND grantee_email = ?))",
-                (scope.org_id, *workspace_ids, scope.user_id, email, email),
+                f"AND (grantee_user_id = ? OR (? IS NOT NULL AND grantee_email = ?)) "
+                f"UNION ALL SELECT wgm.workspace_id, wgm.role FROM workspace_group_members wgm "
+                f"JOIN group_members gm ON gm.group_id = wgm.group_id "
+                f"WHERE wgm.org_id = ? AND wgm.workspace_id IN ({ph}) AND gm.user_id = ?",
+                (
+                    scope.org_id,
+                    *workspace_ids,
+                    scope.user_id,
+                    email,
+                    email,
+                    scope.org_id,
+                    *workspace_ids,
+                    scope.user_id,
+                ),
             )
             grouped: dict[str, list[str]] = {}
             for row in await cur.fetchall():
@@ -309,6 +347,8 @@ class SqliteWorkspaceRepository:
         }
 
     async def upsert_member(self, member: WorkspaceMember) -> WorkspaceMember:
+        if member.grantee_group_id:
+            return await self._upsert_group_member(member)
         scope = require_current_scope()
         uid = (member.grantee_user_id or "").strip() or None
         email = (member.grantee_email or "").strip().lower() or None
@@ -375,12 +415,48 @@ class SqliteWorkspaceRepository:
                     return row["id"]
         return None
 
+    async def _upsert_group_member(self, member: WorkspaceMember) -> WorkspaceMember:
+        scope = require_current_scope()
+        added_by = scope.user_id if member.added_by_user_id == "system" else member.added_by_user_id
+        async with get_connection() as db:
+            await db.execute(
+                "INSERT INTO workspace_group_members (id, workspace_id, org_id, group_id, role, "
+                "added_by_user_id, created_at) "
+                "SELECT ?, ?, ?, g.id, ?, ?, ? FROM groups g WHERE g.id = ? AND g.org_id = ? "
+                "ON CONFLICT (workspace_id, group_id) DO UPDATE SET role = excluded.role, "
+                "added_by_user_id = excluded.added_by_user_id",
+                (
+                    member.id,
+                    member.workspace_id,
+                    scope.org_id,
+                    member.role,
+                    added_by,
+                    member.created_at.isoformat(),
+                    member.grantee_group_id,
+                    scope.org_id,
+                ),
+            )
+            await db.commit()
+            row = await (
+                await db.execute(
+                    f"{_GROUP_MEMBER_HYDRATE_SQL} WHERE wgm.workspace_id = ? AND wgm.org_id = ? "
+                    "AND wgm.group_id = ?",
+                    (member.workspace_id, scope.org_id, member.grantee_group_id),
+                )
+            ).fetchone()
+            if row is None:
+                raise LookupError("Group not found")
+            return _row_to_group_member(row)
+
     async def delete_member(self, workspace_id: str, member_id: str) -> bool:
         org_id = require_current_scope().org_id
         async with get_connection() as db:
-            cur = await db.execute(
-                "DELETE FROM workspace_members WHERE id = ? AND workspace_id = ? AND org_id = ?",
-                (member_id, workspace_id, org_id),
-            )
+            deleted = 0
+            for table in ("workspace_members", "workspace_group_members"):
+                cur = await db.execute(
+                    f"DELETE FROM {table} WHERE id = ? AND workspace_id = ? AND org_id = ?",
+                    (member_id, workspace_id, org_id),
+                )
+                deleted += cur.rowcount
             await db.commit()
-            return cur.rowcount > 0
+            return deleted > 0

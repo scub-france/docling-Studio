@@ -112,11 +112,26 @@
                     @input="onMemberInput"
                   />
                   <ul
-                    v-if="showSuggestions && filteredSuggestions.length"
+                    v-if="
+                      showSuggestions && (filteredSuggestions.length || groupSuggestions.length)
+                    "
                     class="suggestions-list ui-menu"
                     role="listbox"
                     data-e2e="share-org-suggestions"
                   >
+                    <li v-for="group in groupSuggestions" :key="`group-${group.id}`">
+                      <button
+                        type="button"
+                        class="ui-menu__item suggestion-item"
+                        data-e2e="share-group-option"
+                        @click="pickGroup(group)"
+                      >
+                        <span class="suggestion-name">{{ group.name }}</span>
+                        <span class="suggestion-email">
+                          {{ t('share.groupOption', { n: group.memberCount }) }}
+                        </span>
+                      </button>
+                    </li>
                     <li v-for="orgMember in filteredSuggestions" :key="orgMember.userId">
                       <button
                         type="button"
@@ -202,14 +217,23 @@
                 >
                   <div class="share-identity">
                     <span class="share-name">{{
-                      share.displayName || share.email || share.userId
+                      share.groupName || share.displayName || share.email || share.userId
                     }}</span>
-                    <span v-if="share.email && share.displayName" class="share-email">
-                      {{ share.email }}
+                    <span
+                      v-if="isGroupShare(share)"
+                      class="ui-chip ui-chip--info"
+                      data-e2e="doc-share-group-chip"
+                    >
+                      {{ t('share.groupChip') }}
                     </span>
-                    <span v-if="!share.userId" class="ui-chip ui-chip--label">
-                      {{ t('collab.pendingInvite') }}
-                    </span>
+                    <template v-else>
+                      <span v-if="share.email && share.displayName" class="share-email">
+                        {{ share.email }}
+                      </span>
+                      <span v-if="!share.userId" class="ui-chip ui-chip--label">
+                        {{ t('collab.pendingInvite') }}
+                      </span>
+                    </template>
                     <span
                       v-if="share.expired"
                       class="ui-chip ui-chip--label share-expired-chip"
@@ -334,6 +358,7 @@ import { appLocale } from '@/shared/appConfig'
 import { useI18n } from '@/shared/i18n'
 import type { Document } from '@/shared/types'
 import { CloseButton } from '@/shared/ui'
+import { useGroupsStore } from '../groupsStore'
 import { useCollaborationStore } from '../store'
 import ShareLinkSection from './ShareLinkSection.vue'
 import type {
@@ -341,6 +366,7 @@ import type {
   DocumentShare,
   DocumentShareRole,
   DocumentVisibility,
+  Group,
   OrgMember,
 } from '../types'
 
@@ -356,6 +382,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const authStore = useAuthStore()
 const collabStore = useCollaborationStore()
+const groupsStore = useGroupsStore()
 
 const localVisibility = ref<DocumentVisibility>(props.doc.visibility ?? 'org')
 const localWorkspaceId = ref<string | null>(props.doc.workspaceId ?? null)
@@ -368,6 +395,7 @@ const errorMessage = ref<string | null>(null)
 
 const memberQuery = ref('')
 const selectedOrgMember = ref<OrgMember | null>(null)
+const selectedGroup = ref<Group | null>(null)
 const showSuggestions = ref(false)
 const newShareRole = ref<DocumentShareRole>('viewer')
 /** `YYYY-MM-DD` from the date picker; empty = the share never expires. */
@@ -444,8 +472,20 @@ function formatExpiry(iso: string): string {
   }
 }
 
+function isGroupShare(share: DocumentShare): boolean {
+  return share.granteeType === 'group' || Boolean(share.groupId)
+}
+
+const groupSuggestions = computed(() => {
+  const shared = new Set(shares.value.map((s) => s.groupId).filter(Boolean))
+  const needle = selectedGroup.value ? '' : memberQuery.value.trim().toLowerCase()
+  return groupsStore.groups.filter(
+    (g) => !shared.has(g.id) && (!needle || g.name.toLowerCase().includes(needle)),
+  )
+})
+
 const canAddShare = computed(() => {
-  if (selectedOrgMember.value) return true
+  if (selectedOrgMember.value || selectedGroup.value) return true
   const raw = memberQuery.value.trim()
   return raw.includes('@') && raw.length >= 3
 })
@@ -515,16 +555,26 @@ async function onChangeWorkspace(rawValue: string): Promise<void> {
 
 async function onMemberInputFocus(): Promise<void> {
   showSuggestions.value = true
+  if (!groupsStore.loaded && !groupsStore.loading) void groupsStore.load()
   await collabStore.searchOrgMembers(memberQuery.value)
 }
 
 async function onMemberInput(): Promise<void> {
   selectedOrgMember.value = null
+  selectedGroup.value = null
   showSuggestions.value = true
   await collabStore.searchOrgMembers(memberQuery.value)
 }
 
+function pickGroup(group: Group): void {
+  selectedGroup.value = group
+  selectedOrgMember.value = null
+  memberQuery.value = group.name
+  showSuggestions.value = false
+}
+
 function pickOrgMember(member: OrgMember): void {
+  selectedGroup.value = null
   selectedOrgMember.value = member
   memberQuery.value = member.displayName || member.email || member.userId
   showSuggestions.value = false
@@ -536,14 +586,17 @@ async function onAddShare(): Promise<void> {
   errorMessage.value = null
   try {
     const expiresAt = expiryToIso(newShareExpiry.value)
-    const payload: CreateDocumentShareInput = selectedOrgMember.value
-      ? { userId: selectedOrgMember.value.userId, role: newShareRole.value }
-      : { email: memberQuery.value.trim(), role: newShareRole.value }
+    const payload: CreateDocumentShareInput = selectedGroup.value
+      ? { groupId: selectedGroup.value.id, role: newShareRole.value }
+      : selectedOrgMember.value
+        ? { userId: selectedOrgMember.value.userId, role: newShareRole.value }
+        : { email: memberQuery.value.trim(), role: newShareRole.value }
     if (expiresAt) payload.expiresAt = expiresAt
     await collabStore.upsertDocumentShare(props.doc.id, payload)
     memberQuery.value = ''
     newShareExpiry.value = ''
     selectedOrgMember.value = null
+    selectedGroup.value = null
     showSuggestions.value = false
   } catch (e) {
     errorMessage.value = (e as Error).message || t('share.shareError')
@@ -557,9 +610,11 @@ async function onChangeShareRole(share: DocumentShare, role: DocumentShareRole):
   shareBusy.value = true
   errorMessage.value = null
   try {
-    const payload = share.userId
-      ? { userId: share.userId, role }
-      : { email: share.email ?? undefined, role }
+    const payload: CreateDocumentShareInput = share.groupId
+      ? { groupId: share.groupId, role }
+      : share.userId
+        ? { userId: share.userId, role }
+        : { email: share.email ?? undefined, role }
     await collabStore.upsertDocumentShare(props.doc.id, payload)
   } catch (e) {
     errorMessage.value = (e as Error).message || t('share.shareError')

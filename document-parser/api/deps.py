@@ -44,6 +44,7 @@ from services.document_share_service import DocumentShareService
 from services.document_tree_service import DocumentTreeService
 from services.export_service import ExportService
 from services.graph_service import GraphService
+from services.group_service import GroupService
 from services.ingestion_service import IngestionService
 from services.library_service import LibraryService
 from services.mcp_config_service import McpConfigService
@@ -479,6 +480,13 @@ def get_share_link_service(state: AppStateDep) -> ShareLinkService:
 
 
 ShareLinkServiceDep = Annotated[ShareLinkService, Depends(get_share_link_service)]
+
+
+def get_group_service(state: AppStateDep) -> GroupService:
+    return require(state.group_service, detail="Group service not available")
+
+
+GroupServiceDep = Annotated[GroupService, Depends(get_group_service)]
 
 
 async def authorize_document_target(

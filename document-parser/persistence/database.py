@@ -572,6 +572,56 @@ CREATE TABLE IF NOT EXISTS share_links (
 );
 CREATE INDEX IF NOT EXISTS idx_share_links_document
     ON share_links(org_id, document_id);
+
+-- Org-level groups/teams (step 4a). Membership is by `user_id` only; a group can
+-- be the grantee of a document share or a workspace membership through the
+-- side tables below, so the user/email grant tables stay unchanged.
+CREATE TABLE IF NOT EXISTS groups (
+    id         TEXT PRIMARY KEY,
+    org_id     TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_groups_org_name_nocase
+    ON groups(org_id, name COLLATE NOCASE);
+
+CREATE TABLE IF NOT EXISTS group_members (
+    group_id   TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+    user_id    TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (group_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_group_members_user
+    ON group_members(user_id);
+
+-- Per-document share granted to a whole group.
+CREATE TABLE IF NOT EXISTS document_group_shares (
+    id                 TEXT PRIMARY KEY,
+    document_id        TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    org_id             TEXT NOT NULL,
+    group_id           TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+    role               TEXT NOT NULL CHECK (role IN ('viewer', 'editor')),
+    granted_by_user_id TEXT NOT NULL,
+    created_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    expires_at         TEXT,
+    UNIQUE (document_id, group_id)
+);
+CREATE INDEX IF NOT EXISTS idx_document_group_shares_group
+    ON document_group_shares(group_id);
+
+-- Workspace membership granted to a whole group.
+CREATE TABLE IF NOT EXISTS workspace_group_members (
+    id               TEXT PRIMARY KEY,
+    workspace_id     TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    org_id           TEXT NOT NULL,
+    group_id         TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+    role             TEXT NOT NULL CHECK (role IN ('viewer', 'editor', 'admin')),
+    added_by_user_id TEXT NOT NULL,
+    created_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (workspace_id, group_id)
+);
+CREATE INDEX IF NOT EXISTS idx_workspace_group_members_group
+    ON workspace_group_members(group_id);
 """
 )
 
@@ -696,6 +746,7 @@ CREATE INDEX IF NOT EXISTS idx_documents_org_deleted
 # lexicographic comparison in SQL matches chronological order.
 _ADDED_COLUMNS_SHARE_EXPIRY: tuple[tuple[str, str, str], ...] = (
     ("document_shares", "expires_at", "TEXT"),
+    ("document_group_shares", "expires_at", "TEXT"),
 )
 
 # Share links (`share_links`, created by `_SCHEMA`): a viewer grant obtained by

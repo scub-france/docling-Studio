@@ -1724,10 +1724,14 @@ class WorkspaceResponse(_CamelModel):
 
 
 class WorkspaceMemberUpsertRequest(_CamelModel):
-    """Request payload for `POST /api/workspaces/{workspace_id}/members`."""
+    """Request payload for `POST /api/workspaces/{workspace_id}/members`.
+
+    Targets a user (`userId` / `email`) or a group (`groupId`).
+    """
 
     user_id: str | None = None
     email: str | None = None
+    group_id: str | None = None
     role: Literal["viewer", "editor", "admin"]
 
 
@@ -1742,13 +1746,20 @@ class WorkspaceMemberResponse(_CamelModel):
     role: Literal["viewer", "editor", "admin"]
     added_by_user_id: str
     created_at: str
+    grantee_type: Literal["user", "group"] = "user"
+    group_id: str | None = None
+    group_name: str | None = None
 
 
 class DocumentShareUpsertRequest(_CamelModel):
-    """Request payload for `POST /api/documents/{doc_id}/shares`."""
+    """Request payload for `POST /api/documents/{doc_id}/shares`.
+
+    Targets a user (`userId` / `email`) or a group (`groupId`).
+    """
 
     user_id: str | None = None
     email: str | None = None
+    group_id: str | None = None
     role: Literal["viewer", "editor"]
     # ISO 8601, must be in the future. `null` removes the expiry; omitted keeps an
     # existing grant's expiry (a new grant without it never expires).
@@ -1768,6 +1779,46 @@ class DocumentShareResponse(_CamelModel):
     created_at: str
     expires_at: str | None = None
     expired: bool = False
+    grantee_type: Literal["user", "group"] = "user"
+    group_id: str | None = None
+    group_name: str | None = None
+
+
+class GroupCreateRequest(_CamelModel):
+    """Request payload for `POST /api/org/groups`."""
+
+    name: str = Field(min_length=1, max_length=120)
+
+
+class GroupUpdateRequest(_CamelModel):
+    """Request payload for `PATCH /api/org/groups/{group_id}` (rename)."""
+
+    name: str = Field(min_length=1, max_length=120)
+
+
+class GroupResponse(_CamelModel):
+    """Org group returned by `/api/org/groups`."""
+
+    id: str
+    name: str
+    member_count: int = 0
+    created_at: str
+
+
+class GroupMemberAddRequest(_CamelModel):
+    """Request payload for `POST /api/org/groups/{group_id}/members`."""
+
+    user_id: str = Field(min_length=1)
+
+
+class GroupMemberResponse(_CamelModel):
+    """Group member returned by `/api/org/groups/{group_id}/members`."""
+
+    group_id: str
+    user_id: str
+    email: str | None = None
+    display_name: str | None = None
+    created_at: str
 
 
 class ShareLinkCreateRequest(_CamelModel):

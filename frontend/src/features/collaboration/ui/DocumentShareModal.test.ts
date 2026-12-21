@@ -27,6 +27,7 @@ vi.mock('../api', () => ({
   createShareLink: vi.fn(),
   revokeShareLink: vi.fn(),
   shareLinkUrl: vi.fn((token: string) => `http://app.test/share-link#${token}`),
+  fetchGroups: vi.fn().mockResolvedValue([]),
 }))
 
 import * as api from '../api'
@@ -344,6 +345,149 @@ describe('DocumentShareModal', () => {
       userId: 'usr_bob',
       role: 'editor',
     })
+    wrapper.unmount()
+  })
+
+  it('shares with a group from the picker, shows the group chip, and edits its role by groupId', async () => {
+    const groupShare: DocumentShare = {
+      id: 'sh-g1',
+      documentId: 'doc-1',
+      userId: null,
+      email: null,
+      displayName: 'Legal Team',
+      role: 'viewer',
+      grantedByUserId: 'usr_alice',
+      createdAt: '2026-12-01T12:00:00Z',
+      granteeType: 'group',
+      groupId: 'grp-legal',
+      groupName: 'Legal Team',
+    }
+    vi.mocked(api.fetchGroups).mockResolvedValue([
+      { id: 'grp-legal', name: 'Legal Team', memberCount: 3, createdAt: '2026-12-01T09:00:00Z' },
+      { id: 'grp-ops', name: 'Ops', memberCount: 1, createdAt: '2026-12-01T09:00:00Z' },
+    ])
+    vi.mocked(api.upsertDocumentShare)
+      .mockResolvedValueOnce(groupShare)
+      .mockResolvedValueOnce({ ...groupShare, role: 'editor' })
+
+    const wrapper = mount(DocumentShareModal, {
+      props: { doc: makeDoc() },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    const input = q('[data-e2e="share-member-input"]') as HTMLInputElement
+    input.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    expect(api.fetchGroups).toHaveBeenCalledTimes(1)
+
+    // Typing filters groups by name.
+    input.value = 'leg'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    const options = document.body.querySelectorAll('[data-e2e="share-group-option"]')
+    expect(options).toHaveLength(1)
+    expect(options[0].textContent).toContain('Legal Team')
+    ;(options[0] as HTMLElement).click()
+    await flushPromises()
+
+    q('[data-e2e="share-add-btn"]')?.click()
+    await flushPromises()
+    expect(api.upsertDocumentShare).toHaveBeenCalledWith('doc-1', {
+      groupId: 'grp-legal',
+      role: 'viewer',
+    })
+
+    const row = q('[data-e2e="doc-share-row"][data-share-id="sh-g1"]')
+    expect(row?.textContent).toContain('Legal Team')
+    expect(row?.querySelector('[data-e2e="doc-share-group-chip"]')).not.toBeNull()
+
+    // The shared group is no longer offered.
+    input.value = ''
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    const remaining = Array.from(
+      document.body.querySelectorAll('[data-e2e="share-group-option"]'),
+    ).map((el) => el.textContent ?? '')
+    expect(remaining.some((text) => text.includes('Legal Team'))).toBe(false)
+    expect(remaining.some((text) => text.includes('Ops'))).toBe(true)
+
+    const roleSelect = row?.querySelector('[data-e2e="doc-share-role-select"]') as HTMLSelectElement
+    roleSelect.value = 'editor'
+    roleSelect.dispatchEvent(new Event('change'))
+    await flushPromises()
+    expect(api.upsertDocumentShare).toHaveBeenLastCalledWith('doc-1', {
+      groupId: 'grp-legal',
+      role: 'editor',
+    })
+    wrapper.unmount()
+  })
+
+  it('shares with a group with an expiry and shows the expired state of a group grant', async () => {
+    vi.mocked(api.fetchDocumentShares).mockResolvedValue([
+      {
+        ...existingShare,
+        id: 'sh-g-old',
+        userId: null,
+        email: null,
+        displayName: 'Ops',
+        granteeType: 'group',
+        groupId: 'grp-ops',
+        groupName: 'Ops',
+        expiresAt: '2020-01-01T00:00:00Z',
+        expired: true,
+      },
+    ])
+    vi.mocked(api.fetchGroups).mockResolvedValue([
+      { id: 'grp-legal', name: 'Legal Team', memberCount: 3, createdAt: '2026-12-01T09:00:00Z' },
+      { id: 'grp-ops', name: 'Ops', memberCount: 1, createdAt: '2026-12-01T09:00:00Z' },
+    ])
+    vi.mocked(api.upsertDocumentShare).mockImplementation(async (_docId, payload) => ({
+      ...existingShare,
+      id: 'sh-g-new',
+      userId: null,
+      email: null,
+      displayName: 'Legal Team',
+      granteeType: 'group',
+      groupId: payload.groupId ?? null,
+      groupName: 'Legal Team',
+      expiresAt: payload.expiresAt ?? null,
+      expired: false,
+    }))
+
+    const wrapper = mount(DocumentShareModal, {
+      props: { doc: makeDoc() },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    const oldRow = q('[data-e2e="doc-share-row"][data-share-id="sh-g-old"]') as HTMLElement
+    expect(oldRow.querySelector('[data-e2e="doc-share-group-chip"]')).not.toBeNull()
+    expect(oldRow.querySelector('[data-e2e="doc-share-expired"]')).not.toBeNull()
+    expect(oldRow.classList.contains('share-row--expired')).toBe(true)
+
+    const input = q('[data-e2e="share-member-input"]') as HTMLInputElement
+    input.dispatchEvent(new Event('focus'))
+    await flushPromises()
+    q('[data-e2e="share-group-option"]')?.click()
+    await flushPromises()
+
+    const expiryInput = q('[data-e2e="share-expiry-input"]') as HTMLInputElement
+    expiryInput.value = '2099-03-15'
+    expiryInput.dispatchEvent(new Event('input'))
+    q('[data-e2e="share-add-btn"]')?.click()
+    await flushPromises()
+
+    const expected = new Date('2099-03-15T23:59:59.999').toISOString()
+    expect(api.upsertDocumentShare).toHaveBeenCalledWith('doc-1', {
+      groupId: 'grp-legal',
+      role: 'viewer',
+      expiresAt: expected,
+    })
+    const expires = q(
+      '[data-e2e="doc-share-row"][data-share-id="sh-g-new"] [data-e2e="doc-share-expires"]',
+    )
+    expect(expires?.getAttribute('datetime')).toBe(expected)
     wrapper.unmount()
   })
 

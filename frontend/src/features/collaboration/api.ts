@@ -6,6 +6,8 @@ import type {
   CreateShareLinkInput,
   CreateWorkspaceInput,
   DocumentShare,
+  Group,
+  GroupMember,
   OrgMember,
   ShareLink,
   TransferOwnershipInput,
@@ -134,5 +136,44 @@ export function transferWorkspaceOwner(
   return apiFetch<Workspace>(`/api/workspaces/${workspaceId}/owner`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
+  })
+}
+
+export function fetchGroups(): Promise<Group[]> {
+  return apiFetch<Group[]>('/api/org/groups')
+}
+
+export function createGroup(name: string): Promise<Group> {
+  return apiFetch<Group>('/api/org/groups', {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  })
+}
+
+export function renameGroup(groupId: string, name: string): Promise<Group> {
+  return apiFetch<Group>(`/api/org/groups/${groupId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  })
+}
+
+export async function deleteGroup(groupId: string): Promise<void> {
+  await apiFetch(`/api/org/groups/${groupId}`, { method: 'DELETE' })
+}
+
+export function fetchGroupMembers(groupId: string): Promise<GroupMember[]> {
+  return apiFetch<GroupMember[]>(`/api/org/groups/${groupId}/members`)
+}
+
+export function addGroupMember(groupId: string, userId: string): Promise<GroupMember> {
+  return apiFetch<GroupMember>(`/api/org/groups/${groupId}/members`, {
+    method: 'POST',
+    body: JSON.stringify({ userId }),
+  })
+}
+
+export async function removeGroupMember(groupId: string, userId: string): Promise<void> {
+  await apiFetch(`/api/org/groups/${groupId}/members/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
   })
 }

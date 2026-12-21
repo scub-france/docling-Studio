@@ -14,7 +14,7 @@ from domain.value_objects import WorkspaceRole, WorkspaceVisibility
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
-    from domain.ports import OrgMemberRepository, WorkspaceRepository
+    from domain.ports import GroupRepository, OrgMemberRepository, WorkspaceRepository
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 _VALID_VISIBILITIES = frozenset({v.value for v in WorkspaceVisibility})
@@ -89,9 +89,11 @@ class WorkspaceService:
         workspace_repo: WorkspaceRepository,
         *,
         org_member_repo: OrgMemberRepository | None = None,
+        group_repo: GroupRepository | None = None,
     ) -> None:
         self._repo = workspace_repo
         self._org_member_repo = org_member_repo
+        self._group_repo = group_repo
 
     def _to_view(
         self, scope: AccessScope, workspace: Workspace, member_role: str | None
@@ -271,6 +273,7 @@ class WorkspaceService:
         *,
         user_id: str | None = None,
         email: str | None = None,
+        group_id: str | None = None,
         role: str,
     ) -> WorkspaceMember:
         scope, _, _ = await self._require_manageable(workspace_id, "manage workspace members")
@@ -278,18 +281,33 @@ class WorkspaceService:
             raise WorkspaceValidationError(f"Invalid workspace member role: {role!r}")
         clean_uid = (user_id or "").strip() or None
         clean_email = (email or "").strip().lower() or None
-        if clean_uid is None and clean_email is None:
-            raise WorkspaceValidationError("Either userId or email is required")
-        return await self._repo.upsert_member(
-            WorkspaceMember(
-                workspace_id=workspace_id,
-                org_id=scope.org_id,
-                grantee_user_id=clean_uid,
-                grantee_email=clean_email,
-                role=role,
-                added_by_user_id=scope.user_id,
+        clean_group = (group_id or "").strip() or None
+        if clean_group is not None:
+            if clean_uid is not None or clean_email is not None:
+                raise WorkspaceValidationError(
+                    "A member is either a user (userId/email) or a group (groupId), not both"
+                )
+            if (
+                self._group_repo is not None
+                and await self._group_repo.find_by_id(clean_group) is None
+            ):
+                raise WorkspaceNotFoundError("Group not found")
+        elif clean_uid is None and clean_email is None:
+            raise WorkspaceValidationError("Either userId, email, or groupId is required")
+        try:
+            return await self._repo.upsert_member(
+                WorkspaceMember(
+                    workspace_id=workspace_id,
+                    org_id=scope.org_id,
+                    grantee_user_id=clean_uid,
+                    grantee_email=clean_email,
+                    grantee_group_id=clean_group,
+                    role=role,
+                    added_by_user_id=scope.user_id,
+                )
             )
-        )
+        except LookupError as exc:
+            raise WorkspaceNotFoundError("Group not found") from exc
 
     async def remove_member(self, workspace_id: str, member_id: str) -> None:
         await self._require_manageable(workspace_id, "manage workspace members")

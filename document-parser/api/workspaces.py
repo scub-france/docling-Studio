@@ -50,6 +50,9 @@ def _to_member_response(member: WorkspaceMember) -> WorkspaceMemberResponse:
         role=member.role,  # type: ignore[arg-type]
         added_by_user_id=member.added_by_user_id,
         created_at=member.created_at.isoformat(),
+        grantee_type=member.grantee_type,  # type: ignore[arg-type]
+        group_id=member.grantee_group_id,
+        group_name=member.group_name,
     )
 
 
@@ -138,11 +141,12 @@ async def upsert_workspace_member(
     body: WorkspaceMemberUpsertRequest,
     service: deps.WorkspaceServiceDep,
 ) -> WorkspaceMemberResponse:
-    """Add or update a workspace member by user ID or email."""
+    """Add or update a workspace member by user ID, email, or group."""
     member = await service.upsert_member(
         workspace_id,
         user_id=body.user_id,
         email=body.email,
+        group_id=body.group_id,
         role=body.role,
     )
     return _to_member_response(member)

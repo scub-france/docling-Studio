@@ -526,7 +526,7 @@ class Workspace:
 
 @dataclass(frozen=True)
 class WorkspaceMember:
-    """Direct user or pre-login email membership inside a workspace."""
+    """Direct user, pre-login email, or group membership inside a workspace."""
 
     id: str = field(default_factory=generate_id)
     workspace_id: str = ""
@@ -538,11 +538,18 @@ class WorkspaceMember:
     created_at: datetime = field(default_factory=get_utc_now)
     display_name: str | None = None
     email: str | None = None
+    grantee_group_id: str | None = None
+    group_name: str | None = None
+
+    @property
+    def grantee_type(self) -> str:
+        """`"group"` for a group membership, `"user"` for a user or email one."""
+        return "group" if self.grantee_group_id else "user"
 
 
 @dataclass(frozen=True)
 class DocumentShare:
-    """Direct per-document share grant by user ID or case-insensitive email."""
+    """Direct per-document share grant by user ID, case-insensitive email, or group."""
 
     id: str = field(default_factory=generate_id)
     document_id: str = ""
@@ -564,6 +571,36 @@ class DocumentShare:
         if self.expires_at is None:
             return False
         return (now if now is not None else get_utc_now()) >= self.expires_at
+
+    grantee_group_id: str | None = None
+    group_name: str | None = None
+
+    @property
+    def grantee_type(self) -> str:
+        """`"group"` for a group share, `"user"` for a user or email one."""
+        return "group" if self.grantee_group_id else "user"
+
+
+@dataclass(frozen=True)
+class Group:
+    """Org-level group (team) of users; a grantee for shares and workspace memberships."""
+
+    id: str = field(default_factory=generate_id)
+    org_id: str = "default"
+    name: str = ""
+    created_at: datetime = field(default_factory=get_utc_now)
+    member_count: int = 0
+
+
+@dataclass(frozen=True)
+class GroupMember:
+    """A user belonging to a `Group`, hydrated from the org member directory."""
+
+    group_id: str
+    user_id: str
+    created_at: datetime = field(default_factory=get_utc_now)
+    display_name: str | None = None
+    email: str | None = None
 
 
 @dataclass(frozen=True)

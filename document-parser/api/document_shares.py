@@ -29,6 +29,9 @@ def _to_share_response(share: DocumentShare, now: datetime) -> DocumentShareResp
         created_at=share.created_at.isoformat(),
         expires_at=share.expires_at.isoformat() if share.expires_at else None,
         expired=share.is_expired(now),
+        grantee_type=share.grantee_type,  # type: ignore[arg-type]
+        group_id=share.grantee_group_id,
+        group_name=share.group_name,
     )
 
 
@@ -49,11 +52,12 @@ async def upsert_document_share(
     body: DocumentShareUpsertRequest,
     service: deps.DocumentShareServiceDep,
 ) -> DocumentShareResponse:
-    """Grant or update a per-document share by user ID or case-insensitive email."""
+    """Grant or update a per-document share by user ID, case-insensitive email, or group."""
     share = await service.upsert_share(
         doc_id,
         user_id=body.user_id,
         email=body.email,
+        group_id=body.group_id,
         role=body.role,
         expires_at=body.expires_at,
         set_expiry="expires_at" in body.model_fields_set,

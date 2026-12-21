@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import datetime
 
-    from domain.ports import DocumentRepository, DocumentShareRepository
+    from domain.ports import DocumentRepository, DocumentShareRepository, GroupRepository
 
 _VALID_ROLES = frozenset({r.value for r in DocumentShareRole})
 
@@ -46,10 +46,13 @@ class DocumentShareService:
         document_repo: DocumentRepository,
         share_repo: DocumentShareRepository,
         clock: Callable[[], datetime] = get_utc_now,
+        *,
+        group_repo: GroupRepository | None = None,
     ) -> None:
         self._document_repo = document_repo
         self._share_repo = share_repo
         self._clock = clock
+        self._group_repo = group_repo
 
     def now(self) -> datetime:
         """Current UTC time as seen by this service (injectable for tests)."""
@@ -77,6 +80,7 @@ class DocumentShareService:
         *,
         user_id: str | None = None,
         email: str | None = None,
+        group_id: str | None = None,
         role: str,
         expires_at: datetime | None = None,
         set_expiry: bool = True,
@@ -96,8 +100,19 @@ class DocumentShareService:
             raise DocumentShareValidationError(f"Invalid document share role: {role!r}")
         clean_uid = user_id.strip() if user_id and user_id.strip() else None
         clean_email = email.strip().lower() if email and email.strip() else None
-        if clean_uid is None and clean_email is None:
-            raise DocumentShareValidationError("Either userId or email is required")
+        clean_group = group_id.strip() if group_id and group_id.strip() else None
+        if clean_group is not None:
+            if clean_uid is not None or clean_email is not None:
+                raise DocumentShareValidationError(
+                    "A share targets either a user (userId/email) or a group (groupId), not both"
+                )
+            if (
+                self._group_repo is not None
+                and await self._group_repo.find_by_id(clean_group) is None
+            ):
+                raise DocumentShareNotFoundError("Group not found")
+        elif clean_uid is None and clean_email is None:
+            raise DocumentShareValidationError("Either userId, email, or groupId is required")
         if not set_expiry:
             expires_at = None
         if expires_at is not None:
@@ -105,18 +120,22 @@ class DocumentShareService:
                 expires_at = expires_at.replace(tzinfo=UTC)
             if expires_at <= self._clock():
                 raise DocumentShareExpiryError("expiresAt must be in the future")
-        return await self._share_repo.upsert(
-            DocumentShare(
-                document_id=doc_id,
-                org_id=scope.org_id,
-                grantee_user_id=clean_uid,
-                grantee_email=clean_email,
-                role=role,
-                granted_by_user_id=scope.user_id,
-                expires_at=expires_at,
-            ),
-            set_expiry=set_expiry,
-        )
+        try:
+            return await self._share_repo.upsert(
+                DocumentShare(
+                    document_id=doc_id,
+                    org_id=scope.org_id,
+                    grantee_user_id=clean_uid,
+                    grantee_email=clean_email,
+                    grantee_group_id=clean_group,
+                    role=role,
+                    granted_by_user_id=scope.user_id,
+                    expires_at=expires_at,
+                ),
+                set_expiry=set_expiry,
+            )
+        except LookupError as exc:
+            raise DocumentShareNotFoundError("Group not found") from exc
 
     async def delete_share(self, doc_id: str, share_id: str) -> None:
         await self._require_manage_access(doc_id)
