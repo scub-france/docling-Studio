@@ -228,7 +228,6 @@ const messages: Messages = {
     'home.allDocuments': 'Tous les documents →',
     'home.sceneLabel':
       "Une page PDF en 3D. Un faisceau la balaie, et le titre, le texte, l'image, la liste, la formule et le tableau se soulèvent, chacun dans une boîte de couleur avec son étiquette.",
-    'home.stacks.eyebrow': 'Bibliothèque · par mois d’import',
     'home.stacks.document': '{count} document',
     'home.stacks.documents': '{count} documents',
     'home.stacks.sheet': '{count} page',
@@ -1050,7 +1049,6 @@ const messages: Messages = {
     'home.allDocuments': 'All documents →',
     'home.sceneLabel':
       'A PDF page in 3D. A beam scans it, and the title, text, picture, list, formula and table lift off the page, each in a colored box with its label.',
-    'home.stacks.eyebrow': 'Library · by import month',
     'home.stacks.document': '{count} document',
     'home.stacks.documents': '{count} documents',
     'home.stacks.sheet': '{count} page',

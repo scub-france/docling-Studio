@@ -139,8 +139,10 @@
       </div>
 
       <div class="overlay overlay--head">
-        <div class="ui-eyebrow">{{ t('home.stacks.eyebrow') }}</div>
-        <h1 class="headline">{{ formatCount(documents.length) }}<br />{{ pagesTotalLabel }}</h1>
+        <h1 class="headline">
+          {{ formatCount(documents.length) }}
+          <span class="headline-pages">{{ pagesTotalLabel }}</span>
+        </h1>
         <div class="head-actions">
           <ImportButton
             :label="t('home.import')"
@@ -663,6 +665,13 @@ const pagesTotalLabel = computed(() => {
   font-weight: 800;
   letter-spacing: -0.035em;
   line-height: 1;
+}
+/* The pages under the documents, a little smaller, in a lighter weight. */
+.headline-pages {
+  display: block;
+  margin-top: 6px;
+  font-size: 30px;
+  font-weight: 400;
 }
 .head-actions {
   display: flex;
