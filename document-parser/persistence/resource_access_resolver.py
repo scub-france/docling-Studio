@@ -14,6 +14,7 @@ from domain.ports import (
 )
 from persistence.access_sql import (
     document_read_access_sql,
+    document_trash_access_sql,
     normalized_scope_email,
     workspace_read_access_sql,
 )
@@ -149,16 +150,32 @@ class SqliteResourceAccessResolver:
                 sql = (
                     f"SELECT aj.created_by_user_id AS analysis_created_by, "
                     f"d.id AS doc_id, d.created_by_user_id AS doc_created_by, "
-                    f"d.visibility AS doc_visibility, d.workspace_id "
+                    f"d.visibility AS doc_visibility, d.workspace_id, d.deleted_at "
                     f"FROM analysis_jobs aj JOIN documents d "
                     f"ON d.id = aj.document_id AND d.org_id = aj.org_id "
                     f"WHERE aj.id = ? AND aj.org_id = ? AND {doc_sql}"
                 )
-                params = (target.resource_id, scope.org_id, *doc_params)
+                params: tuple[object, ...] = (target.resource_id, scope.org_id, *doc_params)
+            elif target.trash_only:
+                trash_sql, trash_params = document_trash_access_sql("d", scope)
+                sql = (
+                    f"SELECT d.id AS doc_id, d.created_by_user_id AS doc_created_by, "
+                    f"d.visibility AS doc_visibility, d.workspace_id, d.deleted_at "
+                    f"FROM documents d WHERE d.id = ? AND {trash_sql}"
+                )
+                params = (target.resource_id, *trash_params)
+            elif target.include_deleted:
+                trash_sql, trash_params = document_trash_access_sql("d", scope)
+                sql = (
+                    f"SELECT d.id AS doc_id, d.created_by_user_id AS doc_created_by, "
+                    f"d.visibility AS doc_visibility, d.workspace_id, d.deleted_at "
+                    f"FROM documents d WHERE d.id = ? AND (({doc_sql}) OR ({trash_sql}))"
+                )
+                params = (target.resource_id, *doc_params, *trash_params)
             else:
                 sql = (
                     f"SELECT d.id AS doc_id, d.created_by_user_id AS doc_created_by, "
-                    f"d.visibility AS doc_visibility, d.workspace_id "
+                    f"d.visibility AS doc_visibility, d.workspace_id, d.deleted_at "
                     f"FROM documents d WHERE d.id = ? AND {doc_sql}"
                 )
                 params = (target.resource_id, *doc_params)
@@ -167,6 +184,18 @@ class SqliteResourceAccessResolver:
                 return ResolvedResourceAccess(exists_or_visible=False, effective_scope=scope)
             if (short := _shortcut_scope(scope)) is not None:
                 return short
+            if row["deleted_at"] is not None:
+                is_owner = bool(row["doc_created_by"]) and row["doc_created_by"] == scope.user_id
+                can_delete = is_owner and scope.can(Action.DELETE, Resource.DOCUMENT)
+                return ResolvedResourceAccess(
+                    exists_or_visible=True,
+                    effective_scope=_apply_doc_permissions(
+                        scope,
+                        can_write=is_owner,
+                        can_delete=can_delete,
+                        can_manage_target=can_delete,
+                    ),
+                )
             grants = await _load_doc_grants(db, scope, row["doc_id"], row["workspace_id"])
         can_write, is_owner, is_ws_admin = _human_doc_caps(
             scope, row["doc_created_by"], row["doc_visibility"], *grants

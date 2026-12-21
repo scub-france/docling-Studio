@@ -20,7 +20,7 @@ from domain.access_context import require_current_scope
 from domain.exceptions import AnalysisNotSelectableError
 from domain.models import AnalysisJob, AnalysisStatus
 from domain.value_objects import ArtifactKind
-from persistence.access_sql import document_read_access_sql
+from persistence.access_sql import document_read_access_sql, document_trash_access_sql
 from persistence.analysis_setup_repo import insert_setup
 from persistence.artifact_store import LocalFileArtifactStore
 from persistence.database import (
@@ -507,17 +507,20 @@ class SqliteAnalysisRepository:
         return True
 
     async def delete_by_document(self, document_id: str) -> int:
-        """Delete all analysis jobs for a given document visible to the active scope, and their
-        artifact files. Returns count deleted."""
+        """Delete all analysis jobs for a given active or trashed document visible to the
+        active scope, and their artifact files. Returns count deleted."""
         scope = require_current_scope()
-        access_sql, access_params = document_read_access_sql("d", scope)
+        active_sql, active_params = document_read_access_sql("d", scope)
+        trash_sql, trash_params = document_trash_access_sql("d", scope)
+        visible_sql = f"(({active_sql}) OR ({trash_sql}))"
+        visible_params = (*active_params, *trash_params)
         async with get_connection() as db:
             await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
                 f"""SELECT aj.id FROM analysis_jobs aj
                     JOIN documents d ON d.id = aj.document_id
-                    WHERE aj.document_id = ? AND aj.org_id = ? AND {access_sql}""",
-                (document_id, scope.org_id, *access_params),
+                    WHERE aj.document_id = ? AND aj.org_id = ? AND {visible_sql}""",
+                (document_id, scope.org_id, *visible_params),
             )
             analysis_ids = [row["id"] for row in await cursor.fetchall()]
             cursor = await db.execute(
@@ -525,9 +528,9 @@ class SqliteAnalysisRepository:
                     WHERE document_id = ? AND org_id = ?
                       AND EXISTS (
                           SELECT 1 FROM documents d
-                          WHERE d.id = analysis_jobs.document_id AND {access_sql}
+                          WHERE d.id = analysis_jobs.document_id AND {visible_sql}
                       )""",
-                (document_id, scope.org_id, *access_params),
+                (document_id, scope.org_id, *visible_params),
             )
             deleted = cursor.rowcount
             await db.commit()

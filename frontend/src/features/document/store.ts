@@ -6,11 +6,14 @@ import * as api from './api'
 
 export const useDocumentStore = defineStore('document', () => {
   const documents = ref<Document[]>([])
+  const trash = ref<Document[]>([])
   const selectedId = ref<string | null>(null)
   const loading = ref(false)
   // The list has been fetched at least once: an empty `documents` then means
   // an empty library, not one still unknown.
   const loaded = ref(false)
+  const trashLoading = ref(false)
+  const trashLoaded = ref(false)
   const uploading = ref(false)
   const error = ref<string | null>(null)
 
@@ -29,6 +32,20 @@ export const useDocumentStore = defineStore('document', () => {
       console.error('Failed to load documents', e)
     } finally {
       loading.value = false
+    }
+  }
+
+  async function loadTrash(): Promise<void> {
+    trashLoading.value = true
+    try {
+      error.value = null
+      trash.value = await api.listTrash()
+      trashLoaded.value = true
+    } catch (e) {
+      error.value = (e as Error).message || 'Failed to load trash'
+      console.error('Failed to load trash', e)
+    } finally {
+      trashLoading.value = false
     }
   }
 
@@ -59,14 +76,50 @@ export const useDocumentStore = defineStore('document', () => {
     if (index >= 0) documents.value[index] = updated
   }
 
-  async function remove(id: string): Promise<void> {
+  async function remove(id: string, options?: api.DeleteDocumentOptions): Promise<void> {
     try {
-      await api.deleteDocument(id)
+      if (options) {
+        await api.deleteDocument(id, options)
+      } else {
+        await api.deleteDocument(id)
+      }
       documents.value = documents.value.filter((d) => d.id !== id)
+      if (options?.permanent) {
+        trash.value = trash.value.filter((d) => d.id !== id)
+      }
       if (selectedId.value === id) selectedId.value = null
     } catch (e) {
       error.value = (e as Error).message || 'Failed to delete document'
       console.error('Failed to delete document', e)
+    }
+  }
+
+  async function removePermanently(id: string): Promise<boolean> {
+    try {
+      error.value = null
+      await api.deleteDocument(id, { permanent: true })
+      trash.value = trash.value.filter((d) => d.id !== id)
+      documents.value = documents.value.filter((d) => d.id !== id)
+      if (selectedId.value === id) selectedId.value = null
+      return true
+    } catch (e) {
+      error.value = (e as Error).message || 'Failed to permanently delete document'
+      console.error('Failed to permanently delete document', e)
+      return false
+    }
+  }
+
+  async function restore(id: string): Promise<Document | null> {
+    try {
+      error.value = null
+      const restored = await api.restoreDocument(id)
+      trash.value = trash.value.filter((d) => d.id !== id)
+      documents.value = [restored, ...documents.value.filter((d) => d.id !== restored.id)]
+      return restored
+    } catch (e) {
+      error.value = (e as Error).message || 'Failed to restore document'
+      console.error('Failed to restore document', e)
+      return null
     }
   }
 
@@ -76,25 +129,34 @@ export const useDocumentStore = defineStore('document', () => {
 
   function reset(): void {
     documents.value = []
+    trash.value = []
     selectedId.value = null
     loading.value = false
     loaded.value = false
+    trashLoading.value = false
+    trashLoaded.value = false
     uploading.value = false
     error.value = null
   }
 
   return {
     documents,
+    trash,
     selectedId,
     loading,
     loaded,
+    trashLoading,
+    trashLoaded,
     uploading,
     error,
     clearError,
     load,
+    loadTrash,
     upload,
     replaceDocument,
     remove,
+    removePermanently,
+    restore,
     select,
     reset,
   }

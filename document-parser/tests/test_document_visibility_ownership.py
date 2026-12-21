@@ -293,7 +293,10 @@ class TestDomainAndAccessSqlHelpers:
 
         disabled_scope = AccessScope.system_default(org_id="default", user_id="system")
         assert disabled_scope.can_manage_owned("usr_someone_else") is True
-        assert document_read_access_sql("d", disabled_scope) == ("d.org_id = ?", ("default",))
+        assert document_read_access_sql("d", disabled_scope) == (
+            "(d.deleted_at IS NULL AND d.org_id = ?)",
+            ("default",),
+        )
 
         admin_scope = AccessScope(
             org_id="org-alpha",
@@ -304,7 +307,10 @@ class TestDomainAndAccessSqlHelpers:
             auth_mode="fake-oidc",
         )
         assert admin_scope.can_manage_owned("usr_eve") is True
-        assert document_read_access_sql("d", admin_scope) == ("d.org_id = ?", ("org-alpha",))
+        assert document_read_access_sql("d", admin_scope) == (
+            "(d.deleted_at IS NULL AND d.org_id = ?)",
+            ("org-alpha",),
+        )
 
         superadmin_scope = AccessScope(
             org_id="org-platform",
@@ -316,7 +322,7 @@ class TestDomainAndAccessSqlHelpers:
         )
         assert superadmin_scope.can_manage_owned("usr_eve") is True
         assert document_read_access_sql("d", superadmin_scope) == (
-            "d.org_id = ?",
+            "(d.deleted_at IS NULL AND d.org_id = ?)",
             ("org-platform",),
         )
 

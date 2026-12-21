@@ -184,6 +184,8 @@ CREATE TABLE IF NOT EXISTS documents (
     created_by_user_id  TEXT NOT NULL DEFAULT 'system',
     visibility          TEXT NOT NULL DEFAULT 'org',
     workspace_id        TEXT,
+    deleted_at          TEXT,
+    deleted_by_user_id  TEXT,
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -576,6 +578,8 @@ async def init_db(artifact_store: ArtifactStore | None = None) -> None:
         await db.executescript(_TENANT_INDEXES)
         await _add_missing_columns(db, _ADDED_COLUMNS_COLLAB_WAVE2)
         await db.executescript(_COLLAB_WAVE2_INDEXES)
+        await _add_missing_columns(db, _ADDED_COLUMNS_SOFT_DELETE)
+        await db.executescript(_SOFT_DELETE_INDEXES)
         await _rebuild_ask_threads_for_per_user_uniqueness(db)
         await _backfill_has_document_json(db)
         await _upgrade_from_0_7_3(db)
@@ -653,6 +657,17 @@ _ADDED_COLUMNS_COLLAB_WAVE2: tuple[tuple[str, str, str], ...] = (
 _COLLAB_WAVE2_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_documents_org_workspace
     ON documents(org_id, workspace_id);
+"""
+
+# Soft-delete trash columns (Gap 3): nullable so existing rows remain active (`deleted_at IS NULL`).
+_ADDED_COLUMNS_SOFT_DELETE: tuple[tuple[str, str, str], ...] = (
+    ("documents", "deleted_at", "TEXT"),
+    ("documents", "deleted_by_user_id", "TEXT"),
+)
+
+_SOFT_DELETE_INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_documents_org_deleted
+    ON documents(org_id, deleted_at);
 """
 
 # Nullable user attribution columns on edits, page reviews, and document versions.

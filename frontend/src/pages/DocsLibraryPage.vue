@@ -11,8 +11,42 @@
         </div>
         <h1 class="ui-title">{{ t('docs.title') }}</h1>
       </div>
+      <!-- Library / Trash view toggle -->
+      <div
+        v-if="canUseTrash"
+        class="ui-segmented library-view-toggle"
+        role="group"
+        :aria-label="t('trash.viewLabel')"
+        data-e2e="library-view-toggle"
+      >
+        <button
+          type="button"
+          :aria-pressed="viewMode === 'library'"
+          data-e2e="view-tab-library"
+          @click="setViewMode('library')"
+        >
+          {{ t('trash.tabLibrary') }}
+        </button>
+        <button
+          type="button"
+          :aria-pressed="viewMode === 'trash'"
+          data-e2e="view-tab-trash"
+          @click="setViewMode('trash')"
+        >
+          <svg class="ui-icon ui-icon--12 ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
+          </svg>
+          {{ t('trash.tabTrash') }}
+          <span v-if="docStore.trash.length" class="ui-mono trash-tab-count">
+            {{ docStore.trash.length }}
+          </span>
+        </button>
+      </div>
       <!-- Filter bar (#212) -->
-      <label v-if="docStore.documents.length" class="ui-search filter-field">
+      <label
+        v-if="viewMode === 'library' && docStore.documents.length"
+        class="ui-search filter-field"
+      >
         <span class="ui-sr-only">{{ t('docs.filterSearch') }}</span>
         <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="6" />
@@ -21,7 +55,7 @@
         <input v-model="searchInput" type="search" :placeholder="t('docs.filterSearch')" />
       </label>
       <div
-        v-if="showUploadVisibilityToggle"
+        v-if="viewMode === 'library' && showUploadVisibilityToggle"
         class="ui-segmented upload-visibility-toggle"
         role="group"
         :aria-label="t('collab.uploadVisibility.label')"
@@ -51,6 +85,7 @@
         </button>
       </div>
       <ImportButton
+        v-if="viewMode === 'library'"
         :label="t('docs.import')"
         primary
         icon
@@ -67,110 +102,33 @@
     </div>
 
     <div class="content-wrapper">
-      <WorkspaceBar
-        v-if="showWorkspaceBar"
-        :workspaces="collabStore.workspaces"
-        :active-filter="collabStore.activeWorkspaceFilter"
-        :total-count="docStore.documents.length"
-        :unassigned-count="unassignedDocCount"
-        @select="collabStore.setActiveWorkspaceFilter"
-        @create="openCreateWorkspace"
-        @manage="openManageWorkspace"
-      />
-
-      <!-- Loading skeleton -->
-      <div v-if="docStore.loading" class="loading-state">
-        <span class="ui-spinner spinner" />
-      </div>
-
-      <!-- Table (#211) -->
-      <template v-else-if="docStore.documents.length">
-        <div
-          v-if="launchFailures.length"
-          class="flash flash--error"
-          role="alert"
-          data-e2e="docs-batch-failures"
-        >
-          <p>{{ t('docs.batchFailed') }}</p>
-          <ul>
-            <li v-for="failure in launchFailures" :key="failure.documentId">
-              {{ findFilename(failure.documentId) }}: {{ failure.error }}
-            </li>
-          </ul>
+      <!-- Trash view -->
+      <template v-if="viewMode === 'trash'">
+        <div v-if="docStore.trashLoading" class="loading-state">
+          <span class="ui-spinner spinner" />
         </div>
 
-        <div class="table-card ui-card">
-          <table class="doc-table" data-e2e="docs-table">
-            <thead>
-              <tr>
-                <th class="col-select">
-                  <input
-                    v-if="canBulkAct"
-                    type="checkbox"
-                    class="select-box"
-                    :checked="selection === 'all'"
-                    :indeterminate="selection === 'some'"
-                    :aria-label="t('docs.selectAll')"
-                    :disabled="deleting"
-                    data-e2e="docs-select-all"
-                    @change="onToggleListed"
-                  />
-                </th>
-                <th class="col-toggle">
-                  <span class="ui-sr-only">{{ t('library.versions') }}</span>
-                </th>
-                <th>{{ t('docs.colName') }}</th>
-                <th class="col-analysis">{{ t('library.colAnalysis') }}</th>
-                <th class="col-verified">{{ t('library.colVerified') }}</th>
-                <th class="col-updated">{{ t('docs.colUpdated') }}</th>
-                <th class="col-actions">
-                  <span class="ui-sr-only">{{ t('docs.download') }}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <template v-for="doc in filteredDocs" :key="doc.id">
+        <template v-else-if="docStore.trash.length">
+          <p class="trash-info">{{ t('trash.infoBanner') }}</p>
+          <div class="table-card ui-card">
+            <table class="doc-table trash-table" data-e2e="trash-table">
+              <thead>
+                <tr>
+                  <th>{{ t('docs.colName') }}</th>
+                  <th class="col-deleted">{{ t('trash.colDeleted') }}</th>
+                  <th class="col-trash-actions">
+                    <span class="ui-sr-only">{{ t('trash.colActions') }}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
                 <tr
-                  class="doc-row"
-                  :class="{
-                    'doc-row--selected': selected.has(doc.id),
-                    'doc-row--open': expanded.has(doc.id),
-                  }"
-                  data-e2e="doc-row"
+                  v-for="doc in docStore.trash"
+                  :key="doc.id"
+                  class="doc-row trash-row"
+                  data-e2e="trash-row"
                   :data-doc-id="doc.id"
-                  @click="openDoc(doc)"
                 >
-                  <td class="col-select" @click.stop>
-                    <input
-                      v-if="canSelectDoc(doc)"
-                      type="checkbox"
-                      class="select-box"
-                      :checked="selected.has(doc.id)"
-                      :aria-label="t('docs.selectRow', { name: doc.filename })"
-                      :disabled="deleting"
-                      data-e2e="doc-select"
-                      @change="onToggleOne(doc.id)"
-                    />
-                  </td>
-                  <td class="col-toggle" @click.stop>
-                    <button
-                      type="button"
-                      class="versions-toggle ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
-                      :aria-expanded="expanded.has(doc.id)"
-                      :aria-label="t('library.versionsOf', { name: doc.filename })"
-                      :title="t('library.versions')"
-                      data-e2e="doc-versions-toggle"
-                      @click="toggleVersions(doc.id)"
-                    >
-                      <svg
-                        class="ui-icon ui-icon--15 ui-icon--regular"
-                        viewBox="0 0 24 24"
-                        aria-hidden="true"
-                      >
-                        <path d="m9 6 6 6-6 6" />
-                      </svg>
-                    </button>
-                  </td>
                   <td class="col-name">
                     <div class="name-cell">
                       <svg
@@ -181,205 +139,374 @@
                         <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
                         <path d="M14 3v5h5" />
                       </svg>
-                      <!-- The name is the link: the row opens what it leads to. -->
-                      <RouterLink
-                        :to="targetOf(doc)"
-                        class="doc-filename"
-                        :title="doc.filename"
-                        data-e2e="doc-open"
-                        @click.stop
-                      >
-                        {{ doc.filename }}
-                      </RouterLink>
-                      <span
-                        v-if="doc.isSample"
-                        class="ui-chip ui-chip--label ui-chip--info"
-                        data-e2e="doc-sample-chip"
-                      >
-                        {{ t('sample.chip') }}
-                      </span>
-                      <VisibilityBadge
-                        :visibility="doc.visibility"
-                        :workspace-name="rowWorkspaceName(doc)"
-                      />
+                      <span class="doc-filename" :title="doc.filename">{{ doc.filename }}</span>
                       <span v-if="doc.pageCount" class="ui-mono doc-pages">
                         {{ t('library.pages', { n: doc.pageCount }) }}
                       </span>
                     </div>
                   </td>
-                  <td class="col-analysis">
-                    <div class="analysis-cell">
-                      <AnalysisStatusChip
-                        v-if="latestOf(doc.id)"
-                        :analysis="latestOf(doc.id)!"
-                        hook="doc-analysis-status"
-                      />
-                      <!-- Said only once known: a list whose analyses could not be
-                           read must not call every document "not analysed". -->
-                      <span
-                        v-else-if="library.overview.has(doc.id)"
-                        class="ui-chip ui-chip--label"
-                        data-e2e="doc-analysis-status"
-                        data-status="NONE"
-                      >
-                        {{ t('library.status.NONE') }}
-                      </span>
-                      <span
-                        v-if="countOf(doc.id) > 1"
-                        class="ui-mono analysis-count"
-                        data-e2e="doc-analysis-count"
-                      >
-                        {{ t('library.analysisCount', { n: countOf(doc.id) }) }}
-                      </span>
-                    </div>
+                  <td class="col-deleted">
+                    <span class="updated-time" data-e2e="trash-deleted-at">{{
+                      formatDeleted(doc)
+                    }}</span>
                   </td>
-                  <td class="col-verified">
-                    <span
-                      v-if="verifiedOf(doc)"
-                      class="verified"
-                      :class="{ 'verified--complete': verifiedOf(doc)!.complete }"
-                      data-e2e="doc-verified"
-                      :data-verified="verifiedOf(doc)!.verified"
-                      :data-total="verifiedOf(doc)!.total"
-                    >
-                      <span
-                        class="ui-progress verified-bar"
-                        :style="{ '--value': verifiedOf(doc)!.percent }"
-                        aria-hidden="true"
-                      />
-                      <span class="ui-mono"
-                        >{{ verifiedOf(doc)!.verified }} / {{ verifiedOf(doc)!.total }}</span
-                      >
-                    </span>
-                  </td>
-                  <td class="col-updated">
-                    <span class="updated-time">{{ formatUpdated(doc) }}</span>
-                  </td>
-                  <td class="col-actions" @click.stop>
-                    <div class="row-actions">
-                      <DownloadDropdown :doc-id="doc.id" icon-only pdf-only />
+                  <td class="col-trash-actions">
+                    <div class="trash-row-actions">
                       <button
-                        v-if="canManageDocAccess(doc)"
-                        class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
                         type="button"
-                        :disabled="deleting"
-                        :title="t('share.button')"
-                        :aria-label="t('share.button')"
-                        data-e2e="doc-share-btn"
-                        @click="openShareModal(doc)"
+                        class="ui-btn ui-btn--sm"
+                        :disabled="trashBusy"
+                        data-e2e="trash-restore-btn"
+                        @click="restoreDoc(doc)"
                       >
-                        <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
-                          <circle cx="18" cy="5" r="3" />
-                          <circle cx="6" cy="12" r="3" />
-                          <circle cx="18" cy="19" r="3" />
-                          <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
-                        </svg>
+                        {{ t('trash.restore') }}
                       </button>
                       <button
-                        v-if="canEditDoc(doc)"
-                        class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
                         type="button"
-                        :disabled="analysisStore.running || deleting"
-                        :title="t('newAnalysis.title')"
-                        :aria-label="t('newAnalysis.title')"
-                        data-e2e="doc-analyze"
-                        @click="startAnalysis(doc)"
+                        class="ui-btn ui-btn--sm ui-btn--delete"
+                        :disabled="trashBusy"
+                        data-e2e="trash-delete-permanent-btn"
+                        @click="deletePermanently(doc)"
                       >
-                        <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
-                          <circle cx="11" cy="11" r="6" />
-                          <path d="m16 16 5 5" />
-                        </svg>
-                      </button>
-                      <AnalysisImportButton
-                        v-if="canEditDoc(doc)"
-                        icon-only
-                        :document-id="doc.id"
-                        :can-import="canEditDoc(doc)"
-                        @imported="onAnalysisImported"
-                      />
-                      <button
-                        v-if="canDeleteDoc(doc)"
-                        class="icon-button ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
-                        type="button"
-                        :disabled="deleting"
-                        :title="t('docs.delete')"
-                        :aria-label="t('docs.delete')"
-                        data-e2e="doc-delete-row"
-                        @click="deleteDoc(doc)"
-                      >
-                        <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
-                        </svg>
+                        {{ t('trash.deletePermanent') }}
                       </button>
                     </div>
                   </td>
                 </tr>
-                <!-- The analyses of the document: its versions (#460). -->
-                <tr v-if="expanded.has(doc.id)" class="versions-row">
-                  <td colspan="7">
-                    <DocumentVersions
-                      :document-id="doc.id"
-                      :analyses="library.versions.get(doc.id) ?? null"
-                      :current-analysis-id="library.overview.get(doc.id)?.currentAnalysisId ?? null"
-                      :failed="library.versionsFailed.has(doc.id)"
-                      :busy="changing"
-                      :can-edit="canEditDoc(doc)"
-                      :can-delete="canDeleteDoc(doc)"
-                      @make-current="(analysisId) => makeCurrent(doc.id, analysisId)"
-                      @delete="(analysisId) => deleteVersion(doc.id, analysisId)"
-                    />
-                  </td>
-                </tr>
-              </template>
-            </tbody>
-          </table>
-
-          <!-- Filtered empty state -->
-          <div v-if="!filteredDocs.length" class="ui-empty">
-            <p class="ui-empty__title">{{ t('docs.emptyFiltered') }}</p>
-            <button type="button" class="ui-btn" @click="clearFilters">
-              {{ t('docs.filterClear') }}
-            </button>
+              </tbody>
+            </table>
           </div>
+        </template>
+
+        <div v-else class="ui-empty" data-e2e="trash-empty">
+          <span class="ui-empty__icon empty-badge" aria-hidden="true">
+            <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24">
+              <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
+            </svg>
+          </span>
+          <p class="ui-empty__title">{{ t('trash.emptyTitle') }}</p>
+          <p>{{ t('trash.emptySubtitle') }}</p>
         </div>
       </template>
 
-      <!-- Empty corpus state: the sample document (#458) beside the way in. -->
-      <div
-        v-if="!docStore.loading && !docStore.documents.length"
-        class="empty-state"
-        :class="{ 'empty-state--offer': showSampleOffer }"
-        data-e2e="docs-empty"
-      >
-        <SampleDocumentCard
-          v-if="showSampleOffer"
-          class="empty-sample"
-          @opened="onSampleOpened"
-          @dismiss="sampleOffer.dismiss"
+      <!-- Active library view -->
+      <template v-else>
+        <WorkspaceBar
+          v-if="showWorkspaceBar"
+          :workspaces="collabStore.workspaces"
+          :active-filter="collabStore.activeWorkspaceFilter"
+          :total-count="docStore.documents.length"
+          :unassigned-count="unassignedDocCount"
+          @select="collabStore.setActiveWorkspaceFilter"
+          @create="openCreateWorkspace"
+          @manage="openManageWorkspace"
         />
-        <div class="ui-empty empty-import" :class="{ 'ui-well': showSampleOffer }">
-          <span class="ui-empty__icon empty-badge" aria-hidden="true">
-            <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24">
-              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
-              <path d="M14 3v5h5" />
-            </svg>
-          </span>
-          <p class="ui-empty__title">{{ t('docs.emptyTitle') }}</p>
-          <p>{{ t('docs.emptySubtitle') }}</p>
-          <ImportButton
-            :label="t('docs.emptyAction')"
-            hook="docs-empty-import"
-            :upload-options="uploadOptions"
-            @imported="onDocumentsImported"
-          />
+
+        <!-- Loading skeleton -->
+        <div v-if="docStore.loading" class="loading-state">
+          <span class="ui-spinner spinner" />
         </div>
-      </div>
+
+        <!-- Table (#211) -->
+        <template v-else-if="docStore.documents.length">
+          <div
+            v-if="launchFailures.length"
+            class="flash flash--error"
+            role="alert"
+            data-e2e="docs-batch-failures"
+          >
+            <p>{{ t('docs.batchFailed') }}</p>
+            <ul>
+              <li v-for="failure in launchFailures" :key="failure.documentId">
+                {{ findFilename(failure.documentId) }}: {{ failure.error }}
+              </li>
+            </ul>
+          </div>
+
+          <div class="table-card ui-card">
+            <table class="doc-table" data-e2e="docs-table">
+              <thead>
+                <tr>
+                  <th class="col-select">
+                    <input
+                      v-if="canBulkAct"
+                      type="checkbox"
+                      class="select-box"
+                      :checked="selection === 'all'"
+                      :indeterminate="selection === 'some'"
+                      :aria-label="t('docs.selectAll')"
+                      :disabled="deleting"
+                      data-e2e="docs-select-all"
+                      @change="onToggleListed"
+                    />
+                  </th>
+                  <th class="col-toggle">
+                    <span class="ui-sr-only">{{ t('library.versions') }}</span>
+                  </th>
+                  <th>{{ t('docs.colName') }}</th>
+                  <th class="col-analysis">{{ t('library.colAnalysis') }}</th>
+                  <th class="col-verified">{{ t('library.colVerified') }}</th>
+                  <th class="col-updated">{{ t('docs.colUpdated') }}</th>
+                  <th class="col-actions">
+                    <span class="ui-sr-only">{{ t('docs.download') }}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <template v-for="doc in filteredDocs" :key="doc.id">
+                  <tr
+                    class="doc-row"
+                    :class="{
+                      'doc-row--selected': selected.has(doc.id),
+                      'doc-row--open': expanded.has(doc.id),
+                    }"
+                    data-e2e="doc-row"
+                    :data-doc-id="doc.id"
+                    @click="openDoc(doc)"
+                  >
+                    <td class="col-select" @click.stop>
+                      <input
+                        v-if="canSelectDoc(doc)"
+                        type="checkbox"
+                        class="select-box"
+                        :checked="selected.has(doc.id)"
+                        :aria-label="t('docs.selectRow', { name: doc.filename })"
+                        :disabled="deleting"
+                        data-e2e="doc-select"
+                        @change="onToggleOne(doc.id)"
+                      />
+                    </td>
+                    <td class="col-toggle" @click.stop>
+                      <button
+                        type="button"
+                        class="versions-toggle ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                        :aria-expanded="expanded.has(doc.id)"
+                        :aria-label="t('library.versionsOf', { name: doc.filename })"
+                        :title="t('library.versions')"
+                        data-e2e="doc-versions-toggle"
+                        @click="toggleVersions(doc.id)"
+                      >
+                        <svg
+                          class="ui-icon ui-icon--15 ui-icon--regular"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path d="m9 6 6 6-6 6" />
+                        </svg>
+                      </button>
+                    </td>
+                    <td class="col-name">
+                      <div class="name-cell">
+                        <svg
+                          class="ui-icon ui-icon--thin doc-icon"
+                          viewBox="0 0 24 24"
+                          aria-hidden="true"
+                        >
+                          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                          <path d="M14 3v5h5" />
+                        </svg>
+                        <!-- The name is the link: the row opens what it leads to. -->
+                        <RouterLink
+                          :to="targetOf(doc)"
+                          class="doc-filename"
+                          :title="doc.filename"
+                          data-e2e="doc-open"
+                          @click.stop
+                        >
+                          {{ doc.filename }}
+                        </RouterLink>
+                        <span
+                          v-if="doc.isSample"
+                          class="ui-chip ui-chip--label ui-chip--info"
+                          data-e2e="doc-sample-chip"
+                        >
+                          {{ t('sample.chip') }}
+                        </span>
+                        <VisibilityBadge
+                          :visibility="doc.visibility"
+                          :workspace-name="rowWorkspaceName(doc)"
+                        />
+                        <span v-if="doc.pageCount" class="ui-mono doc-pages">
+                          {{ t('library.pages', { n: doc.pageCount }) }}
+                        </span>
+                      </div>
+                    </td>
+                    <td class="col-analysis">
+                      <div class="analysis-cell">
+                        <AnalysisStatusChip
+                          v-if="latestOf(doc.id)"
+                          :analysis="latestOf(doc.id)!"
+                          hook="doc-analysis-status"
+                        />
+                        <!-- Said only once known: a list whose analyses could not be
+                           read must not call every document "not analysed". -->
+                        <span
+                          v-else-if="library.overview.has(doc.id)"
+                          class="ui-chip ui-chip--label"
+                          data-e2e="doc-analysis-status"
+                          data-status="NONE"
+                        >
+                          {{ t('library.status.NONE') }}
+                        </span>
+                        <span
+                          v-if="countOf(doc.id) > 1"
+                          class="ui-mono analysis-count"
+                          data-e2e="doc-analysis-count"
+                        >
+                          {{ t('library.analysisCount', { n: countOf(doc.id) }) }}
+                        </span>
+                      </div>
+                    </td>
+                    <td class="col-verified">
+                      <span
+                        v-if="verifiedOf(doc)"
+                        class="verified"
+                        :class="{ 'verified--complete': verifiedOf(doc)!.complete }"
+                        data-e2e="doc-verified"
+                        :data-verified="verifiedOf(doc)!.verified"
+                        :data-total="verifiedOf(doc)!.total"
+                      >
+                        <span
+                          class="ui-progress verified-bar"
+                          :style="{ '--value': verifiedOf(doc)!.percent }"
+                          aria-hidden="true"
+                        />
+                        <span class="ui-mono"
+                          >{{ verifiedOf(doc)!.verified }} / {{ verifiedOf(doc)!.total }}</span
+                        >
+                      </span>
+                    </td>
+                    <td class="col-updated">
+                      <span class="updated-time">{{ formatUpdated(doc) }}</span>
+                    </td>
+                    <td class="col-actions" @click.stop>
+                      <div class="row-actions">
+                        <DownloadDropdown :doc-id="doc.id" icon-only pdf-only />
+                        <button
+                          v-if="canManageDocAccess(doc)"
+                          class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                          type="button"
+                          :disabled="deleting"
+                          :title="t('share.button')"
+                          :aria-label="t('share.button')"
+                          data-e2e="doc-share-btn"
+                          @click="openShareModal(doc)"
+                        >
+                          <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="18" cy="5" r="3" />
+                            <circle cx="6" cy="12" r="3" />
+                            <circle cx="18" cy="19" r="3" />
+                            <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
+                          </svg>
+                        </button>
+                        <button
+                          v-if="canEditDoc(doc)"
+                          class="icon-button ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
+                          type="button"
+                          :disabled="analysisStore.running || deleting"
+                          :title="t('newAnalysis.title')"
+                          :aria-label="t('newAnalysis.title')"
+                          data-e2e="doc-analyze"
+                          @click="startAnalysis(doc)"
+                        >
+                          <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="11" cy="11" r="6" />
+                            <path d="m16 16 5 5" />
+                          </svg>
+                        </button>
+                        <AnalysisImportButton
+                          v-if="canEditDoc(doc)"
+                          icon-only
+                          :document-id="doc.id"
+                          :can-import="canEditDoc(doc)"
+                          @imported="onAnalysisImported"
+                        />
+                        <button
+                          v-if="canDeleteDoc(doc)"
+                          class="icon-button ui-btn ui-btn--ghost ui-btn--delete ui-btn--icon ui-btn--sm"
+                          type="button"
+                          :disabled="deleting"
+                          :title="t('docs.delete')"
+                          :aria-label="t('docs.delete')"
+                          data-e2e="doc-delete-row"
+                          @click="deleteDoc(doc)"
+                        >
+                          <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7l1-3h4l1 3" />
+                          </svg>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                  <!-- The analyses of the document: its versions (#460). -->
+                  <tr v-if="expanded.has(doc.id)" class="versions-row">
+                    <td colspan="7">
+                      <DocumentVersions
+                        :document-id="doc.id"
+                        :analyses="library.versions.get(doc.id) ?? null"
+                        :current-analysis-id="
+                          library.overview.get(doc.id)?.currentAnalysisId ?? null
+                        "
+                        :failed="library.versionsFailed.has(doc.id)"
+                        :busy="changing"
+                        :can-edit="canEditDoc(doc)"
+                        :can-delete="canDeleteDoc(doc)"
+                        @make-current="(analysisId) => makeCurrent(doc.id, analysisId)"
+                        @delete="(analysisId) => deleteVersion(doc.id, analysisId)"
+                      />
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+
+            <!-- Filtered empty state -->
+            <div v-if="!filteredDocs.length" class="ui-empty">
+              <p class="ui-empty__title">{{ t('docs.emptyFiltered') }}</p>
+              <button type="button" class="ui-btn" @click="clearFilters">
+                {{ t('docs.filterClear') }}
+              </button>
+            </div>
+          </div>
+        </template>
+
+        <!-- Empty corpus state: the sample document (#458) beside the way in. -->
+        <div
+          v-if="!docStore.loading && !docStore.documents.length"
+          class="empty-state"
+          :class="{ 'empty-state--offer': showSampleOffer }"
+          data-e2e="docs-empty"
+        >
+          <SampleDocumentCard
+            v-if="showSampleOffer"
+            class="empty-sample"
+            @opened="onSampleOpened"
+            @dismiss="sampleOffer.dismiss"
+          />
+          <div class="ui-empty empty-import" :class="{ 'ui-well': showSampleOffer }">
+            <span class="ui-empty__icon empty-badge" aria-hidden="true">
+              <svg class="ui-icon ui-icon--thin" viewBox="0 0 24 24">
+                <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                <path d="M14 3v5h5" />
+              </svg>
+            </span>
+            <p class="ui-empty__title">{{ t('docs.emptyTitle') }}</p>
+            <p>{{ t('docs.emptySubtitle') }}</p>
+            <ImportButton
+              :label="t('docs.emptyAction')"
+              hook="docs-empty-import"
+              :upload-options="uploadOptions"
+              @imported="onDocumentsImported"
+            />
+          </div>
+        </div>
+      </template>
     </div>
 
     <!-- Batch analysis (#354) and deletion: floats over the list while rows are selected. -->
     <Transition name="bulk">
       <div
-        v-if="selected.size && canBulkAct"
+        v-if="viewMode === 'library' && selected.size && canBulkAct"
         class="bulk-bar ui-glass"
         role="region"
         :aria-label="t('docs.selectedCount', { n: selected.size })"
@@ -490,7 +617,52 @@ const router = useRouter()
 const { t } = useI18n()
 
 const canWriteDocument = computed(() => authStore.can('document:write'))
+const canUseTrash = computed(() => authStore.can('document:delete'))
 const showSampleOffer = computed(() => sampleOffer.offered.value && canWriteDocument.value)
+
+const viewMode = ref<'library' | 'trash'>('library')
+const trashBusy = ref(false)
+
+function setViewMode(mode: 'library' | 'trash'): void {
+  if (viewMode.value === mode) return
+  viewMode.value = mode
+  if (mode === 'trash') {
+    clearSelection()
+    void docStore.loadTrash()
+  }
+}
+
+function formatDeleted(doc: Document): string {
+  return formatRelativeTime(doc.deletedAt ?? doc.createdAt, appLocale.value)
+}
+
+async function restoreDoc(doc: Document): Promise<void> {
+  trashBusy.value = true
+  try {
+    const restored = await docStore.restore(doc.id)
+    if (!restored) {
+      window.alert(t('trash.restoreFailed'))
+      return
+    }
+    await library.load()
+    if (collabStore.workspaces.length > 0) void collabStore.loadWorkspaces()
+  } finally {
+    trashBusy.value = false
+  }
+}
+
+async function deletePermanently(doc: Document): Promise<void> {
+  if (!window.confirm(t('trash.deletePermanentConfirm', { name: doc.filename }))) return
+  trashBusy.value = true
+  try {
+    const ok = await docStore.removePermanently(doc.id)
+    if (!ok) {
+      window.alert(t('trash.deletePermanentFailed'))
+    }
+  } finally {
+    trashBusy.value = false
+  }
+}
 
 function canEditDoc(doc: Document): boolean {
   return doc.canEdit ?? authStore.can('document:write')
@@ -805,6 +977,7 @@ async function deleteDoc(doc: Document): Promise<void> {
   await docStore.remove(doc.id)
   expanded.value = new Set([...expanded.value].filter((docId) => docId !== doc.id))
   await library.load()
+  if (docStore.trashLoaded) void docStore.loadTrash()
   if (collabStore.workspaces.length > 0) void collabStore.loadWorkspaces()
 }
 
@@ -839,6 +1012,7 @@ async function deleteSelected(): Promise<void> {
     for (const id of gone) library.forgetVersions(id)
     if (left.length) window.alert(t('docs.deleteSelectedFailed', { n: left.length }))
     await library.load()
+    if (docStore.trashLoaded) void docStore.loadTrash()
     if (collabStore.workspaces.length > 0) void collabStore.loadWorkspaces()
   } finally {
     deleting.value = false
@@ -874,9 +1048,47 @@ onBeforeUnmount(() => library.stopFollowing())
   width: min(260px, 100%);
 }
 
-.upload-visibility-toggle > button {
+.upload-visibility-toggle > button,
+.library-view-toggle > button {
   padding: 0 9px;
   font-size: 12px;
+}
+
+.trash-tab-count {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.trash-info {
+  margin: 0 0 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.trash-table {
+  min-width: 600px;
+}
+
+.trash-row {
+  cursor: default;
+}
+
+.col-deleted {
+  width: 160px;
+  white-space: nowrap;
+}
+
+.col-trash-actions {
+  width: 280px;
+  padding-right: 12px !important;
+  text-align: right !important;
+}
+
+.trash-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* Banners */

@@ -137,6 +137,15 @@ class DocumentRepository(Protocol):
 
     async def find_by_id(self, doc_id: str) -> Document | None: ...
 
+    async def find_by_id_including_deleted(self, doc_id: str) -> Document | None: ...
+
+    async def find_trash(
+        self,
+        *,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> list[Document]: ...
+
     async def find_by_ids(self, doc_ids: list[str]) -> dict[str, Document]: ...
 
     async def find_sample(self) -> Document | None:
@@ -162,6 +171,16 @@ class DocumentRepository(Protocol):
         workspace_id: str | None = None,
         update_workspace: bool = False,
     ) -> Document | None: ...
+
+    async def soft_delete(
+        self,
+        doc_id: str,
+        *,
+        deleted_at: datetime,
+        deleted_by_user_id: str,
+    ) -> bool: ...
+
+    async def restore(self, doc_id: str) -> Document | None: ...
 
     async def delete(self, doc_id: str) -> bool: ...
 
@@ -1237,6 +1256,8 @@ class ResourceTarget:
 
     kind: ResourceTargetKind
     resource_id: str
+    include_deleted: bool = False
+    trash_only: bool = False
 
 
 @dataclass(frozen=True)

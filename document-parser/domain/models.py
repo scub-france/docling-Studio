@@ -63,6 +63,8 @@ class Document:
     created_by_user_id: str = "system"
     visibility: str = "org"
     workspace_id: str | None = None
+    deleted_at: datetime | None = None
+    deleted_by_user_id: str | None = None
 
     def transition_to(
         self,

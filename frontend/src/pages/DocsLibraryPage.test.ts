@@ -13,6 +13,8 @@ vi.mock('../features/document/api', () => ({
   SAMPLE_THUMBNAIL_URL: '/thumb',
   fetchDocuments: vi.fn(),
   deleteDocument: vi.fn(),
+  listTrash: vi.fn(),
+  restoreDocument: vi.fn(),
   uploadDocument: vi.fn(),
   fetchSampleDocument: vi.fn(),
   openSampleDocument: vi.fn(),
@@ -37,7 +39,13 @@ import {
   deleteAnalysis,
   fetchDocumentAnalysisSummaries,
 } from '../features/analysis/api'
-import { deleteDocument, fetchDocuments, fetchSampleDocument } from '../features/document/api'
+import {
+  deleteDocument,
+  fetchDocuments,
+  fetchSampleDocument,
+  listTrash,
+  restoreDocument,
+} from '../features/document/api'
 import { useAuthStore } from '../features/auth'
 import { useFeatureFlagStore } from '../features/feature-flags'
 import { fetchAnalysisOverview, selectCurrentAnalysis } from '../features/library/api'
@@ -579,6 +587,86 @@ describe('DocsLibraryPage', () => {
     await flushPromises()
     expect(wrapper.find(hook('doc-version-make-current')).exists()).toBe(true)
     expect(wrapper.find(hook('doc-version-delete')).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('toggles to Trash, restores a document, and permanently deletes with confirmation', async () => {
+    const trashedDocs = [
+      doc('t1', {
+        filename: 'archived.pdf',
+        deletedAt: '2026-12-10T09:00:00Z',
+        deletedByUserId: 'usr_alice',
+      }),
+      doc('t2', {
+        filename: 'obsolete.pdf',
+        deletedAt: '2026-12-09T09:00:00Z',
+        deletedByUserId: 'usr_alice',
+      }),
+    ]
+    vi.mocked(listTrash).mockResolvedValue(trashedDocs)
+    vi.mocked(restoreDocument).mockResolvedValue(
+      doc('t1', { filename: 'archived.pdf', deletedAt: null, deletedByUserId: null }),
+    )
+    vi.mocked(deleteDocument).mockResolvedValue(null)
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    vi.stubGlobal('confirm', confirm)
+
+    const wrapper = await mountLibrary([doc('d1')], [entry('d1')])
+
+    // Switch to Trash tab
+    await wrapper.get(hook('view-tab-trash')).trigger('click')
+    await flushPromises()
+
+    expect(listTrash).toHaveBeenCalledTimes(1)
+    expect(wrapper.find(hook('trash-table')).exists()).toBe(true)
+    const trashRows = wrapper.findAll(hook('trash-row'))
+    expect(trashRows.map((r) => r.attributes('data-doc-id'))).toEqual(['t1', 't2'])
+    expect(trashRows[0].text()).toContain('archived.pdf')
+
+    // Restore t1 -> removed from Trash, added back to Library
+    await trashRows[0].get(hook('trash-restore-btn')).trigger('click')
+    await flushPromises()
+
+    expect(restoreDocument).toHaveBeenCalledWith('t1')
+    expect(wrapper.findAll(hook('trash-row')).map((r) => r.attributes('data-doc-id'))).toEqual([
+      't2',
+    ])
+
+    // Cancel permanent delete of t2 -> nothing called
+    const t2Row = wrapper.get(`${hook('trash-row')}[data-doc-id="t2"]`)
+    await t2Row.get(hook('trash-delete-permanent-btn')).trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(deleteDocument).not.toHaveBeenCalled()
+
+    // Confirm permanent delete of t2 -> called with permanent: true, Trash becomes empty
+    await t2Row.get(hook('trash-delete-permanent-btn')).trigger('click')
+    await flushPromises()
+    expect(deleteDocument).toHaveBeenCalledWith('t2', { permanent: true })
+    expect(wrapper.find(hook('trash-empty')).exists()).toBe(true)
+
+    // Toggle back to Library -> restored doc t1 is present alongside d1
+    await wrapper.get(hook('view-tab-library')).trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll(hook('doc-row')).map((r) => r.attributes('data-doc-id'))).toEqual([
+      't1',
+      'd1',
+    ])
+    wrapper.unmount()
+  })
+
+  it('hides the Trash toggle for read-only viewers without document:delete permission', async () => {
+    const authStore = useAuthStore(pinia)
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_viewer',
+      orgId: 'org-alpha',
+      roles: ['viewer'],
+      permissions: ['document:read', 'store:read', 'settings:read'],
+    }
+
+    const wrapper = await mountLibrary([doc('d1')], [entry('d1')])
+    expect(wrapper.find(hook('library-view-toggle')).exists()).toBe(false)
     wrapper.unmount()
   })
 })

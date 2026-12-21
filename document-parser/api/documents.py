@@ -74,6 +74,8 @@ def _to_response(
         can_edit=can_edit,
         can_delete=can_delete,
         can_manage_access=can_manage_access,
+        deleted_at=(str(doc.deleted_at) if doc.deleted_at else None),
+        deleted_by_user_id=doc.deleted_by_user_id,
     )
 
 
@@ -126,6 +128,22 @@ async def list_documents(
         if workspace_id is not None
         else await service.find_all()
     )
+    scope = current_access_scope()
+    flags_by_id = (
+        await state.resource_access_resolver.resolve_documents_flags(scope, docs)
+        if state.resource_access_resolver is not None and scope is not None
+        else {}
+    )
+    return [_to_response(d, access_flags=flags_by_id.get(d.id)) for d in docs]
+
+
+@router.get("/trash", response_model=list[DocumentResponse])
+async def list_trash(
+    service: deps.DocumentServiceDep,
+    state: deps.AppStateDep,
+) -> list[DocumentResponse]:
+    """List soft-deleted documents in Trash visible to the caller (owner or org admin)."""
+    docs = await service.list_trash()
     scope = current_access_scope()
     flags_by_id = (
         await state.resource_access_resolver.resolve_documents_flags(scope, docs)
@@ -191,10 +209,39 @@ async def update_document(
     return _to_response(updated, access_flags=flags)
 
 
+@router.post("/{doc_id}/restore", response_model=DocumentResponse)
+async def restore_document(
+    doc_id: str,
+    service: deps.DocumentServiceDep,
+    state: deps.AppStateDep,
+) -> DocumentResponse:
+    """Restore a soft-deleted document from Trash."""
+    restored = await service.restore(doc_id)
+    if restored is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    scope = current_access_scope()
+    flags = (
+        (await state.resource_access_resolver.resolve_documents_flags(scope, [restored])).get(
+            restored.id
+        )
+        if state.resource_access_resolver is not None and scope is not None
+        else None
+    )
+    return _to_response(restored, access_flags=flags)
+
+
 @router.delete("/{doc_id}", status_code=204, response_model=None)
-async def delete_document(doc_id: str, service: deps.DocumentServiceDep) -> None:
-    """Delete a document and its file."""
-    deleted = await service.delete(doc_id)
+async def delete_document(
+    doc_id: str,
+    service: deps.DocumentServiceDep,
+    permanent: bool = Query(False),
+) -> None:
+    """Move a document to Trash (default) or permanently delete it when `permanent=true`."""
+    deleted = (
+        await service.delete(doc_id, include_deleted=True)
+        if permanent
+        else await service.soft_delete(doc_id)
+    )
     if not deleted:
         raise HTTPException(status_code=404, detail="Document not found")
 
