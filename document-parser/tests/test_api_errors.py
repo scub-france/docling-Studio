@@ -14,6 +14,7 @@ from domain.analysis_editing import (
     AnalysisEditConflictError,
     AnalysisEditError,
     AnalysisEditNotFoundError,
+    AnalysisEditRevisionConflictError,
     AnalysisEditUnavailableError,
 )
 from domain.ask import (
@@ -69,6 +70,28 @@ def test_errors_map_to_their_status_and_keep_their_message(error, status):
         else None
     )
     assert http.headers == expected_headers
+
+
+def test_revision_conflict_error_maps_to_409_with_structured_detail_and_etag():
+    error = AnalysisEditRevisionConflictError(
+        "Another editor saved a newer revision.",
+        expected_head_edit_id="old-id",
+        current_head_edit_id="new-id",
+        expected_sequence=1,
+        current_sequence=2,
+    )
+
+    http = to_http_error(error)
+
+    assert http.status_code == 409
+    assert http.headers == {"ETag": '"new-id"'}
+    assert http.detail == {
+        "message": "Another editor saved a newer revision.",
+        "currentHeadEditId": "new-id",
+        "expectedHeadEditId": "old-id",
+        "currentSequence": 2,
+        "expectedSequence": 1,
+    }
 
 
 def test_every_service_family_shares_the_base():

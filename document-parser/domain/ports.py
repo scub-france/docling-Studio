@@ -19,6 +19,7 @@ if TYPE_CHECKING:
         EditedAnalysisCache,
         EditorSnapshot,
         EditStream,
+        ExpectedHeadRevision,
         ProjectedAnalysis,
         StoredEditCommand,
     )
@@ -558,6 +559,7 @@ class AnalysisEditRepository(Protocol):
         commands: list[EditCommand],
         expected_sequence: int,
         cache: EditedAnalysisCache,
+        expected_head: ExpectedHeadRevision | None = None,
     ) -> list[StoredEditCommand]:
         """Append `commands` and replace the working copy, in one transaction.
 

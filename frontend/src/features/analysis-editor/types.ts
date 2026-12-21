@@ -84,6 +84,8 @@ export interface AnalysisEditorResponse {
   readingOrder: string[]
   result: Analysis
   appliedThroughSequence: number
+  /** Latest persisted edit command ID, or null when no edits exist. */
+  headEditId?: string | null
   chunksStale: boolean
 }
 
@@ -91,6 +93,8 @@ export interface AnalysisEditSaveResponse {
   result: Analysis
   baseAnalysisId: string
   appliedThroughSequence: number
+  /** Latest persisted edit command ID after this save, or null when empty. */
+  headEditId?: string | null
   chunksStale: boolean
   /** The editor state after the save; null or missing when the server did not send it. */
   editor?: AnalysisEditorResponse | null
@@ -113,7 +117,9 @@ export interface AnalysisEditHistoryEntry {
 
 export interface AnalysisEditRequest {
   commands: AnalysisEditCommand[]
-  expectedAppliedThroughSequence: number
+  expectedAppliedThroughSequence?: number
+  /** Optimistic concurrency revision token (`headEditId` from the latest load/save). */
+  expectedHeadEditId?: string | null
 }
 
 /** Revert (`active: false`) or reapply a saved edit, checked against the stream head. */
@@ -121,6 +127,16 @@ export interface AnalysisEditActiveChange {
   sequence: number
   active: boolean
   expectedAppliedThroughSequence: number
+  expectedHeadEditId?: string | null
+}
+
+/** Structured details returned by a 409 optimistic edit concurrency conflict. */
+export interface EditConflictInfo {
+  message: string
+  currentHeadEditId?: string | null
+  expectedHeadEditId?: string | null
+  currentSequence?: number | null
+  expectedSequence?: number | null
 }
 
 export { parseAnalysisPages } from '../../shared/analysisPages'

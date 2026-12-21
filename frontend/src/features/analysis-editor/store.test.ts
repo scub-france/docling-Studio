@@ -516,5 +516,136 @@ describe('analysis editor selection state', () => {
       expect(store.history).toEqual([entry])
       expect(store.hasUnsavedChanges).toBe(false)
     })
+
+    it('tracks headEditId across load and saves, sending expectedHeadEditId each time', async () => {
+      vi.mocked(fetchAnalysisEditor).mockResolvedValueOnce({
+        model: { baseAnalysisId: 'analysis-1', elements: [] },
+        tree: [],
+        readingOrder: [],
+        result: {},
+        appliedThroughSequence: 0,
+        headEditId: null,
+        chunksStale: false,
+      } as never)
+      vi.mocked(fetchAnalysisEditHistory).mockResolvedValueOnce([])
+
+      const store = useAnalysisEditorStore()
+      await store.load('doc-1')
+      expect(store.headEditId).toBeNull()
+
+      store.queueReplaceText('element-1', 'First')
+      vi.mocked(saveAnalysisEdits).mockResolvedValueOnce({
+        result: {},
+        baseAnalysisId: 'analysis-1',
+        appliedThroughSequence: 1,
+        headEditId: 'edit-1',
+        chunksStale: false,
+        editor: { ...editor, appliedThroughSequence: 1, headEditId: 'edit-1' },
+        history: [{ ...entry, id: 'edit-1', sequence: 1 }],
+      } as never)
+
+      await store.save()
+
+      expect(saveAnalysisEdits).toHaveBeenLastCalledWith(
+        'doc-1',
+        {
+          commands: [{ type: 'replaceText', elementId: 'element-1', text: 'First' }],
+          expectedAppliedThroughSequence: 0,
+          expectedHeadEditId: null,
+        },
+        'analysis-1',
+      )
+      expect(store.headEditId).toBe('edit-1')
+
+      store.queueReplaceText('element-1', 'Second')
+      vi.mocked(saveAnalysisEdits).mockResolvedValueOnce({
+        result: {},
+        baseAnalysisId: 'analysis-1',
+        appliedThroughSequence: 2,
+        headEditId: 'edit-2',
+        chunksStale: false,
+        editor: { ...editor, appliedThroughSequence: 2, headEditId: 'edit-2' },
+        history: [
+          { ...entry, id: 'edit-1', sequence: 1 },
+          { ...entry, id: 'edit-2', sequence: 2 },
+        ],
+      } as never)
+
+      await store.save()
+
+      expect(saveAnalysisEdits).toHaveBeenLastCalledWith(
+        'doc-1',
+        {
+          commands: [{ type: 'replaceText', elementId: 'element-1', text: 'Second' }],
+          expectedAppliedThroughSequence: 1,
+          expectedHeadEditId: 'edit-1',
+        },
+        'analysis-1',
+      )
+      expect(store.headEditId).toBe('edit-2')
+    })
+
+    it('preserves edits on structured 409 Conflict and updates headEditId on reloadAfterConflict', async () => {
+      vi.mocked(fetchAnalysisEditor).mockResolvedValueOnce({
+        model: { baseAnalysisId: 'analysis-1', elements: [] },
+        tree: [],
+        readingOrder: [],
+        result: {},
+        appliedThroughSequence: 1,
+        headEditId: 'edit-1',
+        chunksStale: false,
+      } as never)
+      vi.mocked(fetchAnalysisEditHistory).mockResolvedValueOnce([
+        { ...entry, id: 'edit-1', sequence: 1 },
+      ])
+
+      const store = useAnalysisEditorStore()
+      await store.load('doc-1')
+      store.queueReplaceText('element-1', 'My concurrent change')
+
+      const conflictError = Object.assign(
+        new Error('409: Another editor saved a newer revision.'),
+        {
+          status: 409 as const,
+          info: {
+            message: 'Another editor saved a newer revision.',
+            currentHeadEditId: 'edit-2',
+            expectedHeadEditId: 'edit-1',
+          },
+        },
+      )
+      vi.mocked(saveAnalysisEdits).mockRejectedValueOnce(conflictError)
+
+      await store.save()
+
+      expect(store.conflict).toContain('409:')
+      expect(store.conflictInfo?.currentHeadEditId).toBe('edit-2')
+      expect(store.hasUnsavedChanges).toBe(true)
+      expect(store.pendingCommands).toEqual([
+        { type: 'replaceText', elementId: 'element-1', text: 'My concurrent change' },
+      ])
+      expect(store.headEditId).toBe('edit-1')
+
+      vi.mocked(fetchAnalysisEditor).mockResolvedValueOnce({
+        model: { baseAnalysisId: 'analysis-1', elements: [] },
+        tree: [],
+        readingOrder: [],
+        result: {},
+        appliedThroughSequence: 2,
+        headEditId: 'edit-2',
+        chunksStale: false,
+      } as never)
+      vi.mocked(fetchAnalysisEditHistory).mockResolvedValueOnce([
+        { ...entry, id: 'edit-1', sequence: 1 },
+        { ...entry, id: 'edit-2', sequence: 2 },
+      ])
+
+      await store.reloadAfterConflict()
+
+      expect(store.conflict).toBeNull()
+      expect(store.conflictInfo).toBeNull()
+      expect(store.headEditId).toBe('edit-2')
+      expect(store.saved?.appliedThroughSequence).toBe(2)
+    })
   })
 })

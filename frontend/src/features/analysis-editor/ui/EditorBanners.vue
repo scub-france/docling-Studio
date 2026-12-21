@@ -15,16 +15,37 @@
     <div v-if="historyError" class="banner banner--error" role="alert">
       {{ historyError }}
     </div>
-    <div v-if="conflict" class="banner banner--error" role="alert">
-      <span class="banner-text">{{ t('analysisEditor.conflict') }}</span>
-      <button type="button" class="ui-btn ui-btn--sm" @click="emit('reloadConflict')">
-        {{ t('analysisEditor.conflictReload') }}
+    <div
+      v-if="conflict"
+      class="banner banner--error"
+      data-e2e="analysis-editor-conflict"
+      role="alert"
+    >
+      <span class="banner-text">{{ t('editConflict.title') }}</span>
+      <span class="banner-detail">{{ t('editConflict.detail') }}</span>
+      <button
+        type="button"
+        class="ui-btn ui-btn--sm"
+        data-e2e="analysis-editor-conflict-reload"
+        @click="emit('reloadConflict')"
+      >
+        {{ t('editConflict.reloadLatest') }}
       </button>
-      <button type="button" class="ui-btn ui-btn--sm" @click="emit('copyConflict')">
-        {{ t('analysisEditor.conflictCopy') }}
+      <button
+        type="button"
+        class="ui-btn ui-btn--sm"
+        data-e2e="analysis-editor-conflict-copy"
+        @click="emit('copyConflict')"
+      >
+        {{ t('editConflict.copyEdits') }}
       </button>
-      <button type="button" class="ui-btn ui-btn--sm" @click="emit('discardConflict')">
-        {{ t('analysisEditor.conflictDiscard') }}
+      <button
+        type="button"
+        class="ui-btn ui-btn--sm"
+        data-e2e="analysis-editor-conflict-discard"
+        @click="emit('discardConflict')"
+      >
+        {{ t('editConflict.discardEdits') }}
       </button>
     </div>
     <div v-if="recoveredCount" class="banner" data-e2e="analysis-editor-recovered" role="status">

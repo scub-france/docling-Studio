@@ -18,7 +18,9 @@ from domain.analysis_editing import (
     AnalysisEditConflictError,
     AnalysisEditError,
     AnalysisEditNotFoundError,
+    AnalysisEditRevisionConflictError,
     AnalysisEditUnavailableError,
+    format_head_etag,
 )
 from domain.ask import (
     AskError,
@@ -96,6 +98,21 @@ def to_http_error(error: TranslatedError) -> HTTPException:
         )
         else None
     )
+    if isinstance(error, AnalysisEditRevisionConflictError):
+        detail: dict[str, object] = {
+            "message": str(error),
+            "currentHeadEditId": error.current_head_edit_id,
+            "expectedHeadEditId": error.expected_head_edit_id,
+        }
+        if error.current_sequence is not None:
+            detail["currentSequence"] = error.current_sequence
+        if error.expected_sequence is not None:
+            detail["expectedSequence"] = error.expected_sequence
+        return HTTPException(
+            status_code=status,
+            detail=detail,
+            headers={"ETag": format_head_etag(error.current_head_edit_id)},
+        )
     return HTTPException(status_code=status, detail=str(error), headers=headers)
 
 

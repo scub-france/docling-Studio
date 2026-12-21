@@ -30,9 +30,11 @@ from domain.analysis_editing import (
     AnalysisEditConflictError,
     AnalysisEditError,
     AnalysisEditNotFoundError,
+    AnalysisEditRevisionConflictError,
     AnalysisEditUnavailableError,
     CommandActivation,
     EditCommand,
+    ExpectedHeadRevision,
     ProjectedAnalysis,
     resolve_active_edit_commands,
 )
@@ -1203,6 +1205,35 @@ async def test_save_sequence_conflict_does_not_append(edit_service):
     # A second first-save request may have observed no stream before this save.
     await edits.create_stream(stream)
     assert len(await edits.list_commands(stream.analysis_id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_repository_transaction_detects_concurrent_head_edit_conflict(edit_service):
+    service, edits, _ = edit_service
+    initial = await service.load_editor("doc-1")
+    text_id = next(element.id for element in initial.projection.elements if element.type == "text")
+    first = await service.save(
+        "doc-1",
+        [EditCommand("replaceText", {"elementId": text_id, "text": "Winner"})],
+        expected_head=ExpectedHeadRevision(None),
+    )
+    assert first.head_edit_id is not None
+
+    stream = await edits.find_stream("analysis-1")
+    cache = await edits.find_cache("analysis-1")
+    assert stream is not None and cache is not None
+
+    with pytest.raises(AnalysisEditRevisionConflictError) as caught:
+        await edits.save_commands_and_cache(
+            stream=stream,
+            commands=[EditCommand("replaceText", {"elementId": text_id, "text": "Loser"})],
+            expected_sequence=1,
+            cache=cache,
+            expected_head=ExpectedHeadRevision("stale-head-id"),
+        )
+    assert caught.value.current_head_edit_id == first.head_edit_id
+    assert caught.value.expected_head_edit_id == "stale-head-id"
+    assert len(await edits.list_commands("analysis-1")) == 1
 
 
 @pytest.mark.asyncio

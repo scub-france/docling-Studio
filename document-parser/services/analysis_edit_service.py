@@ -19,9 +19,12 @@ from domain.analysis_editing import (
     EditHistoryEntry,
     EditorSnapshot,
     EditStream,
+    ExpectedHeadRevision,
     ProjectedAnalysis,
     StoredEditCommand,
+    check_expected_head,
     check_expected_sequence,
+    get_head_edit_id,
     get_last_sequence,
     hash_command_stream,
     hash_result,
@@ -84,11 +87,14 @@ class AnalysisEditService:
         stream = await self._edits.find_stream(base.id)
         stored = await self._edits.list_commands(base.id) if stream else []
         sequence = get_last_sequence(stored)
+        head_edit_id = get_head_edit_id(stored)
         if not stored:
             base_hash = hash_result(base.document_json)
             cached = self._unedited_projection
             if cached is not None and cached[0] == base.id and cached[1] == base_hash:
-                return await self._build_snapshot(document, base, cached[2], sequence)
+                return await self._build_snapshot(
+                    document, base, cached[2], sequence, head_edit_id=head_edit_id
+                )
         cache = await self._edits.find_cache(base.id) if stream else None
         projection = None
         if _is_cache_current(stream, cache, base.id, stored, sequence):
@@ -97,7 +103,9 @@ class AnalysisEditService:
             projection = await self._replay(base, stored)
         if not stored:
             self._unedited_projection = (base.id, base_hash, projection)
-        return await self._build_snapshot(document, base, projection, sequence)
+        return await self._build_snapshot(
+            document, base, projection, sequence, head_edit_id=head_edit_id
+        )
 
     async def read_applied_sequence(self, analysis_id: str) -> int:
         """The sequence `load_editor` reports for this analysis, without
@@ -147,17 +155,28 @@ class AnalysisEditService:
             base, stream, cache, stored, pending_commands, commands, operation="preview"
         )
         sequence = get_last_sequence(stored) + len(pending_commands)
-        return await self._build_snapshot(document, base, projection, sequence)
+        return await self._build_snapshot(
+            document, base, projection, sequence, head_edit_id=get_head_edit_id(stored)
+        )
 
     async def save(
         self,
         document_id: str,
         pending_commands: list[EditCommand],
-        expected_sequence: int,
+        expected_sequence: int | None = None,
         analysis_id: str | None = None,
+        *,
+        expected_head: ExpectedHeadRevision | None = None,
     ) -> EditorSnapshot:
         if not pending_commands:
-            return await self.load_editor(document_id, analysis_id)
+            snapshot = await self.load_editor(document_id, analysis_id)
+            check_expected_head(
+                expected_head,
+                snapshot.head_edit_id,
+                expected_sequence=expected_sequence,
+                actual_sequence=snapshot.applied_through_sequence,
+            )
+            return snapshot
         document = await self._require_document(document_id)
         base = await self._load_base_analysis(document, analysis_id)
         if not base.document_json:
@@ -166,7 +185,15 @@ class AnalysisEditService:
 
         stored = await self._edits.list_commands(base.id)
         actual_sequence = get_last_sequence(stored)
-        check_expected_sequence(expected_sequence, actual_sequence)
+        actual_head_edit_id = get_head_edit_id(stored)
+        check_expected_head(
+            expected_head,
+            actual_head_edit_id,
+            expected_sequence=expected_sequence,
+            actual_sequence=actual_sequence,
+        )
+        if expected_sequence is not None:
+            check_expected_sequence(expected_sequence, actual_sequence)
         all_commands, states = resolve_active_edit_commands(stored, pending_commands)
         working_copy = await self._find_cache_for(base.id, stream, stored, pending_commands)
         projection = await self._project_edits(
@@ -183,11 +210,19 @@ class AnalysisEditService:
             commands=pending_commands,
             expected_sequence=actual_sequence,
             cache=cache,
+            expected_head=expected_head,
         )
         if activate:
             await self._refresh_graph(document_id, document.filename, projection.document_json)
         await self._notify_result_saved(base.id, projection.pages_json)
-        snapshot = await self._build_snapshot(document, base, projection, sequence)
+        head_edit_id = (
+            saved_records[-1].id
+            if isinstance(saved_records, list) and saved_records
+            else actual_head_edit_id
+        )
+        snapshot = await self._build_snapshot(
+            document, base, projection, sequence, head_edit_id=head_edit_id
+        )
         # The history after this save is the stream read before it and the
         # records it appended: the caller needs no second read.
         if isinstance(saved_records, list) and len(saved_records) == len(pending_commands):
@@ -206,10 +241,19 @@ class AnalysisEditService:
         activation: CommandActivation,
         expected_sequence: int,
         analysis_id: str | None = None,
+        *,
+        expected_head: ExpectedHeadRevision | None = None,
     ) -> EditorSnapshot:
         target_sequence = activation.target_sequence
         stored = await self.list_history(document_id, analysis_id)
-        check_expected_sequence(expected_sequence, get_last_sequence(stored))
+        actual_sequence = get_last_sequence(stored)
+        check_expected_head(
+            expected_head,
+            get_head_edit_id(stored),
+            expected_sequence=expected_sequence,
+            actual_sequence=actual_sequence,
+        )
+        check_expected_sequence(expected_sequence, actual_sequence)
         _, states = resolve_active_edit_commands(stored)
         if target_sequence not in states:
             raise AnalysisEditError(f"Saved edit #{target_sequence} does not exist")
@@ -218,7 +262,11 @@ class AnalysisEditService:
         action = "reapply" if activation.active else "revert"
         try:
             return await self.save(
-                document_id, [activation.to_command()], expected_sequence, analysis_id
+                document_id,
+                [activation.to_command()],
+                expected_sequence,
+                analysis_id,
+                expected_head=expected_head,
             )
         except AnalysisEditConflictError:
             raise
@@ -420,7 +468,15 @@ class AnalysisEditService:
             )
             raise
 
-    async def _build_snapshot(self, document, base, projection, sequence: int) -> EditorSnapshot:
+    async def _build_snapshot(
+        self,
+        document,
+        base,
+        projection,
+        sequence: int,
+        *,
+        head_edit_id: str | None = None,
+    ) -> EditorSnapshot:
         job = AnalysisJob(
             # One working result per base analysis: the id must not collide
             # between two analyses of the same document (#395).
@@ -439,7 +495,7 @@ class AnalysisEditService:
             created_at=base.created_at,
         )
         stale = await self._has_stale_chunks(document.id, base.id, projection.document_json)
-        return EditorSnapshot(job, projection, sequence, stale, base.id)
+        return EditorSnapshot(job, projection, sequence, stale, base.id, head_edit_id=head_edit_id)
 
     async def _has_stale_chunks(self, document_id: str, base_id: str, document_json: str) -> bool:
         """Whether the live chunks may not match this analysis result (the rule

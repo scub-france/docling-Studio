@@ -400,7 +400,8 @@ class AnalysisEditRequest(_CamelModel):
     commands: list[AnalysisEditCommandRequest] = Field(
         default_factory=list, max_length=MAX_EDIT_COMMANDS
     )
-    expected_applied_through_sequence: int = 0
+    expected_applied_through_sequence: int | None = None
+    expected_head_edit_id: str | None = Field(default=None, max_length=200)
 
 
 # The editor responses forbid unknown keys: the model is decoded from the JSON
@@ -497,6 +498,7 @@ class AnalysisEditorResponse(_CamelModel):
     reading_order: list[str] = Field(default_factory=list)
     result: AnalysisResponse
     applied_through_sequence: int
+    head_edit_id: str | None = None
     chunks_stale: bool
 
 
@@ -504,6 +506,7 @@ class AnalysisEditSaveResponse(_CamelModel):
     result: AnalysisResponse
     base_analysis_id: str
     applied_through_sequence: int
+    head_edit_id: str | None = None
     chunks_stale: bool
     # The editor state and the history after the save, so that the client
     # needs no second and third request to show them; null when unknown.
@@ -514,6 +517,7 @@ class AnalysisEditSaveResponse(_CamelModel):
 class AnalysisEditHistoryActionRequest(_CamelModel):
     active: bool
     expected_applied_through_sequence: int
+    expected_head_edit_id: str | None = Field(default=None, max_length=200)
 
 
 # A stored command's payload: the fields of its request model, without `type`

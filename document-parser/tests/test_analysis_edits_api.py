@@ -133,6 +133,7 @@ def test_load_answers_the_full_typed_editor_shape(client):
         "readingOrder",
         "result",
         "appliedThroughSequence",
+        "headEditId",
         "chunksStale",
     }
     assert set(body["model"]) == {"baseAnalysisId", "elements"}
@@ -301,6 +302,7 @@ def test_save_answers_the_editor_and_the_history_a_reload_would_read(client):
         "readingOrder",
         "result",
         "appliedThroughSequence",
+        "headEditId",
         "chunksStale",
     }
     assert set(editor["model"]) == {"baseAnalysisId", "elements"}
@@ -549,3 +551,170 @@ def test_a_text_at_the_bound_is_accepted(client):
     response = _preview(client, _replace(element_id, "x" * MAX_ELEMENT_TEXT_LENGTH))
 
     assert response.status_code == 200
+
+
+# --- Optimistic edit concurrency (ETag / If-Match / expectedHeadEditId) -------
+
+
+def test_editor_and_save_emit_head_edit_id_and_etag(client):
+    initial = client.get(f"{BASE}/analysis-editor")
+    assert initial.status_code == 200
+    assert initial.json()["headEditId"] is None
+    assert initial.headers["etag"] == '"0"'
+
+    element_id = _first_text_id(client)
+    saved = client.post(
+        f"{BASE}/analysis-edits",
+        json={"commands": [_replace(element_id, "First edit")]},
+    )
+    assert saved.status_code == 200
+    body = saved.json()
+    head_id = body["headEditId"]
+    assert isinstance(head_id, str) and head_id
+    assert body["editor"]["headEditId"] == head_id
+    assert body["history"][-1]["id"] == head_id
+    assert saved.headers["etag"] == f'"{head_id}"'
+
+    reloaded = client.get(f"{BASE}/analysis-editor")
+    assert reloaded.status_code == 200
+    assert reloaded.json()["headEditId"] == head_id
+    assert reloaded.headers["etag"] == f'"{head_id}"'
+
+
+def test_save_without_expected_revision_is_backwards_compatible(client):
+    element_id = _first_text_id(client)
+    first = client.post(
+        f"{BASE}/analysis-edits",
+        json={"commands": [_replace(element_id, "Edit 1")]},
+    )
+    assert first.status_code == 200
+    first_head = first.json()["headEditId"]
+
+    second = client.post(
+        f"{BASE}/analysis-edits",
+        json={"commands": [_replace(element_id, "Edit 2")]},
+    )
+    assert second.status_code == 200
+    second_head = second.json()["headEditId"]
+    assert second_head != first_head
+    assert second.json()["appliedThroughSequence"] == 2
+    assert len(client.get(f"{BASE}/analysis-edits/history").json()) == 2
+
+
+def test_save_with_matching_expected_head_edit_id_succeeds_and_advances_head(client):
+    element_id = _first_text_id(client)
+    first = client.post(
+        f"{BASE}/analysis-edits",
+        json={"commands": [_replace(element_id, "Edit 1")], "expectedHeadEditId": None},
+    )
+    assert first.status_code == 200
+    first_head = first.json()["headEditId"]
+    assert first_head is not None
+
+    second = client.post(
+        f"{BASE}/analysis-edits",
+        json={"commands": [_replace(element_id, "Edit 2")], "expectedHeadEditId": first_head},
+    )
+    assert second.status_code == 200
+    second_head = second.json()["headEditId"]
+    assert second_head is not None and second_head != first_head
+    assert second.headers["etag"] == f'"{second_head}"'
+
+
+def test_save_with_matching_if_match_succeeds_and_advances_head(client):
+    element_id = _first_text_id(client)
+    initial_etag = client.get(f"{BASE}/analysis-editor").headers["etag"]
+    assert initial_etag == '"0"'
+
+    first = client.post(
+        f"{BASE}/analysis-edits",
+        headers={"If-Match": initial_etag},
+        json={"commands": [_replace(element_id, "Via If-Match 1")]},
+    )
+    assert first.status_code == 200
+    first_etag = first.headers["etag"]
+    first_head = first.json()["headEditId"]
+    assert first_etag == f'"{first_head}"'
+
+    second = client.post(
+        f"{BASE}/analysis-edits",
+        headers={"If-Match": f"W/{first_etag}"},
+        json={"commands": [_replace(element_id, "Via If-Match 2")]},
+    )
+    assert second.status_code == 200
+    assert second.json()["headEditId"] != first_head
+
+
+def test_save_with_stale_expected_head_edit_id_returns_409_without_mutating_history(client):
+    element_id = _first_text_id(client)
+    first = client.post(
+        f"{BASE}/analysis-edits",
+        json={"commands": [_replace(element_id, "Collaborator A")]},
+    )
+    assert first.status_code == 200
+    current_head = first.json()["headEditId"]
+
+    stale = client.post(
+        f"{BASE}/analysis-edits",
+        json={
+            "commands": [_replace(element_id, "Collaborator B stale")],
+            "expectedHeadEditId": "0",
+            "expectedAppliedThroughSequence": 0,
+        },
+    )
+    assert stale.status_code == 409
+    assert stale.headers["etag"] == f'"{current_head}"'
+    detail = stale.json()["detail"]
+    assert detail["currentHeadEditId"] == current_head
+    assert detail["expectedHeadEditId"] is None
+    assert "newer revision" in detail["message"]
+
+    history = client.get(f"{BASE}/analysis-edits/history").json()
+    assert len(history) == 1
+    assert history[0]["id"] == current_head
+    assert (
+        "Collaborator A"
+        in client.get(f"{BASE}/analysis-editor").json()["result"]["contentMarkdown"]
+    )
+
+
+def test_save_with_stale_if_match_returns_409_without_mutating_history(client):
+    element_id = _first_text_id(client)
+    first = client.post(
+        f"{BASE}/analysis-edits",
+        json={"commands": [_replace(element_id, "First edit")]},
+    )
+    first_head = first.json()["headEditId"]
+    second = client.post(
+        f"{BASE}/analysis-edits",
+        headers={"If-Match": f'"{first_head}"'},
+        json={"commands": [_replace(element_id, "Second edit")]},
+    )
+    assert second.status_code == 200
+    second_head = second.json()["headEditId"]
+
+    conflict = client.post(
+        f"{BASE}/analysis-edits",
+        headers={"If-Match": f'"{first_head}"'},
+        json={"commands": [_replace(element_id, "Stale edit")]},
+    )
+    assert conflict.status_code == 409
+    assert conflict.headers["etag"] == f'"{second_head}"'
+    detail = conflict.json()["detail"]
+    assert detail["currentHeadEditId"] == second_head
+    assert detail["expectedHeadEditId"] == first_head
+    assert len(client.get(f"{BASE}/analysis-edits/history").json()) == 2
+
+
+def test_save_with_conflicting_if_match_and_expected_head_returns_400(client):
+    element_id = _first_text_id(client)
+    response = client.post(
+        f"{BASE}/analysis-edits",
+        headers={"If-Match": '"head-a"'},
+        json={
+            "commands": [_replace(element_id, "Ambiguous")],
+            "expectedHeadEditId": "head-b",
+        },
+    )
+    assert response.status_code == 400
+    assert "do not match" in response.json()["detail"]

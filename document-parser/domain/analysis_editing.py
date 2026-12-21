@@ -173,6 +173,17 @@ class EditedAnalysisCache:
 
 
 @dataclass(frozen=True)
+class ExpectedHeadRevision:
+    """Optimistic head-revision precondition supplied by the caller.
+
+    `head_edit_id` is the latest persisted edit command ID the caller saw, or
+    None when the caller saw an unedited analysis (ETag `"0"`).
+    """
+
+    head_edit_id: str | None
+
+
+@dataclass(frozen=True)
 class EditorSnapshot:
     job: AnalysisJob
     projection: ProjectedAnalysis
@@ -182,6 +193,8 @@ class EditorSnapshot:
     # The command stream with each entry's state, when the operation that
     # built the snapshot already holds it (a save); None otherwise.
     history: tuple[EditHistoryEntry, ...] | None = None
+    # Latest persisted edit command ID in the stream, or None when no edits exist.
+    head_edit_id: str | None = None
 
 
 def hash_result(document_json: str) -> str:
@@ -213,9 +226,53 @@ def hash_command(previous_hash: str, sequence: int, command: EditCommand) -> str
     return hashlib.sha256(raw).hexdigest()
 
 
+INITIAL_HEAD_EDIT_TOKEN = "0"
+
+
 def get_last_sequence(stored: list[StoredEditCommand]) -> int:
     """The sequence of the last stored command, 0 for an empty stream."""
     return stored[-1].sequence if stored else 0
+
+
+def get_head_edit_id(stored: list[StoredEditCommand]) -> str | None:
+    """The ID of the last persisted command, or None when no edits exist."""
+    return stored[-1].id if stored else None
+
+
+def format_head_etag(head_edit_id: str | None) -> str:
+    """Format a deterministic HTTP ETag for the current edit head."""
+    return f'"{head_edit_id or INITIAL_HEAD_EDIT_TOKEN}"'
+
+
+def normalize_head_edit_token(token: str | None) -> str | None:
+    """Normalize a client-supplied revision token (`None`, `""`, or `"0"` mean unedited)."""
+    if token is None:
+        return None
+    cleaned = token.strip()
+    if not cleaned or cleaned == INITIAL_HEAD_EDIT_TOKEN:
+        return None
+    return cleaned
+
+
+def parse_if_match(header: str) -> tuple[bool, tuple[str | None, ...]]:
+    """Parse an HTTP `If-Match` header into `(is_wildcard, normalized_tokens)`.
+
+    Supports strong (`"abc"`), weak (`W/"abc"`), unquoted (`abc`), initial (`"0"`),
+    comma-separated lists, and wildcard (`*`).
+    """
+    tokens: list[str | None] = []
+    for raw_part in header.split(","):
+        part = raw_part.strip()
+        if not part:
+            continue
+        if part == "*":
+            return True, ()
+        if part.startswith(("W/", "w/")):
+            part = part[2:].strip()
+        if len(part) >= 2 and part[0] == '"' and part[-1] == '"':
+            part = part[1:-1]
+        tokens.append(normalize_head_edit_token(part))
+    return False, tuple(tokens)
 
 
 def hash_command_stream(stored: list[StoredEditCommand], pending: list[EditCommand]) -> str:
@@ -245,6 +302,31 @@ class AnalysisEditConflictError(AnalysisEditError):
     """Raised when a caller saved against an old command sequence."""
 
 
+REVISION_CONFLICT_MESSAGE = (
+    "Another editor saved a newer revision of this analysis. "
+    "Reload the latest changes before saving."
+)
+
+
+class AnalysisEditRevisionConflictError(AnalysisEditConflictError):
+    """Raised when a save's expected head edit revision does not match the current head."""
+
+    def __init__(
+        self,
+        message: str = REVISION_CONFLICT_MESSAGE,
+        *,
+        expected_head_edit_id: str | None,
+        current_head_edit_id: str | None,
+        expected_sequence: int | None = None,
+        current_sequence: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.expected_head_edit_id = expected_head_edit_id
+        self.current_head_edit_id = current_head_edit_id
+        self.expected_sequence = expected_sequence
+        self.current_sequence = current_sequence
+
+
 class AnalysisEditUnavailableError(AnalysisEditError):
     """Raised when a document has no editable canonical Docling JSON."""
 
@@ -271,6 +353,26 @@ def check_expected_sequence(
     """Optimistic concurrency: an edit applies only to the sequence it was made on."""
     if actual != expected:
         raise AnalysisEditConflictError(message.format(expected=expected, actual=actual))
+
+
+def check_expected_head(
+    expected: ExpectedHeadRevision | None,
+    actual_head_edit_id: str | None,
+    *,
+    expected_sequence: int | None = None,
+    actual_sequence: int | None = None,
+) -> None:
+    """Optimistic concurrency on the stream's latest persisted edit command ID."""
+    if expected is None:
+        return
+    if actual_head_edit_id != expected.head_edit_id:
+        raise AnalysisEditRevisionConflictError(
+            REVISION_CONFLICT_MESSAGE,
+            expected_head_edit_id=expected.head_edit_id,
+            current_head_edit_id=actual_head_edit_id,
+            expected_sequence=expected_sequence,
+            current_sequence=actual_sequence,
+        )
 
 
 # Edit rules that hold on plain values. The Docling adapter calls them; the

@@ -19,17 +19,23 @@ from domain.analysis_editing import (
     STORED_SEQUENCE_CONFLICT,
     AnalysisEditConflictError,
     AnalysisEditError,
+    AnalysisEditRevisionConflictError,
     EditCommand,
+    ExpectedHeadRevision,
     StoredEditCommand,
     check_command_version,
     check_delete_request,
+    check_expected_head,
     check_expected_sequence,
     check_heading_level,
     check_merge_request,
     check_mergeable_labels,
     check_move_target,
+    format_head_etag,
     hash_command,
     hash_command_stream,
+    normalize_head_edit_token,
+    parse_if_match,
     serialize_command_payload,
 )
 
@@ -113,6 +119,40 @@ class TestExpectedSequence:
         with pytest.raises(AnalysisEditConflictError) as caught:
             check_expected_sequence(0, 4, STORED_SEQUENCE_CONFLICT)
         assert str(caught.value) == "Edit stream changed: expected sequence 0, actual sequence 4"
+
+
+class TestExpectedHeadRevision:
+    def test_omitted_precondition_always_passes(self):
+        check_expected_head(None, None)
+        check_expected_head(None, "edit-1")
+
+    def test_matching_head_passes(self):
+        check_expected_head(ExpectedHeadRevision(None), None)
+        check_expected_head(ExpectedHeadRevision("edit-1"), "edit-1")
+
+    def test_mismatched_head_raises_typed_revision_conflict(self):
+        with pytest.raises(AnalysisEditRevisionConflictError) as caught:
+            check_expected_head(
+                ExpectedHeadRevision("edit-1"),
+                "edit-2",
+                expected_sequence=1,
+                actual_sequence=2,
+            )
+        assert isinstance(caught.value, AnalysisEditConflictError)
+        assert caught.value.expected_head_edit_id == "edit-1"
+        assert caught.value.current_head_edit_id == "edit-2"
+        assert caught.value.expected_sequence == 1
+        assert caught.value.current_sequence == 2
+
+    def test_etag_and_if_match_helpers(self):
+        assert format_head_etag(None) == '"0"'
+        assert format_head_etag("abc") == '"abc"'
+        assert normalize_head_edit_token("0") is None
+        assert normalize_head_edit_token("") is None
+        assert normalize_head_edit_token(" abc ") == "abc"
+        assert parse_if_match('"0"') == (False, (None,))
+        assert parse_if_match('W/"abc"') == (False, ("abc",))
+        assert parse_if_match("*") == (True, ())
 
 
 class TestPlainValueEditRules:

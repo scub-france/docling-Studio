@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Header, Response
 
 from api import deps  # noqa: TC001
 from api.schemas import (
@@ -18,7 +18,15 @@ from api.schemas import (
     AnalysisResponse,
     EditorTreeNodeResponse,
 )
-from domain.analysis_editing import CommandActivation, EditCommand
+from domain.analysis_editing import (
+    AnalysisEditError,
+    CommandActivation,
+    EditCommand,
+    ExpectedHeadRevision,
+    format_head_etag,
+    normalize_head_edit_token,
+    parse_if_match,
+)
 
 if TYPE_CHECKING:
     from domain.analysis_editing import EditorTreeNode
@@ -50,8 +58,34 @@ def _build_editor_response(snapshot) -> AnalysisEditorResponse:
         reading_order=[element.id for element in snapshot.projection.elements],
         result=AnalysisResponse.from_job(snapshot.job),
         applied_through_sequence=snapshot.applied_through_sequence,
+        head_edit_id=snapshot.head_edit_id,
         chunks_stale=snapshot.chunks_stale,
     )
+
+
+def _resolve_expected_head(
+    body: AnalysisEditRequest | AnalysisEditHistoryActionRequest,
+    if_match: str | None,
+) -> ExpectedHeadRevision | None:
+    """Resolve optimistic revision precondition from `If-Match` and/or `expectedHeadEditId`."""
+    header_supplied = False
+    header_token: str | None = None
+    if if_match is not None and if_match.strip():
+        is_wildcard, tokens = parse_if_match(if_match)
+        if not is_wildcard and tokens:
+            header_supplied = True
+            header_token = tokens[0]
+
+    body_supplied = "expected_head_edit_id" in body.model_fields_set
+    body_token = normalize_head_edit_token(body.expected_head_edit_id) if body_supplied else None
+
+    if header_supplied and body_supplied and header_token != body_token:
+        raise AnalysisEditError("If-Match header and expectedHeadEditId do not match")
+    if header_supplied:
+        return ExpectedHeadRevision(header_token)
+    if body_supplied:
+        return ExpectedHeadRevision(body_token)
+    return None
 
 
 def _to_history_entry(entry) -> AnalysisEditHistoryEntryResponse:
@@ -85,10 +119,13 @@ def _to_edit_commands(body: AnalysisEditRequest) -> list[EditCommand]:
 @router.get("/{doc_id}/analysis-editor", response_model=AnalysisEditorResponse)
 async def load_editor(
     doc_id: str,
+    response: Response,
     service: deps.AnalysisEditServiceDep,
     analysis_id: deps.AnalysisIdQuery = None,
 ) -> AnalysisEditorResponse:
-    return await _to_editor_response(await service.load_editor(doc_id, analysis_id))
+    snapshot = await service.load_editor(doc_id, analysis_id)
+    response.headers["ETag"] = format_head_etag(snapshot.head_edit_id)
+    return await _to_editor_response(snapshot)
 
 
 @router.post("/{doc_id}/analysis-edits/preview", response_model=AnalysisEditorResponse)
@@ -121,32 +158,39 @@ async def set_edit_active(
     doc_id: str,
     sequence: int,
     body: AnalysisEditHistoryActionRequest,
+    response: Response,
     service: deps.AnalysisEditServiceDep,
     analysis_id: deps.AnalysisIdQuery = None,
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> AnalysisEditorResponse:
-    return await _to_editor_response(
-        await service.set_command_active(
-            doc_id,
-            CommandActivation(sequence, body.active),
-            body.expected_applied_through_sequence,
-            analysis_id,
-        )
+    snapshot = await service.set_command_active(
+        doc_id,
+        CommandActivation(sequence, body.active),
+        body.expected_applied_through_sequence,
+        analysis_id,
+        expected_head=_resolve_expected_head(body, if_match),
     )
+    response.headers["ETag"] = format_head_etag(snapshot.head_edit_id)
+    return await _to_editor_response(snapshot)
 
 
 @router.post("/{doc_id}/analysis-edits", response_model=AnalysisEditSaveResponse)
 async def save_edits(
     doc_id: str,
     body: AnalysisEditRequest,
+    response: Response,
     service: deps.AnalysisEditServiceDep,
     analysis_id: deps.AnalysisIdQuery = None,
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> AnalysisEditSaveResponse:
     snapshot = await service.save(
         doc_id,
         _to_edit_commands(body),
         body.expected_applied_through_sequence,
         analysis_id,
+        expected_head=_resolve_expected_head(body, if_match),
     )
+    response.headers["ETag"] = format_head_etag(snapshot.head_edit_id)
     # The editor state and the history come from what the save already
     # holds: the client shows them without reading them again.
     history = (
@@ -158,6 +202,7 @@ async def save_edits(
         result=AnalysisResponse.from_job(snapshot.job),
         base_analysis_id=snapshot.base_analysis_id,
         applied_through_sequence=snapshot.applied_through_sequence,
+        head_edit_id=snapshot.head_edit_id,
         chunks_stale=snapshot.chunks_stale,
         editor=await _to_editor_response(snapshot),
         history=history,

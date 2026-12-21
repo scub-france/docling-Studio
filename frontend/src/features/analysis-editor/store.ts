@@ -14,9 +14,12 @@ import { applyMove, collectDescendants } from './readingMoves'
 import { buildPendingDraftKey, readPendingDraft, writePendingDraft } from './pendingDraft'
 import { PreviewScheduler } from './previewScheduler'
 import type {
+  AnalysisEditActiveChange,
   AnalysisEditCommand,
   AnalysisEditHistoryEntry,
+  AnalysisEditRequest,
   AnalysisEditorResponse,
+  EditConflictInfo,
   EditorElement,
   TableOperation,
 } from './types'
@@ -28,6 +31,10 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
   const documentId = ref<string | null>(null)
   const baseAnalysisId = ref<string | null>(null)
   const saved = ref<AnalysisEditorResponse | null>(null)
+  /** Latest persisted edit command ID reported by the server, or null when unedited. */
+  const headEditId = ref<string | null>(null)
+  /** Whether the server has reported a `headEditId` token for the loaded snapshot. */
+  const headRevisionTracked = ref(false)
   const history = ref<AnalysisEditHistoryEntry[]>([])
   const preview = ref<AnalysisEditorResponse | null>(null)
   /**
@@ -45,6 +52,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
   const saving = ref(false)
   const error = ref<string | null>(null)
   const conflict = ref<string | null>(null)
+  const conflictInfo = ref<EditConflictInfo | null>(null)
   const previewError = ref<string | null>(null)
   /** Why the table refused the last correction, which was taken back. */
   const tableEditError = ref<string | null>(null)
@@ -94,6 +102,18 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
   const mergeAllowed = computed(() => canMerge(elements.value, mergeSelection.value))
   const mergeValidationKey = computed(() => validateMerge(elements.value, mergeSelection.value))
 
+  function syncHeadEditId(value: string | null | undefined): void {
+    if (value === undefined) return
+    headEditId.value = value
+    headRevisionTracked.value = true
+  }
+
+  function currentExpectedHeadEditId(): string | null | undefined {
+    if (headRevisionTracked.value) return headEditId.value
+    if (saved.value && saved.value.headEditId !== undefined) return saved.value.headEditId
+    return undefined
+  }
+
   async function load(id: string, analysisId?: string): Promise<void> {
     documentId.value = id
     baseAnalysisId.value = analysisId ?? null
@@ -103,6 +123,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     saveError.value = null
     try {
       saved.value = await api.fetchAnalysisEditor(id, undefined, analysisId)
+      headEditId.value = saved.value.headEditId ?? null
+      headRevisionTracked.value = saved.value.headEditId !== undefined
       baseAnalysisId.value = saved.value.model.baseAnalysisId
       history.value = await api.fetchAnalysisEditHistory(id, baseAnalysisId.value)
       preview.value = null
@@ -111,6 +133,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
       mergeSelection.value = []
       recoveredPendingCommands.value = readRecoveredPendingCommands()
       conflict.value = null
+      conflictInfo.value = null
       selectedElementId.value =
         saved.value.model.elements.find((element) => element.editable)?.id ?? null
     } catch (e) {
@@ -124,6 +147,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     if (saving.value) return
     setCommandStacks(queueCommand(pendingCommands.value, command))
     conflict.value = null
+    conflictInfo.value = null
     persistPendingCommands()
     previewError.value = null
     previewScheduler.debounce(() => void previewNow())
@@ -275,9 +299,22 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
 
   /** A 409 is a conflict with someone else's save; anything else lands in `target`. */
   function recordEditFailure(e: unknown, fallback: string, target: Ref<string | null>): void {
+    const structured =
+      typeof e === 'object' && e !== null && (e as { status?: unknown }).status === 409
+        ? (e as Error & { info?: EditConflictInfo })
+        : null
+    if (structured) {
+      conflict.value = structured.message || fallback
+      conflictInfo.value = structured.info ?? { message: conflict.value }
+      return
+    }
     const message = (e as Error).message || fallback
-    if (message.startsWith('409:')) conflict.value = message
-    else target.value = message
+    if (message.startsWith('409:')) {
+      conflict.value = message
+      conflictInfo.value = { message: message.slice(4).trim() || message }
+    } else {
+      target.value = message
+    }
   }
 
   function resetPendingEdits(): void {
@@ -295,24 +332,36 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     saveError.value = null
     historyError.value = null
     conflict.value = null
+    conflictInfo.value = null
     try {
+      const request: AnalysisEditRequest = {
+        commands: pendingCommands.value,
+        expectedAppliedThroughSequence: saved.value.appliedThroughSequence,
+      }
+      const expectedHead = currentExpectedHeadEditId()
+      if (expectedHead !== undefined) {
+        request.expectedHeadEditId = expectedHead
+      }
       const response = await api.saveAnalysisEdits(
         documentId.value,
-        {
-          commands: pendingCommands.value,
-          expectedAppliedThroughSequence: saved.value.appliedThroughSequence,
-        },
+        request,
         baseAnalysisId.value ?? undefined,
       )
       if (response?.editor && response.history) {
         // The save answers with the editor and the history: no second read.
         saved.value = response.editor
         history.value = response.history
+        syncHeadEditId(
+          response.headEditId !== undefined ? response.headEditId : response.editor.headEditId,
+        )
       } else {
         saved.value = await api.fetchAnalysisEditor(
           documentId.value,
           undefined,
           baseAnalysisId.value ?? undefined,
+        )
+        syncHeadEditId(
+          response?.headEditId !== undefined ? response.headEditId : saved.value.headEditId,
         )
         await reloadHistory(documentId.value)
       }
@@ -329,15 +378,26 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     saving.value = true
     historyError.value = null
     conflict.value = null
+    conflictInfo.value = null
     previewScheduler.abort()
     preview.value = null
     try {
+      const change: AnalysisEditActiveChange = {
+        sequence,
+        active,
+        expectedAppliedThroughSequence: saved.value.appliedThroughSequence,
+      }
+      const expectedHead = currentExpectedHeadEditId()
+      if (expectedHead !== undefined) {
+        change.expectedHeadEditId = expectedHead
+      }
       const next = await api.setAnalysisEditActive(
         documentId.value,
-        { sequence, active, expectedAppliedThroughSequence: saved.value.appliedThroughSequence },
+        change,
         baseAnalysisId.value ?? undefined,
       )
       saved.value = next
+      syncHeadEditId(next.headEditId)
       await reloadHistory(documentId.value)
       mergeSelection.value = []
       if (!next.model.elements.some((element) => element.id === selectedElementId.value)) {
@@ -389,6 +449,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
 
   function discardConflict(): void {
     conflict.value = null
+    conflictInfo.value = null
     discard()
   }
 
@@ -397,6 +458,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     documentId.value = null
     baseAnalysisId.value = null
     saved.value = null
+    headEditId.value = null
+    headRevisionTracked.value = false
     history.value = []
     preview.value = null
     optimisticOrder.value = null
@@ -409,6 +472,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     saving.value = false
     error.value = null
     conflict.value = null
+    conflictInfo.value = null
     previewError.value = null
     tableEditError.value = null
     saveError.value = null
@@ -434,6 +498,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     documentId,
     baseAnalysisId,
     saved,
+    headEditId,
     history,
     preview,
     pendingCommands,
@@ -456,6 +521,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     saving,
     error,
     conflict,
+    conflictInfo,
     conflictDetails,
     previewError,
     saveError,

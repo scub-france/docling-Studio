@@ -13,7 +13,9 @@ from domain.analysis_editing import (
     EditCommand,
     EditedAnalysisCache,
     EditStream,
+    ExpectedHeadRevision,
     StoredEditCommand,
+    check_expected_head,
     check_expected_sequence,
     hash_command,
     serialize_command_payload,
@@ -99,11 +101,13 @@ def _to_cache_params(cache: EditedAnalysisCache) -> tuple:
     )
 
 
-async def _read_chain_tip(db, analysis_id: str, *, scope: AccessScope) -> tuple[int, str]:
-    """The last stored sequence and hash of a stream visible to `scope`: (0, "") when empty."""
+async def _read_chain_tip(
+    db, analysis_id: str, *, scope: AccessScope
+) -> tuple[int, str, str | None]:
+    """The last stored sequence, hash, and ID of a stream visible to `scope`: (0, "", None) when empty."""
     access_sql, access_params = document_read_access_sql("d", scope)
     cursor = await db.execute(
-        f"""SELECT c.sequence, c.command_hash
+        f"""SELECT c.id, c.sequence, c.command_hash
            FROM analysis_edit_commands c
            WHERE c.analysis_id = ?
              AND EXISTS (
@@ -117,7 +121,8 @@ async def _read_chain_tip(db, analysis_id: str, *, scope: AccessScope) -> tuple[
     last = await cursor.fetchone()
     actual_sequence = int(last["sequence"]) if last else 0
     previous_hash = last["command_hash"] if last else ""
-    return actual_sequence, previous_hash
+    head_edit_id = str(last["id"]) if last else None
+    return actual_sequence, previous_hash, head_edit_id
 
 
 def _chain_commands(
@@ -234,7 +239,7 @@ class SqliteAnalysisEditRepository:
         """The sequence of the last stored command visible to the active scope, 0 for empty."""
         scope = require_current_scope()
         async with get_connection() as db:
-            sequence, _ = await _read_chain_tip(db, analysis_id, scope=scope)
+            sequence, _, _ = await _read_chain_tip(db, analysis_id, scope=scope)
             return sequence
 
     async def find_cache(self, analysis_id: str) -> EditedAnalysisCache | None:
@@ -261,6 +266,7 @@ class SqliteAnalysisEditRepository:
         commands: list[EditCommand],
         expected_sequence: int,
         cache: EditedAnalysisCache,
+        expected_head: ExpectedHeadRevision | None = None,
     ) -> list[StoredEditCommand]:
         """Append commands and replace the cache under one write lock within the active scope."""
         scope = require_current_scope()
@@ -279,8 +285,14 @@ class SqliteAnalysisEditRepository:
                 if await cursor.fetchone() is None:
                     await db.rollback()
                     return []
-                actual_sequence, previous_hash = await _read_chain_tip(
+                actual_sequence, previous_hash, actual_head_edit_id = await _read_chain_tip(
                     db, stream.analysis_id, scope=scope
+                )
+                check_expected_head(
+                    expected_head,
+                    actual_head_edit_id,
+                    expected_sequence=expected_sequence,
+                    actual_sequence=actual_sequence,
                 )
                 check_expected_sequence(
                     expected_sequence, actual_sequence, STORED_SEQUENCE_CONFLICT
