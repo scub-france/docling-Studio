@@ -109,6 +109,12 @@ export const routes: RouteRecordRaw[] = [
     name: ROUTES.AUTH_CALLBACK,
     component: () => import('../../pages/AuthCallbackPage.vue'),
   },
+  {
+    // The token travels in the fragment (`/share-link#<token>`): never sent to a server.
+    path: '/share-link',
+    name: ROUTES.SHARE_LINK,
+    component: () => import('../../pages/ShareLinkPage.vue'),
+  },
 
   // ---------------------------------------------------------------------------
   // 404 — must come last.

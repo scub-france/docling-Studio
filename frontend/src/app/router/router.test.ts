@@ -43,6 +43,14 @@ describe('router', () => {
     expect(router.currentRoute.value.path).toBe('/docs')
   })
 
+  it('resolves the share-link redemption route with the token in the fragment', () => {
+    const router = buildRouter()
+    const resolved = router.resolve('/share-link#dsl_token')
+    expect(resolved.name).toBe(ROUTES.SHARE_LINK)
+    expect(resolved.hash).toBe('#dsl_token')
+    expect(resolved.matched.length).toBeGreaterThan(0)
+  })
+
   it('keeps legacy routes functional', () => {
     const router = buildRouter()
     expect(router.resolve('/').name).toBe(ROUTES.HOME)

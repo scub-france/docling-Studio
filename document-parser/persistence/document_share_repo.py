@@ -172,6 +172,7 @@ class SqliteDocumentShareRepository:
                     """UPDATE document_shares
                        SET role = ?, granted_by_user_id = ?,
                            expires_at = CASE WHEN ? THEN ? ELSE expires_at END,
+                           share_link_id = NULL,
                            grantee_user_id = COALESCE(grantee_user_id, ?),
                            grantee_email = COALESCE(grantee_email, ?)
                        WHERE id = ? AND org_id = ?""",

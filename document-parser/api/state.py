@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from services.page_review_service import PageReviewService
     from services.preview_service import PreviewService
     from services.sample_document_service import SampleDocumentService
+    from services.share_link_service import ShareLinkService
     from services.store_service import StoreService
     from services.version_service import VersionService
     from services.workspace_service import WorkspaceService
@@ -119,6 +120,7 @@ class AppState:
     org_member_repo: OrgMemberRepository | None = None
     workspace_service: WorkspaceService | None = None
     document_share_service: DocumentShareService | None = None
+    share_link_service: ShareLinkService | None = None
 
 
 def get_app_state(request: Request) -> AppState:

@@ -38,6 +38,7 @@ if TYPE_CHECKING:
         DocumentStoreLink,
         DocumentVersion,
         OrgMember,
+        ShareLink,
         Store,
         Workspace,
         WorkspaceMember,
@@ -1247,6 +1248,40 @@ class DocumentShareRepository(Protocol):
         ...
 
     async def delete(self, document_id: str, share_id: str) -> bool: ...
+
+
+@runtime_checkable
+class ShareLinkRepository(Protocol):
+    """Port for view-only document share links (`share_links`).
+
+    Every method is tenant-scoped to the current `AccessScope.org_id`.
+    """
+
+    async def create(self, link: ShareLink) -> ShareLink: ...
+
+    async def list_for_document(self, document_id: str) -> list[ShareLink]: ...
+
+    async def revoke(self, document_id: str, link_id: str, now: datetime) -> ShareLink | None:
+        """Mark a link revoked and drop the viewer grants it gave; `None` if unknown."""
+        ...
+
+    async def find_redeemable(self, token_hash: str, now: datetime) -> tuple[ShareLink, str] | None:
+        """Return `(link, document_owner_user_id)` for an active link on a live document.
+
+        Unknown, expired and revoked links, links of another org, and links whose
+        document is deleted all return `None`; the caller cannot tell them apart.
+        """
+        ...
+
+    async def grant_viewer(
+        self, link: ShareLink, user_id: str, email: str | None, now: datetime
+    ) -> bool:
+        """Give `user_id` a viewer `document_shares` grant tied to `link`.
+
+        Idempotent. A still-active direct grant is left untouched. Returns
+        whether a grant was written.
+        """
+        ...
 
 
 class ResourceTargetKind(StrEnum):

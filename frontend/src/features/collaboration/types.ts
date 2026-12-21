@@ -77,6 +77,27 @@ export interface CreateDocumentShareInput {
   expiresAt?: string | null
 }
 
+/** View-only link to a document; only signed-in users of the same org can redeem it. */
+export interface ShareLink {
+  id: string
+  documentId: string
+  role: 'viewer'
+  createdByUserId: string
+  createdAt: string
+  expiresAt: string | null
+  revokedAt: string | null
+  expired: boolean
+  revoked: boolean
+  active: boolean
+  /** Plaintext token: present only in the creation response, never again. */
+  token?: string | null
+}
+
+export interface CreateShareLinkInput {
+  /** ISO 8601, in the future; omitted = the link never expires. */
+  expiresAt?: string
+}
+
 export interface UpdateDocumentAccessInput {
   visibility?: DocumentVisibility
   workspaceId?: string | null

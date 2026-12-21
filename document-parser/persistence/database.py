@@ -546,6 +546,7 @@ CREATE TABLE IF NOT EXISTS document_shares (
     granted_by_user_id TEXT NOT NULL,
     created_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     expires_at         TEXT,
+    share_link_id      TEXT,
     CHECK (grantee_user_id IS NOT NULL OR grantee_email IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_document_shares_document
@@ -554,6 +555,23 @@ CREATE INDEX IF NOT EXISTS idx_document_shares_org_user
     ON document_shares(org_id, grantee_user_id);
 CREATE INDEX IF NOT EXISTS idx_document_shares_org_email
     ON document_shares(org_id, grantee_email);
+
+-- View-only share links. Only the SHA-256 of the token is stored; the plaintext
+-- token is shown once at creation. `expires_at` / `revoked_at` are fixed-width
+-- UTC ISO text (`persistence.iso_datetime.to_utc_iso`).
+CREATE TABLE IF NOT EXISTS share_links (
+    id                 TEXT PRIMARY KEY,
+    document_id        TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    org_id             TEXT NOT NULL,
+    token_hash         TEXT NOT NULL UNIQUE,
+    created_by_user_id TEXT NOT NULL,
+    role               TEXT NOT NULL DEFAULT 'viewer' CHECK (role = 'viewer'),
+    expires_at         TEXT,
+    revoked_at         TEXT,
+    created_at         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_share_links_document
+    ON share_links(org_id, document_id);
 """
 )
 
@@ -582,6 +600,7 @@ async def init_db(artifact_store: ArtifactStore | None = None) -> None:
         await _add_missing_columns(db, _ADDED_COLUMNS_SOFT_DELETE)
         await db.executescript(_SOFT_DELETE_INDEXES)
         await _add_missing_columns(db, _ADDED_COLUMNS_SHARE_EXPIRY)
+        await _add_missing_columns(db, _ADDED_COLUMNS_SHARE_LINKS)
         await _rebuild_ask_threads_for_per_user_uniqueness(db)
         await _backfill_has_document_json(db)
         await _upgrade_from_0_7_3(db)
@@ -677,6 +696,13 @@ CREATE INDEX IF NOT EXISTS idx_documents_org_deleted
 # lexicographic comparison in SQL matches chronological order.
 _ADDED_COLUMNS_SHARE_EXPIRY: tuple[tuple[str, str, str], ...] = (
     ("document_shares", "expires_at", "TEXT"),
+)
+
+# Share links (`share_links`, created by `_SCHEMA`): a viewer grant obtained by
+# redeeming a link records the link, so revoking the link removes the grant.
+# NULL for direct grants.
+_ADDED_COLUMNS_SHARE_LINKS: tuple[tuple[str, str, str], ...] = (
+    ("document_shares", "share_link_id", "TEXT"),
 )
 
 # Nullable user attribution columns on edits, page reviews, and document versions.

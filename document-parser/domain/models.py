@@ -564,3 +564,37 @@ class DocumentShare:
         if self.expires_at is None:
             return False
         return (now if now is not None else get_utc_now()) >= self.expires_at
+
+
+@dataclass(frozen=True)
+class ShareLink:
+    """View-only share link for one document.
+
+    Only `token_hash` (SHA-256 hex of the random token) is stored; the plaintext
+    token is revealed once, when the link is created. A link grants nothing once
+    expired (`now >= expires_at`) or revoked (`revoked_at` set).
+    """
+
+    id: str = field(default_factory=generate_id)
+    document_id: str = ""
+    org_id: str = "default"
+    token_hash: str = ""
+    created_by_user_id: str = "system"
+    role: str = "viewer"
+    expires_at: datetime | None = None
+    revoked_at: datetime | None = None
+    created_at: datetime = field(default_factory=get_utc_now)
+
+    def is_expired(self, now: datetime | None = None) -> bool:
+        """True once `now` (UTC, default current time) reaches `expires_at`."""
+        if self.expires_at is None:
+            return False
+        return (now if now is not None else get_utc_now()) >= self.expires_at
+
+    @property
+    def is_revoked(self) -> bool:
+        return self.revoked_at is not None
+
+    def is_active(self, now: datetime | None = None) -> bool:
+        """True while the link is neither revoked nor expired."""
+        return not self.is_revoked and not self.is_expired(now)
