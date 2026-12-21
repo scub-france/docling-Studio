@@ -161,6 +161,44 @@ describe('DocsLibraryPage', () => {
     expect(row(wrapper, 'd1').get(hook('doc-analysis-chip')).attributes('data-status')).toBe(
       'COMPLETED',
     )
+    // The failed re-run still shows, beside it.
+    const later = row(wrapper, 'd1').get(hook('doc-analysis-later'))
+    expect(later.attributes('data-status')).toBe('FAILED')
+    expect(later.text()).toBe('')
+    expect(later.attributes('aria-label')).toBe('dernière analyse en échec')
+  })
+
+  it('hints at a re-run still to come on a document already analysed', async () => {
+    const wrapper = await mountLibrary(
+      [doc('d1'), doc('d2')],
+      [
+        entry('d1', {
+          currentAnalysisId: 'done',
+          analysisCount: 2,
+          latestAnalysis: summary('next', 'd1', 'PENDING'),
+        }),
+        entry('d2', {
+          currentAnalysisId: 'only',
+          analysisCount: 1,
+          latestAnalysis: summary('only', 'd2', 'COMPLETED'),
+        }),
+      ],
+    )
+
+    expect(row(wrapper, 'd1').get(hook('doc-analysis-status')).attributes('data-status')).toBe(
+      'COMPLETED',
+    )
+    expect(row(wrapper, 'd1').get(hook('doc-analysis-later')).attributes('data-status')).toBe(
+      'PENDING',
+    )
+    // Its dot pulses, as a queued or running chip's does.
+    expect(
+      row(wrapper, 'd1')
+        .get(`${hook('doc-analysis-later')} .ui-chip__dot`)
+        .classes(),
+    ).toContain('dot-active')
+    expect(row(wrapper, 'd2').find(hook('doc-analysis-later')).exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('opens a document with no current analysis on the run in progress', async () => {

@@ -30,12 +30,21 @@ function entry(extra: Partial<DocumentAnalysisOverview> = {}): DocumentAnalysisO
 }
 
 describe('getDocumentStatus', () => {
-  it('says completed for a document with an active analysis, whatever ran after it', () => {
+  it('says completed for a document with an active analysis, and hints at a later run', () => {
     for (const later of ['PENDING', 'RUNNING', 'FAILED'] as const) {
-      expect(
-        getDocumentStatus(entry({ currentAnalysisId: 'a1', latestAnalysis: summary('a2', later) })),
-      ).toEqual({ status: 'COMPLETED', analysis: null })
+      const latest = summary('a2', later)
+      expect(getDocumentStatus(entry({ currentAnalysisId: 'a1', latestAnalysis: latest }))).toEqual(
+        { status: 'COMPLETED', analysis: null, laterRun: latest },
+      )
     }
+  })
+
+  it('hints at nothing when the latest analysis is the active one', () => {
+    expect(
+      getDocumentStatus(
+        entry({ currentAnalysisId: 'a1', latestAnalysis: summary('a1', 'COMPLETED') }),
+      ),
+    ).toEqual({ status: 'COMPLETED', analysis: null, laterRun: null })
   })
 
   it('says completed for a completed latest analysis, active or not', () => {
@@ -43,10 +52,12 @@ describe('getDocumentStatus', () => {
     expect(getDocumentStatus(entry({ currentAnalysisId: 'a1', latestAnalysis: latest }))).toEqual({
       status: 'COMPLETED',
       analysis: null,
+      laterRun: null,
     })
     expect(getDocumentStatus(entry({ latestAnalysis: latest }))).toEqual({
       status: 'COMPLETED',
       analysis: null,
+      laterRun: null,
     })
   })
 
@@ -55,11 +66,12 @@ describe('getDocumentStatus', () => {
     expect(getDocumentStatus(entry({ latestAnalysis: latest }))).toEqual({
       status: 'RUNNING',
       analysis: latest,
+      laterRun: null,
     })
   })
 
   it('says none for a document never analysed, or not known', () => {
-    expect(getDocumentStatus(entry())).toEqual({ status: 'NONE', analysis: null })
-    expect(getDocumentStatus(undefined)).toEqual({ status: 'NONE', analysis: null })
+    expect(getDocumentStatus(entry())).toEqual({ status: 'NONE', analysis: null, laterRun: null })
+    expect(getDocumentStatus(undefined)).toEqual({ status: 'NONE', analysis: null, laterRun: null })
   })
 })

@@ -157,19 +157,15 @@
                   <td class="col-analysis">
                     <div class="analysis-cell">
                       <!-- The state stays on the cell for the tests. The document
-                           says it is analysed; its unfolded analyses do not. -->
-                      <span
+                           says it is analysed, with a hint of a later run still
+                           to come or failed; its unfolded analyses do not. -->
+                      <DocumentStatusChip
                         v-if="library.overview.has(doc.id)"
-                        class="analysis-state"
-                        data-e2e="doc-analysis-status"
-                        :data-status="statusOf(doc.id).status"
-                      >
-                        <AnalysisStatusChip
-                          :analysis="statusOf(doc.id).analysis"
-                          :status="statusOf(doc.id).status"
-                          hook="doc-analysis-chip"
-                        />
-                      </span>
+                        :status="statusOf(doc.id)"
+                        hook="doc-analysis-status"
+                        chip-hook="doc-analysis-chip"
+                        later-hook="doc-analysis-later"
+                      />
                       <span
                         v-if="countOf(doc.id) > 1"
                         class="ui-mono analysis-count"
@@ -353,7 +349,7 @@ import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
 import { AnalysisImportButton } from '../features/analysis'
 import { fetchDocumentAnalysisSummaries } from '../features/analysis/api'
 import {
-  AnalysisStatusChip,
+  DocumentStatusChip,
   DocumentVersions,
   getDocumentStatus,
   getOpenTarget,
@@ -870,11 +866,6 @@ onBeforeUnmount(() => library.stopFollowing())
   overflow: hidden;
   align-items: center;
   gap: 10px;
-}
-
-/* Carries the state, not a box: an empty one leaves no gap. */
-.analysis-state {
-  display: contents;
 }
 
 .analysis-count {
