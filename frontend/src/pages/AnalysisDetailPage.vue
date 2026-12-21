@@ -209,12 +209,6 @@ onMounted(async () => {
 .detail-header .ui-page-header__main {
   flex-basis: 240px;
 }
-/* Narrow headers keep the count of verified pages and drop its bar. */
-@media (max-width: 1400px) {
-  .detail-actions :deep(.review-bar) {
-    display: none;
-  }
-}
 .detail-title {
   flex-direction: row;
   align-items: center;

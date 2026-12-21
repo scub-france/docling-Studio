@@ -146,7 +146,7 @@ const messages: Messages = {
     'pageReview.hint.modified':
       'Modifiée depuis sa vérification. Cliquer pour la vérifier à nouveau',
     'pageReview.saveFirst': 'Enregistrez vos modifications avant de vérifier cette page',
-    'pageReview.progress': '{n} / {total} pages vérifiées',
+    'pageReview.progress': '{n}/{total} pages vérifiées',
     'pageReview.complete': 'Vérifié',
     'pageReview.progressHint': 'Pages relues et marquées comme vérifiées',
     'library.colAnalysis': 'Analyse',
@@ -977,7 +977,7 @@ const messages: Messages = {
     'pageReview.hint.verified': 'Page verified. Click to take the mark off',
     'pageReview.hint.modified': 'Modified since it was verified. Click to verify it again',
     'pageReview.saveFirst': 'Save your edits before verifying this page',
-    'pageReview.progress': '{n} / {total} pages verified',
+    'pageReview.progress': '{n}/{total} pages verified',
     'pageReview.complete': 'Verified',
     'pageReview.progressHint': 'Pages checked and marked as verified',
     'library.colAnalysis': 'Analysis',
