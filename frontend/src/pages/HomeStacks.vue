@@ -239,8 +239,6 @@
         </RouterLink>
       </li>
     </ul>
-
-    <HomeStacksDock v-if="selected" :doc="selected.doc" :entry="selectedEntry" />
   </div>
 </template>
 
@@ -265,7 +263,6 @@ import {
   TURN_Z,
   type ZoomLevel,
 } from './HomeStacks.logic'
-import HomeStacksDock from './HomeStacksDock.vue'
 import { useStackWords } from './stackWords'
 import { useTableCamera } from './useTableCamera'
 

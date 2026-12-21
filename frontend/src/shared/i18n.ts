@@ -225,7 +225,6 @@ const messages: Messages = {
       'Votre PDF, élément par élément. Chaque boîte sur sa page, chaque correction réversible.',
     'home.import': 'Importer un document',
     'home.sampleFacts': '{pages} pages · {tables} tableaux',
-    'home.allDocuments': 'Tous les documents →',
     'home.sceneLabel':
       "Une page PDF en 3D. Un faisceau la balaie, et le titre, le texte, l'image, la liste, la formule et le tableau se soulèvent, chacun dans une boîte de couleur avec son étiquette.",
     'home.stacks.document': '{count} document',
@@ -1046,7 +1045,6 @@ const messages: Messages = {
     'home.lead': 'Your PDF, element by element. Every box on its page, every edit reversible.',
     'home.import': 'Import a document',
     'home.sampleFacts': '{pages} pages · {tables} tables',
-    'home.allDocuments': 'All documents →',
     'home.sceneLabel':
       'A PDF page in 3D. A beam scans it, and the title, text, picture, list, formula and table lift off the page, each in a colored box with its label.',
     'home.stacks.document': '{count} document',
