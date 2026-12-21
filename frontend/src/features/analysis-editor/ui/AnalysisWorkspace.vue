@@ -28,6 +28,7 @@
           :selected-ids="active.selectedIds"
           :loading="active.structure.loading"
           :failed="active.structure.failed"
+          :block-count="blockCount"
           @pick="pickFromStructure"
           @close="structureOpen = false"
         />
@@ -361,6 +362,11 @@ const draftIdByRef = computed(
 )
 /** What the scene shows: the draft once it is there, the analysis as parsed until then. */
 const active = computed<SceneFeed>(() => (draftReady.value ? draftFeed.value : read.feed.value))
+/** The blocks on all the pages, edits included; none counted until the pages are there. */
+const blockCount = computed(() => {
+  const pages = active.value.pages
+  return pages.length ? pages.reduce((sum, page) => sum + page.elements.length, 0) : null
+})
 /** Bring into view the element of a ref, in whatever feeds the scene. */
 async function revealRef(selfRef: string): Promise<void> {
   const id = draftReady.value ? draftIdByRef.value.get(selfRef) : selfRef
