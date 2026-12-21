@@ -164,6 +164,17 @@
                   </button>
                 </div>
 
+                <input
+                  v-model="newShareExpiry"
+                  type="date"
+                  class="ui-input share-expiry-input"
+                  :min="minExpiryDate"
+                  :disabled="shareBusy"
+                  :aria-label="t('share.expires')"
+                  :title="t('share.expires')"
+                  data-e2e="share-expiry-input"
+                />
+
                 <button
                   type="button"
                   class="ui-btn ui-btn--primary"
@@ -174,6 +185,7 @@
                   {{ t('share.add') }}
                 </button>
               </div>
+              <p class="field-hint share-expiry-hint">{{ t('share.expiresHint') }}</p>
 
               <p v-if="loadingShares" class="muted-note">{{ t('collab.loading') }}</p>
               <p v-else-if="!shares.length" class="muted-note" data-e2e="doc-shares-empty">
@@ -184,6 +196,7 @@
                   v-for="share in shares"
                   :key="share.id"
                   class="share-row"
+                  :class="{ 'share-row--expired': share.expired }"
                   data-e2e="doc-share-row"
                   :data-share-id="share.id"
                 >
@@ -197,6 +210,21 @@
                     <span v-if="!share.userId" class="ui-chip ui-chip--label">
                       {{ t('collab.pendingInvite') }}
                     </span>
+                    <span
+                      v-if="share.expired"
+                      class="ui-chip ui-chip--label share-expired-chip"
+                      data-e2e="doc-share-expired"
+                    >
+                      {{ t('share.expired') }}
+                    </span>
+                    <time
+                      v-else-if="share.expiresAt"
+                      class="share-expiry"
+                      :datetime="share.expiresAt"
+                      data-e2e="doc-share-expires"
+                    >
+                      {{ t('share.expiresAt', { date: formatExpiry(share.expiresAt) }) }}
+                    </time>
                   </div>
                   <div class="share-controls">
                     <select
@@ -300,11 +328,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '@/features/auth'
+import { appLocale } from '@/shared/appConfig'
 import { useI18n } from '@/shared/i18n'
 import type { Document } from '@/shared/types'
 import { CloseButton } from '@/shared/ui'
 import { useCollaborationStore } from '../store'
-import type { DocumentShare, DocumentShareRole, DocumentVisibility, OrgMember } from '../types'
+import type {
+  CreateDocumentShareInput,
+  DocumentShare,
+  DocumentShareRole,
+  DocumentVisibility,
+  OrgMember,
+} from '../types'
 
 const props = defineProps<{
   doc: Document
@@ -332,6 +367,8 @@ const memberQuery = ref('')
 const selectedOrgMember = ref<OrgMember | null>(null)
 const showSuggestions = ref(false)
 const newShareRole = ref<DocumentShareRole>('viewer')
+/** `YYYY-MM-DD` from the date picker; empty = the share never expires. */
+const newShareExpiry = ref('')
 
 const ownerQuery = ref('')
 const selectedNewOwner = ref<OrgMember | null>(null)
@@ -379,6 +416,30 @@ const filteredSuggestions = computed(() => {
     return true
   })
 })
+
+function localDateString(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+const minExpiryDate = computed(() => localDateString(new Date()))
+
+/** End of the picked day in local time, as a UTC ISO instant; `null` when no date is picked. */
+function expiryToIso(value: string): string | null {
+  if (!value) return null
+  const endOfDay = new Date(`${value}T23:59:59.999`)
+  return Number.isNaN(endOfDay.getTime()) ? null : endOfDay.toISOString()
+}
+
+function formatExpiry(iso: string): string {
+  const parsed = new Date(iso)
+  if (Number.isNaN(parsed.getTime())) return iso
+  try {
+    return new Intl.DateTimeFormat(appLocale.value, { dateStyle: 'medium' }).format(parsed)
+  } catch {
+    return parsed.toISOString().slice(0, 10)
+  }
+}
 
 const canAddShare = computed(() => {
   if (selectedOrgMember.value) return true
@@ -471,11 +532,14 @@ async function onAddShare(): Promise<void> {
   shareBusy.value = true
   errorMessage.value = null
   try {
-    const payload = selectedOrgMember.value
+    const expiresAt = expiryToIso(newShareExpiry.value)
+    const payload: CreateDocumentShareInput = selectedOrgMember.value
       ? { userId: selectedOrgMember.value.userId, role: newShareRole.value }
       : { email: memberQuery.value.trim(), role: newShareRole.value }
+    if (expiresAt) payload.expiresAt = expiresAt
     await collabStore.upsertDocumentShare(props.doc.id, payload)
     memberQuery.value = ''
+    newShareExpiry.value = ''
     selectedOrgMember.value = null
     showSuggestions.value = false
   } catch (e) {
@@ -773,6 +837,29 @@ onBeforeUnmount(() => {
 .share-email {
   color: var(--text-muted);
   font-size: 12px;
+}
+
+.share-expiry-input {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.share-expiry-hint {
+  margin-top: -6px;
+}
+
+.share-expiry {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.share-expired-chip {
+  color: var(--error);
+}
+
+.share-row--expired .share-name {
+  color: var(--text-muted);
+  text-decoration: line-through;
 }
 
 .share-controls {

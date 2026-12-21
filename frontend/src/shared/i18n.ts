@@ -946,6 +946,11 @@ const messages: Messages = {
     'share.revoke': 'Révoquer',
     'share.updateError': 'Impossible de mettre à jour les paramètres d’accès.',
     'share.shareError': 'Impossible de mettre à jour le partage.',
+    'share.expires': 'Date d’expiration (facultatif)',
+    'share.expiresHint':
+      'L’accès prend fin à la fin du jour choisi. Laissez vide pour un accès sans expiration.',
+    'share.expiresAt': 'Expire le {date}',
+    'share.expired': 'Expiré',
 
     // M2M API keys management (Settings)
     'apiKeys.title': 'Clés API',
@@ -1963,6 +1968,10 @@ const messages: Messages = {
     'share.revoke': 'Revoke',
     'share.updateError': 'Unable to update access settings.',
     'share.shareError': 'Unable to update share.',
+    'share.expires': 'Expiry date (optional)',
+    'share.expiresHint': 'Access ends at the end of the chosen day. Leave blank for no expiry.',
+    'share.expiresAt': 'Expires {date}',
+    'share.expired': 'Expired',
 
     // M2M API keys management (Settings)
     'apiKeys.title': 'API Keys',

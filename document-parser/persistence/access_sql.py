@@ -8,9 +8,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from domain.authorization import Action, Resource
+from domain.models import get_utc_now
+from persistence.iso_datetime import to_utc_iso
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from datetime import datetime
+
     from domain.authorization import AccessScope
+
+# Clock used to decide whether a `document_shares` grant has expired. Module-level
+# so tests can swap it (`monkeypatch.setattr(access_sql, "share_clock", ...)`);
+# every predicate below also accepts an explicit `now`.
+share_clock: Callable[[], datetime] = get_utc_now
 
 
 def normalized_scope_email(scope: AccessScope) -> str | None:
@@ -21,14 +31,32 @@ def normalized_scope_email(scope: AccessScope) -> str | None:
     return cleaned or None
 
 
-def document_read_access_sql(doc_alias: str, scope: AccessScope) -> tuple[str, tuple[object, ...]]:
+def active_share_sql(
+    share_alias: str, now: datetime | None = None
+) -> tuple[str, tuple[object, ...]]:
+    """Return a SQL predicate keeping only unexpired `document_shares` rows.
+
+    A share with `expires_at IS NULL` never expires; otherwise it grants access
+    strictly before `expires_at` (UTC) and stops at that instant.
+    """
+    moment = now if now is not None else share_clock()
+    return (
+        f"({share_alias}.expires_at IS NULL OR {share_alias}.expires_at > ?)",
+        (to_utc_iso(moment),),
+    )
+
+
+def document_read_access_sql(
+    doc_alias: str, scope: AccessScope, *, now: datetime | None = None
+) -> tuple[str, tuple[object, ...]]:
     """Return a SQL predicate and bind parameters restricting active `doc_alias` rows to `scope`.
 
     Always excludes soft-deleted documents (`deleted_at IS NULL`), and enforces
     tenant isolation (`org_id`), optional workspace pin (`workspace_id`),
     M2M API key guardrails (never `'private'` drafts or unpinned `'restricted'`
     workspaces), org/platform admin override, direct `document_shares`, and
-    `workspaces` / `workspace_members` visibility.
+    `workspaces` / `workspace_members` visibility. Expired shares grant nothing
+    (`now` defaults to `share_clock()`).
     """
     active = f"{doc_alias}.deleted_at IS NULL"
     # M2M API keys (`dsk_...`) never read `'private'` drafts, and unpinned keys
@@ -63,12 +91,14 @@ def document_read_access_sql(doc_alias: str, scope: AccessScope) -> tuple[str, t
         return (f"({active} AND {doc_alias}.org_id = ?)", (scope.org_id,))
 
     email = normalized_scope_email(scope)
+    share_active, share_active_params = active_share_sql("ds", now)
     visibility_clause = (
         f"({doc_alias}.created_by_user_id = ? "
         f"OR EXISTS ("
         f"SELECT 1 FROM document_shares ds "
         f"WHERE ds.document_id = {doc_alias}.id AND ds.org_id = {doc_alias}.org_id "
-        f"AND (ds.grantee_user_id = ? OR (? IS NOT NULL AND ds.grantee_email = ?))"
+        f"AND (ds.grantee_user_id = ? OR (? IS NOT NULL AND ds.grantee_email = ?)) "
+        f"AND {share_active}"
         f") "
         f"OR ({doc_alias}.visibility = 'org' AND ("
         f"{doc_alias}.workspace_id IS NULL OR EXISTS ("
@@ -85,6 +115,7 @@ def document_read_access_sql(doc_alias: str, scope: AccessScope) -> tuple[str, t
         scope.user_id,
         email,
         email,
+        *share_active_params,
         scope.user_id,
         scope.user_id,
         email,

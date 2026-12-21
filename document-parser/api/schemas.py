@@ -1750,6 +1750,9 @@ class DocumentShareUpsertRequest(_CamelModel):
     user_id: str | None = None
     email: str | None = None
     role: Literal["viewer", "editor"]
+    # ISO 8601, must be in the future. `null` removes the expiry; omitted keeps an
+    # existing grant's expiry (a new grant without it never expires).
+    expires_at: datetime | None = None
 
 
 class DocumentShareResponse(_CamelModel):
@@ -1763,6 +1766,8 @@ class DocumentShareResponse(_CamelModel):
     role: Literal["viewer", "editor"]
     granted_by_user_id: str
     created_at: str
+    expires_at: str | None = None
+    expired: bool = False
 
 
 class OwnershipTransferRequest(_CamelModel):

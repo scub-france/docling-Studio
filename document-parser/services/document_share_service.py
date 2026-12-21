@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from datetime import UTC
 from typing import TYPE_CHECKING
 
 from domain.access_context import require_current_scope
 from domain.authorization import AuthorizationError
-from domain.models import Document, DocumentShare
+from domain.models import Document, DocumentShare, get_utc_now
 from domain.value_objects import DocumentShareRole
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from datetime import datetime
+
     from domain.ports import DocumentRepository, DocumentShareRepository
 
 _VALID_ROLES = frozenset({r.value for r in DocumentShareRole})
@@ -20,6 +24,12 @@ class DocumentShareValidationError(ServiceError):
     """Invalid document share input or sample-document sharing refusal."""
 
     http_status = 400
+
+
+class DocumentShareExpiryError(ServiceError):
+    """Share expiry is not strictly in the future."""
+
+    http_status = 422
 
 
 class DocumentShareNotFoundError(ServiceError):
@@ -35,9 +45,15 @@ class DocumentShareService:
         self,
         document_repo: DocumentRepository,
         share_repo: DocumentShareRepository,
+        clock: Callable[[], datetime] = get_utc_now,
     ) -> None:
         self._document_repo = document_repo
         self._share_repo = share_repo
+        self._clock = clock
+
+    def now(self) -> datetime:
+        """Current UTC time as seen by this service (injectable for tests)."""
+        return self._clock()
 
     async def _require_manage_access(self, doc_id: str) -> Document:
         scope = require_current_scope()
@@ -62,7 +78,14 @@ class DocumentShareService:
         user_id: str | None = None,
         email: str | None = None,
         role: str,
+        expires_at: datetime | None = None,
+        set_expiry: bool = True,
     ) -> DocumentShare:
+        """Create or update a share; `expires_at=None` means the grant never expires.
+
+        With `set_expiry=False` an existing grant keeps its current expiry (a new
+        grant never expires); otherwise its expiry becomes `expires_at`.
+        """
         scope = require_current_scope()
         doc = await self._require_manage_access(doc_id)
         if doc.is_sample:
@@ -75,6 +98,13 @@ class DocumentShareService:
         clean_email = email.strip().lower() if email and email.strip() else None
         if clean_uid is None and clean_email is None:
             raise DocumentShareValidationError("Either userId or email is required")
+        if not set_expiry:
+            expires_at = None
+        if expires_at is not None:
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=UTC)
+            if expires_at <= self._clock():
+                raise DocumentShareExpiryError("expiresAt must be in the future")
         return await self._share_repo.upsert(
             DocumentShare(
                 document_id=doc_id,
@@ -83,7 +113,9 @@ class DocumentShareService:
                 grantee_email=clean_email,
                 role=role,
                 granted_by_user_id=scope.user_id,
-            )
+                expires_at=expires_at,
+            ),
+            set_expiry=set_expiry,
         )
 
     async def delete_share(self, doc_id: str, share_id: str) -> None:

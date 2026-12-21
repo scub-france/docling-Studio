@@ -10,12 +10,14 @@ from api import deps  # noqa: TC001
 from api.schemas import DocumentShareResponse, DocumentShareUpsertRequest
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from domain.models import DocumentShare
 
 router = APIRouter(prefix="/api/documents", tags=["document-shares"])
 
 
-def _to_share_response(share: DocumentShare) -> DocumentShareResponse:
+def _to_share_response(share: DocumentShare, now: datetime) -> DocumentShareResponse:
     return DocumentShareResponse(
         id=share.id,
         document_id=share.document_id,
@@ -25,6 +27,8 @@ def _to_share_response(share: DocumentShare) -> DocumentShareResponse:
         role=share.role,  # type: ignore[arg-type]
         granted_by_user_id=share.granted_by_user_id,
         created_at=share.created_at.isoformat(),
+        expires_at=share.expires_at.isoformat() if share.expires_at else None,
+        expired=share.is_expired(now),
     )
 
 
@@ -35,7 +39,8 @@ async def list_document_shares(
 ) -> list[DocumentShareResponse]:
     """List explicit share grants for a document."""
     shares = await service.list_shares(doc_id)
-    return [_to_share_response(s) for s in shares]
+    now = service.now()
+    return [_to_share_response(s, now) for s in shares]
 
 
 @router.post("/{doc_id}/shares", response_model=DocumentShareResponse, status_code=201)
@@ -50,8 +55,10 @@ async def upsert_document_share(
         user_id=body.user_id,
         email=body.email,
         role=body.role,
+        expires_at=body.expires_at,
+        set_expiry="expires_at" in body.model_fields_set,
     )
-    return _to_share_response(share)
+    return _to_share_response(share, service.now())
 
 
 @router.delete("/{doc_id}/shares/{share_id}", status_code=204, response_model=None)

@@ -545,6 +545,7 @@ CREATE TABLE IF NOT EXISTS document_shares (
     role               TEXT NOT NULL CHECK (role IN ('viewer', 'editor')),
     granted_by_user_id TEXT NOT NULL,
     created_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    expires_at         TEXT,
     CHECK (grantee_user_id IS NOT NULL OR grantee_email IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_document_shares_document
@@ -580,6 +581,7 @@ async def init_db(artifact_store: ArtifactStore | None = None) -> None:
         await db.executescript(_COLLAB_WAVE2_INDEXES)
         await _add_missing_columns(db, _ADDED_COLUMNS_SOFT_DELETE)
         await db.executescript(_SOFT_DELETE_INDEXES)
+        await _add_missing_columns(db, _ADDED_COLUMNS_SHARE_EXPIRY)
         await _rebuild_ask_threads_for_per_user_uniqueness(db)
         await _backfill_has_document_json(db)
         await _upgrade_from_0_7_3(db)
@@ -669,6 +671,13 @@ _SOFT_DELETE_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_documents_org_deleted
     ON documents(org_id, deleted_at);
 """
+
+# Expiring document shares: nullable so existing grants never expire (`expires_at IS NULL`).
+# Stored as fixed-width UTC ISO-8601 text (`persistence.iso_datetime.to_utc_iso`) so
+# lexicographic comparison in SQL matches chronological order.
+_ADDED_COLUMNS_SHARE_EXPIRY: tuple[tuple[str, str, str], ...] = (
+    ("document_shares", "expires_at", "TEXT"),
+)
 
 # Nullable user attribution columns on edits, page reviews, and document versions.
 # Added before `_rebuild_edit_commands_for_new_types` so older edit-command tables

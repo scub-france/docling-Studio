@@ -63,12 +63,18 @@ export interface DocumentShare {
   role: DocumentShareRole
   grantedByUserId: string
   createdAt: string
+  /** ISO 8601 UTC instant the grant stops; `null`/absent = never expires. */
+  expiresAt?: string | null
+  /** True once `expiresAt` has passed: the grant no longer gives access. */
+  expired?: boolean
 }
 
 export interface CreateDocumentShareInput {
   userId?: string
   email?: string
   role: DocumentShareRole
+  /** ISO 8601, in the future. `null` removes the expiry; omitted keeps the current one. */
+  expiresAt?: string | null
 }
 
 export interface UpdateDocumentAccessInput {
