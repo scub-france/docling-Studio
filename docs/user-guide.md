@@ -40,7 +40,7 @@ The home page shows your library as stacks of pages on a table, in 3D.
 - **Select a stack** by clicking it. It splits into its sheets, with one footprint on the table per analysis, the active one in orange. The label above it carries **View**, which opens the document.
 - **The dock** at the bottom names the selected document, with its import month and page count, where its analysis stands, how many analyses it has and how many pages are verified. **Open** opens it where the library would: on its active analysis, or on its PDF when it was never analysed. **All documents** goes to the library.
 - **Zoom.** **Library**, **Month** and **Document**, at the bottom right, point the camera at the whole table, at the month of the selection, or at the selection. The wheel, a pinch on a trackpad, or **+** and **−** zoom freely. Drag to move the table.
-- **Search.** **Search a document…** lights up the stacks whose name matches, fades the others, and says how many match.
+- **Search.** **Search a document…**, at the top right beside **Import a document**, lights up the stacks whose name matches, fades the others, and says how many match.
 - **First pages.** While the library holds 40 documents or fewer, every stack shows its first page. Beyond that, it shows on the selected stack and, at **Month** and **Document** zoom, on the 40 stacks of its month nearest to it; once shown, it stays. This keeps a large library from flooding the server with previews.
 - **Narrow screens.** Below 720 px wide, the page shows a plain list of the documents instead. Click one to open it.
 

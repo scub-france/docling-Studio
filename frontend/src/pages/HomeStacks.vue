@@ -143,6 +143,10 @@
           {{ formatCount(documents.length) }}
           <span class="headline-pages">{{ pagesTotalLabel }}</span>
         </h1>
+      </div>
+
+      <!-- Top right: find a document, or bring new ones. -->
+      <div class="overlay overlay--tools">
         <div class="head-actions">
           <ImportButton
             :label="t('home.import')"
@@ -673,6 +677,14 @@ const pagesTotalLabel = computed(() => {
   font-size: 30px;
   font-weight: 400;
 }
+.overlay--tools {
+  top: 24px;
+  right: 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+}
 .head-actions {
   display: flex;
   flex-wrap: wrap;
@@ -699,7 +711,6 @@ const pagesTotalLabel = computed(() => {
   font-size: 14px;
 }
 .matches {
-  align-self: flex-start;
   padding: 6px 12px;
   border-radius: var(--radius-pill);
   background: var(--glass-bg);
