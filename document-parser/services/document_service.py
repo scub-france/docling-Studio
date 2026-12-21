@@ -23,6 +23,7 @@ if TYPE_CHECKING:
         DocumentFileStore,
         DocumentRepository,
         DocumentStoreLinkRepository,
+        OrgMemberRepository,
         PdfInspector,
         StoreRepository,
         WorkspaceRepository,
@@ -85,6 +86,7 @@ class DocumentService:
         pdf_inspector: PdfInspector,
         file_store: DocumentFileStore,
         workspace_repo: WorkspaceRepository | None = None,
+        org_member_repo: OrgMemberRepository | None = None,
     ):
         self._document_repo = document_repo
         self._analysis_repo = analysis_repo
@@ -93,6 +95,7 @@ class DocumentService:
         self._pdf_inspector = pdf_inspector
         self._file_store = file_store
         self._workspace_repo = workspace_repo
+        self._org_member_repo = org_member_repo
         self._config = config
 
     @property
@@ -348,6 +351,40 @@ class DocumentService:
             workspace_id=clean_ws,
             update_workspace=update_workspace,
         )
+
+    async def transfer_owner(self, doc_id: str, owner_user_id: str) -> Document | None:
+        """Transfer document ownership to another member of the active organization.
+
+        Allowed strictly for the current document owner or a same-org administrator.
+        """
+        doc = await self._document_repo.find_by_id(doc_id)
+        if doc is None:
+            return None
+
+        scope = current_access_scope()
+        if scope is not None and not scope.can_transfer_ownership(doc.created_by_user_id):
+            raise AuthorizationError(
+                "Only the document owner or an organization administrator can transfer "
+                "document ownership."
+            )
+
+        if doc.is_sample:
+            raise UploadRefusedError("The shared sample document cannot change ownership.")
+
+        clean_owner = owner_user_id.strip()
+        if not clean_owner:
+            raise UploadRefusedError("ownerUserId must not be empty")
+
+        if self._org_member_repo is None:
+            raise UploadRefusedError("Organization member directory is not available.")
+
+        target_member = await self._org_member_repo.find_by_user_id(clean_owner)
+        if target_member is None:
+            raise UploadRefusedError(
+                "Target owner must be an existing member of this organization."
+            )
+
+        return await self._document_repo.update_owner(doc_id, clean_owner)
 
     async def list_trash(self) -> list[Document]:
         """Return soft-deleted documents in Trash visible to the caller (owner or org admin)."""

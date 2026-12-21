@@ -92,6 +92,15 @@ describe('router', () => {
     }
   })
 
+  it('redirects /documents/:id deep links into the doc workspace', async () => {
+    const router = buildRouter()
+    await router.push('/documents/doc-uuid-123?mode=inspect#p2')
+    expect(router.currentRoute.value.name).toBe(ROUTES.DOC_WORKSPACE)
+    expect(router.currentRoute.value.params.id).toBe('doc-uuid-123')
+    expect(router.currentRoute.value.query.mode).toBe('inspect')
+    expect(router.currentRoute.value.hash).toBe('#p2')
+  })
+
   it('redirects unknown paths to /', () => {
     const router = buildRouter()
     const resolved = router.resolve('/nope/this/does/not/exist')

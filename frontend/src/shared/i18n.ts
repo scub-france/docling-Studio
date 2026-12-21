@@ -1039,6 +1039,23 @@ const messages: Messages = {
       'Les documents supprimés apparaissent ici et peuvent être restaurés à tout moment.',
     'trash.restoreFailed': 'Impossible de restaurer ce document.',
     'trash.deletePermanentFailed': 'Impossible de supprimer définitivement ce document.',
+    // Ownership transfer & non-disclosure access-denied screens
+    'ownership.title': 'Propriété',
+    'ownership.currentOwner': 'Propriétaire actuel : {owner}',
+    'ownership.inputPlaceholder': 'Rechercher un collègue…',
+    'ownership.transfer': 'Transférer la propriété',
+    'ownership.transferring': 'Transfert…',
+    'ownership.documentHint':
+      'Le collègue sélectionné deviendra le nouveau propriétaire de ce document.',
+    'ownership.workspaceHint':
+      'Le collègue sélectionné deviendra le nouveau propriétaire de cet espace.',
+    'ownership.transferError': 'Impossible de transférer la propriété.',
+
+    'accessDenied.documentTitle': 'Document introuvable ou accès refusé',
+    'accessDenied.analysisTitle': 'Analyse introuvable ou accès refusé',
+    'accessDenied.description':
+      'Cette ressource a peut-être été supprimée, déplacée, ou appartient à un espace ou une organisation auxquels vous n’avez pas accès.',
+    'accessDenied.backToDocuments': 'Retour aux documents',
   },
   en: {
     // Sidebar — 0.6.0 doc-centric nav (#209)
@@ -2037,6 +2054,21 @@ const messages: Messages = {
     'trash.emptySubtitle': 'Deleted documents appear here and can be restored at any time.',
     'trash.restoreFailed': 'Unable to restore this document.',
     'trash.deletePermanentFailed': 'Unable to permanently delete this document.',
+    // Ownership transfer & non-disclosure access-denied screens
+    'ownership.title': 'Ownership',
+    'ownership.currentOwner': 'Current owner: {owner}',
+    'ownership.inputPlaceholder': 'Search a teammate…',
+    'ownership.transfer': 'Transfer ownership',
+    'ownership.transferring': 'Transferring…',
+    'ownership.documentHint': 'The selected teammate will become the new owner of this document.',
+    'ownership.workspaceHint': 'The selected teammate will become the new owner of this workspace.',
+    'ownership.transferError': 'Unable to transfer ownership.',
+
+    'accessDenied.documentTitle': "Document not found or you don't have access",
+    'accessDenied.analysisTitle': "Analysis not found or you don't have access",
+    'accessDenied.description':
+      "This resource may have been deleted, moved, or belongs to a workspace or organization you don't have access to.",
+    'accessDenied.backToDocuments': 'Back to documents',
   },
 }
 

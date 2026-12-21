@@ -14,7 +14,7 @@ from domain.value_objects import WorkspaceRole, WorkspaceVisibility
 from services.errors import ServiceError
 
 if TYPE_CHECKING:
-    from domain.ports import WorkspaceRepository
+    from domain.ports import OrgMemberRepository, WorkspaceRepository
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 _VALID_VISIBILITIES = frozenset({v.value for v in WorkspaceVisibility})
@@ -84,8 +84,14 @@ def _capabilities_for(
 class WorkspaceService:
     """Use-case service for workspaces and `workspace_members`."""
 
-    def __init__(self, workspace_repo: WorkspaceRepository) -> None:
+    def __init__(
+        self,
+        workspace_repo: WorkspaceRepository,
+        *,
+        org_member_repo: OrgMemberRepository | None = None,
+    ) -> None:
         self._repo = workspace_repo
+        self._org_member_repo = org_member_repo
 
     def _to_view(
         self, scope: AccessScope, workspace: Workspace, member_role: str | None
@@ -218,6 +224,40 @@ class WorkspaceService:
     async def delete_workspace(self, workspace_id: str) -> None:
         await self._require_manageable(workspace_id, "delete this workspace")
         await self._repo.delete(workspace_id)
+
+    async def transfer_owner(self, workspace_id: str, owner_user_id: str) -> WorkspaceView:
+        """Transfer workspace ownership to another member of the active organization.
+
+        Allowed strictly for the current workspace owner or a same-org administrator.
+        """
+        scope = require_current_scope()
+        ws = await self._repo.find_by_id(workspace_id)
+        if ws is None:
+            raise WorkspaceNotFoundError("Workspace not found")
+        if not scope.can_transfer_ownership(ws.created_by_user_id):
+            raise AuthorizationError(
+                "Only the workspace owner or an organization administrator can transfer "
+                "workspace ownership."
+            )
+
+        clean_owner = owner_user_id.strip()
+        if not clean_owner:
+            raise WorkspaceValidationError("ownerUserId must not be empty")
+
+        if self._org_member_repo is None:
+            raise WorkspaceValidationError("Organization member directory is not available.")
+
+        target_member = await self._org_member_repo.find_by_user_id(clean_owner)
+        if target_member is None:
+            raise WorkspaceValidationError(
+                "Target owner must be an existing member of this organization."
+            )
+
+        updated = await self._repo.update_owner(workspace_id, clean_owner)
+        if updated is None:
+            raise WorkspaceNotFoundError("Workspace not found")
+        member_role = await self._repo.find_member_role_for_current_user(workspace_id)
+        return self._to_view(scope, updated, member_role)
 
     async def list_members(self, workspace_id: str) -> list[WorkspaceMember]:
         require_current_scope()

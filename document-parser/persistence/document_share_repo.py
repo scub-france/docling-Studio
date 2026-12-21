@@ -28,16 +28,51 @@ def _row_to_share(row) -> DocumentShare:
 
 _HYDRATE_SELECT = """
 SELECT ds.*,
-       om.display_name AS member_display_name,
-       om.email AS member_email
+       (
+           SELECT om.display_name
+           FROM org_members om
+           WHERE om.org_id = ds.org_id
+             AND (
+                 (ds.grantee_user_id IS NOT NULL AND om.user_id = ds.grantee_user_id)
+                 OR (
+                     ds.grantee_user_id IS NULL
+                     AND ds.grantee_email IS NOT NULL
+                     AND om.email IS NOT NULL
+                     AND lower(trim(om.email)) = lower(trim(ds.grantee_email))
+                 )
+             )
+           ORDER BY om.last_seen_at DESC, om.user_id DESC
+           LIMIT 1
+       ) AS member_display_name,
+       (
+           SELECT om.email
+           FROM org_members om
+           WHERE om.org_id = ds.org_id
+             AND (
+                 (ds.grantee_user_id IS NOT NULL AND om.user_id = ds.grantee_user_id)
+                 OR (
+                     ds.grantee_user_id IS NULL
+                     AND ds.grantee_email IS NOT NULL
+                     AND om.email IS NOT NULL
+                     AND lower(trim(om.email)) = lower(trim(ds.grantee_email))
+                 )
+             )
+           ORDER BY om.last_seen_at DESC, om.user_id DESC
+           LIMIT 1
+       ) AS member_email
 FROM document_shares ds
-LEFT JOIN org_members om
-  ON om.org_id = ds.org_id
- AND (
-     (ds.grantee_user_id IS NOT NULL AND om.user_id = ds.grantee_user_id)
-     OR (ds.grantee_user_id IS NULL AND ds.grantee_email IS NOT NULL AND om.email = ds.grantee_email)
- )
 """
+
+
+async def _resolve_org_member_user_id(db, org_id: str, email: str) -> str | None:
+    cur = await db.execute(
+        "SELECT user_id FROM org_members "
+        "WHERE org_id = ? AND email IS NOT NULL AND lower(trim(email)) = ? "
+        "ORDER BY last_seen_at DESC, user_id DESC LIMIT 1",
+        (org_id, email),
+    )
+    row = await cur.fetchone()
+    return row["user_id"] if row else None
 
 
 class SqliteDocumentShareRepository:
@@ -46,6 +81,45 @@ class SqliteDocumentShareRepository:
     async def list_for_document(self, document_id: str) -> list[DocumentShare]:
         org_id = require_current_scope().org_id
         async with get_connection() as db:
+            backfill = await db.execute(
+                """UPDATE document_shares
+                   SET grantee_user_id = (
+                       SELECT om.user_id
+                       FROM org_members om
+                       WHERE om.org_id = document_shares.org_id
+                         AND om.email IS NOT NULL
+                         AND lower(trim(om.email)) = lower(trim(document_shares.grantee_email))
+                       ORDER BY om.last_seen_at DESC, om.user_id DESC
+                       LIMIT 1
+                   )
+                   WHERE document_id = ?
+                     AND org_id = ?
+                     AND grantee_user_id IS NULL
+                     AND grantee_email IS NOT NULL
+                     AND EXISTS (
+                         SELECT 1 FROM org_members om
+                         WHERE om.org_id = document_shares.org_id
+                           AND om.email IS NOT NULL
+                           AND lower(trim(om.email)) = lower(trim(document_shares.grantee_email))
+                     )
+                     AND NOT EXISTS (
+                         SELECT 1 FROM document_shares ds2
+                         WHERE ds2.document_id = document_shares.document_id
+                           AND ds2.org_id = document_shares.org_id
+                           AND ds2.grantee_user_id = (
+                               SELECT om2.user_id
+                               FROM org_members om2
+                               WHERE om2.org_id = document_shares.org_id
+                                 AND om2.email IS NOT NULL
+                                 AND lower(trim(om2.email)) = lower(trim(document_shares.grantee_email))
+                               ORDER BY om2.last_seen_at DESC, om2.user_id DESC
+                               LIMIT 1
+                           )
+                     )""",
+                (document_id, org_id),
+            )
+            if backfill.rowcount > 0:
+                await db.commit()
             cursor = await db.execute(
                 f"{_HYDRATE_SELECT} WHERE ds.document_id = ? AND ds.org_id = ? "
                 "ORDER BY ds.created_at ASC, ds.id ASC",
@@ -69,6 +143,8 @@ class SqliteDocumentShareRepository:
             scope.user_id if share.granted_by_user_id == "system" else share.granted_by_user_id
         )
         async with get_connection() as db:
+            if grantee_user_id is None and grantee_email is not None:
+                grantee_user_id = await _resolve_org_member_user_id(db, scope.org_id, grantee_email)
             existing_id: str | None = None
             if grantee_user_id is not None:
                 cur = await db.execute(

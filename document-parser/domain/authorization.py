@@ -195,6 +195,12 @@ class AccessScope:
             return True
         return self.auth_mode == "disabled" or self.can_access_private(owner_user_id)
 
+    def can_transfer_ownership(self, owner_user_id: str) -> bool:
+        """Return `True` strictly for the current owner, org/platform admin, or local disabled mode."""
+        if self.api_key_id is not None:
+            return False
+        return self.auth_mode == "disabled" or self.can_access_private(owner_user_id)
+
     @classmethod
     def system_default(
         cls,

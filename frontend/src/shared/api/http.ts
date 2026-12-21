@@ -60,14 +60,42 @@ export async function apiFetchResponse(
   return fetch(url, { ...init, headers })
 }
 
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+export function isNotFoundOrAccessError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.status === 404 || error.status === 403
+  }
+  if (error instanceof Error) {
+    const status = (error as { status?: unknown }).status
+    if (status === 404 || status === 403) return true
+    return (
+      /^(?:API error:\s*)?(403|404)\b/i.test(error.message) ||
+      /\b(not found|access denied|forbidden)\b/i.test(error.message)
+    )
+  }
+  return false
+}
+
 /**
  * The error a refused call throws: the status, and the server's reason when
  * it gave one. Calls that read a stream use it too, so every refusal reads
  * the same.
  */
-export async function readApiError(response: Response): Promise<Error> {
+export async function readApiError(response: Response): Promise<ApiError> {
   const detail = await readErrorDetail(response)
-  return new Error(detail ? `${response.status}: ${detail}` : `API error: ${response.status}`)
+  return new ApiError(
+    response.status,
+    detail ? `${response.status}: ${detail}` : `API error: ${response.status}`,
+  )
 }
 
 /**

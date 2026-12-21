@@ -76,5 +76,9 @@ export interface UpdateDocumentAccessInput {
   workspaceId?: string | null
 }
 
+export interface TransferOwnershipInput {
+  ownerUserId: string
+}
+
 /** Active filter in the library workspace bar: all docs, unassigned docs, or a workspace ID. */
 export type WorkspaceFilter = 'all' | 'unassigned' | string

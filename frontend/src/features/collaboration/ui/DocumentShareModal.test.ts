@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
 import type { Document } from '@/shared/types'
+import { useAuthStore } from '@/features/auth'
 import { useCollaborationStore } from '../store'
 import type { DocumentShare, OrgMember, Workspace } from '../types'
 import DocumentShareModal from './DocumentShareModal.vue'
@@ -19,6 +20,8 @@ vi.mock('../api', () => ({
   upsertDocumentShare: vi.fn(),
   revokeDocumentShare: vi.fn(),
   updateDocumentAccess: vi.fn(),
+  transferDocumentOwner: vi.fn(),
+  transferWorkspaceOwner: vi.fn(),
   searchOrgMembers: vi.fn(),
 }))
 
@@ -225,5 +228,66 @@ describe('DocumentShareModal', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     expect(wrapper.emitted('close')).toHaveLength(1)
     wrapper.unmount()
+  })
+
+  it('allows owner or org admin to transfer ownership and hides control from delegated non-owners', async () => {
+    const authStore = useAuthStore()
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_eve',
+      orgId: 'org-alpha',
+      roles: ['editor'],
+      permissions: ['document:read', 'document:write'],
+      displayName: 'Eve Owner',
+    }
+    vi.mocked(api.searchOrgMembers).mockResolvedValue([
+      {
+        userId: 'usr_eve',
+        email: 'eve@acme.test',
+        displayName: 'Eve Owner',
+        roles: ['editor'],
+        lastSeenAt: '2026-12-01T10:00:00Z',
+      },
+      ...orgMembersFixture,
+    ])
+    const transferredDoc = makeDoc({
+      createdByUserId: 'usr_claire',
+      canManageAccess: false,
+    })
+    vi.mocked(api.transferDocumentOwner).mockResolvedValueOnce(transferredDoc)
+
+    const wrapper = mount(DocumentShareModal, {
+      props: { doc: makeDoc({ createdByUserId: 'usr_eve' }) },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    expect(q('[data-e2e="doc-ownership-section"]')).not.toBeNull()
+    const ownerInput = q('[data-e2e="doc-owner-input"]') as HTMLInputElement
+    ownerInput.dispatchEvent(new Event('focus'))
+    await flushPromises()
+
+    // Excludes current owner (usr_eve) from suggestions
+    const options = document.body.querySelectorAll('[data-e2e="doc-owner-option"]')
+    expect(options).toHaveLength(1)
+    ;(options[0] as HTMLElement).click()
+    await flushPromises()
+
+    q('[data-e2e="doc-owner-transfer-btn"]')?.click()
+    await flushPromises()
+
+    expect(api.transferDocumentOwner).toHaveBeenCalledWith('doc-1', { ownerUserId: 'usr_claire' })
+    expect(wrapper.emitted('updated')?.[0][0]).toMatchObject({ createdByUserId: 'usr_claire' })
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    wrapper.unmount()
+
+    // Delegated non-owner workspace admin (canManageAccess: true, but not owner/org-admin)
+    const nonOwnerWrapper = mount(DocumentShareModal, {
+      props: { doc: makeDoc({ createdByUserId: 'usr_alice', canManageAccess: true }) },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(q('[data-e2e="doc-ownership-section"]')).toBeNull()
+    nonOwnerWrapper.unmount()
   })
 })

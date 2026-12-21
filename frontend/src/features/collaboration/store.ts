@@ -221,6 +221,38 @@ export const useCollaborationStore = defineStore('collaboration', () => {
     }
   }
 
+  async function transferDocumentOwner(docId: string, ownerUserId: string): Promise<Document> {
+    error.value = null
+    try {
+      return await api.transferDocumentOwner(docId, { ownerUserId })
+    } catch (e) {
+      error.value = (e as Error).message || 'Failed to transfer document ownership'
+      throw e
+    }
+  }
+
+  async function transferWorkspaceOwner(
+    workspaceId: string,
+    ownerUserId: string,
+  ): Promise<Workspace> {
+    error.value = null
+    try {
+      const updated = await api.transferWorkspaceOwner(workspaceId, { ownerUserId })
+      const index = workspaces.value.findIndex((ws) => ws.id === workspaceId)
+      if (index >= 0) {
+        const next = [...workspaces.value]
+        next[index] = updated
+        workspaces.value = next
+      } else {
+        workspaces.value = [...workspaces.value, updated]
+      }
+      return updated
+    } catch (e) {
+      error.value = (e as Error).message || 'Failed to transfer workspace ownership'
+      throw e
+    }
+  }
+
   async function searchOrgMembers(q?: string): Promise<OrgMember[]> {
     searchingOrgMembers.value = true
     try {
@@ -272,6 +304,8 @@ export const useCollaborationStore = defineStore('collaboration', () => {
     upsertDocumentShare,
     revokeDocumentShare,
     updateDocumentAccess,
+    transferDocumentOwner,
+    transferWorkspaceOwner,
     searchOrgMembers,
     reset,
   }

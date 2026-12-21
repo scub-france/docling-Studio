@@ -305,6 +305,24 @@ class SqliteDocumentRepository:
             row = await read_cursor.fetchone()
             return _row_to_document(row) if row else None
 
+    async def update_owner(self, doc_id: str, owner_user_id: str) -> Document | None:
+        """Transfer a document's owner (`created_by_user_id`) within the active tenant."""
+        scope = require_current_scope()
+        async with get_connection() as db:
+            cursor = await db.execute(
+                "UPDATE documents SET created_by_user_id = ? WHERE id = ? AND org_id = ?",
+                (owner_user_id, doc_id, scope.org_id),
+            )
+            await db.commit()
+            if cursor.rowcount == 0:
+                return None
+            read_cursor = await db.execute(
+                "SELECT * FROM documents WHERE id = ? AND org_id = ?",
+                (doc_id, scope.org_id),
+            )
+            row = await read_cursor.fetchone()
+            return _row_to_document(row) if row else None
+
     async def delete(self, doc_id: str) -> bool:
         """Permanently delete an active or trashed document visible to the active scope."""
         scope = require_current_scope()

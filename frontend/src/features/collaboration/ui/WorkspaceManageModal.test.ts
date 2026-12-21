@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount } from '@vue/test-utils'
+import { useAuthStore } from '@/features/auth'
 import { useCollaborationStore } from '../store'
 import type { OrgMember, Workspace, WorkspaceMember } from '../types'
 import WorkspaceManageModal from './WorkspaceManageModal.vue'
@@ -18,6 +19,8 @@ vi.mock('../api', () => ({
   upsertDocumentShare: vi.fn(),
   revokeDocumentShare: vi.fn(),
   updateDocumentAccess: vi.fn(),
+  transferDocumentOwner: vi.fn(),
+  transferWorkspaceOwner: vi.fn(),
   searchOrgMembers: vi.fn(),
 }))
 
@@ -199,5 +202,72 @@ describe('WorkspaceManageModal', () => {
     expect(wrapper.emitted('deleted')?.[0][0]).toBe('ws-1')
     expect(wrapper.emitted('close')).toHaveLength(1)
     wrapper.unmount()
+  })
+
+  it('allows workspace owner or org admin to transfer ownership and hides control from delegated admins', async () => {
+    const authStore = useAuthStore()
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_alice',
+      orgId: 'org-alpha',
+      roles: ['editor'],
+      permissions: ['document:read', 'document:write'],
+      displayName: 'Alice Owner',
+    }
+    vi.mocked(api.searchOrgMembers).mockResolvedValue([
+      {
+        userId: 'usr_alice',
+        email: 'alice@acme.test',
+        displayName: 'Alice Owner',
+        roles: ['editor'],
+        lastSeenAt: '2026-12-01T10:00:00Z',
+      },
+      ...orgMembersFixture,
+    ])
+    const transferredWs: Workspace = {
+      ...wsFixture,
+      createdByUserId: 'usr_claire',
+      canManage: false,
+    }
+    vi.mocked(api.transferWorkspaceOwner).mockResolvedValueOnce(transferredWs)
+
+    const wrapper = mount(WorkspaceManageModal, {
+      props: { workspace: wsFixture },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    expect(q('[data-e2e="workspace-ownership-section"]')).not.toBeNull()
+    const ownerInput = q('[data-e2e="workspace-owner-input"]') as HTMLInputElement
+    ownerInput.dispatchEvent(new Event('focus'))
+    await flushPromises()
+
+    const options = document.body.querySelectorAll('[data-e2e="workspace-owner-option"]')
+    expect(options).toHaveLength(1)
+    ;(options[0] as HTMLElement).click()
+    await flushPromises()
+
+    q('[data-e2e="workspace-owner-transfer-btn"]')?.click()
+    await flushPromises()
+
+    expect(api.transferWorkspaceOwner).toHaveBeenCalledWith('ws-1', { ownerUserId: 'usr_claire' })
+    expect(wrapper.emitted('updated')?.[0][0]).toMatchObject({ createdByUserId: 'usr_claire' })
+    expect(wrapper.emitted('close')).toHaveLength(1)
+    wrapper.unmount()
+
+    // Non-owner delegated workspace admin cannot transfer ownership
+    authStore.principal = {
+      userId: 'usr_bob',
+      orgId: 'org-alpha',
+      roles: ['editor'],
+      permissions: ['document:read', 'document:write'],
+    }
+    const delegatedWrapper = mount(WorkspaceManageModal, {
+      props: { workspace: wsFixture },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(q('[data-e2e="workspace-ownership-section"]')).toBeNull()
+    delegatedWrapper.unmount()
   })
 })

@@ -5,6 +5,11 @@
       <span class="ui-spinner spinner" />
     </div>
 
+    <!-- Doc not found / no access -->
+    <div v-else-if="docNotFound" class="workspace-state ui-canvas">
+      <ResourceNotFoundCard kind="document" />
+    </div>
+
     <!-- Doc error -->
     <div v-else-if="docError" class="workspace-state ui-canvas">
       <div class="ui-empty">
@@ -72,7 +77,9 @@ import { useAuthStore } from '../features/auth'
 import { useCollaborationStore } from '../features/collaboration'
 import { DocumentActionsMenu } from '../features/document'
 import { useI18n } from '../shared/i18n'
+import { isNotFoundOrAccessError } from '@/shared/api/http'
 import { ROUTES } from '../shared/routing/names'
+import { ResourceNotFoundCard } from '../shared/ui'
 import AnalysisProgressBar from '../features/analysis/ui/AnalysisProgressBar.vue'
 import DocWorkspaceHeader from '../features/document/ui/DocWorkspaceHeader.vue'
 import PagePreviewWithOverlay from '../features/document/ui/PagePreviewWithOverlay.vue'
@@ -91,6 +98,7 @@ const analysisStore = useAnalysisStore()
 
 const doc = ref<Document | null>(null)
 const loadingDoc = ref(true)
+const docNotFound = ref(false)
 const docError = ref<string | null>(null)
 const currentPage = ref(1)
 const launchError = ref<string | null>(null)
@@ -145,6 +153,7 @@ const runningAnalysis = computed(() => {
 
 async function loadDoc(): Promise<void> {
   loadingDoc.value = true
+  docNotFound.value = false
   docError.value = null
   doc.value = null
   const requestedId = props.id
@@ -154,7 +163,11 @@ async function loadDoc(): Promise<void> {
     doc.value = fetched
   } catch (e) {
     if (requestedId !== props.id) return
-    docError.value = (e as Error).message || 'Failed to load document'
+    if (isNotFoundOrAccessError(e)) {
+      docNotFound.value = true
+    } else {
+      docError.value = (e as Error).message || 'Failed to load document'
+    }
   } finally {
     if (requestedId === props.id) loadingDoc.value = false
   }

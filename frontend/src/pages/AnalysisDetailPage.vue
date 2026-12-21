@@ -1,8 +1,16 @@
 <template>
   <section class="analysis-detail">
     <div v-if="loading" class="ui-empty">{{ t('analyses.loading') }}</div>
-    <div v-else-if="error || !analysis" class="ui-empty state--error">
-      {{ t('analyses.failed') }}
+    <div v-else-if="notFoundOrDenied" class="analysis-state ui-canvas state--error">
+      <ResourceNotFoundCard kind="analysis" />
+    </div>
+    <div v-else-if="error || !analysis" class="analysis-state ui-canvas state--error">
+      <div class="ui-empty">
+        <p class="state--error" role="alert">{{ t('analyses.failed') }}</p>
+        <RouterLink :to="{ name: ROUTES.DOCS_LIBRARY }" class="ui-btn">
+          {{ t('accessDenied.backToDocuments') }}
+        </RouterLink>
+      </div>
     </div>
     <template v-else>
       <header class="detail-header ui-page-header">
@@ -106,8 +114,10 @@ import { useAuthStore } from '../features/auth'
 import { fetchDocument, fetchDocumentPages } from '../features/document'
 import type { Analysis, AnalysisStatus, AnalysisSummary, Document, Page } from '../shared/types'
 import { useI18n } from '../shared/i18n'
+import { isNotFoundOrAccessError } from '@/shared/api/http'
 import { PageReviewProgress } from '@/features/page-review'
 import { ROUTES } from '../shared/routing/names'
+import { ResourceNotFoundCard } from '../shared/ui'
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
 import {
   AnalysisEditorToolbar,
@@ -135,6 +145,7 @@ const loading = ref(true)
 /** Only the frame (page sizes) is on screen: the content is still downloading. */
 const contentLoading = ref(true)
 const error = ref(false)
+const notFoundOrDenied = ref(false)
 const askThread = useAskStore()
 const featureFlags = useFeatureFlagStore()
 const canEditDocument = computed(() => doc.value?.canEdit ?? authStore.can('document:write'))
@@ -195,7 +206,10 @@ async function loadAnalysisFrame(id: string): Promise<Analysis | null> {
 async function loadFullAnalysis(id: string): Promise<Analysis | null> {
   try {
     return await fetchAnalysis(id)
-  } catch {
+  } catch (e) {
+    if (isNotFoundOrAccessError(e)) {
+      notFoundOrDenied.value = true
+    }
     return null
   }
 }
@@ -282,6 +296,14 @@ onMounted(async () => {
     600 11px/16px var(--font-mono),
     monospace;
   text-align: center;
+}
+.analysis-state {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
 }
 .state--error {
   color: var(--error);
