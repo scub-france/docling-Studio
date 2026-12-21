@@ -17,7 +17,7 @@ const messages: Messages = {
     'nav.themeToDark': 'Passer au thème sombre',
     // Legacy nav labels — kept because the legacy pages (/documents, /history,
     // /search) still render headings using them. They are no longer surfaced
-    // in the sidebar.
+    // in the navigation.
     'nav.studio': 'Studio',
     'nav.documents': 'Documents',
     'nav.history': 'Historique',

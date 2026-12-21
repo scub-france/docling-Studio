@@ -1,15 +1,18 @@
 @ui
-Feature: UI — Sidebar navigation
+Feature: UI — Navigation
 
   # Two doors (#460): Documents (nav-docs), where each document carries its
   # analyses, and Settings (nav-settings). The app opens on the home page,
   # one click from the documents library; the old list of analyses (/analyses) leads there too.
+  # A wide window shows them in the top bar (topnav); a narrow one keeps the
+  # sidebar, folded by the burger.
 
-  Scenario: Navigate through the sidebar links
+  Scenario: Navigate through the top bar links
     * driver uiBaseUrl
 
     # The app opens on the home page; Documents leads to the library.
-    * waitFor('[data-e2e=sidebar]')
+    * waitFor('[data-e2e=topnav]')
+    * match karate.sizeOf(locateAll('[data-e2e=sidebar]')) == 0
     * waitFor('[data-e2e=home-page]')
     * click('[data-e2e=nav-docs]')
     * waitForUrl('/docs')
@@ -52,9 +55,15 @@ Feature: UI — Sidebar navigation
     * waitFor("[data-doc-id='" + upload.docId + "']")
     * call read('classpath:common/helpers/cleanup.feature') { docId: '#(upload.docId)' }
 
-  Scenario: Toggle sidebar collapse and expand
+  Scenario: A narrow window keeps the sidebar, folded by the burger
     * driver uiBaseUrl
+    * waitFor('[data-e2e=topnav]')
+    * driver.dimensions = { x: 0, y: 0, width: 600, height: 900 }
     * waitFor('[data-e2e=sidebar]')
+
+    # The entries move to the sidebar: still two, and no top bar copy.
+    * match karate.sizeOf(locateAll('[data-e2e=topnav]')) == 0
+    * match karate.sizeOf(locateAll('[data-e2e^=nav-]')) == 2
 
     # Sidebar should start with .open class
     * match attribute('[data-e2e=sidebar]', 'class') contains 'open'
@@ -68,3 +77,9 @@ Feature: UI — Sidebar navigation
     * click('[data-e2e=burger-btn]')
     * retry(5, 300).script("document.querySelector('[data-e2e=sidebar]').classList.contains('open')")
     * match attribute('[data-e2e=sidebar]', 'class') contains 'open'
+
+    # Back to a wide window: the top bar takes the entries again.
+    * driver.dimensions = { x: 0, y: 0, width: 1280, height: 900 }
+    * waitFor('[data-e2e=topnav]')
+    * match karate.sizeOf(locateAll('[data-e2e=sidebar]')) == 0
+    * match karate.sizeOf(locateAll('[data-e2e=burger-btn]')) == 0

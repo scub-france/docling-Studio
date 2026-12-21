@@ -21,7 +21,9 @@ flowchart LR
     class D,E,F teal
 ```
 
-## The sidebar
+## The navigation
+
+The top bar, on the right, carries the two entries below, then the OpenSearch status when ingestion is on, then the version and the GitHub link. On a narrow screen (720 px or less) they move to a sidebar, which the burger at the top left folds and unfolds.
 
 | Item | What it is for |
 |------|----------------|

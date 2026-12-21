@@ -1,5 +1,5 @@
 /**
- * Active-state matching for the sidebar.
+ * Active-state matching for the navigation (top bar and sidebar).
  *
  * `Home` is active only on the exact `/` route — otherwise visiting
  * any sub-page would also light up Home. For every other entry, a
