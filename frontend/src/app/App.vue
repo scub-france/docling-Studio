@@ -24,6 +24,7 @@
         {{ getRouteLabel(route) }}
       </div>
       <div class="topbar-spacer" />
+      <AccessRequestsInbox v-if="showAppShell && authStore.mode !== 'disabled'" />
       <AuthStatusControl v-if="!showWelcomeGate" />
       <button
         v-if="showWelcomeGate"
@@ -110,6 +111,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { AccessRequestsInbox, useAccessRequestStore } from '@/features/access-requests'
 import { AuthStatusControl, useAuthStore } from '@/features/auth'
 import { useAdminConfigStore } from '@/features/admin-config'
 import { useAnalysisStore } from '@/features/analysis'
@@ -184,6 +186,7 @@ function getPrincipalIdentityKey(
 function resetDomainStores(): void {
   useDocumentStore().reset()
   useCollaborationStore().reset()
+  useAccessRequestStore().reset()
   useLibraryStore().reset()
   useAnalysisStore().reset()
   useAnalysisEditorStore().reset()

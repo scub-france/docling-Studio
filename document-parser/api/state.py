@@ -34,6 +34,7 @@ if TYPE_CHECKING:
         ResourceAccessResolver,
         TokenVerifier,
     )
+    from services.access_request_service import AccessRequestService
     from services.analysis_edit_service import AnalysisEditService
     from services.analysis_service import AnalysisService
     from services.api_key_service import ApiKeyService
@@ -123,6 +124,7 @@ class AppState:
     document_share_service: DocumentShareService | None = None
     share_link_service: ShareLinkService | None = None
     group_service: GroupService | None = None
+    access_request_service: AccessRequestService | None = None
 
 
 def get_app_state(request: Request) -> AppState:

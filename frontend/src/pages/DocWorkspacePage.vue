@@ -7,7 +7,12 @@
 
     <!-- Doc not found / no access -->
     <div v-else-if="docNotFound" class="workspace-state ui-canvas">
-      <ResourceNotFoundCard kind="document" />
+      <ResourceNotFoundCard kind="document" :no-access="docNoAccess">
+        <RequestAccessPanel
+          :document-id="props.id"
+          @status="(s) => (docNoAccess = s?.access === 'none')"
+        />
+      </ResourceNotFoundCard>
     </div>
 
     <!-- Doc error -->
@@ -74,6 +79,7 @@ import type { Document, Page } from '../shared/types'
 import { deleteDocument, fetchDocument, fetchDocumentPages } from '../features/document/api'
 import { useAnalysisStore } from '../features/analysis/store'
 import { useAuthStore } from '../features/auth'
+import { RequestAccessPanel } from '../features/access-requests'
 import { useCollaborationStore } from '../features/collaboration'
 import { DocumentActionsMenu } from '../features/document'
 import { useI18n } from '../shared/i18n'
@@ -99,6 +105,7 @@ const analysisStore = useAnalysisStore()
 const doc = ref<Document | null>(null)
 const loadingDoc = ref(true)
 const docNotFound = ref(false)
+const docNoAccess = ref(false)
 const docError = ref<string | null>(null)
 const currentPage = ref(1)
 const launchError = ref<string | null>(null)
@@ -154,6 +161,7 @@ const runningAnalysis = computed(() => {
 async function loadDoc(): Promise<void> {
   loadingDoc.value = true
   docNotFound.value = false
+  docNoAccess.value = false
   docError.value = null
   doc.value = null
   const requestedId = props.id

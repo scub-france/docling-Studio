@@ -626,6 +626,32 @@ CREATE INDEX IF NOT EXISTS idx_workspace_group_members_group
 )
 
 
+# Requests for access to a document the requester cannot read. At most one
+# pending request per (document, requester): the partial unique index below.
+_ACCESS_REQUESTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS access_requests (
+    id                 TEXT PRIMARY KEY,
+    document_id        TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    org_id             TEXT NOT NULL,
+    requester_user_id  TEXT NOT NULL,
+    message            TEXT,
+    status             TEXT NOT NULL DEFAULT 'pending'
+                       CHECK (status IN ('pending', 'approved', 'denied')),
+    decided_by_user_id TEXT,
+    decided_at         TEXT,
+    granted_role       TEXT CHECK (granted_role IS NULL OR granted_role IN ('viewer', 'editor')),
+    granted_expires_at TEXT,
+    created_at         TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_access_requests_one_pending
+    ON access_requests(document_id, requester_user_id) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_access_requests_org_status
+    ON access_requests(org_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_access_requests_org_requester
+    ON access_requests(org_id, requester_user_id, created_at);
+"""
+
+
 async def init_db(artifact_store: ArtifactStore | None = None) -> None:
     """Create database file and tables if they don't exist.
 
@@ -637,6 +663,7 @@ async def init_db(artifact_store: ArtifactStore | None = None) -> None:
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
     async with aiosqlite.connect(DB_PATH) as db:
         await db.executescript(_SCHEMA)
+        await db.executescript(_ACCESS_REQUESTS_SCHEMA)
         await _rename_active_analysis_column(db)
         await _add_missing_columns(db, _ADDED_COLUMNS)
         await _add_missing_columns(db, _ADDED_COLUMNS_0_7_5)

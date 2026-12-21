@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from api.access_requests import router as access_requests_router
 from api.analyses import router as analyses_router
 from api.analysis_edits import router as analysis_edits_router
 from api.ask import retired_router as reasoning_retired_router
@@ -217,6 +218,7 @@ def create_app(active_settings: Settings | None = None) -> FastAPI:
     target_app.include_router(documents_router)
     target_app.include_router(document_shares_router)
     target_app.include_router(share_links_router)
+    target_app.include_router(access_requests_router)
     target_app.include_router(sample_document_router)
     target_app.include_router(document_chunks_router)
     target_app.include_router(analyses_router)

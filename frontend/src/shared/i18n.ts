@@ -1100,6 +1100,35 @@ const messages: Messages = {
     'accessDenied.description':
       'Cette ressource a peut-être été supprimée, déplacée, ou appartient à un espace ou une organisation auxquels vous n’avez pas accès.',
     'accessDenied.backToDocuments': 'Retour aux documents',
+
+    'accessRequest.noAccessTitle': 'Vous n’avez pas accès à ce document',
+    'accessRequest.noAccessDescription':
+      'Ce document existe dans votre organisation, mais il ne vous a pas été partagé. Demandez l’accès à son propriétaire.',
+    'accessRequest.messageLabel': 'Message (facultatif)',
+    'accessRequest.messagePlaceholder': 'Pourquoi avez-vous besoin de ce document ?',
+    'accessRequest.request': 'Demander l’accès',
+    'accessRequest.sending': 'Envoi…',
+    'accessRequest.pendingStatus':
+      'Demande envoyée le {date}. Le propriétaire ou un administrateur va l’examiner.',
+    'accessRequest.deniedStatus': 'Votre précédente demande a été refusée.',
+    'accessRequest.alreadyPending': 'Une demande est déjà en attente.',
+    'accessRequest.rateLimited': 'Trop de demandes. Réessayez plus tard.',
+    'accessRequest.error': 'Impossible d’envoyer la demande.',
+    'accessRequest.inboxTitle': 'Demandes d’accès',
+    'accessRequest.inboxWithCount': 'Demandes d’accès ({n} en attente)',
+    'accessRequest.inboxEmpty': 'Aucune demande en attente.',
+    'accessRequest.wantsAccessTo': 'demande l’accès à',
+    'accessRequest.roleLabel': 'Rôle accordé',
+    'accessRequest.roleViewer': 'Lecteur',
+    'accessRequest.roleEditor': 'Éditeur',
+    'accessRequest.approve': 'Approuver',
+    'accessRequest.deny': 'Refuser',
+    'accessRequest.decisionError': 'Impossible d’enregistrer la décision.',
+    'accessRequest.myRequests': 'Mes demandes',
+    'accessRequest.untitledDocument': 'Document',
+    'accessRequest.status.pending': 'En attente',
+    'accessRequest.status.approved': 'Approuvée',
+    'accessRequest.status.denied': 'Refusée',
   },
   en: {
     // Sidebar — 0.6.0 doc-centric nav (#209)
@@ -2156,6 +2185,35 @@ const messages: Messages = {
     'accessDenied.description':
       "This resource may have been deleted, moved, or belongs to a workspace or organization you don't have access to.",
     'accessDenied.backToDocuments': 'Back to documents',
+
+    'accessRequest.noAccessTitle': "You don't have access to this document",
+    'accessRequest.noAccessDescription':
+      "This document exists in your organization but hasn't been shared with you. Ask its owner for access.",
+    'accessRequest.messageLabel': 'Message (optional)',
+    'accessRequest.messagePlaceholder': 'Why do you need this document?',
+    'accessRequest.request': 'Request access',
+    'accessRequest.sending': 'Sending…',
+    'accessRequest.pendingStatus':
+      'Request sent on {date}. The owner or an administrator will review it.',
+    'accessRequest.deniedStatus': 'Your previous request was denied.',
+    'accessRequest.alreadyPending': 'A request is already pending.',
+    'accessRequest.rateLimited': 'Too many requests. Try again later.',
+    'accessRequest.error': 'Unable to send the request.',
+    'accessRequest.inboxTitle': 'Access requests',
+    'accessRequest.inboxWithCount': 'Access requests ({n} pending)',
+    'accessRequest.inboxEmpty': 'No pending requests.',
+    'accessRequest.wantsAccessTo': 'wants access to',
+    'accessRequest.roleLabel': 'Role to grant',
+    'accessRequest.roleViewer': 'Viewer',
+    'accessRequest.roleEditor': 'Editor',
+    'accessRequest.approve': 'Approve',
+    'accessRequest.deny': 'Deny',
+    'accessRequest.decisionError': 'Unable to save the decision.',
+    'accessRequest.myRequests': 'My requests',
+    'accessRequest.untitledDocument': 'Document',
+    'accessRequest.status.pending': 'Pending',
+    'accessRequest.status.approved': 'Approved',
+    'accessRequest.status.denied': 'Denied',
   },
 }
 

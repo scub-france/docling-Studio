@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, runtime_checkable
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from domain.access_requests import AccessRequest, RequestableDocument
     from domain.analysis_editing import (
         EditCommand,
         EditedAnalysisCache,
@@ -1240,6 +1241,52 @@ class WorkspaceRepository(Protocol):
 
 
 @runtime_checkable
+class AccessRequestRepository(Protocol):
+    """Port for `access_requests` rows, always scoped to the active organization."""
+
+    async def find_requestable_document(self, document_id: str) -> RequestableDocument | None:
+        """Return an active (not trashed) document of the active org, readable or not."""
+        ...
+
+    async def create(self, request: AccessRequest) -> AccessRequest:
+        """Insert a pending request; raise `DuplicatePendingRequestError` on a second one."""
+        ...
+
+    async def get(self, request_id: str) -> AccessRequest | None: ...
+
+    async def find_pending(
+        self, document_id: str, requester_user_id: str
+    ) -> AccessRequest | None: ...
+
+    async def latest_for_requester(
+        self, document_id: str, requester_user_id: str
+    ) -> AccessRequest | None: ...
+
+    async def count_created_since(self, requester_user_id: str, since: datetime) -> int: ...
+
+    async def list_for_requester(self, requester_user_id: str) -> list[AccessRequest]: ...
+
+    async def list_pending_for_approver(
+        self, approver_user_id: str, *, all_documents: bool
+    ) -> list[AccessRequest]:
+        """Pending requests on documents owned by `approver_user_id` (or every one when
+        `all_documents`, for org admins)."""
+        ...
+
+    async def decide(
+        self,
+        request_id: str,
+        *,
+        status: str,
+        decided_by_user_id: str,
+        decided_at: datetime,
+        granted_role: str | None,
+        granted_expires_at: datetime | None = None,
+    ) -> bool:
+        """Move a pending request to `status`; `False` when it was no longer pending."""
+        ...
+
+
 class DocumentShareRepository(Protocol):
     """Port for direct per-document share grants."""
 

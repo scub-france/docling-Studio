@@ -61,6 +61,7 @@ from infra.preview_cache import PreviewCache
 from infra.sample_document_source import BundledSampleDocument
 from infra.secrets.app_secret_box import build_app_secret_box
 from infra.settings import Settings, settings
+from persistence.access_request_repo import SqliteAccessRequestRepository
 from persistence.analysis_edit_repo import SqliteAnalysisEditRepository
 from persistence.analysis_repo import SqliteAnalysisRepository
 from persistence.analysis_setup_repo import SqliteAnalysisSetupRepository
@@ -83,6 +84,7 @@ from persistence.resource_access_resolver import SqliteResourceAccessResolver
 from persistence.share_link_repo import SqliteShareLinkRepository
 from persistence.store_repo import SqliteStoreRepository
 from persistence.workspace_repo import SqliteWorkspaceRepository
+from services.access_request_service import AccessRequestService
 from services.analysis_edit_service import AnalysisEditService
 from services.api_key_service import ApiKeyService
 from services.app_config_service import AppConfigService
@@ -259,6 +261,11 @@ class AppStateBuilder:
             document_share_service=document_share_service,
             share_link_service=share_link_service,
             group_service=group_service,
+            access_request_service=AccessRequestService(
+                request_repo=SqliteAccessRequestRepository(),
+                document_repo=repos.document_repo,
+                share_service=document_share_service,
+            ),
         )
         await self._wire_ask(repos, core.analysis_edit_service)
         await self._wire_mcp(repos.document_repo, repos.analysis_repo, current_analysis)
