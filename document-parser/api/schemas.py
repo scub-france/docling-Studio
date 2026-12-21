@@ -1763,3 +1763,9 @@ class DocumentShareResponse(_CamelModel):
     role: Literal["viewer", "editor"]
     granted_by_user_id: str
     created_at: str
+
+
+class OwnershipTransferRequest(_CamelModel):
+    """Request payload for transferring document or workspace ownership."""
+
+    owner_user_id: str = Field(min_length=1, max_length=256)

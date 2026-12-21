@@ -6,6 +6,7 @@ import type {
   CreateWorkspaceInput,
   DocumentShare,
   OrgMember,
+  TransferOwnershipInput,
   UpdateDocumentAccessInput,
   UpdateWorkspaceInput,
   Workspace,
@@ -81,6 +82,26 @@ export function updateDocumentAccess(
   payload: UpdateDocumentAccessInput,
 ): Promise<Document> {
   return apiFetch<Document>(`/api/documents/${docId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function transferDocumentOwner(
+  docId: string,
+  payload: TransferOwnershipInput,
+): Promise<Document> {
+  return apiFetch<Document>(`/api/documents/${docId}/owner`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function transferWorkspaceOwner(
+  workspaceId: string,
+  payload: TransferOwnershipInput,
+): Promise<Workspace> {
+  return apiFetch<Workspace>(`/api/workspaces/${workspaceId}/owner`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
   })

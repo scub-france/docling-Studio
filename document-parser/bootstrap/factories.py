@@ -440,6 +440,7 @@ def build_document_service(
         pdf_inspector=_build_pdf_inspector(),
         file_store=file_store,
         workspace_repo=repos.workspace_repo,
+        org_member_repo=repos.org_member_repo,
     )
 
 

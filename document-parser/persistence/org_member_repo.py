@@ -53,6 +53,28 @@ def _row_to_org_member(row) -> OrgMember:
     )
 
 
+_DEDUP_ORG_MEMBERS_CTE = """
+WITH ranked AS (
+    SELECT org_id,
+           user_id,
+           email,
+           display_name,
+           roles_json,
+           last_seen_at,
+           ROW_NUMBER() OVER (
+               PARTITION BY CASE
+                   WHEN email IS NOT NULL AND trim(email) != ''
+                   THEN lower(trim(email))
+                   ELSE 'uid:' || user_id
+               END
+               ORDER BY last_seen_at DESC, user_id DESC
+           ) AS rn
+    FROM org_members
+    WHERE org_id = ?
+)
+"""
+
+
 class SqliteOrgMemberRepository:
     """SQLite implementation of `OrgMemberRepository` with a 60s write-throttle cache."""
 
@@ -63,7 +85,12 @@ class SqliteOrgMemberRepository:
         ] = {}
 
     async def record_seen(self, principal: Principal) -> None:
-        """Upsert an authenticated human caller into `org_members` (throttled per 60s)."""
+        """Upsert an authenticated human caller into `org_members` (throttled per 60s).
+
+        Deduplicates stale same-email entries in the same org (e.g. when an IdP user
+        is deleted and recreated with a new `user_id`) and backfills `grantee_user_id`
+        on pending email-based document shares and workspace memberships.
+        """
         if (
             principal.api_key_id is not None
             or not principal.org_id
@@ -91,6 +118,15 @@ class SqliteOrgMemberRepository:
 
         now_iso = datetime.now(UTC).isoformat()
         async with get_connection() as db:
+            if email is not None:
+                await db.execute(
+                    """DELETE FROM org_members
+                       WHERE org_id = ?
+                         AND email IS NOT NULL
+                         AND lower(trim(email)) = ?
+                         AND user_id != ?""",
+                    (principal.org_id, email, principal.user_id),
+                )
             await db.execute(
                 """INSERT INTO org_members
                        (org_id, user_id, email, display_name, roles_json, last_seen_at)
@@ -109,14 +145,69 @@ class SqliteOrgMemberRepository:
                     now_iso,
                 ),
             )
+            if email is not None:
+                await db.execute(
+                    """UPDATE document_shares
+                       SET grantee_user_id = ?
+                       WHERE org_id = ?
+                         AND grantee_user_id IS NULL
+                         AND grantee_email IS NOT NULL
+                         AND lower(trim(grantee_email)) = ?
+                         AND NOT EXISTS (
+                             SELECT 1 FROM document_shares ds2
+                             WHERE ds2.document_id = document_shares.document_id
+                               AND ds2.org_id = document_shares.org_id
+                               AND ds2.grantee_user_id = ?
+                         )""",
+                    (principal.user_id, principal.org_id, email, principal.user_id),
+                )
+                await db.execute(
+                    """UPDATE workspace_members
+                       SET grantee_user_id = ?
+                       WHERE org_id = ?
+                         AND grantee_user_id IS NULL
+                         AND grantee_email IS NOT NULL
+                         AND lower(trim(grantee_email)) = ?
+                         AND NOT EXISTS (
+                             SELECT 1 FROM workspace_members wm2
+                             WHERE wm2.workspace_id = workspace_members.workspace_id
+                               AND wm2.org_id = workspace_members.org_id
+                               AND wm2.grantee_user_id = ?
+                         )""",
+                    (principal.user_id, principal.org_id, email, principal.user_id),
+                )
             await db.commit()
+        if email is not None:
+            stale_keys = [
+                k
+                for k, (c_email, _, _, _) in self._seen_cache.items()
+                if k[0] == principal.org_id and k[1] != principal.user_id and c_email == email
+            ]
+            for stale_key in stale_keys:
+                self._seen_cache.pop(stale_key, None)
         self._seen_cache[cache_key] = (email, display_name, roles, now_mono)
 
+    async def find_by_user_id(self, user_id: str) -> OrgMember | None:
+        """Return the active-org directory entry for `user_id`, or `None` if absent/stale."""
+        org_id = require_current_scope().org_id
+        clean_uid = user_id.strip()
+        if not clean_uid:
+            return None
+        async with get_connection() as db:
+            cursor = await db.execute(
+                f"{_DEDUP_ORG_MEMBERS_CTE}"
+                "SELECT org_id, user_id, email, display_name, roles_json, last_seen_at "
+                "FROM ranked WHERE rn = 1 AND user_id = ?",
+                (org_id, clean_uid),
+            )
+            row = await cursor.fetchone()
+            return _row_to_org_member(row) if row else None
+
     async def search(self, query: str | None = None) -> list[OrgMember]:
-        """List directory members in the active org, optionally filtered by substring."""
+        """List deduplicated directory members in the active org, optionally filtered by substring."""
         org_id = require_current_scope().org_id
         params: list[object] = [org_id]
-        where = "WHERE org_id = ? "
+        where = "WHERE rn = 1 "
         if query and query.strip():
             needle = f"%{_escape_like(query.strip().lower())}%"
             where += (
@@ -127,7 +218,9 @@ class SqliteOrgMemberRepository:
             params.extend((needle, needle, needle))
         async with get_connection() as db:
             cursor = await db.execute(
-                f"SELECT * FROM org_members {where}"
+                f"{_DEDUP_ORG_MEMBERS_CTE}"
+                f"SELECT org_id, user_id, email, display_name, roles_json, last_seen_at "
+                f"FROM ranked {where}"
                 "ORDER BY lower(coalesce(display_name, email, user_id)) ASC, user_id ASC LIMIT 100",
                 tuple(params),
             )

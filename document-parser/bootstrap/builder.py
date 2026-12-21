@@ -196,7 +196,10 @@ class AppStateBuilder:
         assert repos.workspace_repo is not None
         assert repos.document_share_repo is not None
         api_key_service = ApiKeyService(repo=api_key_repo, workspace_repo=repos.workspace_repo)
-        workspace_service = WorkspaceService(workspace_repo=repos.workspace_repo)
+        workspace_service = WorkspaceService(
+            workspace_repo=repos.workspace_repo,
+            org_member_repo=repos.org_member_repo,
+        )
         document_share_service = DocumentShareService(
             document_repo=repos.document_repo,
             share_repo=repos.document_share_repo,

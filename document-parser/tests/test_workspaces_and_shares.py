@@ -561,9 +561,10 @@ class TestDocumentSharesAndResourceAccessResolver:
             assert run_resp.status_code == 200, run_resp.text
             _wait_analysis_settled(client, run_resp.json()["id"], dave)
 
-            # Share listing now hydrates Dave's displayName from org_members.
+            # Share listing now hydrates Dave's displayName and backfills userId (no longer PENDING).
             shares = client.get(f"/api/documents/{doc_id}/shares", headers=alice).json()
             assert shares[0]["displayName"] == "Dave Newcomer"
+            assert shares[0]["userId"] == "usr_dave"
 
     def test_viewer_grant_upgrade_and_editor_readonly_cap(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -966,3 +967,432 @@ class TestWorkspaceScopedApiKeysAndStdio:
                 res = await client.call_tool("find_documents", {})
         assert res.is_error is False
         assert [d["document_id"] for d in res.structured_content["documents"]] == ["doc-a"]
+
+
+class TestOwnershipTransferAndCollabFixes:
+    """Tests for document/workspace ownership transfer, invite backfill, and org_members dedup."""
+
+    def test_document_ownership_transfer_guardrails_and_target_validation(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app, provider = _build_app(tmp_path, monkeypatch)
+        pdf = _minimal_pdf()
+        with TestClient(app, base_url="http://localhost") as client:
+            alice = _persona_headers(client, "alice")  # org-alpha admin
+            bob = _persona_headers(client, "bob")  # org-alpha viewer
+            charlie = _persona_headers(client, "charlie")  # org-beta admin
+            eve = _mint_headers(provider, EVE_PERSONA)  # org-alpha editor
+            frank = _mint_headers(provider, FRANK_PERSONA)  # org-alpha editor
+
+            # Record all principals in org_members
+            for h in (alice, bob, charlie, eve, frank):
+                assert client.get("/api/auth/me", headers=h).status_code == 200
+
+            # Eve creates a workspace where Frank is a delegated workspace admin (not doc owner)
+            ws_id = client.post(
+                "/api/workspaces",
+                headers=eve,
+                json={"name": "Shared Hub", "visibility": "org"},
+            ).json()["id"]
+            assert (
+                client.post(
+                    f"/api/workspaces/{ws_id}/members",
+                    headers=eve,
+                    json={"userId": "usr_frank", "role": "admin"},
+                ).status_code
+                == 201
+            )
+
+            # Eve uploads an org doc in ws_id and a private doc
+            org_doc = client.post(
+                f"/api/documents/upload?visibility=org&workspaceId={ws_id}",
+                headers=eve,
+                files={"file": ("shared.pdf", pdf, "application/pdf")},
+            ).json()["id"]
+            priv_doc = client.post(
+                "/api/documents/upload?visibility=private",
+                headers=eve,
+                files={"file": ("private.pdf", pdf, "application/pdf")},
+            ).json()["id"]
+
+            # Non-owners who can view (Bob viewer, Frank editor & delegated ws admin) get 403
+            assert (
+                client.patch(
+                    f"/api/documents/{org_doc}/owner",
+                    headers=bob,
+                    json={"ownerUserId": "usr_bob"},
+                ).status_code
+                == 403
+            )
+            assert (
+                client.patch(
+                    f"/api/documents/{org_doc}/owner",
+                    headers=frank,
+                    json={"ownerUserId": "usr_frank"},
+                ).status_code
+                == 403
+            )
+
+            # Cross-org admin (Charlie) and invisible private doc (Frank) get 404
+            assert (
+                client.patch(
+                    f"/api/documents/{org_doc}/owner",
+                    headers=charlie,
+                    json={"ownerUserId": "usr_charlie"},
+                ).status_code
+                == 404
+            )
+            assert (
+                client.patch(
+                    f"/api/documents/{priv_doc}/owner",
+                    headers=frank,
+                    json={"ownerUserId": "usr_frank"},
+                ).status_code
+                == 404
+            )
+
+            # Invalid / cross-org target owner is rejected with 400
+            assert (
+                client.patch(
+                    f"/api/documents/{org_doc}/owner",
+                    headers=eve,
+                    json={"ownerUserId": "usr_charlie"},
+                ).status_code
+                == 400
+            )
+            assert (
+                client.patch(
+                    f"/api/documents/{org_doc}/owner",
+                    headers=eve,
+                    json={"ownerUserId": "usr_nonexistent"},
+                ).status_code
+                == 400
+            )
+
+            # Sample document ownership cannot be transferred
+            sample_id = client.post("/api/sample-document", headers=alice).json()["documentId"]
+            assert (
+                client.patch(
+                    f"/api/documents/{sample_id}/owner",
+                    headers=alice,
+                    json={"ownerUserId": "usr_eve"},
+                ).status_code
+                == 400
+            )
+
+            # Current owner (Eve) transfers private doc to Frank -> 200
+            transferred = client.patch(
+                f"/api/documents/{priv_doc}/owner",
+                headers=eve,
+                json={"ownerUserId": "usr_frank"},
+            )
+            assert transferred.status_code == 200, transferred.text
+            assert transferred.json()["createdByUserId"] == "usr_frank"
+            assert transferred.json()["canManageAccess"] is False
+
+            # Frank now owns priv_doc; Eve can no longer read it (404)
+            assert client.get(f"/api/documents/{priv_doc}", headers=eve).status_code == 404
+            frank_priv = client.get(f"/api/documents/{priv_doc}", headers=frank)
+            assert frank_priv.status_code == 200
+            assert frank_priv.json()["createdByUserId"] == "usr_frank"
+            assert frank_priv.json()["canManageAccess"] is True
+
+            # Same-org admin (Alice) can transfer Frank's doc back to Bob -> 200
+            admin_transfer = client.patch(
+                f"/api/documents/{priv_doc}/owner",
+                headers=alice,
+                json={"ownerUserId": "usr_bob"},
+            )
+            assert admin_transfer.status_code == 200, admin_transfer.text
+            assert admin_transfer.json()["createdByUserId"] == "usr_bob"
+            assert admin_transfer.json()["canManageAccess"] is True
+
+            # Bob (even though org viewer) is now owner and can transfer it to Eve
+            bob_transfer = client.patch(
+                f"/api/documents/{priv_doc}/owner",
+                headers=bob,
+                json={"ownerUserId": "usr_eve"},
+            )
+            assert bob_transfer.status_code == 200, bob_transfer.text
+            assert bob_transfer.json()["createdByUserId"] == "usr_eve"
+
+    def test_workspace_ownership_transfer_guardrails_and_target_validation(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app, provider = _build_app(tmp_path, monkeypatch)
+        with TestClient(app, base_url="http://localhost") as client:
+            alice = _persona_headers(client, "alice")  # org-alpha admin
+            bob = _persona_headers(client, "bob")  # org-alpha viewer
+            charlie = _persona_headers(client, "charlie")  # org-beta admin
+            eve = _mint_headers(provider, EVE_PERSONA)  # org-alpha editor
+            frank = _mint_headers(provider, FRANK_PERSONA)  # org-alpha editor
+
+            for h in (alice, bob, charlie, eve, frank):
+                assert client.get("/api/auth/me", headers=h).status_code == 200
+
+            ws_org = client.post(
+                "/api/workspaces",
+                headers=eve,
+                json={"name": "Product", "visibility": "org"},
+            ).json()["id"]
+            ws_rest = client.post(
+                "/api/workspaces",
+                headers=eve,
+                json={"name": "Secret Ops", "visibility": "restricted"},
+            ).json()["id"]
+
+            # Make Frank a delegated workspace admin on ws_org
+            assert (
+                client.post(
+                    f"/api/workspaces/{ws_org}/members",
+                    headers=eve,
+                    json={"userId": "usr_frank", "role": "admin"},
+                ).status_code
+                == 201
+            )
+
+            # Non-owners who can view (Bob viewer, Frank delegated ws admin) get 403
+            assert (
+                client.patch(
+                    f"/api/workspaces/{ws_org}/owner",
+                    headers=bob,
+                    json={"ownerUserId": "usr_bob"},
+                ).status_code
+                == 403
+            )
+            assert (
+                client.patch(
+                    f"/api/workspaces/{ws_org}/owner",
+                    headers=frank,
+                    json={"ownerUserId": "usr_frank"},
+                ).status_code
+                == 403
+            )
+
+            # Cross-org admin (Charlie) and invisible restricted workspace (Frank) get 404
+            assert (
+                client.patch(
+                    f"/api/workspaces/{ws_org}/owner",
+                    headers=charlie,
+                    json={"ownerUserId": "usr_charlie"},
+                ).status_code
+                == 404
+            )
+            assert (
+                client.patch(
+                    f"/api/workspaces/{ws_rest}/owner",
+                    headers=frank,
+                    json={"ownerUserId": "usr_frank"},
+                ).status_code
+                == 404
+            )
+
+            # Cross-org or unknown target owner rejected with 400
+            assert (
+                client.patch(
+                    f"/api/workspaces/{ws_org}/owner",
+                    headers=eve,
+                    json={"ownerUserId": "usr_charlie"},
+                ).status_code
+                == 400
+            )
+            assert (
+                client.patch(
+                    f"/api/workspaces/{ws_org}/owner",
+                    headers=eve,
+                    json={"ownerUserId": "usr_missing"},
+                ).status_code
+                == 400
+            )
+
+            # Owner (Eve) transfers restricted workspace to Frank -> 200 even though Eve is no longer owner
+            transfer_rest = client.patch(
+                f"/api/workspaces/{ws_rest}/owner",
+                headers=eve,
+                json={"ownerUserId": "usr_frank"},
+            )
+            assert transfer_rest.status_code == 200, transfer_rest.text
+            assert transfer_rest.json()["createdByUserId"] == "usr_frank"
+            assert transfer_rest.json()["canManage"] is False
+
+            # Eve can no longer see restricted ws_rest (404); Frank owns & manages it
+            assert client.get(f"/api/workspaces/{ws_rest}", headers=eve).status_code == 404
+            frank_ws = client.get(f"/api/workspaces/{ws_rest}", headers=frank)
+            assert frank_ws.status_code == 200
+            assert frank_ws.json()["createdByUserId"] == "usr_frank"
+            assert frank_ws.json()["canManage"] is True
+
+            # Same-org admin (Alice) can transfer Frank's workspace to Eve -> 200
+            admin_transfer = client.patch(
+                f"/api/workspaces/{ws_rest}/owner",
+                headers=alice,
+                json={"ownerUserId": "usr_eve"},
+            )
+            assert admin_transfer.status_code == 200, admin_transfer.text
+            assert admin_transfer.json()["createdByUserId"] == "usr_eve"
+            assert admin_transfer.json()["canManage"] is True
+
+    def test_email_invite_backfills_grantee_user_id_for_documents_and_workspaces(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        app, provider = _build_app(tmp_path, monkeypatch)
+        pdf = _minimal_pdf()
+        with TestClient(app, base_url="http://localhost") as client:
+            alice = _persona_headers(client, "alice")
+            charlie = _persona_headers(client, "charlie")  # org-beta
+
+            doc_id = client.post(
+                "/api/documents/upload?visibility=private",
+                headers=alice,
+                files={"file": ("invite.pdf", pdf, "application/pdf")},
+            ).json()["id"]
+            ws_id = client.post(
+                "/api/workspaces",
+                headers=alice,
+                json={"name": "Invite Team", "visibility": "restricted"},
+            ).json()["id"]
+
+            # Pre-login email invites for Dave (never logged in yet) -> userId is None (PENDING)
+            doc_share = client.post(
+                f"/api/documents/{doc_id}/shares",
+                headers=alice,
+                json={"email": "Dave@Alpha.Example", "role": "viewer"},
+            )
+            assert doc_share.status_code == 201
+            assert doc_share.json()["userId"] is None
+
+            ws_member = client.post(
+                f"/api/workspaces/{ws_id}/members",
+                headers=alice,
+                json={"email": "Dave@Alpha.Example", "role": "editor"},
+            )
+            assert ws_member.status_code == 201
+            assert ws_member.json()["userId"] is None
+
+            # A cross-org user with the SAME email must NOT backfill org-alpha invites
+            cross_org_dave = DevPersona(
+                id="dave-beta",
+                user_id="usr_dave_beta",
+                email="dave@alpha.example",
+                display_name="Beta Dave",
+                org_id="org-beta",
+                org_name="Beta Corp",
+                roles=("viewer",),
+            )
+            assert (
+                client.get(
+                    "/api/auth/me", headers=_mint_headers(provider, cross_org_dave)
+                ).status_code
+                == 200
+            )
+            assert client.get("/api/auth/me", headers=charlie).status_code == 200
+            assert (
+                client.get(f"/api/documents/{doc_id}/shares", headers=alice).json()[0]["userId"]
+                is None
+            )
+
+            # Dave logs into org-alpha -> record_seen backfills grantee_user_id on both tables
+            dave = _mint_headers(provider, DAVE_PERSONA)
+            assert client.get("/api/auth/me", headers=dave).status_code == 200
+
+            shares = client.get(f"/api/documents/{doc_id}/shares", headers=alice).json()
+            assert len(shares) == 1
+            assert shares[0]["userId"] == "usr_dave"
+            assert shares[0]["displayName"] == "Dave Newcomer"
+
+            members = client.get(f"/api/workspaces/{ws_id}/members", headers=alice).json()
+            assert len(members) == 1
+            assert members[0]["userId"] == "usr_dave"
+            assert members[0]["displayName"] == "Dave Newcomer"
+
+            # Post-login email invite for an already-seen user immediately populates userId
+            doc2 = client.post(
+                "/api/documents/upload?visibility=private",
+                headers=alice,
+                files={"file": ("invite2.pdf", pdf, "application/pdf")},
+            ).json()["id"]
+            direct_email = client.post(
+                f"/api/documents/{doc2}/shares",
+                headers=alice,
+                json={"email": "dave@alpha.example", "role": "editor"},
+            )
+            assert direct_email.status_code == 201
+            assert direct_email.json()["userId"] == "usr_dave"
+
+    def test_org_members_deduplicates_recreated_idp_user_with_same_email(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import asyncio
+
+        app, provider = _build_app(tmp_path, monkeypatch)
+        with TestClient(app, base_url="http://localhost") as client:
+            alice = _persona_headers(client, "alice")
+            eve_v1 = _mint_headers(provider, EVE_PERSONA)
+            assert client.get("/api/auth/me", headers=alice).status_code == 200
+            assert client.get("/api/auth/me", headers=eve_v1).status_code == 200
+
+            # Eve is deleted and recreated in Zitadel with the same email and a new user_id
+            eve_recreated_persona = DevPersona(
+                id="eve-v2",
+                user_id="usr_eve_recreated",
+                email="EVE@alpha.example",
+                display_name="Eve Recreated",
+                org_id="org-alpha",
+                org_name="Alpha Corp",
+                roles=("editor",),
+            )
+            eve_v2 = _mint_headers(provider, eve_recreated_persona)
+            assert client.get("/api/auth/me", headers=eve_v2).status_code == 200
+
+            members = client.get("/api/org/members", headers=alice).json()
+            eve_entries = [m for m in members if (m["email"] or "").lower() == "eve@alpha.example"]
+            assert len(eve_entries) == 1
+            assert eve_entries[0]["userId"] == "usr_eve_recreated"
+            assert eve_entries[0]["displayName"] == "Eve Recreated"
+
+            # Even if a legacy DB already had two rows for the same normalized email,
+            # search() and find_by_user_id() keep only the most recently seen user_id.
+            async def _seed_legacy_duplicate() -> None:
+                async with db_module.get_connection() as db:
+                    await db.execute(
+                        "INSERT INTO org_members "
+                        "(org_id, user_id, email, display_name, roles_json, last_seen_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        (
+                            "org-alpha",
+                            "usr_eve_stale_legacy",
+                            "eve@alpha.example",
+                            "Eve Old",
+                            '["editor"]',
+                            "2020-01-01T00:00:00+00:00",
+                        ),
+                    )
+                    await db.commit()
+
+            asyncio.run(_seed_legacy_duplicate())
+
+            members_after_seed = client.get("/api/org/members?q=eve", headers=alice).json()
+            assert [m["userId"] for m in members_after_seed] == ["usr_eve_recreated"]
+
+            # Ownership transfer rejects the stale duplicate user_id (400) and accepts the active one
+            pdf = _minimal_pdf()
+            doc_id = client.post(
+                "/api/documents/upload",
+                headers=alice,
+                files={"file": ("dedup.pdf", pdf, "application/pdf")},
+            ).json()["id"]
+            assert (
+                client.patch(
+                    f"/api/documents/{doc_id}/owner",
+                    headers=alice,
+                    json={"ownerUserId": "usr_eve_stale_legacy"},
+                ).status_code
+                == 400
+            )
+            ok = client.patch(
+                f"/api/documents/{doc_id}/owner",
+                headers=alice,
+                json={"ownerUserId": "usr_eve_recreated"},
+            )
+            assert ok.status_code == 200, ok.text
+            assert ok.json()["createdByUserId"] == "usr_eve_recreated"

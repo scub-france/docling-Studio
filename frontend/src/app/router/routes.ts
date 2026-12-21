@@ -54,6 +54,15 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('../../pages/DocumentsPage.vue'),
   },
   {
+    path: '/documents/:id',
+    redirect: (to) => ({
+      name: ROUTES.DOC_WORKSPACE,
+      params: { id: String(to.params.id) },
+      query: to.query,
+      hash: to.hash,
+    }),
+  },
+  {
     path: '/search',
     name: ROUTES.SEARCH,
     component: () => import('../../pages/SearchPage.vue'),

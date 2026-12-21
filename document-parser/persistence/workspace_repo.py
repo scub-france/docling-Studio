@@ -21,11 +21,18 @@ if TYPE_CHECKING:
 _WS_ROLE_RANK = {"viewer": 1, "editor": 2, "admin": 3}
 
 _MEMBER_HYDRATE_SQL = (
-    "SELECT wm.*, om.display_name AS member_display_name, om.email AS member_email "
-    "FROM workspace_members wm "
-    "LEFT JOIN org_members om ON om.org_id = wm.org_id AND ("
+    "SELECT wm.*, "
+    "(SELECT om.display_name FROM org_members om WHERE om.org_id = wm.org_id AND ("
     "(wm.grantee_user_id IS NOT NULL AND om.user_id = wm.grantee_user_id) OR "
-    "(wm.grantee_user_id IS NULL AND wm.grantee_email IS NOT NULL AND om.email = wm.grantee_email))"
+    "(wm.grantee_user_id IS NULL AND wm.grantee_email IS NOT NULL "
+    "AND om.email IS NOT NULL AND lower(trim(om.email)) = lower(trim(wm.grantee_email)))) "
+    "ORDER BY om.last_seen_at DESC, om.user_id DESC LIMIT 1) AS member_display_name, "
+    "(SELECT om.email FROM org_members om WHERE om.org_id = wm.org_id AND ("
+    "(wm.grantee_user_id IS NOT NULL AND om.user_id = wm.grantee_user_id) OR "
+    "(wm.grantee_user_id IS NULL AND wm.grantee_email IS NOT NULL "
+    "AND om.email IS NOT NULL AND lower(trim(om.email)) = lower(trim(wm.grantee_email)))) "
+    "ORDER BY om.last_seen_at DESC, om.user_id DESC LIMIT 1) AS member_email "
+    "FROM workspace_members wm"
 )
 
 
@@ -172,6 +179,28 @@ class SqliteWorkspaceRepository:
                     return None
         return await self.find_by_id(workspace_id)
 
+    async def update_owner(self, workspace_id: str, owner_user_id: str) -> Workspace | None:
+        """Transfer a workspace's owner (`created_by_user_id`) within the active tenant."""
+        scope = require_current_scope()
+        doc_sql, doc_params = document_read_access_sql("d", scope)
+        async with get_connection() as db:
+            cur = await db.execute(
+                "UPDATE workspaces SET created_by_user_id = ? WHERE id = ? AND org_id = ?",
+                (owner_user_id, workspace_id, scope.org_id),
+            )
+            await db.commit()
+            if cur.rowcount == 0:
+                return None
+            row = await (
+                await db.execute(
+                    f"SELECT w.*, (SELECT COUNT(*) FROM documents d "
+                    f"WHERE d.workspace_id = w.id AND {doc_sql}) AS document_count "
+                    f"FROM workspaces w WHERE w.id = ? AND w.org_id = ?",
+                    (*doc_params, workspace_id, scope.org_id),
+                )
+            ).fetchone()
+            return _row_to_workspace(row) if row else None
+
     async def detach_sample_documents(self, workspace_id: str) -> int:
         org_id = require_current_scope().org_id
         async with get_connection() as db:
@@ -206,6 +235,45 @@ class SqliteWorkspaceRepository:
     async def list_members(self, workspace_id: str) -> list[WorkspaceMember]:
         org_id = require_current_scope().org_id
         async with get_connection() as db:
+            backfill = await db.execute(
+                """UPDATE workspace_members
+                   SET grantee_user_id = (
+                       SELECT om.user_id
+                       FROM org_members om
+                       WHERE om.org_id = workspace_members.org_id
+                         AND om.email IS NOT NULL
+                         AND lower(trim(om.email)) = lower(trim(workspace_members.grantee_email))
+                       ORDER BY om.last_seen_at DESC, om.user_id DESC
+                       LIMIT 1
+                   )
+                   WHERE workspace_id = ?
+                     AND org_id = ?
+                     AND grantee_user_id IS NULL
+                     AND grantee_email IS NOT NULL
+                     AND EXISTS (
+                         SELECT 1 FROM org_members om
+                         WHERE om.org_id = workspace_members.org_id
+                           AND om.email IS NOT NULL
+                           AND lower(trim(om.email)) = lower(trim(workspace_members.grantee_email))
+                     )
+                     AND NOT EXISTS (
+                         SELECT 1 FROM workspace_members wm2
+                         WHERE wm2.workspace_id = workspace_members.workspace_id
+                           AND wm2.org_id = workspace_members.org_id
+                           AND wm2.grantee_user_id = (
+                               SELECT om2.user_id
+                               FROM org_members om2
+                               WHERE om2.org_id = workspace_members.org_id
+                                 AND om2.email IS NOT NULL
+                                 AND lower(trim(om2.email)) = lower(trim(workspace_members.grantee_email))
+                               ORDER BY om2.last_seen_at DESC, om2.user_id DESC
+                               LIMIT 1
+                           )
+                     )""",
+                (workspace_id, org_id),
+            )
+            if backfill.rowcount > 0:
+                await db.commit()
             cur = await db.execute(
                 f"{_MEMBER_HYDRATE_SQL} WHERE wm.workspace_id = ? AND wm.org_id = ? "
                 "ORDER BY wm.created_at ASC, wm.id ASC",
@@ -246,6 +314,16 @@ class SqliteWorkspaceRepository:
         email = (member.grantee_email or "").strip().lower() or None
         added_by = scope.user_id if member.added_by_user_id == "system" else member.added_by_user_id
         async with get_connection() as db:
+            if uid is None and email is not None:
+                found_cur = await db.execute(
+                    "SELECT user_id FROM org_members "
+                    "WHERE org_id = ? AND email IS NOT NULL AND lower(trim(email)) = ? "
+                    "ORDER BY last_seen_at DESC, user_id DESC LIMIT 1",
+                    (scope.org_id, email),
+                )
+                found_row = await found_cur.fetchone()
+                if found_row is not None:
+                    uid = found_row["user_id"]
             existing_id = await self._find_member_id(
                 db, member.workspace_id, scope.org_id, uid, email
             )

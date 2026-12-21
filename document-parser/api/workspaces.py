@@ -8,6 +8,7 @@ from fastapi import APIRouter
 
 from api import deps  # noqa: TC001
 from api.schemas import (
+    OwnershipTransferRequest,
     WorkspaceCreateRequest,
     WorkspaceMemberResponse,
     WorkspaceMemberUpsertRequest,
@@ -98,6 +99,17 @@ async def update_workspace(
         update_description="description" in body.model_fields_set,
         visibility=body.visibility if "visibility" in body.model_fields_set else None,
     )
+    return _to_workspace_response(view)
+
+
+@router.patch("/{workspace_id}/owner", response_model=WorkspaceResponse)
+async def transfer_workspace_owner(
+    workspace_id: str,
+    body: OwnershipTransferRequest,
+    service: deps.WorkspaceServiceDep,
+) -> WorkspaceResponse:
+    """Transfer workspace ownership to another member of the active organization."""
+    view = await service.transfer_owner(workspace_id, body.owner_user_id)
     return _to_workspace_response(view)
 
 

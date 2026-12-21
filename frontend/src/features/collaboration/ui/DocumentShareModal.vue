@@ -229,6 +229,67 @@
                 </li>
               </ul>
             </section>
+
+            <section
+              v-if="canTransferOwnership"
+              class="modal-section modal-section--divider"
+              data-e2e="doc-ownership-section"
+            >
+              <h4 class="ui-section-title">{{ t('ownership.title') }}</h4>
+              <p v-if="currentOwnerLabel" class="muted-note" data-e2e="doc-current-owner">
+                {{ t('ownership.currentOwner', { owner: currentOwnerLabel }) }}
+              </p>
+              <div class="share-add-row">
+                <div class="share-search-wrap">
+                  <input
+                    v-model="ownerQuery"
+                    type="text"
+                    class="ui-input"
+                    :placeholder="t('ownership.inputPlaceholder')"
+                    :disabled="transferringOwner"
+                    autocomplete="off"
+                    data-e2e="doc-owner-input"
+                    @focus="onOwnerInputFocus"
+                    @input="onOwnerInput"
+                  />
+                  <ul
+                    v-if="showOwnerSuggestions && ownerSuggestions.length"
+                    class="suggestions-list ui-menu"
+                    role="listbox"
+                    data-e2e="doc-owner-suggestions"
+                  >
+                    <li v-for="orgMember in ownerSuggestions" :key="orgMember.userId">
+                      <button
+                        type="button"
+                        class="ui-menu__item suggestion-item"
+                        data-e2e="doc-owner-option"
+                        @click="pickNewOwner(orgMember)"
+                      >
+                        <span class="suggestion-name">{{
+                          orgMember.displayName || orgMember.email || orgMember.userId
+                        }}</span>
+                        <span
+                          v-if="orgMember.email && orgMember.displayName"
+                          class="suggestion-email"
+                        >
+                          {{ orgMember.email }}
+                        </span>
+                      </button>
+                    </li>
+                  </ul>
+                </div>
+                <button
+                  type="button"
+                  class="ui-btn"
+                  :disabled="transferringOwner || !selectedNewOwner"
+                  data-e2e="doc-owner-transfer-btn"
+                  @click="onTransferOwner"
+                >
+                  {{ transferringOwner ? t('ownership.transferring') : t('ownership.transfer') }}
+                </button>
+              </div>
+              <p class="field-hint">{{ t('ownership.documentHint') }}</p>
+            </section>
           </template>
         </div>
       </div>
@@ -238,6 +299,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useAuthStore } from '@/features/auth'
 import { useI18n } from '@/shared/i18n'
 import type { Document } from '@/shared/types'
 import { CloseButton } from '@/shared/ui'
@@ -254,19 +316,53 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const authStore = useAuthStore()
 const collabStore = useCollaborationStore()
 
 const localVisibility = ref<DocumentVisibility>(props.doc.visibility ?? 'org')
 const localWorkspaceId = ref<string | null>(props.doc.workspaceId ?? null)
+const localOwnerId = ref<string>(props.doc.createdByUserId ?? '')
 const savingAccess = ref(false)
 const loadingShares = ref(false)
 const shareBusy = ref(false)
+const transferringOwner = ref(false)
 const errorMessage = ref<string | null>(null)
 
 const memberQuery = ref('')
 const selectedOrgMember = ref<OrgMember | null>(null)
 const showSuggestions = ref(false)
 const newShareRole = ref<DocumentShareRole>('viewer')
+
+const ownerQuery = ref('')
+const selectedNewOwner = ref<OrgMember | null>(null)
+const showOwnerSuggestions = ref(false)
+
+const canTransferOwnership = computed(() => {
+  if (props.doc.isSample) return false
+  if (authStore.mode === 'disabled') return Boolean(props.doc.canManageAccess)
+  const uid = authStore.principal?.userId
+  if (!uid) return false
+  return (
+    localOwnerId.value === uid ||
+    authStore.can('org:manage') ||
+    authStore.can('platform:manage') ||
+    authStore.isAdmin
+  )
+})
+
+const currentOwnerLabel = computed(() => {
+  const ownerId = localOwnerId.value
+  if (!ownerId) return ''
+  if (authStore.principal?.userId === ownerId) {
+    return authStore.principal.displayName || authStore.principal.email || ownerId
+  }
+  const match = collabStore.orgMembers.find((m) => m.userId === ownerId)
+  return match?.displayName || match?.email || ownerId
+})
+
+const ownerSuggestions = computed(() =>
+  collabStore.orgMembers.filter((m) => m.userId !== localOwnerId.value),
+)
 
 const shares = computed<DocumentShare[]>(() => collabStore.documentShares[props.doc.id] ?? [])
 
@@ -295,6 +391,10 @@ watch(
   (next) => {
     localVisibility.value = next.visibility ?? 'org'
     localWorkspaceId.value = next.workspaceId ?? null
+    localOwnerId.value = next.createdByUserId ?? ''
+    ownerQuery.value = ''
+    selectedNewOwner.value = null
+    showOwnerSuggestions.value = false
     errorMessage.value = null
   },
 )
@@ -411,6 +511,45 @@ async function onRevokeShare(shareId: string): Promise<void> {
     errorMessage.value = (e as Error).message || t('share.shareError')
   } finally {
     shareBusy.value = false
+  }
+}
+
+async function onOwnerInputFocus(): Promise<void> {
+  showOwnerSuggestions.value = true
+  await collabStore.searchOrgMembers(ownerQuery.value)
+}
+
+async function onOwnerInput(): Promise<void> {
+  selectedNewOwner.value = null
+  showOwnerSuggestions.value = true
+  await collabStore.searchOrgMembers(ownerQuery.value)
+}
+
+function pickNewOwner(member: OrgMember): void {
+  selectedNewOwner.value = member
+  ownerQuery.value = member.displayName || member.email || member.userId
+  showOwnerSuggestions.value = false
+}
+
+async function onTransferOwner(): Promise<void> {
+  if (!canTransferOwnership.value || !selectedNewOwner.value || transferringOwner.value) return
+  transferringOwner.value = true
+  errorMessage.value = null
+  try {
+    const target = selectedNewOwner.value
+    const updated = await collabStore.transferDocumentOwner(props.doc.id, target.userId)
+    localOwnerId.value = updated.createdByUserId ?? target.userId
+    ownerQuery.value = ''
+    selectedNewOwner.value = null
+    showOwnerSuggestions.value = false
+    emit('updated', updated)
+    if (updated.canManageAccess === false) {
+      emit('close')
+    }
+  } catch (e) {
+    errorMessage.value = (e as Error).message || t('ownership.transferError')
+  } finally {
+    transferringOwner.value = false
   }
 }
 

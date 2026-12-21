@@ -16,6 +16,8 @@ vi.mock('./api', () => ({
   upsertDocumentShare: vi.fn(),
   revokeDocumentShare: vi.fn(),
   updateDocumentAccess: vi.fn(),
+  transferDocumentOwner: vi.fn(),
+  transferWorkspaceOwner: vi.fn(),
   searchOrgMembers: vi.fn(),
 }))
 
@@ -210,5 +212,36 @@ describe('useCollaborationStore', () => {
     })
     expect(result.visibility).toBe('private')
     expect(result.workspaceId).toBe('ws-2')
+  })
+
+  it('transfers document and workspace ownership and updates workspace list', async () => {
+    const store = useCollaborationStore()
+    store.workspaces = [workspace('ws-1', { createdByUserId: 'usr_alice' })]
+
+    const transferredDoc: Document = {
+      id: 'doc-1',
+      filename: 'handover.pdf',
+      contentType: 'application/pdf',
+      fileSize: 512,
+      pageCount: 1,
+      createdAt: '2026-12-01T10:00:00Z',
+      lifecycleState: 'Parsed',
+      lifecycleStateAt: null,
+      createdByUserId: 'usr_bob',
+      canManageAccess: false,
+    }
+    vi.mocked(api.transferDocumentOwner).mockResolvedValueOnce(transferredDoc)
+
+    const docResult = await store.transferDocumentOwner('doc-1', 'usr_bob')
+    expect(api.transferDocumentOwner).toHaveBeenCalledWith('doc-1', { ownerUserId: 'usr_bob' })
+    expect(docResult.createdByUserId).toBe('usr_bob')
+
+    const transferredWs = workspace('ws-1', { createdByUserId: 'usr_bob', canManage: false })
+    vi.mocked(api.transferWorkspaceOwner).mockResolvedValueOnce(transferredWs)
+
+    const wsResult = await store.transferWorkspaceOwner('ws-1', 'usr_bob')
+    expect(api.transferWorkspaceOwner).toHaveBeenCalledWith('ws-1', { ownerUserId: 'usr_bob' })
+    expect(wsResult.createdByUserId).toBe('usr_bob')
+    expect(store.workspaces[0].createdByUserId).toBe('usr_bob')
   })
 })

@@ -12,6 +12,7 @@ from api.schemas import (
     DocStoreLinkResponse,
     DocumentResponse,
     DocumentUpdateRequest,
+    OwnershipTransferRequest,
     PageSizeResponse,
 )
 from domain.access_context import current_access_scope
@@ -228,6 +229,28 @@ async def restore_document(
         else None
     )
     return _to_response(restored, access_flags=flags)
+
+
+@router.patch("/{doc_id}/owner", response_model=DocumentResponse)
+async def transfer_document_owner(
+    doc_id: str,
+    body: OwnershipTransferRequest,
+    service: deps.DocumentServiceDep,
+    state: deps.AppStateDep,
+) -> DocumentResponse:
+    """Transfer document ownership to another member of the active organization."""
+    updated = await service.transfer_owner(doc_id, body.owner_user_id)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    scope = current_access_scope()
+    flags = (
+        (await state.resource_access_resolver.resolve_documents_flags(scope, [updated])).get(
+            updated.id
+        )
+        if state.resource_access_resolver is not None and scope is not None
+        else None
+    )
+    return _to_response(updated, access_flags=flags)
 
 
 @router.delete("/{doc_id}", status_code=204, response_model=None)

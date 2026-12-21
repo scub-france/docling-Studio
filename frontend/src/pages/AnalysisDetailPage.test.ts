@@ -229,11 +229,13 @@ describe('AnalysisDetailPage', () => {
     wrapper.unmount()
   })
 
-  it('shows an error when the analysis is neither summarised nor loadable', async () => {
-    vi.mocked(fetchAnalysis).mockRejectedValue(new Error('not found'))
+  it('shows a dedicated not-found card when the analysis returns 404 or is not loadable', async () => {
+    vi.mocked(fetchAnalysis).mockRejectedValue(new Error('404: Analysis not found'))
 
     const wrapper = await render()
     expect(wrapper.find('.state--error').exists()).toBe(true)
+    expect(wrapper.find('[data-e2e="resource-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-e2e="back-to-documents-btn"]').exists()).toBe(true)
     expect(fetchDocumentPages).not.toHaveBeenCalled()
     wrapper.unmount()
   })
