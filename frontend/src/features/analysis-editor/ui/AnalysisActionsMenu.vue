@@ -1,6 +1,7 @@
 <template>
   <div ref="menuRef" class="analysis-actions">
     <button
+      ref="triggerRef"
       type="button"
       class="analysis-actions-trigger ui-btn ui-btn--icon"
       :title="t('analyses.actions')"
@@ -8,7 +9,10 @@
       :aria-expanded="open"
       aria-haspopup="menu"
       data-e2e="analysis-actions-trigger"
-      @click="open = !open"
+      @click="toggle"
+      @keydown.down.prevent="openAndFocus(0)"
+      @keydown.up.prevent="openAndFocus(-1)"
+      @keydown.esc.prevent="open = false"
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="5" cy="12" r="1.6" />
@@ -18,10 +22,16 @@
     </button>
     <div
       v-if="open"
+      ref="panelRef"
       class="ui-menu analysis-actions-menu ui-pop"
       role="menu"
       :aria-label="t('analyses.actions')"
-      @keydown.esc.prevent="open = false"
+      @keydown.esc.prevent="closeAndFocusTrigger"
+      @keydown.down.prevent="moveFocus(1)"
+      @keydown.up.prevent="moveFocus(-1)"
+      @keydown.home.prevent="focusItem(0)"
+      @keydown.end.prevent="focusItem(-1)"
+      @keydown.tab="open = false"
     >
       <button
         type="button"
@@ -75,7 +85,7 @@
  * document page: open its document, its edit history (while it can be
  * edited), download it in each format, and delete it, last and in red.
  */
-import { onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from '../../../shared/i18n'
 import { DOWNLOAD_OPTIONS, useExportDownload, type ExportFormat } from '../../document'
 
@@ -94,16 +104,54 @@ const { t } = useI18n()
 const { download } = useExportDownload()
 const open = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
+const triggerRef = ref<HTMLButtonElement | null>(null)
+const panelRef = ref<HTMLElement | null>(null)
+
+/** The entries of the open menu, in order; the download heading is not one. */
+function items(): HTMLElement[] {
+  return Array.from(panelRef.value?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])
+}
+
+/** Focus an entry by its index; a negative one counts from the end. */
+function focusItem(index: number): void {
+  const list = items()
+  list.at(index < 0 ? list.length + index : index)?.focus()
+}
+
+/** Focus the entry `step` away from the focused one, going round at either end. */
+function moveFocus(step: number): void {
+  const list = items()
+  if (!list.length) return
+  const current = list.indexOf(document.activeElement as HTMLElement)
+  const from = current === -1 ? (step > 0 ? -1 : 0) : current
+  list[(from + step + list.length) % list.length]?.focus()
+}
+
+async function openAndFocus(index: number): Promise<void> {
+  open.value = true
+  await nextTick()
+  focusItem(index)
+}
+
+function toggle(): void {
+  if (open.value) open.value = false
+  else void openAndFocus(0)
+}
+
+function closeAndFocusTrigger(): void {
+  open.value = false
+  triggerRef.value?.focus()
+}
 
 function choose(action: 'open-document' | 'toggle-history' | 'delete'): void {
-  open.value = false
+  closeAndFocusTrigger()
   if (action === 'open-document') emit('open-document')
   else if (action === 'toggle-history') emit('toggle-history')
   else emit('delete')
 }
 
 async function downloadAs(format: ExportFormat): Promise<void> {
-  open.value = false
+  closeAndFocusTrigger()
   await download(props.documentId, format, props.analysisId, props.edited)
 }
 
