@@ -57,13 +57,14 @@ Feature: UI — Saved analysis detail page
     When method GET
     Then status 404
 
-    # UI — the detail page is read-only and links back to its document.
+    # UI — the detail page is read-only and its menu leads back to its document.
     * driver uiBaseUrl + '/analyses/' + analysisOldId
     * waitFor('[data-e2e=parse-tab]')
     # The read view draws the analysis pages.
     * waitFor('[data-e2e=analysis-editor-page]')
     # Read-only: the action that starts an analysis lives on the document page.
     * assert !exists('[data-e2e=document-actions-trigger]')
+    * click('[data-e2e=analysis-actions-trigger]')
     * click('[data-e2e=analysis-open-document]')
     * waitForUrl('/docs/' + docId)
     * waitFor('[data-e2e=document-viewer]')

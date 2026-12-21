@@ -1,7 +1,9 @@
 <template>
   <div class="app-layout">
     <header class="topbar">
+      <!-- A narrow screen keeps the sidebar, which the burger folds. -->
       <button
+        v-if="isNarrow"
         type="button"
         class="ui-btn ui-btn--ghost ui-btn--icon"
         data-e2e="burger-btn"
@@ -23,35 +25,7 @@
         {{ getRouteLabel(route) }}
       </div>
       <div class="topbar-spacer" />
-      <button
-        type="button"
-        class="ui-btn ui-btn--ghost ui-btn--icon"
-        data-e2e="theme-toggle"
-        :aria-label="themeToggleLabel"
-        :title="themeToggleLabel"
-        @click="toggleTheme"
-      >
-        <!-- The icon shows where the click leads: a moon in the light theme. -->
-        <svg
-          v-if="settings.theme === 'light'"
-          class="ui-icon ui-icon--thin topbar-icon"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />
-        </svg>
-        <svg
-          v-else
-          class="ui-icon ui-icon--thin topbar-icon"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="4" />
-          <path
-            d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"
-          />
-        </svg>
-      </button>
+      <AppTopNav v-if="!isNarrow" />
     </header>
 
     <div v-if="showDisclaimer" class="disclaimer-banner" role="alert">
@@ -68,7 +42,7 @@
     </div>
 
     <div class="app-body">
-      <AppSidebar :open="sidebarOpen" />
+      <AppSidebar v-if="isNarrow" :open="sidebarOpen" />
       <main class="main">
         <!-- A short fade between screens. No key on the page: a change of
              params alone (another analysis, another document) keeps reusing
@@ -84,35 +58,60 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { AppSidebar } from '@/shared/ui'
+import { AppSidebar, AppTopNav } from '@/shared/ui'
 import { CloseIcon } from '@/shared/ui/icons'
 import { useSettingsStore } from '../features/settings/store'
 import { useFeatureFlag } from '../features/feature-flags'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
+import { useIngestionStore } from '../features/ingestion/store'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import { getRouteLabel } from '../shared/routing/routeLabel'
 
-const settings = useSettingsStore()
+// Created here so the saved theme applies from the first screen.
+useSettingsStore()
 const flagStore = useFeatureFlagStore()
 const { t } = useI18n()
 const route = useRoute()
 const isDev = import.meta.env.DEV
 
-const sidebarOpen = ref(true)
+/** The sidebar only shows on narrow screens: it starts folded to its rail, so it leaves the page the room. */
+const sidebarOpen = ref(false)
+
+/**
+ * The navigation sits in the top bar; below this width the top bar has no
+ * room for it, and the sidebar comes back. Only one of the two is mounted,
+ * so the entries exist once in the page.
+ */
+const NARROW_QUERY = '(max-width: 720px)'
+const narrowMedia = window.matchMedia?.(NARROW_QUERY)
+const isNarrow = ref(narrowMedia?.matches ?? false)
+function onNarrowChange(event: MediaQueryListEvent) {
+  isNarrow.value = event.matches
+}
+
+// The search index status shows in either navigation: the app polls it once,
+// from when the flags say ingestion is on (they may load after the mount).
+const ingestionStore = useIngestionStore()
+watch(
+  () => flagStore.isEnabled('ingestion'),
+  (enabled) => {
+    if (!enabled) return ingestionStore.stopPolling()
+    void ingestionStore.checkAvailability()
+    ingestionStore.startPolling(30_000)
+  },
+  { immediate: true },
+)
+onMounted(() => narrowMedia?.addEventListener('change', onNarrowChange))
+onBeforeUnmount(() => {
+  narrowMedia?.removeEventListener('change', onNarrowChange)
+  ingestionStore.stopPolling()
+})
 const disclaimerEnabled = useFeatureFlag('disclaimer')
 const disclaimerDismissed = ref(false)
 const showDisclaimer = computed(() => disclaimerEnabled.value && !disclaimerDismissed.value)
-
-const themeToggleLabel = computed(() =>
-  settings.theme === 'light' ? t('nav.themeToDark') : t('nav.themeToLight'),
-)
-
-function toggleTheme() {
-  settings.setTheme(settings.theme === 'light' ? 'dark' : 'light')
-}
 
 function dismissDisclaimer() {
   disclaimerDismissed.value = true

@@ -21,7 +21,9 @@ flowchart LR
     class D,E,F teal
 ```
 
-## The sidebar
+## The navigation
+
+The top bar, on the right, carries the two entries below (Settings as a gear), then the OpenSearch status when ingestion is on, then the version and the GitHub link. On a narrow screen (720 px or less) they move to a sidebar, which the burger at the top left folds and unfolds.
 
 | Item | What it is for |
 |------|----------------|
@@ -35,10 +37,9 @@ The duck and **Docling Studio**, at the top left, lead to the [home page](#the-h
 The home page shows your library as stacks of pages on a table, in 3D.
 
 - **Stacks.** Each document is a stack of its pages, its first page on top. It stands on the plate of the month you imported it in, newest month first. A stack is as tall as the document has pages, up to 60. A green band on top shows the pages verified in its active analysis.
-- **Select a stack** by clicking it. It splits into its sheets, with one footprint on the table per analysis, the active one in orange. The label above it carries **View**, which opens the document.
-- **The dock** at the bottom names the selected document, with its import month and page count, where its analysis stands, how many analyses it has and how many pages are verified. **Open** opens it where the library would: on its active analysis, or on its PDF when it was never analysed. **All documents** goes to the library.
-- **Zoom.** **Library**, **Month** and **Document**, at the bottom right, point the camera at the whole table, at the month of the selection, or at the selection. The wheel, a pinch on a trackpad, or **+** and **−** zoom freely. Drag to move the table.
-- **Search.** **Search a document…** lights up the stacks whose name matches, fades the others, and says how many match.
+- **Select a stack** by clicking it. It splits into its sheets, with one footprint on the table per analysis, the active one in orange. The label above it names it and carries **View**, which opens it where the library would: on its active analysis, or on its PDF when it was never analysed.
+- **Zoom.** **Library**, **Month** and **Document**, at the bottom right, point the camera at the whole table, at the month of the selection, or at the selection. The wheel, a pinch on a trackpad, or **+** and **−** zoom freely. Drag to move the table, up to a limit that keeps it in sight.
+- **Search.** **Search a document…**, at the top right beside **Import a document**, lights up the stacks whose name matches, fades the others, and says how many match.
 - **First pages.** While the library holds 40 documents or fewer, every stack shows its first page. Beyond that, it shows on the selected stack and, at **Month** and **Document** zoom, on the 40 stacks of its month nearest to it; once shown, it stays. This keeps a large library from flooding the server with previews.
 - **Narrow screens.** Below 720 px wide, the page shows a plain list of the documents instead. Click one to open it.
 
@@ -98,7 +99,7 @@ The status on each row updates by itself until its analysis ends, with the perce
 
 The result opens by itself at the end of **New analysis**. To open it later, go to **Documents** and click the row of the document. To open another of its analyses, unfold the row and click that analysis.
 
-The header shows the state of the analysis, how many blocks and pages it found, and the file name. Its buttons open the document and download the result. On a completed analysis they also carry the editing actions: the page is editable as it is, with no mode to enter.
+The header shows the file name and how many of its pages you checked against the PDF. On a completed analysis it also carries the editing actions: the page is editable as it is, with no mode to enter. The **⋯** button at its right end opens the less frequent actions: open the document, the edit history, download the result in each format, and delete the analysis. The number of blocks sits beside the title of the **Structure** drawer.
 
 The dock at the bottom of the page switches between three views:
 

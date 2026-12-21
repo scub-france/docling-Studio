@@ -63,6 +63,22 @@ describe('useTableCamera', () => {
     expect(click.stopPropagation).toHaveBeenCalled()
   })
 
+  it('stops the table at a hard cap, however far it is dragged', () => {
+    const { camera } = mountCamera()
+    const dragTo = (x: number, y: number) => {
+      camera.onPointerDown(pointer('pointerdown', 0, 0))
+      camera.onPointerMove(pointer('pointermove', x, y))
+      camera.onPointerUp(pointer('pointerup', x, y))
+      return camera.planeTransform.value
+    }
+
+    const far = dragTo(5000, 5000)
+    expect(dragTo(50000, 50000)).toBe(far)
+    const pan = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(far)!
+    expect(Math.abs(Number(pan[1]))).toBeLessThan(1100)
+    expect(Math.abs(Number(pan[2]))).toBeLessThan(640)
+  })
+
   it('lets a click through when the press hardly moved', () => {
     const { camera } = mountCamera()
 

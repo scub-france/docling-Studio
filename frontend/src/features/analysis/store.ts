@@ -212,15 +212,26 @@ export const useAnalysisStore = defineStore('analysis', () => {
     }
   }
 
-  async function remove(id: string): Promise<void> {
+  /**
+   * Deletes an analysis and forgets it. Deleting the one being run stops its
+   * polling too: it would otherwise poll a missing analysis and keep `running`
+   * set, which blocks the next run. Resolves to whether it was deleted.
+   */
+  async function remove(id: string): Promise<boolean> {
     try {
       await api.deleteAnalysis(id)
-      analyses.value = analyses.value.filter((a) => a.id !== id)
-      if (currentAnalysis.value?.id === id) currentAnalysis.value = null
     } catch (e) {
       error.value = (e as Error).message || 'Failed to delete analysis'
       console.error('Failed to delete analysis', e)
+      return false
     }
+    analyses.value = analyses.value.filter((a) => a.id !== id)
+    if (currentAnalysis.value?.id === id) {
+      stopPolling()
+      running.value = false
+      currentAnalysis.value = null
+    }
+    return true
   }
 
   return {

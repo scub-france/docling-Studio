@@ -1,5 +1,34 @@
 <template>
   <div class="editor-toolbar" data-e2e="analysis-editor-toolbar">
+    <span class="toolbar-sep" aria-hidden="true" />
+    <button
+      type="button"
+      class="ui-btn ui-btn--ghost ui-btn--icon"
+      data-e2e="analysis-editor-undo"
+      :disabled="!store.canUndo"
+      :aria-label="t('analysisEditor.undo')"
+      :title="t('analysisEditor.undoHint')"
+      @click="store.undo()"
+    >
+      <svg class="ui-icon ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 14L4 9l5-5" />
+        <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+      </svg>
+    </button>
+    <button
+      type="button"
+      class="ui-btn ui-btn--ghost ui-btn--icon"
+      data-e2e="analysis-editor-redo"
+      :disabled="!store.canRedo"
+      :aria-label="t('analysisEditor.redo')"
+      :title="t('analysisEditor.redoHint')"
+      @click="store.redo()"
+    >
+      <svg class="ui-icon ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M15 14l5-5-5-5" />
+        <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+      </svg>
+    </button>
     <output
       class="status-pill"
       :class="{
@@ -32,49 +61,6 @@
         {{ t('analysisEditor.savedShort') }}
       </span>
     </output>
-    <button
-      type="button"
-      class="ui-btn ui-btn--ghost ui-btn--icon"
-      data-e2e="analysis-editor-undo"
-      :disabled="!store.canUndo"
-      :aria-label="t('analysisEditor.undo')"
-      :title="t('analysisEditor.undoHint')"
-      @click="store.undo()"
-    >
-      <svg class="ui-icon ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M9 14L4 9l5-5" />
-        <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-      </svg>
-    </button>
-    <button
-      type="button"
-      class="ui-btn ui-btn--ghost ui-btn--icon"
-      data-e2e="analysis-editor-redo"
-      :disabled="!store.canRedo"
-      :aria-label="t('analysisEditor.redo')"
-      :title="t('analysisEditor.redoHint')"
-      @click="store.redo()"
-    >
-      <svg class="ui-icon ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M15 14l5-5-5-5" />
-        <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
-      </svg>
-    </button>
-    <button
-      type="button"
-      class="ui-btn history-button"
-      data-e2e="analysis-editor-history"
-      :aria-expanded="historyOpen"
-      @click="emit('toggle-history')"
-    >
-      <svg class="ui-icon ui-icon--regular" viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 7v5l3 2" />
-      </svg>
-      <span>{{ t('analysisEditor.historyTitle') }}</span>
-      <span v-if="store.history.length" class="history-count">{{ store.history.length }}</span>
-    </button>
-    <slot />
     <template v-if="store.hasUnsavedChanges || store.saving">
       <button
         type="button"
@@ -100,18 +86,16 @@
 
 <script setup lang="ts">
 /**
- * The editing actions in the analysis header: undo and redo, history, and,
- * only while there is something to save, the status pill, Discard and Save,
- * the one orange button. With nothing pending the header reads as that of a
- * viewer: no "nothing to save" pill, no greyed-out Save. The default slot
- * holds the page's own action (download), after history.
+ * The editing actions in the analysis header: undo and redo and, only while
+ * there is something to save, the status pill, Discard and Save, the one
+ * orange button. The history opens from the analysis menu. With nothing pending the header reads as that of a viewer: no
+ * "nothing to save" pill, no greyed-out Save.
  */
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from '../../../shared/i18n'
 import { useAnalysisEditorStore } from '../store'
 
-defineProps<{ historyOpen: boolean }>()
-const emit = defineEmits<{ 'toggle-history': []; saved: []; discard: [] }>()
+const emit = defineEmits<{ saved: []; discard: [] }>()
 
 const store = useAnalysisEditorStore()
 const { t } = useI18n()
@@ -155,7 +139,7 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   align-items: center;
   gap: 8px;
-  margin-right: 4px;
+  margin-left: 4px;
   padding: 0 12px;
   border-radius: var(--radius-pill);
   background: var(--bg-elevated);
@@ -193,13 +177,11 @@ onBeforeUnmount(() => {
 .status-pill--pending .status-dot {
   background: var(--chunk-highlight);
 }
-.history-button[aria-expanded='true'] {
-  border-color: var(--border-light);
-  background: var(--bg-elevated);
-}
-.history-count {
-  color: var(--text-muted);
-  font: 12px var(--font-mono);
+.toolbar-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 6px;
+  background: var(--border);
 }
 @media (prefers-reduced-motion: reduce) {
   .status-pill {

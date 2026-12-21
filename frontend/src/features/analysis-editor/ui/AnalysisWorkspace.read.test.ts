@@ -402,6 +402,24 @@ describe('AnalysisWorkspace, reading', () => {
     wrapper.unmount()
   })
 
+  it('counts the blocks beside the structure title once the content is there, not 0 before', async () => {
+    vi.mocked(fetchDocumentTree).mockResolvedValue([])
+    stored.set('docling-structure-open', 'on')
+    const frame = {
+      ...ANALYSIS,
+      pagesJson: JSON.stringify(PAGES.map((page) => ({ ...page, elements: [] }))),
+    }
+    const wrapper = mountViewer({ analysis: frame, loading: true })
+    await flushPromises()
+    expect(wrapper.find(hook('analysis-structure-count')).exists()).toBe(false)
+
+    await wrapper.setProps({ analysis: ANALYSIS, loading: false })
+    await flushPromises()
+    // Five blocks over the two pages.
+    expect(wrapper.get(hook('analysis-structure-count')).text()).toBe('5 blocs')
+    wrapper.unmount()
+  })
+
   it('says when the structure could not be loaded', async () => {
     vi.mocked(fetchDocumentTree).mockRejectedValue(new Error('500'))
     // Left open on the last visit: the drawer opens with the page.

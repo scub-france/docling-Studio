@@ -293,6 +293,51 @@ export function zoomAround(
   return { scale, pan: { x: at.x - k * (at.x - x), y: at.y - k * (at.y - y) - lift } }
 }
 
+/** How far from the middle of the stage the table's centre may be dragged, as a share of half the stage. */
+const PAN_REACH = 0.6
+
+/**
+ * The move by hand, held so the table cannot be dragged out of sight. Its
+ * centre stays in the middle of the stage, within `PAN_REACH` of the way to
+ * each edge. A table larger than the stage, zoomed in, can still be moved
+ * until its edge comes past the middle, so every part of it can be reached.
+ * Where the camera itself frames the table past that limit, the hand can
+ * still bring it back toward the middle, but not push it further out.
+ */
+export function clampPan(
+  pan: { x: number; y: number },
+  table: Table,
+  camera: Camera,
+  scale: number,
+  stage: { width: number; height: number },
+): { x: number; y: number } {
+  // Where the table's centre lands, from the camera's point, once tilted.
+  const vx = table.width / 2 - camera.cx
+  const vy = table.height / 2 - camera.cy
+  const cos = Math.cos(toRadians(TURN_Z))
+  const sin = Math.sin(toRadians(TURN_Z))
+  const centre = {
+    x: scale * (vx * cos - vy * sin),
+    y: camera.lift + scale * (vx * sin + vy * cos) * Math.cos(toRadians(TILT_X)),
+  }
+  const size = projectSize(table.width, table.height)
+  const hold = (offset: number, tableSide: number, stageSide: number, value: number) => {
+    const half = (scale * tableSide) / 2
+    const stageHalf = stageSide / 2
+    const limit = Math.max(PAN_REACH * stageHalf, half - (1 - PAN_REACH) * stageHalf)
+    // The camera's own framing (no pan) is always allowed, even when it puts
+    // the centre past the limit (a stack near the edge, zoomed in): the first
+    // drag must not make the table jump.
+    const low = Math.min(-limit - offset, 0)
+    const high = Math.max(limit - offset, 0)
+    return Math.min(high, Math.max(low, value))
+  }
+  return {
+    x: hold(centre.x, size.width, stage.width, pan.x),
+    y: hold(centre.y, size.height, stage.height, pan.y),
+  }
+}
+
 /** The sheets of an exploded stack: how many, how far apart, how many green on top. */
 export function explodeStack(
   pageCount: number | null | undefined,

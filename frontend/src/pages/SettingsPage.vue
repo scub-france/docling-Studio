@@ -2,13 +2,6 @@
   <div class="settings-page">
     <header class="ui-page-header">
       <div class="ui-page-header__main">
-        <p class="ui-eyebrow">
-          <span>Docling Studio</span>
-          <template v-if="version">
-            <span aria-hidden="true">·</span>
-            <span>v{{ version }}</span>
-          </template>
-        </p>
         <h1 class="ui-title">{{ t('settings.title') }}</h1>
       </div>
     </header>
@@ -19,13 +12,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import { SettingsPanel } from '../features/settings/index'
-import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useI18n } from '../shared/i18n'
 
-const featureStore = useFeatureFlagStore()
-const version = computed(() => featureStore.appVersion)
 const { t } = useI18n()
 </script>
 

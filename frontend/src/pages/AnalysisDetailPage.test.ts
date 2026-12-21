@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AnalysisDetailPage from './AnalysisDetailPage.vue'
-import { fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis/api'
+import { deleteAnalysis, fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis/api'
+import { useAnalysisStore } from '../features/analysis/store'
+import { AnalysisActionsMenu, useAnalysisEditorStore } from '../features/analysis-editor'
+import { ROUTES } from '../shared/routing/names'
 import { useAskStore } from '../features/ask/store'
 import { fetchDocumentPages } from '../features/document/api'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
@@ -11,11 +14,14 @@ import { useFeatureFlagStore } from '../features/feature-flags/store'
 vi.mock('../features/analysis/api', () => ({
   fetchAnalysis: vi.fn(),
   fetchAnalysisSummaries: vi.fn(),
+  deleteAnalysis: vi.fn(),
 }))
 vi.mock('../features/document/api', () => ({ fetchDocumentPages: vi.fn() }))
+const { push } = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('vue-router', () => ({
   RouterLink: { template: '<a><slot /></a>' },
   onBeforeRouteLeave: vi.fn(),
+  useRouter: () => ({ push }),
 }))
 
 describe('AnalysisDetailPage', () => {
@@ -34,10 +40,15 @@ describe('AnalysisDetailPage', () => {
     } as never)
   })
 
+  // The spies on confirm, alert and console go after each test.
+  afterEach(() => vi.restoreAllMocks())
+
+  const menu = (wrapper: ReturnType<typeof mount>) => wrapper.findComponent(AnalysisActionsMenu)
+
   async function render(): Promise<ReturnType<typeof mount>> {
     const wrapper = mount(AnalysisDetailPage, {
       props: { id: 'analysis-1' },
-      global: { stubs: ['AnalysisWorkspace', 'DownloadDropdown'] },
+      global: { stubs: ['AnalysisWorkspace'] },
     })
     await flushPromises()
     return wrapper
@@ -51,7 +62,7 @@ describe('AnalysisDetailPage', () => {
     const wrapper = await render()
     expect(wrapper.find('[data-e2e="analysis-editor-toolbar"]').exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'AnalysisWorkspace' }).props('editing')).toBe(false)
-    expect(wrapper.get('download-dropdown-stub').attributes('edited')).toBe('false')
+    expect(menu(wrapper).props('edited')).toBe(false)
     wrapper.unmount()
   })
 
@@ -66,9 +77,9 @@ describe('AnalysisDetailPage', () => {
     expect(wrapper.find('[data-e2e="analysis-inspect-toggle"]').exists()).toBe(false)
     expect(workspace()).toHaveLength(1)
     expect(workspace()[0].props('editing')).toBe(true)
-    // Status, undo, history and save sit in the header; the download gives the edited result.
+    // Undo, redo and save sit in the header; the menu downloads the edited result.
     expect(wrapper.find('[data-e2e="analysis-editor-toolbar"]').exists()).toBe(true)
-    expect(wrapper.get('download-dropdown-stub').attributes('edited')).toBe('true')
+    expect(menu(wrapper).props('edited')).toBe(true)
 
     // The editor is switched off: the same workspace goes on, read only.
     flags.analysisEditorEnabled = false
@@ -92,37 +103,86 @@ describe('AnalysisDetailPage', () => {
       const wrapper = await render()
       expect(wrapper.findComponent({ name: 'AnalysisWorkspace' }).props('editing')).toBe(false)
       expect(wrapper.find('[data-e2e="analysis-editor-toolbar"]').exists()).toBe(false)
+      // The header carries no status: the page body says it.
+      expect(wrapper.find('[data-e2e="analysis-detail-status"]').exists()).toBe(false)
       wrapper.unmount()
     }
   })
 
-  it('heads the page with the state, the block count, the way to the document and the title', async () => {
+  it('heads the page with the name of the document alone, the rest behind its menu', async () => {
     const flags = useFeatureFlagStore()
     flags.loaded = true
     flags.analysisEditorEnabled = true
-    vi.mocked(fetchAnalysis).mockResolvedValue({
-      id: 'analysis-1',
-      documentId: 'doc-1',
-      documentFilename: 'fixture.pdf',
-      status: 'COMPLETED',
-      hasDocumentJson: true,
-      createdAt: '2025-01-01T00:00:00Z',
-      pagesJson: JSON.stringify([
-        { page_number: 1, width: 612, height: 792, elements: [{}, {}] },
-        { page_number: 2, width: 612, height: 792, elements: [{}] },
-      ]),
-    } as never)
 
     const wrapper = await render()
-    const eyebrow = () => wrapper.get('.ui-eyebrow').text()
+    // The document names the page, with no trail above it, and no
+    // status badge.
+    expect(wrapper.find('.ui-eyebrow').exists()).toBe(false)
     expect(wrapper.get('h1').text()).toBe('fixture.pdf')
-    expect(eyebrow()).toBe('Documents/COMPLETED·3 blocs·Ouvrir le document')
+    expect(wrapper.find('[data-e2e="analysis-detail-status"]').exists()).toBe(false)
     // With nothing to save, the header is that of a viewer: no Save, no Discard,
-    // no orange button; undo, redo and the history stay within reach.
+    // no orange button; undo and redo stay within reach, the history in the menu.
     expect(wrapper.findAll('.ui-btn--primary')).toHaveLength(0)
     expect(wrapper.find('[data-e2e="analysis-editor-save"]').exists()).toBe(false)
     expect(wrapper.find('[data-e2e="analysis-editor-discard"]').exists()).toBe(false)
+    await wrapper.get('[data-e2e="analysis-actions-trigger"]').trigger('click')
     expect(wrapper.find('[data-e2e="analysis-editor-history"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('deletes the analysis from its menu, once confirmed, and goes back to its document', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    vi.mocked(deleteAnalysis).mockResolvedValue(undefined as never)
+    const wrapper = await render()
+    const remove = async () => {
+      await wrapper.get('[data-e2e="analysis-actions-trigger"]').trigger('click')
+      await wrapper.get('[data-e2e="analysis-delete"]').trigger('click')
+      await flushPromises()
+    }
+
+    await remove()
+    expect(deleteAnalysis).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
+
+    // Edits not yet saved go with the analysis, so leaving does not ask about them.
+    const editor = useAnalysisEditorStore()
+    editor.pendingCommands = [{ type: 'delete_element', elementId: 'e1' }] as never
+    await remove()
+    expect(deleteAnalysis).toHaveBeenCalledWith('analysis-1')
+    expect(editor.hasUnsavedChanges).toBe(false)
+    expect(push).toHaveBeenCalledWith({ name: ROUTES.DOC_WORKSPACE, params: { id: 'doc-1' } })
+    wrapper.unmount()
+  })
+
+  it('stops following an analysis deleted while it runs, so the next one can start', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.mocked(deleteAnalysis).mockResolvedValue(undefined as never)
+    const wrapper = await render()
+    // The document page started this analysis and is polling it.
+    const analyses = useAnalysisStore()
+    analyses.currentAnalysis = { id: 'analysis-1', status: 'RUNNING' } as never
+    analyses.running = true
+
+    await wrapper.get('[data-e2e="analysis-actions-trigger"]').trigger('click')
+    await wrapper.get('[data-e2e="analysis-delete"]').trigger('click')
+    await flushPromises()
+    expect(analyses.running).toBe(false)
+    expect(analyses.currentAnalysis).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('stays on the analysis and says so when it cannot be deleted', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(deleteAnalysis).mockRejectedValue(new Error('500'))
+    const wrapper = await render()
+
+    await wrapper.get('[data-e2e="analysis-actions-trigger"]').trigger('click')
+    await wrapper.get('[data-e2e="analysis-delete"]').trigger('click')
+    await flushPromises()
+    expect(alert).toHaveBeenCalledOnce()
+    expect(push).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -156,7 +216,7 @@ describe('AnalysisDetailPage', () => {
 
     const wrapper = mount(AnalysisDetailPage, {
       props: { id: 'analysis-1' },
-      global: { stubs: ['AnalysisWorkspace', 'DownloadDropdown'] },
+      global: { stubs: ['AnalysisWorkspace'] },
     })
     await flushPromises()
     const workspace = wrapper.findComponent({ name: 'AnalysisWorkspace' })
@@ -236,7 +296,7 @@ describe('AnalysisDetailPage', () => {
   it('passes the deep link to the workspace', async () => {
     const wrapper = mount(AnalysisDetailPage, {
       props: { id: 'analysis-1', focusRef: '#/texts/3', page: 2 },
-      global: { stubs: ['AnalysisWorkspace', 'DownloadDropdown'] },
+      global: { stubs: ['AnalysisWorkspace'] },
     })
     await flushPromises()
     const workspace = wrapper.findComponent({ name: 'AnalysisWorkspace' })

@@ -128,6 +128,7 @@ Feature: UI - Edit and persist Docling analysis changes
     * match value('[data-e2e=analysis-editor-text]') == replacement
     # The history lists the saved command; its label is translated, so look
     # for the revert button of sequence 1 instead of the command name.
+    * click('[data-e2e=analysis-actions-trigger]')
     * click('[data-e2e=analysis-editor-history]')
     * waitFor('[data-e2e=analysis-edit-history]')
     * waitFor('[data-e2e=analysis-editor-history-toggle-1]')

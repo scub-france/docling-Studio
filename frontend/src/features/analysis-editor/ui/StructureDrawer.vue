@@ -6,7 +6,14 @@
     data-e2e="analysis-structure"
   >
     <header class="ui-drawer__head">
-      <h2 class="ui-section-title">{{ t('analysisEditor.structure') }}</h2>
+      <h2 class="ui-section-title structure-title">
+        {{ t('analysisEditor.structure') }}
+        <!-- How many blocks the analysis holds, beside the outline they make. -->
+        <template v-if="blockCount !== null">
+          <span class="structure-sep" aria-hidden="true">·</span>
+          <span class="structure-count" data-e2e="analysis-structure-count">{{ blockLabel }}</span>
+        </template>
+      </h2>
       <CloseButton
         data-e2e="analysis-structure-close"
         :label="t('analysisEditor.structure.close')"
@@ -68,8 +75,10 @@ const props = withDefaults(
     selectedIds?: readonly string[]
     loading?: boolean
     failed?: boolean
+    /** The blocks of the analysis, all pages together; null leaves the count out. */
+    blockCount?: number | null
   }>(),
-  { selectedIds: () => [], loading: false, failed: false },
+  { selectedIds: () => [], loading: false, failed: false, blockCount: null },
 )
 
 const emit = defineEmits<{
@@ -119,6 +128,12 @@ const parentOf = computed(() => {
 })
 
 const selectedSet = computed(() => new Set(props.selectedIds))
+
+const blockLabel = computed(() =>
+  props.blockCount === 1
+    ? t('analysisEditor.blocksOne')
+    : t('analysisEditor.blocksMany', { n: props.blockCount ?? 0 }),
+)
 
 const stateMessage = computed(() => {
   if (props.loading) return t('analysisEditor.structure.loading')
@@ -257,6 +272,16 @@ watch(
 <style scoped>
 .structure-drawer {
   width: 300px;
+}
+.structure-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.structure-sep,
+.structure-count {
+  color: var(--text-muted);
+  font-weight: 400;
 }
 .drawer-filter {
   flex: none;

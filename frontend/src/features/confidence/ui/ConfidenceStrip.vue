@@ -1,19 +1,5 @@
 <template>
-  <span
-    v-if="variant === 'mini'"
-    class="strip strip--mini"
-    :class="gapClass"
-    aria-hidden="true"
-    data-e2e="confidence-strip-mini"
-  >
-    <i
-      v-for="(bar, index) in bars"
-      :key="bar.pageNumber"
-      :class="`strip-bar--${bar.tone}`"
-      :style="{ height: `${bar.percent}%`, animationDelay: delay(index) }"
-    />
-  </span>
-  <div v-else class="sky" :class="{ 'sky--thresholds': thresholds }" data-e2e="confidence-strip">
+  <div class="sky" :class="{ 'sky--thresholds': thresholds }" data-e2e="confidence-strip">
     <template v-if="thresholds">
       <span class="sky-line" style="bottom: 80%"
         ><em>{{ format(0.8) }}</em></span
@@ -61,14 +47,12 @@ import { formatScore, toneOf, type PageConfidence } from '../confidence'
 const props = withDefaults(
   defineProps<{
     pages: readonly PageConfidence[]
-    /** `mini`: a few pixels in the header chip. `sky`: the full chart, one button per page. */
-    variant?: 'mini' | 'sky'
     /** The page in view, ringed in the chart. */
     current?: number | null
     /** Draw the lines of the two grade thresholds behind the bars. */
     thresholds?: boolean
   }>(),
-  { variant: 'sky', current: null, thresholds: false },
+  { current: null, thresholds: false },
 )
 const emit = defineEmits<{ pick: [pageNumber: number] }>()
 const { t } = useI18n()
@@ -127,10 +111,6 @@ function delay(index: number): string {
 }
 .strip i.strip-bar--poor {
   background: var(--conf-poor);
-}
-.strip--mini {
-  width: 96px;
-  height: 18px;
 }
 
 .sky {

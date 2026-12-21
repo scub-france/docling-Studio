@@ -8,6 +8,7 @@
     :data-verified="reviews.verifiedCount"
     :data-total="reviews.pageCount"
     :title="t('pageReview.progressHint')"
+    :style="{ '--fill': `${ratio}%` }"
   >
     <svg
       v-if="reviews.complete"
@@ -17,7 +18,6 @@
     >
       <path d="m5 12.5 4.5 4.5L19 7.5" />
     </svg>
-    <span v-else class="ui-progress review-bar" :style="{ '--value': ratio }" aria-hidden="true" />
     <span class="review-text">
       {{
         reviews.complete
@@ -43,20 +43,26 @@ const ratio = computed(() =>
 </script>
 
 <style scoped>
+/* A pill, as the "Verified" one it becomes: its green fills from the left as
+ * pages are verified, and is whole once they all are. */
 .review-progress {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   height: 30px;
-  padding: 0 4px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    to right,
+    var(--success-muted) 0 var(--fill, 0%),
+    var(--bg-elevated) var(--fill, 0%)
+  );
   color: var(--text-secondary);
   font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
-}
-
-.review-bar {
-  width: 56px;
 }
 
 .review-text {
@@ -65,10 +71,7 @@ const ratio = computed(() =>
 }
 
 .review-progress--complete {
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
   background: var(--success-muted);
   color: var(--success);
-  font-weight: 600;
 }
 </style>

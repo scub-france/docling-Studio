@@ -139,8 +139,14 @@
       </div>
 
       <div class="overlay overlay--head">
-        <div class="ui-eyebrow">{{ t('home.stacks.eyebrow') }}</div>
-        <h1 class="headline">{{ formatCount(documents.length) }}<br />{{ pagesTotalLabel }}</h1>
+        <h1 class="headline">
+          {{ formatCount(documents.length) }}
+          <span class="headline-pages">{{ pagesTotalLabel }}</span>
+        </h1>
+      </div>
+
+      <!-- Top right: find a document, or bring new ones. -->
+      <div class="overlay overlay--tools">
         <div class="head-actions">
           <ImportButton
             :label="t('home.import')"
@@ -233,8 +239,6 @@
         </RouterLink>
       </li>
     </ul>
-
-    <HomeStacksDock v-if="selected" :doc="selected.doc" :entry="selectedEntry" />
   </div>
 </template>
 
@@ -259,7 +263,6 @@ import {
   TURN_Z,
   type ZoomLevel,
 } from './HomeStacks.logic'
-import HomeStacksDock from './HomeStacksDock.vue'
 import { useStackWords } from './stackWords'
 import { useTableCamera } from './useTableCamera'
 
@@ -274,6 +277,12 @@ const ZOOM_LEVELS: readonly ZoomLevel[] = ['library', 'month', 'document']
 const ZOOM_STEP = 1.25
 /** The label above the selection floats this high over its top sheet, in px. */
 const SIGN_RISE = 26
+/**
+ * Once it faces the screen, the label steps this far toward the eye, in px.
+ * The view has no perspective, so it stays where it was on screen, but it now
+ * passes in front of every stack, those nearer the eye included.
+ */
+const SIGN_LIFT = 4000
 /** The footprint of a stack, for the CSS: drawn from the same numbers as the layout. */
 const footprintSize = { '--foot-w': `${FOOT_W}px`, '--foot-h': `${FOOT_H}px` }
 
@@ -352,7 +361,7 @@ const footprints = computed(() => spaceFootprints(selectedEntry.value?.analysisC
 /** The label above the selection faces the screen: the tilt undone, the zoom too. */
 const signTransform = computed(
   () =>
-    `translateZ(${topZ.value + SIGN_RISE}px) rotateZ(${-TURN_Z}deg) rotateX(${-TILT_X}deg) scale(${1 / scale.value}) translate(-50%, -100%)`,
+    `translateZ(${topZ.value + SIGN_RISE}px) rotateZ(${-TURN_Z}deg) rotateX(${-TILT_X}deg) translateZ(${SIGN_LIFT}px) scale(${1 / scale.value}) translate(-50%, -100%)`,
 )
 
 // ---------------------------------------------------------------------------
@@ -664,6 +673,21 @@ const pagesTotalLabel = computed(() => {
   letter-spacing: -0.035em;
   line-height: 1;
 }
+/* The pages under the documents, a little smaller, in a lighter weight. */
+.headline-pages {
+  display: block;
+  margin-top: 6px;
+  font-size: 30px;
+  font-weight: 400;
+}
+.overlay--tools {
+  top: 24px;
+  right: 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+}
 .head-actions {
   display: flex;
   flex-wrap: wrap;
@@ -690,7 +714,6 @@ const pagesTotalLabel = computed(() => {
   font-size: 14px;
 }
 .matches {
-  align-self: flex-start;
   padding: 6px 12px;
   border-radius: var(--radius-pill);
   background: var(--glass-bg);
