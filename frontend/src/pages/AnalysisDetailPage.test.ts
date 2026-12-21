@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AnalysisDetailPage from './AnalysisDetailPage.vue'
 import { deleteAnalysis, fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis/api'
+import { useAnalysisStore } from '../features/analysis/store'
 import { AnalysisActionsMenu, useAnalysisEditorStore } from '../features/analysis-editor'
 import { ROUTES } from '../shared/routing/names'
 import { useAskStore } from '../features/ask/store'
@@ -38,6 +39,9 @@ describe('AnalysisDetailPage', () => {
       createdAt: '2025-01-01T00:00:00Z',
     } as never)
   })
+
+  // The spies on confirm, alert and console go after each test.
+  afterEach(() => vi.restoreAllMocks())
 
   const menu = (wrapper: ReturnType<typeof mount>) => wrapper.findComponent(AnalysisActionsMenu)
 
@@ -105,22 +109,10 @@ describe('AnalysisDetailPage', () => {
     }
   })
 
-  it('heads the page with the way to the document and the date of the analysis', async () => {
+  it('heads the page with the name of the document alone, the rest behind its menu', async () => {
     const flags = useFeatureFlagStore()
     flags.loaded = true
     flags.analysisEditorEnabled = true
-    vi.mocked(fetchAnalysis).mockResolvedValue({
-      id: 'analysis-1',
-      documentId: 'doc-1',
-      documentFilename: 'fixture.pdf',
-      status: 'COMPLETED',
-      hasDocumentJson: true,
-      createdAt: '2025-01-01T00:00:00Z',
-      pagesJson: JSON.stringify([
-        { page_number: 1, width: 612, height: 792, elements: [{}, {}] },
-        { page_number: 2, width: 612, height: 792, elements: [{}] },
-      ]),
-    } as never)
 
     const wrapper = await render()
     // The document names the page, with no trail above it, and no
@@ -139,7 +131,7 @@ describe('AnalysisDetailPage', () => {
   })
 
   it('deletes the analysis from its menu, once confirmed, and goes back to its document', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     vi.mocked(deleteAnalysis).mockResolvedValue(undefined as never)
     const wrapper = await render()
     const remove = async () => {
@@ -159,7 +151,38 @@ describe('AnalysisDetailPage', () => {
     expect(deleteAnalysis).toHaveBeenCalledWith('analysis-1')
     expect(editor.hasUnsavedChanges).toBe(false)
     expect(push).toHaveBeenCalledWith({ name: ROUTES.DOC_WORKSPACE, params: { id: 'doc-1' } })
-    confirm.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('stops following an analysis deleted while it runs, so the next one can start', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    vi.mocked(deleteAnalysis).mockResolvedValue(undefined as never)
+    const wrapper = await render()
+    // The document page started this analysis and is polling it.
+    const analyses = useAnalysisStore()
+    analyses.currentAnalysis = { id: 'analysis-1', status: 'RUNNING' } as never
+    analyses.running = true
+
+    await wrapper.get('[data-e2e="analysis-actions-trigger"]').trigger('click')
+    await wrapper.get('[data-e2e="analysis-delete"]').trigger('click')
+    await flushPromises()
+    expect(analyses.running).toBe(false)
+    expect(analyses.currentAnalysis).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('stays on the analysis and says so when it cannot be deleted', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(deleteAnalysis).mockRejectedValue(new Error('500'))
+    const wrapper = await render()
+
+    await wrapper.get('[data-e2e="analysis-actions-trigger"]').trigger('click')
+    await wrapper.get('[data-e2e="analysis-delete"]').trigger('click')
+    await flushPromises()
+    expect(alert).toHaveBeenCalledOnce()
+    expect(push).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

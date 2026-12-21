@@ -74,7 +74,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { deleteAnalysis, fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis'
+import { fetchAnalysis, fetchAnalysisSummaries, useAnalysisStore } from '../features/analysis'
 import { fetchDocumentPages } from '../features/document'
 import type { Analysis, AnalysisSummary, Page } from '../shared/types'
 import { useI18n } from '../shared/i18n'
@@ -122,6 +122,7 @@ const confidence = computed(() => parseConfidence(analysis.value?.confidenceJson
 const documentName = computed(() => analysis.value?.documentFilename || analysis.value?.documentId)
 const router = useRouter()
 const editor = useAnalysisEditorStore()
+const analysisStore = useAnalysisStore()
 
 function openDocument(): void {
   if (analysis.value)
@@ -132,10 +133,8 @@ function openDocument(): void {
 async function deleteThisAnalysis(): Promise<void> {
   const current = analysis.value
   if (!current || !window.confirm(t('analyses.deleteConfirm'))) return
-  try {
-    await deleteAnalysis(current.id)
-  } catch (failure) {
-    console.error('Failed to delete the analysis', failure)
+  // Through the store: an analysis still running is also the one it polls.
+  if (!(await analysisStore.remove(current.id))) {
     window.alert(t('library.deleteFailed'))
     return
   }

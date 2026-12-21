@@ -140,6 +140,34 @@ describe('useAnalysisStore', () => {
     expect(store.currentAnalysis).toEqual({ id: '2' })
   })
 
+  it('remove() of the analysis being run stops polling it and frees the next run', async () => {
+    const analysis = { id: 'j1', status: 'RUNNING', documentId: 'd1' }
+    api.createAnalysis.mockResolvedValue(analysis)
+    api.fetchAnalysis.mockResolvedValue(analysis)
+    api.deleteAnalysis.mockResolvedValue(null)
+
+    const store = useAnalysisStore()
+    await store.run('d1')
+    expect(await store.remove('j1')).toBe(true)
+
+    expect(store.running).toBe(false)
+    expect(store.currentAnalysis).toBeNull()
+    api.fetchAnalysis.mockClear()
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(api.fetchAnalysis).not.toHaveBeenCalled()
+  })
+
+  it('remove() resolves to false and keeps the analysis when the delete fails', async () => {
+    api.deleteAnalysis.mockRejectedValue(new Error('boom'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const store = useAnalysisStore()
+    store.analyses = [{ id: '1' }]
+
+    expect(await store.remove('1')).toBe(false)
+    expect(store.analyses).toEqual([{ id: '1' }])
+  })
+
   it('polling stops on FAILED status', async () => {
     const analysis = { id: 'j1', status: 'PENDING', documentId: 'd1' }
     api.createAnalysis.mockResolvedValue(analysis)
