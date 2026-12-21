@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AnalysisDetailPage from './AnalysisDetailPage.vue'
 import { deleteAnalysis, fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis/api'
-import { AnalysisActionsMenu } from '../features/analysis-editor'
+import { AnalysisActionsMenu, useAnalysisEditorStore } from '../features/analysis-editor'
 import { ROUTES } from '../shared/routing/names'
 import { useAskStore } from '../features/ask/store'
 import { fetchDocumentPages } from '../features/document/api'
@@ -152,8 +152,12 @@ describe('AnalysisDetailPage', () => {
     expect(deleteAnalysis).not.toHaveBeenCalled()
     expect(push).not.toHaveBeenCalled()
 
+    // Edits not yet saved go with the analysis, so leaving does not ask about them.
+    const editor = useAnalysisEditorStore()
+    editor.pendingCommands = [{ type: 'delete_element', elementId: 'e1' }] as never
     await remove()
     expect(deleteAnalysis).toHaveBeenCalledWith('analysis-1')
+    expect(editor.hasUnsavedChanges).toBe(false)
     expect(push).toHaveBeenCalledWith({ name: ROUTES.DOC_WORKSPACE, params: { id: 'doc-1' } })
     confirm.mockRestore()
     wrapper.unmount()

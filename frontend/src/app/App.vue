@@ -77,7 +77,8 @@ const { t } = useI18n()
 const route = useRoute()
 const isDev = import.meta.env.DEV
 
-const sidebarOpen = ref(true)
+/** The sidebar only shows on narrow screens: it starts folded to its rail, so it leaves the page the room. */
+const sidebarOpen = ref(false)
 
 /**
  * The navigation sits in the top bar; below this width the top bar has no

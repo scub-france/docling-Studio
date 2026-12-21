@@ -139,6 +139,9 @@ async function deleteThisAnalysis(): Promise<void> {
     window.alert(t('library.deleteFailed'))
     return
   }
+  // The edits not yet saved went with the analysis: dropping them keeps the
+  // editor from asking to leave a page that no longer exists.
+  editor.discard()
   void router.push({ name: ROUTES.DOC_WORKSPACE, params: { id: current.documentId } })
 }
 

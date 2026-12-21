@@ -710,7 +710,8 @@ onBeforeUnmount(() => library.stopFollowing())
 }
 
 /* The header stays in view while the list scrolls. A sticky cell drops its
- * collapsed border, so the line under it is a shadow. */
+ * collapsed border, so the line under it is a shadow. Sticking is measured
+ * inside the scroller's 24 px top padding: -24px pins it to the very top. */
 .doc-table th {
   position: sticky;
   z-index: 1;

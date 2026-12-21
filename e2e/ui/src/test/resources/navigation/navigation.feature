@@ -65,18 +65,18 @@ Feature: UI — Navigation
     * match karate.sizeOf(locateAll('[data-e2e=topnav]')) == 0
     * match karate.sizeOf(locateAll('[data-e2e^=nav-]')) == 2
 
-    # Sidebar should start with .open class
-    * match attribute('[data-e2e=sidebar]', 'class') contains 'open'
-
-    # Click burger menu to collapse
-    * click('[data-e2e=burger-btn]')
-    * retry(5, 300).script("!document.querySelector('[data-e2e=sidebar]').classList.contains('open')")
+    # The sidebar starts folded to its rail, leaving the page the room
     * match attribute('[data-e2e=sidebar]', 'class') !contains 'open'
 
-    # Click again to expand
+    # Click burger menu to expand
     * click('[data-e2e=burger-btn]')
     * retry(5, 300).script("document.querySelector('[data-e2e=sidebar]').classList.contains('open')")
     * match attribute('[data-e2e=sidebar]', 'class') contains 'open'
+
+    # Click again to fold it
+    * click('[data-e2e=burger-btn]')
+    * retry(5, 300).script("!document.querySelector('[data-e2e=sidebar]').classList.contains('open')")
+    * match attribute('[data-e2e=sidebar]', 'class') !contains 'open'
 
     # Back to a wide window: the top bar takes the entries again.
     * driver.dimensions = { x: 0, y: 0, width: 1280, height: 900 }
