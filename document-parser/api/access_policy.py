@@ -71,6 +71,16 @@ PERMISSION_API_ROUTES: dict[tuple[str, str], Permission] = {
     ("DELETE", "/api/auth/tokens/{token_id}"): Permission(Resource.ORG, Action.MANAGE),
     # api/org.py
     ("GET", "/api/org/members"): Permission(Resource.DOCUMENT, Action.READ),
+    ("GET", "/api/org/groups"): Permission(Resource.DOCUMENT, Action.READ),
+    ("POST", "/api/org/groups"): Permission(Resource.ORG, Action.MANAGE),
+    ("GET", "/api/org/groups/{group_id}"): Permission(Resource.DOCUMENT, Action.READ),
+    ("PATCH", "/api/org/groups/{group_id}"): Permission(Resource.ORG, Action.MANAGE),
+    ("DELETE", "/api/org/groups/{group_id}"): Permission(Resource.ORG, Action.MANAGE),
+    ("GET", "/api/org/groups/{group_id}/members"): Permission(Resource.DOCUMENT, Action.READ),
+    ("POST", "/api/org/groups/{group_id}/members"): Permission(Resource.ORG, Action.MANAGE),
+    ("DELETE", "/api/org/groups/{group_id}/members/{user_id}"): Permission(
+        Resource.ORG, Action.MANAGE
+    ),
     # api/workspaces.py
     ("GET", "/api/workspaces"): Permission(Resource.DOCUMENT, Action.READ),
     ("POST", "/api/workspaces"): Permission(Resource.DOCUMENT, Action.WRITE),

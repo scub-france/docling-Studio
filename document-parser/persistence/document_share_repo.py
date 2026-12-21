@@ -1,4 +1,4 @@
-"""SQLite adapter for targeted per-document shares (`document_shares`)."""
+"""SQLite adapter for targeted per-document shares (`document_shares`, `document_group_shares`)."""
 
 from __future__ import annotations
 
@@ -65,6 +65,27 @@ FROM document_shares ds
 """
 
 
+_GROUP_HYDRATE_SELECT = (
+    "SELECT dgs.*, g.name AS group_name FROM document_group_shares dgs "
+    "JOIN groups g ON g.id = dgs.group_id AND g.org_id = dgs.org_id"
+)
+
+
+def _row_to_group_share(row) -> DocumentShare:
+    return DocumentShare(
+        id=row["id"],
+        document_id=row["document_id"],
+        org_id=row["org_id"],
+        role=row["role"],
+        granted_by_user_id=row["granted_by_user_id"],
+        created_at=require_iso(row["created_at"]),
+        display_name=row["group_name"],
+        grantee_group_id=row["group_id"],
+        group_name=row["group_name"],
+        expires_at=parse_iso(row["expires_at"]),
+    )
+
+
 async def _resolve_org_member_user_id(db, org_id: str, email: str) -> str | None:
     cur = await db.execute(
         "SELECT user_id FROM org_members "
@@ -126,9 +147,17 @@ class SqliteDocumentShareRepository:
                 "ORDER BY ds.created_at ASC, ds.id ASC",
                 (document_id, org_id),
             )
-            return [_row_to_share(row) for row in await cursor.fetchall()]
+            shares = [_row_to_share(row) for row in await cursor.fetchall()]
+            g_cur = await db.execute(
+                f"{_GROUP_HYDRATE_SELECT} WHERE dgs.document_id = ? AND dgs.org_id = ?",
+                (document_id, org_id),
+            )
+            shares.extend(_row_to_group_share(row) for row in await g_cur.fetchall())
+        return sorted(shares, key=lambda sh: (sh.created_at, sh.id))
 
     async def upsert(self, share: DocumentShare, *, set_expiry: bool = True) -> DocumentShare:
+        if share.grantee_group_id:
+            return await self._upsert_group_share(share, set_expiry=set_expiry)
         scope = require_current_scope()
         grantee_user_id = (
             share.grantee_user_id.strip()
@@ -217,12 +246,57 @@ class SqliteDocumentShareRepository:
             assert hydrated is not None
             return _row_to_share(hydrated)
 
+    async def _upsert_group_share(
+        self, share: DocumentShare, *, set_expiry: bool = True
+    ) -> DocumentShare:
+        scope = require_current_scope()
+        granted_by = (
+            scope.user_id if share.granted_by_user_id == "system" else share.granted_by_user_id
+        )
+        expires_at = to_utc_iso(share.expires_at) if share.expires_at is not None else None
+        # Same expiry semantics as user shares: `set_expiry=False` keeps an existing
+        # grant's expiry, a new grant without one never expires.
+        expiry_update = ", expires_at = excluded.expires_at" if set_expiry else ""
+        async with get_connection() as db:
+            await db.execute(
+                "INSERT INTO document_group_shares (id, document_id, org_id, group_id, role, "
+                "granted_by_user_id, created_at, expires_at) "
+                "SELECT ?, ?, ?, g.id, ?, ?, ?, ? FROM groups g WHERE g.id = ? AND g.org_id = ? "
+                "ON CONFLICT (document_id, group_id) DO UPDATE SET role = excluded.role, "
+                f"granted_by_user_id = excluded.granted_by_user_id{expiry_update}",
+                (
+                    share.id,
+                    share.document_id,
+                    scope.org_id,
+                    share.role,
+                    granted_by,
+                    share.created_at.isoformat(),
+                    expires_at,
+                    share.grantee_group_id,
+                    scope.org_id,
+                ),
+            )
+            await db.commit()
+            row = await (
+                await db.execute(
+                    f"{_GROUP_HYDRATE_SELECT} WHERE dgs.document_id = ? AND dgs.org_id = ? "
+                    "AND dgs.group_id = ?",
+                    (share.document_id, scope.org_id, share.grantee_group_id),
+                )
+            ).fetchone()
+            if row is None:
+                raise LookupError("Group not found")
+            return _row_to_group_share(row)
+
     async def delete(self, document_id: str, share_id: str) -> bool:
         org_id = require_current_scope().org_id
         async with get_connection() as db:
-            cursor = await db.execute(
-                "DELETE FROM document_shares WHERE id = ? AND document_id = ? AND org_id = ?",
-                (share_id, document_id, org_id),
-            )
+            deleted = 0
+            for table in ("document_shares", "document_group_shares"):
+                cursor = await db.execute(
+                    f"DELETE FROM {table} WHERE id = ? AND document_id = ? AND org_id = ?",
+                    (share_id, document_id, org_id),
+                )
+                deleted += cursor.rowcount
             await db.commit()
-            return cursor.rowcount > 0
+            return deleted > 0

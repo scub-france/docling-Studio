@@ -141,11 +141,24 @@
                   @input="onMemberInput"
                 />
                 <ul
-                  v-if="showSuggestions && filteredSuggestions.length"
+                  v-if="showSuggestions && (filteredSuggestions.length || groupSuggestions.length)"
                   class="suggestions-list ui-menu"
                   role="listbox"
                   data-e2e="workspace-org-suggestions"
                 >
+                  <li v-for="group in groupSuggestions" :key="`group-${group.id}`">
+                    <button
+                      type="button"
+                      class="ui-menu__item suggestion-item"
+                      data-e2e="workspace-group-option"
+                      @click="pickGroup(group)"
+                    >
+                      <span class="suggestion-name">{{ group.name }}</span>
+                      <span class="suggestion-email">
+                        {{ t('share.groupOption', { n: group.memberCount }) }}
+                      </span>
+                    </button>
+                  </li>
                   <li v-for="orgMember in filteredSuggestions" :key="orgMember.userId">
                     <button
                       type="button"
@@ -209,7 +222,14 @@
                   <span v-if="member.email && member.displayName" class="member-email">
                     {{ member.email }}
                   </span>
-                  <span v-if="!member.userId" class="ui-chip ui-chip--label">
+                  <span
+                    v-if="member.groupId"
+                    class="ui-chip ui-chip--info"
+                    data-e2e="workspace-member-group-chip"
+                  >
+                    {{ t('share.groupChip') }}
+                  </span>
+                  <span v-else-if="!member.userId" class="ui-chip ui-chip--label">
                     {{ t('collab.pendingInvite') }}
                   </span>
                 </div>
@@ -332,8 +352,11 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '@/features/auth'
 import { useI18n } from '@/shared/i18n'
 import { CloseButton } from '@/shared/ui'
+import { useGroupsStore } from '../groupsStore'
 import { useCollaborationStore } from '../store'
 import type {
+  AddWorkspaceMemberInput,
+  Group,
   OrgMember,
   Workspace,
   WorkspaceMember,
@@ -358,6 +381,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const authStore = useAuthStore()
 const collabStore = useCollaborationStore()
+const groupsStore = useGroupsStore()
 
 const isEdit = computed(() => Boolean(props.workspace))
 const modalTitle = computed(() =>
@@ -377,6 +401,7 @@ const loadingMembers = ref(false)
 const memberBusy = ref(false)
 const memberQuery = ref('')
 const selectedOrgMember = ref<OrgMember | null>(null)
+const selectedGroup = ref<Group | null>(null)
 const showSuggestions = ref(false)
 const newMemberRole = ref<WorkspaceRole>('editor')
 
@@ -425,8 +450,16 @@ const filteredSuggestions = computed(() => {
   })
 })
 
+const groupSuggestions = computed(() => {
+  const existing = new Set(members.value.map((m) => m.groupId).filter(Boolean))
+  const needle = selectedGroup.value ? '' : memberQuery.value.trim().toLowerCase()
+  return groupsStore.groups.filter(
+    (g) => !existing.has(g.id) && (!needle || g.name.toLowerCase().includes(needle)),
+  )
+})
+
 const canAddMember = computed(() => {
-  if (selectedOrgMember.value) return true
+  if (selectedOrgMember.value || selectedGroup.value) return true
   const raw = memberQuery.value.trim()
   return raw.includes('@') && raw.length >= 3
 })
@@ -459,16 +492,26 @@ async function fetchMembers(workspaceId: string): Promise<void> {
 
 async function onMemberInputFocus(): Promise<void> {
   showSuggestions.value = true
+  if (!groupsStore.loaded && !groupsStore.loading) void groupsStore.load()
   await collabStore.searchOrgMembers(memberQuery.value)
 }
 
 async function onMemberInput(): Promise<void> {
   selectedOrgMember.value = null
+  selectedGroup.value = null
   showSuggestions.value = true
   await collabStore.searchOrgMembers(memberQuery.value)
 }
 
+function pickGroup(group: Group): void {
+  selectedGroup.value = group
+  selectedOrgMember.value = null
+  memberQuery.value = group.name
+  showSuggestions.value = false
+}
+
 function pickOrgMember(member: OrgMember): void {
+  selectedGroup.value = null
   selectedOrgMember.value = member
   memberQuery.value = member.displayName || member.email || member.userId
   showSuggestions.value = false
@@ -509,12 +552,15 @@ async function onAddMember(): Promise<void> {
   memberBusy.value = true
   errorMessage.value = null
   try {
-    const payload = selectedOrgMember.value
-      ? { userId: selectedOrgMember.value.userId, role: newMemberRole.value }
-      : { email: memberQuery.value.trim(), role: newMemberRole.value }
+    const payload: AddWorkspaceMemberInput = selectedGroup.value
+      ? { groupId: selectedGroup.value.id, role: newMemberRole.value }
+      : selectedOrgMember.value
+        ? { userId: selectedOrgMember.value.userId, role: newMemberRole.value }
+        : { email: memberQuery.value.trim(), role: newMemberRole.value }
     await collabStore.addWorkspaceMember(props.workspace.id, payload)
     memberQuery.value = ''
     selectedOrgMember.value = null
+    selectedGroup.value = null
     showSuggestions.value = false
   } catch (e) {
     errorMessage.value = (e as Error).message || t('workspaces.memberError')
@@ -528,9 +574,11 @@ async function onChangeMemberRole(member: WorkspaceMember, role: WorkspaceRole):
   memberBusy.value = true
   errorMessage.value = null
   try {
-    const payload = member.userId
-      ? { userId: member.userId, role }
-      : { email: member.email ?? undefined, role }
+    const payload: AddWorkspaceMemberInput = member.groupId
+      ? { groupId: member.groupId, role }
+      : member.userId
+        ? { userId: member.userId, role }
+        : { email: member.email ?? undefined, role }
     await collabStore.addWorkspaceMember(props.workspace.id, payload)
   } catch (e) {
     errorMessage.value = (e as Error).message || t('workspaces.memberError')

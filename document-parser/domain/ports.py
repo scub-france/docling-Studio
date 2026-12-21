@@ -37,6 +37,8 @@ if TYPE_CHECKING:
         DocumentShare,
         DocumentStoreLink,
         DocumentVersion,
+        Group,
+        GroupMember,
         OrgMember,
         ShareLink,
         Store,
@@ -1282,6 +1284,29 @@ class ShareLinkRepository(Protocol):
         whether a grant was written.
         """
         ...
+
+
+@runtime_checkable
+class GroupRepository(Protocol):
+    """Port for org-level groups and their user memberships (scoped to the current org)."""
+
+    async def list_groups(self) -> list[Group]: ...
+
+    async def find_by_id(self, group_id: str) -> Group | None: ...
+
+    async def find_by_name(self, name: str) -> Group | None: ...
+
+    async def insert(self, group: Group) -> Group: ...
+
+    async def rename(self, group_id: str, name: str) -> Group | None: ...
+
+    async def delete(self, group_id: str) -> bool: ...
+
+    async def list_members(self, group_id: str) -> list[GroupMember]: ...
+
+    async def add_member(self, group_id: str, user_id: str) -> GroupMember: ...
+
+    async def remove_member(self, group_id: str, user_id: str) -> bool: ...
 
 
 class ResourceTargetKind(StrEnum):

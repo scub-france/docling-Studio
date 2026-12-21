@@ -22,6 +22,7 @@ vi.mock('../api', () => ({
   transferDocumentOwner: vi.fn(),
   transferWorkspaceOwner: vi.fn(),
   searchOrgMembers: vi.fn(),
+  fetchGroups: vi.fn().mockResolvedValue([]),
 }))
 
 import * as api from '../api'

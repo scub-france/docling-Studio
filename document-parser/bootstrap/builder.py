@@ -76,6 +76,7 @@ from persistence.document_repo import SqliteDocumentRepository
 from persistence.document_share_repo import SqliteDocumentShareRepository
 from persistence.document_store_link_repo import SqliteDocumentStoreLinkRepository
 from persistence.document_version_repo import SqliteDocumentVersionRepository
+from persistence.group_repo import SqliteGroupRepository
 from persistence.org_member_repo import SqliteOrgMemberRepository
 from persistence.page_review_repo import SqlitePageReviewRepository
 from persistence.resource_access_resolver import SqliteResourceAccessResolver
@@ -94,6 +95,7 @@ from services.document_share_service import DocumentShareService
 from services.document_tree_service import DocumentTreeService
 from services.export_service import ExportService
 from services.graph_service import GraphService
+from services.group_service import GroupService
 from services.library_service import LibraryService
 from services.mcp_config_service import McpConfigService
 from services.navigation_config import NavigationConfig
@@ -198,18 +200,22 @@ class AppStateBuilder:
         assert repos.workspace_repo is not None
         assert repos.document_share_repo is not None
         api_key_service = ApiKeyService(repo=api_key_repo, workspace_repo=repos.workspace_repo)
+        group_repo = SqliteGroupRepository()
         workspace_service = WorkspaceService(
             workspace_repo=repos.workspace_repo,
             org_member_repo=repos.org_member_repo,
+            group_repo=group_repo,
         )
         document_share_service = DocumentShareService(
             document_repo=repos.document_repo,
             share_repo=repos.document_share_repo,
+            group_repo=group_repo,
         )
         share_link_service = ShareLinkService(
             document_repo=repos.document_repo,
             link_repo=SqliteShareLinkRepository(),
         )
+        group_service = GroupService(group_repo, org_member_repo=repos.org_member_repo)
         resource_access_resolver = SqliteResourceAccessResolver()
         graph_writer, graph_reader = await self._build_graph_adapters()
         ingestion_service = build_ingestion_service(graph_writer)
@@ -252,6 +258,7 @@ class AppStateBuilder:
             workspace_service=workspace_service,
             document_share_service=document_share_service,
             share_link_service=share_link_service,
+            group_service=group_service,
         )
         await self._wire_ask(repos, core.analysis_edit_service)
         await self._wire_mcp(repos.document_repo, repos.analysis_repo, current_analysis)

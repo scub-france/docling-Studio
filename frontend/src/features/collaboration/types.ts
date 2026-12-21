@@ -37,6 +37,9 @@ export interface UpdateWorkspaceInput {
   visibility?: WorkspaceVisibility
 }
 
+/** Who a share or workspace membership targets: one user (or email invite) or a whole group. */
+export type GranteeType = 'user' | 'group'
+
 export interface WorkspaceMember {
   id: string
   workspaceId: string
@@ -46,11 +49,15 @@ export interface WorkspaceMember {
   role: WorkspaceRole
   addedByUserId: string
   createdAt: string
+  granteeType?: GranteeType
+  groupId?: string | null
+  groupName?: string | null
 }
 
 export interface AddWorkspaceMemberInput {
   userId?: string
   email?: string
+  groupId?: string
   role: WorkspaceRole
 }
 
@@ -67,11 +74,15 @@ export interface DocumentShare {
   expiresAt?: string | null
   /** True once `expiresAt` has passed: the grant no longer gives access. */
   expired?: boolean
+  granteeType?: GranteeType
+  groupId?: string | null
+  groupName?: string | null
 }
 
 export interface CreateDocumentShareInput {
   userId?: string
   email?: string
+  groupId?: string
   role: DocumentShareRole
   /** ISO 8601, in the future. `null` removes the expiry; omitted keeps the current one. */
   expiresAt?: string | null
@@ -96,6 +107,22 @@ export interface ShareLink {
 export interface CreateShareLinkInput {
   /** ISO 8601, in the future; omitted = the link never expires. */
   expiresAt?: string
+}
+
+/** Org-level group (team) usable as a share or workspace grantee. */
+export interface Group {
+  id: string
+  name: string
+  memberCount: number
+  createdAt: string
+}
+
+export interface GroupMember {
+  groupId: string
+  userId: string
+  email: string | null
+  displayName: string | null
+  createdAt: string
 }
 
 export interface UpdateDocumentAccessInput {

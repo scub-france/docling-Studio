@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from services.document_tree_service import DocumentTreeService
     from services.export_service import ExportService
     from services.graph_service import GraphService
+    from services.group_service import GroupService
     from services.ingestion_service import IngestionService
     from services.library_service import LibraryService
     from services.mcp_config_service import McpConfigService
@@ -121,6 +122,7 @@ class AppState:
     workspace_service: WorkspaceService | None = None
     document_share_service: DocumentShareService | None = None
     share_link_service: ShareLinkService | None = None
+    group_service: GroupService | None = None
 
 
 def get_app_state(request: Request) -> AppState:

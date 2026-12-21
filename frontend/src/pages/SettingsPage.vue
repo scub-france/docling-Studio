@@ -17,6 +17,9 @@
       <div v-if="canManageApiKeys" class="settings-extra">
         <ApiKeysSection />
       </div>
+      <div v-if="canManageGroups" class="settings-extra">
+        <GroupsSection />
+      </div>
     </div>
   </div>
 </template>
@@ -25,6 +28,7 @@
 import { computed } from 'vue'
 import { ApiKeysSection } from '@/features/api-keys'
 import { useAuthStore } from '@/features/auth'
+import { GroupsSection } from '@/features/collaboration'
 import { SettingsPanel } from '../features/settings/index'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useI18n } from '../shared/i18n'
@@ -33,6 +37,7 @@ const authStore = useAuthStore()
 const featureStore = useFeatureFlagStore()
 const version = computed(() => featureStore.appVersion)
 const canManageApiKeys = computed(() => authStore.can('org:manage'))
+const canManageGroups = computed(() => authStore.can('org:manage'))
 const { t } = useI18n()
 </script>
 
