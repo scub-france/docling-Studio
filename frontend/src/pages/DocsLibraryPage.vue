@@ -161,7 +161,7 @@
                            to come or failed; its unfolded analyses do not. -->
                       <DocumentStatusChip
                         v-if="library.overview.has(doc.id)"
-                        :status="statusOf(doc.id)"
+                        :status="getStatus(doc.id)"
                         hook="doc-analysis-status"
                         chip-hook="doc-analysis-chip"
                         later-hook="doc-analysis-later"
@@ -483,7 +483,7 @@ function latestOf(documentId: string): AnalysisSummary | null {
   return library.overview.get(documentId)?.latestAnalysis ?? null
 }
 
-function statusOf(documentId: string): DocumentStatus {
+function getStatus(documentId: string): DocumentStatus {
   return getDocumentStatus(library.overview.get(documentId))
 }
 

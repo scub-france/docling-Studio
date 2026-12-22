@@ -51,7 +51,7 @@ export function useTableCamera(
   const scale = computed(() => camera.value.scale * freeZoom.value)
   /** The table is never dragged, nor zoomed, out of sight. */
   const hold = (next: { x: number; y: number }) =>
-    clampPan(next, table.value, camera.value, scale.value, stage.value)
+    clampPan(next, table.value, { ...camera.value, scale: scale.value }, stage.value)
 
   function resetFreeView(): void {
     freeZoom.value = 1

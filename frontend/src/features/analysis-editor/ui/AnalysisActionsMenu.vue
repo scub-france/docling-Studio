@@ -108,19 +108,19 @@ const triggerRef = ref<HTMLButtonElement | null>(null)
 const panelRef = ref<HTMLElement | null>(null)
 
 /** The entries of the open menu, in order; the download heading is not one. */
-function items(): HTMLElement[] {
+function listItems(): HTMLElement[] {
   return Array.from(panelRef.value?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])
 }
 
 /** Focus an entry by its index; a negative one counts from the end. */
 function focusItem(index: number): void {
-  const list = items()
+  const list = listItems()
   list.at(index < 0 ? list.length + index : index)?.focus()
 }
 
 /** Focus the entry `step` away from the focused one, going round at either end. */
 function moveFocus(step: number): void {
-  const list = items()
+  const list = listItems()
   if (!list.length) return
   const current = list.indexOf(document.activeElement as HTMLElement)
   const from = current === -1 ? (step > 0 ? -1 : 0) : current

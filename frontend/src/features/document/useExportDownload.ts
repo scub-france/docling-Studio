@@ -9,7 +9,7 @@ export const DOWNLOAD_OPTIONS: ReadonlyArray<{ format: ExportFormat; labelKey: s
   { format: 'doclang', labelKey: 'docs.downloadDoclang' },
 ]
 
-function labelKeyOf(format: ExportFormat): string {
+function formatLabelKey(format: ExportFormat): string {
   return DOWNLOAD_OPTIONS.find((option) => option.format === format)?.labelKey ?? format
 }
 
@@ -59,7 +59,7 @@ export function useExportDownload() {
     if (status === 404 && (format === 'json' || format === 'doclang')) {
       window.alert(t('docs.downloadJsonUnavailable'))
     } else {
-      window.alert(t('docs.downloadFailed', { format: t(labelKeyOf(format)) }))
+      window.alert(t('docs.downloadFailed', { format: t(formatLabelKey(format)) }))
     }
   }
 
@@ -83,7 +83,7 @@ export function useExportDownload() {
       clickDownloadLink(downloadUrl, filename)
     } catch (err) {
       console.error('Download error:', err)
-      window.alert(t('docs.downloadUnexpectedError', { format: t(labelKeyOf(format)) }))
+      window.alert(t('docs.downloadUnexpectedError', { format: t(formatLabelKey(format)) }))
     }
   }
 

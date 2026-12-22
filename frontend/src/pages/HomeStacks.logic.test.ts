@@ -185,7 +185,7 @@ describe('clampPan', () => {
     const wide = { width: 1900, height: 950 }
     for (const d of docs) {
       const camera = placeCamera(table, 'document', d.id, wide)
-      const held = clampPan({ x: 0, y: 0 }, table, camera, camera.scale, wide)
+      const held = clampPan({ x: 0, y: 0 }, table, camera, wide)
       expect(held.x).toBeCloseTo(0)
       expect(held.y).toBeCloseTo(0)
     }
@@ -193,8 +193,8 @@ describe('clampPan', () => {
 
   it('stops a drag at a cap, whatever its length', () => {
     const camera = placeCamera(table, 'library', null, STAGE)
-    const far = clampPan({ x: 1e5, y: 1e5 }, table, camera, camera.scale, STAGE)
-    expect(clampPan({ x: 1e7, y: 1e7 }, table, camera, camera.scale, STAGE)).toEqual(far)
+    const far = clampPan({ x: 1e5, y: 1e5 }, table, camera, STAGE)
+    expect(clampPan({ x: 1e7, y: 1e7 }, table, camera, STAGE)).toEqual(far)
     expect(far.x).toBeLessThan(STAGE.width)
     expect(far.y).toBeLessThan(STAGE.height)
   })
