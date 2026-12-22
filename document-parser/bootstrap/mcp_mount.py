@@ -310,7 +310,7 @@ def build_mcp_resource_auth(
                 org_id_claim=s.oidc_org_id_claim,
                 roles_claim=s.oidc_roles_claim,
                 role_map=s.oidc_role_map,
-                single_tenant_org_id=s.mcp_single_tenant_org_id or None,
+                single_tenant_org_id=s.mcp_effective_single_tenant_org_id or None,
             ),
             audience=audience,
         )

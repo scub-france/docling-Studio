@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from dataclasses import MISSING, dataclass, field, fields
 from typing import Any
 
@@ -18,6 +19,14 @@ from domain.ask import ANSWER_TEMPERATURE as _ANSWER_TEMPERATURE
 from domain.mcp_config import MAX_ROUNDS_MAX as _MCP_ROUNDS_MAX
 from domain.mcp_config import MAX_ROUNDS_MIN as _MCP_ROUNDS_MIN
 from domain.mcp_config import validate_resource_url
+
+# A configured organization id: the characters an org id may hold verbatim as a
+# storage path segment (see `domain.access_context.safe_org_segment`).
+_ORG_ID_RE = re.compile(r"\A[A-Za-z0-9._-]{1,64}\Z")
+# Roles `DEFAULT_ORG_ROLES` may grant to every fallback-org login. `admin` and
+# `superadmin` are refused: admin comes from `ADMIN_SUBJECTS` or the roles claim.
+_DEFAULT_ORG_GRANTABLE_ROLES = ("viewer", "editor", "mcp")
+_PRIVILEGED_ROLES = ("admin", "superadmin")
 
 logger = logging.getLogger(__name__)
 
@@ -212,6 +221,17 @@ class Settings:
     oidc_roles_claim: str = ""
     oidc_role_map: dict[str, str] = field(default_factory=dict)
     oidc_settings_require_superadmin: bool = False
+    # Single-organization deployments: the org a verified OIDC token without an
+    # org claim belongs to. Empty (default): such tokens fail closed with 403.
+    # A token's own org claim always wins. Also the MCP fallback when
+    # `mcp_single_tenant_org_id` is unset.
+    default_org_id: str = ""
+    # Roles every login placed in `default_org_id` gets (only those: a token
+    # with its own org claim never does). `viewer`, `editor`, `mcp`.
+    default_org_roles: list[str] = field(default_factory=list)
+    # `sub` values or verified emails made org `admin` when placed in
+    # `default_org_id`. Required when `default_org_roles` is set.
+    admin_subjects: list[str] = field(default_factory=list)
     # Opt-in switch to authenticate `dsk_...` / `X-API-Key` credentials even when
     # `AUTH_MODE=disabled` (in `fake-oidc` and `oidc` modes API keys are always wired).
     api_keys_enabled: bool = False
@@ -325,6 +345,14 @@ class Settings:
             )
         if self.auth_mode == "oidc" and not self.oidc_issuer_url.strip():
             errors.append("oidc_issuer_url must not be empty when auth_mode is 'oidc'")
+        if self.default_org_id and (
+            self.default_org_id in (".", "..") or not _ORG_ID_RE.fullmatch(self.default_org_id)
+        ):
+            errors.append(
+                "default_org_id must be 1-64 characters from [A-Za-z0-9._-] "
+                f"(got '{self.default_org_id}')"
+            )
+        errors.extend(self._check_default_org_roles())
         if not isinstance(self.oidc_role_map, dict):
             errors.append(
                 "oidc_role_map must be a flat mapping of non-empty strings to non-empty strings"
@@ -348,6 +376,35 @@ class Settings:
     def mcp_effective_issuer_url(self) -> str:
         """The MCP authorization server: its own setting, else the app's issuer."""
         return (self.mcp_oidc_issuer_url or self.oidc_issuer_url).strip()
+
+    def _check_default_org_roles(self) -> list[str]:
+        if not self.default_org_id:
+            return []
+        errors: list[str] = []
+        for role in self.default_org_roles:
+            if role in _PRIVILEGED_ROLES:
+                errors.append(
+                    f"DEFAULT_ORG_ROLES must not contain '{role}': it would make every "
+                    "account the issuer signs in an administrator. Name admins in "
+                    "ADMIN_SUBJECTS or grant the role in the token's roles claim."
+                )
+            elif role not in _DEFAULT_ORG_GRANTABLE_ROLES:
+                errors.append(
+                    f"DEFAULT_ORG_ROLES has unknown role '{role}' "
+                    f"(allowed: {', '.join(_DEFAULT_ORG_GRANTABLE_ROLES)})"
+                )
+        if self.default_org_roles and not self.admin_subjects:
+            errors.append(
+                "ADMIN_SUBJECTS must name at least one admin (a 'sub' or verified email) "
+                "when DEFAULT_ORG_ID and DEFAULT_ORG_ROLES are both set: otherwise any "
+                "account the issuer signs in gets access and nobody administers the org."
+            )
+        return errors
+
+    @property
+    def mcp_effective_single_tenant_org_id(self) -> str:
+        """The MCP single-tenant fallback: its own setting, else `default_org_id`."""
+        return self.mcp_single_tenant_org_id or self.default_org_id
 
     def _check_mcp_auth(self) -> list[str]:
         if self.mcp_auth_mode not in ("none", "oidc"):
@@ -674,6 +731,14 @@ def _read_auth_env() -> dict[str, Any]:
             "oidc_settings_require_superadmin",
         ),
         "api_keys_enabled": _flag("API_KEYS_ENABLED", "api_keys_enabled"),
+        # Empty or blank counts as unset: compose passes `${DEFAULT_ORG_ID:-}` through.
+        "default_org_id": _str("DEFAULT_ORG_ID", "default_org_id").strip(),
+        "default_org_roles": _read_scopes(
+            os.environ.get("DEFAULT_ORG_ROLES"), _default("default_org_roles")
+        ),
+        "admin_subjects": _read_scopes(
+            os.environ.get("ADMIN_SUBJECTS"), _default("admin_subjects")
+        ),
     }
 
 
