@@ -5,14 +5,14 @@ Pure persistence helper (zero imports from `api`, `services`, or `infra`).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from domain.authorization import Action, Resource
 from domain.models import get_utc_now
 from persistence.iso_datetime import to_utc_iso
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from datetime import datetime
 
     from domain.authorization import AccessScope
@@ -48,6 +48,56 @@ def active_share_sql(
     )
 
 
+# kind -> (direct table, alias, group table, alias, resource column). Distinct aliases
+# per kind keep a nested workspace subquery from shadowing the document one.
+_GRANT_TABLES = {
+    "document": ("document_shares", "ds", "document_group_shares", "dgs", "document_id"),
+    "workspace": ("workspace_members", "wm", "workspace_group_members", "wgm", "workspace_id"),
+}
+
+
+def grants_sql(
+    kind: Literal["document", "workspace"],
+    scope: AccessScope,
+    *,
+    outer: str | None = None,
+    ids: Sequence[str] = (),
+    with_id: bool = False,
+    now: datetime | None = None,
+) -> tuple[str, tuple[object, ...]]:
+    """Return `SELECT [resource_id,] role` over the direct `UNION ALL` group grants `scope` holds.
+
+    Matches the `outer` row (`<outer>.id` / `<outer>.org_id`) or `ids` in `scope.org_id`.
+    Document grants keep only unexpired rows (`active_share_sql`).
+    """
+    direct, d, group, g, col = _GRANT_TABLES[kind]
+    m = f"{g}u"  # group_members alias
+    if outer is not None:
+        match, match_params = f"{{a}}.{col} = {outer}.id AND {{a}}.org_id = {outer}.org_id", ()
+    else:
+        match = f"{{a}}.org_id = ? AND {{a}}.{col} IN ({','.join('?' * len(ids))})"
+        match_params = (scope.org_id, *ids)
+    select = f"{{a}}.{col}, {{a}}.role" if with_id else "{a}.role"
+
+    def live(alias: str) -> tuple[str, tuple[object, ...]]:
+        if kind != "document":
+            return "", ()
+        sql, params = active_share_sql(alias, now)
+        return f" AND {sql}", params
+
+    (d_live, d_live_params), (g_live, g_live_params) = live(d), live(g)
+    email = normalized_scope_email(scope)
+    direct_params = (*match_params, scope.user_id, email, email, *d_live_params)
+    return (
+        f"SELECT {select.format(a=d)} FROM {direct} {d} WHERE {match.format(a=d)} "
+        f"AND ({d}.grantee_user_id = ? OR (? IS NOT NULL AND {d}.grantee_email = ?)){d_live} "
+        f"UNION ALL SELECT {select.format(a=g)} FROM {group} {g} "
+        f"JOIN group_members {m} ON {m}.group_id = {g}.group_id "
+        f"WHERE {match.format(a=g)} AND {m}.user_id = ?{g_live}",
+        (*direct_params, *match_params, scope.user_id, *g_live_params),
+    )
+
+
 def workspace_member_grant_sql(ws_alias: str, scope: AccessScope) -> tuple[str, tuple[object, ...]]:
     """Return a predicate true when `scope` holds a direct or group membership of `ws_alias`.
 
@@ -55,20 +105,8 @@ def workspace_member_grant_sql(ws_alias: str, scope: AccessScope) -> tuple[str, 
     group membership matches any `workspace_group_members` row whose group
     contains the caller.
     """
-    email = normalized_scope_email(scope)
-    return (
-        f"(EXISTS ("
-        f"SELECT 1 FROM workspace_members wm "
-        f"WHERE wm.workspace_id = {ws_alias}.id AND wm.org_id = {ws_alias}.org_id "
-        f"AND (wm.grantee_user_id = ? OR (? IS NOT NULL AND wm.grantee_email = ?))"
-        f") OR EXISTS ("
-        f"SELECT 1 FROM workspace_group_members wgm "
-        f"JOIN group_members wgmu ON wgmu.group_id = wgm.group_id "
-        f"WHERE wgm.workspace_id = {ws_alias}.id AND wgm.org_id = {ws_alias}.org_id "
-        f"AND wgmu.user_id = ?"
-        f"))",
-        (scope.user_id, email, email, scope.user_id),
-    )
+    grants, params = grants_sql("workspace", scope, outer=ws_alias)
+    return f"EXISTS ({grants})", params
 
 
 def document_read_access_sql(
@@ -116,24 +154,11 @@ def document_read_access_sql(
             )
         return (f"({active} AND {doc_alias}.org_id = ?)", (scope.org_id,))
 
-    email = normalized_scope_email(scope)
-    share_active, share_active_params = active_share_sql("ds", now)
-    group_share_active, group_share_active_params = active_share_sql("dgs", now)
+    share_sql, share_params = grants_sql("document", scope, outer=doc_alias, now=now)
     ws_member_sql, ws_member_params = workspace_member_grant_sql("w", scope)
     visibility_clause = (
         f"({doc_alias}.created_by_user_id = ? "
-        f"OR EXISTS ("
-        f"SELECT 1 FROM document_shares ds "
-        f"WHERE ds.document_id = {doc_alias}.id AND ds.org_id = {doc_alias}.org_id "
-        f"AND (ds.grantee_user_id = ? OR (? IS NOT NULL AND ds.grantee_email = ?)) "
-        f"AND {share_active}"
-        f") "
-        f"OR EXISTS ("
-        f"SELECT 1 FROM document_group_shares dgs "
-        f"JOIN group_members gm ON gm.group_id = dgs.group_id "
-        f"WHERE dgs.document_id = {doc_alias}.id AND dgs.org_id = {doc_alias}.org_id "
-        f"AND gm.user_id = ? AND {group_share_active}"
-        f") "
+        f"OR EXISTS ({share_sql}) "
         f"OR ({doc_alias}.visibility = 'org' AND ("
         f"{doc_alias}.workspace_id IS NULL OR EXISTS ("
         f"SELECT 1 FROM workspaces w "
@@ -143,12 +168,7 @@ def document_read_access_sql(
     )
     visibility_params: tuple[object, ...] = (
         scope.user_id,
-        scope.user_id,
-        email,
-        email,
-        *share_active_params,
-        scope.user_id,
-        *group_share_active_params,
+        *share_params,
         scope.user_id,
         *ws_member_params,
     )

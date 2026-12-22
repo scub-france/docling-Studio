@@ -13,10 +13,9 @@ from domain.ports import (
     ResourceTargetKind,
 )
 from persistence.access_sql import (
-    active_share_sql,
     document_read_access_sql,
     document_trash_access_sql,
-    normalized_scope_email,
+    grants_sql,
     workspace_read_access_sql,
 )
 from persistence.database import get_connection
@@ -100,25 +99,10 @@ def _human_doc_caps(
 
 
 async def _fetch_ws_role(
-    db: aiosqlite.Connection, workspace_id: str, scope: AccessScope, email: str | None
+    db: aiosqlite.Connection, workspace_id: str, scope: AccessScope
 ) -> str | None:
-    cur = await db.execute(
-        "SELECT role FROM workspace_members WHERE workspace_id = ? AND org_id = ? "
-        "AND (grantee_user_id = ? OR (? IS NOT NULL AND grantee_email = ?)) "
-        "UNION ALL SELECT wgm.role FROM workspace_group_members wgm "
-        "JOIN group_members gm ON gm.group_id = wgm.group_id "
-        "WHERE wgm.workspace_id = ? AND wgm.org_id = ? AND gm.user_id = ?",
-        (
-            workspace_id,
-            scope.org_id,
-            scope.user_id,
-            email,
-            email,
-            workspace_id,
-            scope.org_id,
-            scope.user_id,
-        ),
-    )
+    sql, params = grants_sql("workspace", scope, ids=(workspace_id,))
+    cur = await db.execute(sql, params)
     return _pick_highest([r["role"] for r in await cur.fetchall()], _WS_RANK)
 
 
@@ -129,30 +113,8 @@ async def _load_doc_grants(
     workspace_id: str | None,
     now: datetime | None = None,
 ) -> tuple[str | None, str | None, str | None, str | None]:
-    email = normalized_scope_email(scope)
-    share_active, share_active_params = active_share_sql("ds", now)
-    group_share_active, group_share_active_params = active_share_sql("dgs", now)
-    s_cur = await db.execute(
-        "SELECT ds.role FROM document_shares ds WHERE ds.document_id = ? AND ds.org_id = ? "
-        "AND (ds.grantee_user_id = ? OR (? IS NOT NULL AND ds.grantee_email = ?)) "
-        f"AND {share_active} "
-        "UNION ALL SELECT dgs.role FROM document_group_shares dgs "
-        "JOIN group_members gm ON gm.group_id = dgs.group_id "
-        "WHERE dgs.document_id = ? AND dgs.org_id = ? AND gm.user_id = ? "
-        f"AND {group_share_active}",
-        (
-            doc_id,
-            scope.org_id,
-            scope.user_id,
-            email,
-            email,
-            *share_active_params,
-            doc_id,
-            scope.org_id,
-            scope.user_id,
-            *group_share_active_params,
-        ),
-    )
+    sql, params = grants_sql("document", scope, ids=(doc_id,), now=now)
+    s_cur = await db.execute(sql, params)
     share_role = _pick_highest([r["role"] for r in await s_cur.fetchall()], _SHARE_RANK)
     if not workspace_id:
         return share_role, None, None, None
@@ -164,7 +126,7 @@ async def _load_doc_grants(
     ).fetchone()
     if ws_row is None:
         return share_role, None, None, None
-    ws_role = await _fetch_ws_role(db, workspace_id, scope, email)
+    ws_role = await _fetch_ws_role(db, workspace_id, scope)
     return share_role, ws_row["visibility"], ws_row["created_by_user_id"], ws_role
 
 
@@ -275,7 +237,7 @@ class SqliteResourceAccessResolver:
                 return ResolvedResourceAccess(False, scope)
             if (short := _shortcut_scope(scope)) is not None:
                 return short
-            ws_role = await _fetch_ws_role(db, workspace_id, scope, normalized_scope_email(scope))
+            ws_role = await _fetch_ws_role(db, workspace_id, scope)
         is_ws_admin = (row["created_by_user_id"] == scope.user_id) or (ws_role == "admin")
         can_write = (
             is_ws_admin
@@ -306,10 +268,9 @@ class SqliteResourceAccessResolver:
         if _is_privileged_human(scope):
             return {d.id: DocumentAccessFlags(True, True, not d.is_sample) for d in docs}
 
-        email = normalized_scope_email(scope)
         ws_ids = sorted({d.workspace_id for d in docs if d.workspace_id})
         share_roles, ws_info, ws_roles = await self._load_bulk_grants(
-            scope, [d.id for d in docs], ws_ids, email, self._now()
+            scope, [d.id for d in docs], ws_ids, self._now()
         )
         flags: dict[str, DocumentAccessFlags] = {}
         for doc in docs:
@@ -336,38 +297,14 @@ class SqliteResourceAccessResolver:
         scope: AccessScope,
         doc_ids: list[str],
         ws_ids: list[str],
-        email: str | None,
         now: datetime | None = None,
     ) -> tuple[dict[str, str], dict[str, tuple[str, str]], dict[str, str]]:
         share_grouped: dict[str, list[str]] = {}
         ws_info: dict[str, tuple[str, str]] = {}
         ws_grouped: dict[str, list[str]] = {}
         async with get_connection() as db:
-            doc_ph = ",".join("?" for _ in doc_ids)
-            share_active, share_active_params = active_share_sql("ds", now)
-            group_share_active, group_share_active_params = active_share_sql("dgs", now)
-            s_cur = await db.execute(
-                f"SELECT ds.document_id, ds.role FROM document_shares ds "
-                f"WHERE ds.org_id = ? AND ds.document_id IN ({doc_ph}) "
-                f"AND (ds.grantee_user_id = ? OR (? IS NOT NULL AND ds.grantee_email = ?)) "
-                f"AND {share_active} "
-                f"UNION ALL SELECT dgs.document_id, dgs.role FROM document_group_shares dgs "
-                f"JOIN group_members gm ON gm.group_id = dgs.group_id "
-                f"WHERE dgs.org_id = ? AND dgs.document_id IN ({doc_ph}) AND gm.user_id = ? "
-                f"AND {group_share_active}",
-                (
-                    scope.org_id,
-                    *doc_ids,
-                    scope.user_id,
-                    email,
-                    email,
-                    *share_active_params,
-                    scope.org_id,
-                    *doc_ids,
-                    scope.user_id,
-                    *group_share_active_params,
-                ),
-            )
+            sql, params = grants_sql("document", scope, ids=doc_ids, with_id=True, now=now)
+            s_cur = await db.execute(sql, params)
             for r in await s_cur.fetchall():
                 share_grouped.setdefault(r["document_id"], []).append(r["role"])
             if ws_ids:
@@ -379,26 +316,8 @@ class SqliteResourceAccessResolver:
                 )
                 for r in await w_cur.fetchall():
                     ws_info[r["id"]] = (r["visibility"], r["created_by_user_id"])
-                m_cur = await db.execute(
-                    f"SELECT workspace_id, role FROM workspace_members "
-                    f"WHERE org_id = ? AND workspace_id IN ({ws_ph}) "
-                    f"AND (grantee_user_id = ? OR (? IS NOT NULL AND grantee_email = ?)) "
-                    f"UNION ALL SELECT wgm.workspace_id, wgm.role "
-                    f"FROM workspace_group_members wgm "
-                    f"JOIN group_members gm ON gm.group_id = wgm.group_id "
-                    f"WHERE wgm.org_id = ? AND wgm.workspace_id IN ({ws_ph}) "
-                    f"AND gm.user_id = ?",
-                    (
-                        scope.org_id,
-                        *ws_ids,
-                        scope.user_id,
-                        email,
-                        email,
-                        scope.org_id,
-                        *ws_ids,
-                        scope.user_id,
-                    ),
-                )
+                sql, params = grants_sql("workspace", scope, ids=ws_ids, with_id=True)
+                m_cur = await db.execute(sql, params)
                 for r in await m_cur.fetchall():
                     ws_grouped.setdefault(r["workspace_id"], []).append(r["role"])
         share_roles = {
