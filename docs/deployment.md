@@ -29,8 +29,11 @@ The two OIDC profiles read their settings from `.env`; `.env.example` has a sect
 |---|---|---|---|
 | `OIDC_ISSUER_URL` | — | required | required |
 | `DEFAULT_ORG_ID` | — | required | must be empty |
+| `ADMIN_SUBJECTS` | — | required: administrators' token subjects or verified emails | — |
+| `DEFAULT_ORG_ROLES` | — | optional: roles of a token without an organisation (not `admin`) | — |
 | `OIDC_ORG_ID_CLAIM` | — | optional | optional (default `org_id`, `organization`) |
-| `OIDC_CLIENT_ID`, `OIDC_AUDIENCE`, `OIDC_SCOPES`, `OIDC_ROLES_CLAIM` | — | optional | optional |
+| `OIDC_AUDIENCE` | — | recommended (a warning at start-up without it) | optional |
+| `OIDC_CLIENT_ID`, `OIDC_SCOPES`, `OIDC_ROLES_CLAIM` | — | optional | optional |
 | `MCP_AUTH_MODE=oidc` + `MCP_RESOURCE_URL`, or `MCP_ENABLED=false` | — | required | required |
 | `AUTH_MODE` | `disabled` or unset | unset or `oidc` | unset or `oidc` |
 
@@ -40,7 +43,7 @@ All of them are described in [Configuration](configuration.md#api-authentication
 
 Compose profiles cannot change the environment of a service, so each OIDC profile starts a small idle marker service (`studio-mode-single-org`, `studio-mode-multi-tenant`). The backend's entrypoint, `document-parser/docker-entrypoint.sh`, finds the marker, switches to `AUTH_MODE=oidc`, and stops the backend with a message naming what to fix when:
 
-- a setting the mode needs is missing, such as `OIDC_ISSUER_URL`, or `DEFAULT_ORG_ID` in single-org;
+- a setting the mode needs is missing, such as `OIDC_ISSUER_URL`, or `DEFAULT_ORG_ID` and `ADMIN_SUBJECTS` in single-org;
 - `AUTH_MODE` says something else, such as `--profile multi-tenant` with `AUTH_MODE=disabled` in `.env`;
 - `DEFAULT_ORG_ID` is set in multi-tenant, which would put every token without an organisation in one tenant;
 - `/mcp` would stay open beside a protected `/api`;

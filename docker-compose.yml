@@ -289,9 +289,12 @@ services:
       OIDC_SCOPES: ${OIDC_SCOPES:-}
       OIDC_ORG_ID_CLAIM: ${OIDC_ORG_ID_CLAIM:-}
       OIDC_ROLES_CLAIM: ${OIDC_ROLES_CLAIM:-}
-      # single-org profile: the organisation of a token that names none.
-      # Must stay empty in multi-tenant.
+      # single-org profile: the organisation of a token that names none
+      # (must stay empty in multi-tenant), the roles such a token gets, and
+      # the administrators (token subjects or verified emails).
       DEFAULT_ORG_ID: ${DEFAULT_ORG_ID:-}
+      DEFAULT_ORG_ROLES: ${DEFAULT_ORG_ROLES:-}
+      ADMIN_SUBJECTS: ${ADMIN_SUBJECTS:-}
     deploy:
       resources:
         limits:

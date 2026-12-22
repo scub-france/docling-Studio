@@ -52,6 +52,8 @@ case "$mode" in
         if [ "$mode" = single-org ]; then
             [ -n "${DEFAULT_ORG_ID:-}" ] ||
                 fail "the 'single-org' profile needs DEFAULT_ORG_ID in .env: the organisation every user belongs to when their token names none."
+            [ -n "${ADMIN_SUBJECTS:-}" ] ||
+                fail "the 'single-org' profile needs ADMIN_SUBJECTS in .env: the token subjects or verified emails of the organisation's administrators, comma-separated."
         else
             [ -z "${DEFAULT_ORG_ID:-}" ] ||
                 fail "the 'multi-tenant' profile takes each user's organisation from the token; DEFAULT_ORG_ID would put every token without one in a single organisation. Unset it, or use the 'single-org' profile."
