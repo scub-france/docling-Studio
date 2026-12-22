@@ -1,15 +1,21 @@
 # =============================================================================
 # Docling Studio — opt-in local Zitadel OIDC + OAuth 2.1 MCP demo overlay.
 #
-# Usage:
+# Usage (the multi-tenant deployment mode, docs/deployment.md, against a
+# demo identity provider):
 #   STUDIO_PORT=3080 CONVERSION_MODE=remote \
 #     docker compose -p docling-zitadel-demo \
-#       -f docker-compose.yml -f docker-compose.zitadel.yml up -d --build
+#       -f docker-compose.yml -f docker-compose.zitadel.yml \
+#       --profile multi-tenant up -d --build
 #
 # Teardown:
 #   STUDIO_PORT=3080 CONVERSION_MODE=remote \
 #     docker compose -p docling-zitadel-demo \
-#       -f docker-compose.yml -f docker-compose.zitadel.yml down -v --remove-orphans
+#       -f docker-compose.yml -f docker-compose.zitadel.yml \
+#       --profile multi-tenant down -v --remove-orphans
+#
+# This is an overlay rather than a profile because it rewires the backend
+# (bootstrap volume, entrypoint, OIDC claim paths), which a profile cannot do.
 #
 # DEV / DEMO ONLY — NOT PRODUCTION-READY:
 #   - Uses a static demo masterkey, plaintext HTTP (tlsMode disabled), and
@@ -98,7 +104,9 @@ services:
     volumes:
       - zitadel_bootstrap:/bootstrap:ro
       - ./scripts/zitadel/entrypoint-with-zitadel-env.sh:/bootstrap-entrypoint.sh:ro
-    entrypoint: ["/bin/sh", "/bootstrap-entrypoint.sh"]
+    # Source the seeded client settings, then run the deployment-mode guard
+    # of docker-compose.yml.
+    entrypoint: ["/bin/sh", "/bootstrap-entrypoint.sh", "/bin/sh", "/app/docker-entrypoint.sh"]
     command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       AUTH_MODE: oidc

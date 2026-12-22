@@ -36,7 +36,7 @@ Start the isolated demo stack (using `CONVERSION_MODE=remote` for fast lightweig
 STUDIO_PORT=3080 CONVERSION_MODE=remote \
   docker compose -p docling-zitadel-demo \
     -f docker-compose.yml -f docker-compose.zitadel.yml \
-    up -d --build
+    --profile multi-tenant up -d --build
 ```
 
 Wait for `zitadel-seed` to finish provisioning and confirm public OIDC discovery:
@@ -94,5 +94,5 @@ Stop and remove all containers and demo volumes:
 STUDIO_PORT=3080 CONVERSION_MODE=remote \
   docker compose -p docling-zitadel-demo \
     -f docker-compose.yml -f docker-compose.zitadel.yml \
-    down -v --remove-orphans
+    --profile multi-tenant down -v --remove-orphans
 ```
