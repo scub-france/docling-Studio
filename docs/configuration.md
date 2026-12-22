@@ -170,7 +170,7 @@ These compose settings are for a laptop: OpenSearch runs without security and Ne
 | Variable | Default | What it does |
 |----------|---------|--------------|
 | `DEPLOYMENT_MODE` | `self-hosted` | `huggingface` shows a demo banner and makes **Settings** and the stores read-only: changing them answers `403`. |
-| `AUTH_MODE` | `disabled` | `oidc` requires a verified Bearer JWT from `OIDC_ISSUER_URL` on every `/api/*` route except `/api/health` and `/api/auth/config`. `fake-oidc` mounts a local RS256 dev provider at `/api/fake-oidc/*` (development/CI only). See [API authentication](#api-authentication). |
+| `AUTH_MODE` | `disabled` | `oidc` requires a verified Bearer JWT from `OIDC_ISSUER_URL` on every `/api/*` route except `/api/health` and `/api/auth/config`. `fake-oidc` mounts a local RS256 dev provider at `/api/fake-oidc/*` (development/CI only). See [API authentication](#api-authentication). `DEFAULT_ORG_ID` lets a provider that sends no organization claim log users in to one organization. See [Deployment profiles](#deployment-profiles). |
 | `MCP_AUTH_MODE` | `none` | `oidc` makes `/mcp` an OAuth 2.1 protected resource: every request needs a JWT access token from `MCP_OIDC_ISSUER_URL` (default `OIDC_ISSUER_URL`). Also `MCP_RESOURCE_URL` (required), `MCP_OIDC_AUDIENCE`, `MCP_REQUIRED_ROLE`. Independent of `AUTH_MODE`. See [MCP authentication](mcp-server.md#authentication). |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Browser origins allowed to call the API, comma-separated. Only needed when the UI is served from another address. |
 | `ADMIN_TOKEN` | none | The token Settings and the stores need to change: Ask's model, the API keys saved there, the MCP server; creating, changing and deleting a store, removing a document from it, and its **Test connection**. Without it, whoever reaches Studio can change them. See [Opening Studio to other machines](#opening-studio-to-other-machines). |
@@ -184,7 +184,7 @@ These compose settings are for a laptop: OpenSearch runs without security and Ne
 
 With `AUTH_MODE=disabled` (the default), every `/api/*` route runs without a token as the built-in system principal (`userId="system"`, `orgId="default"`).
 
-With `AUTH_MODE=oidc`, an app-level guard requires a verified `Authorization: Bearer <jwt>` token from `OIDC_ISSUER_URL` on every `/api/*` route (`401` with `WWW-Authenticate: Bearer` when missing or invalid, `403` when the token carries no organization claim). Only two routes stay public:
+With `AUTH_MODE=oidc`, an app-level guard requires a verified `Authorization: Bearer <jwt>` token from `OIDC_ISSUER_URL` on every `/api/*` route (`401` with `WWW-Authenticate: Bearer` when missing or invalid, `403` when the token carries no organization claim and `DEFAULT_ORG_ID` is not set). Only two routes stay public:
 
 - `GET /api/health`, for container/cluster probes and pre-login capability bootstrap.
 - `GET /api/auth/config`, so the web app can read the OIDC issuer, client ID and scopes before signing in.
@@ -198,10 +198,29 @@ With `AUTH_MODE=oidc`, an app-level guard requires a verified `Authorization: Be
 | `OIDC_AUDIENCE` | empty | Expected `aud` claim on `/api/*` tokens. Empty skips audience verification. |
 | `OIDC_SCOPES` | `openid profile email` | Space- or comma-separated OAuth/OIDC scopes advertised on `/api/auth/config` for clients to request. |
 | `OIDC_ORG_ID_CLAIM`, `OIDC_ROLES_CLAIM` | empty | Comma-separated claim keys or dot-paths for organization ID (defaults to `org_id`, `organization`) and roles (defaults to `roles`, `groups`). Role claims accept arrays, space/comma strings, or `{role: {org_id: ...}}` grant maps. |
+| `OIDC_ROLE_MAP` | empty | JSON object renaming provider roles to Studio roles, e.g. `{"studio-admins": "admin"}`. Studio's roles are `viewer`, `editor`, `admin` (manages the organization, and Settings and stores unless `OIDC_SETTINGS_REQUIRE_SUPERADMIN=true`), `superadmin` (all of that across the platform) and `mcp`. |
+| `DEFAULT_ORG_ID` | empty | Single-organization deployments: the organization a verified token **without** an organization claim belongs to, e.g. `default` or `acme`. Empty: such a token is refused with `403`. A token that names its own organization (org claim, or role grants for another organization) keeps it: this value never overrides or widens a claim. 1–64 characters from `A-Z a-z 0-9 . _ -`; any other value stops the backend at start-up. It gives an organization, never a role. Also the `/mcp` fallback when `MCP_SINGLE_TENANT_ORG_ID` is unset. |
 
 - **What `AUTH_MODE=oidc` protects today**: unauthenticated callers cannot list, upload, preview, export, analyse, edit or delete documents, or read/write runtime config. Browser-loaded PDFs (including HTTP `Range` requests), fallback page images and exports send the `Authorization` header and render via `blob:` URLs, never query-string tokens.
-- **No multi-tenant data isolation yet**: documents, analyses, edits, versions, chunks, stores and runtime settings are shared across all authenticated users of the instance. Use `AUTH_MODE=oidc` for single-tenant or trusted-team deployments; run separate instances for untrusted tenants.
+- **Isolation follows the organization**: documents, analyses, edits, versions, chunks, page reviews, Ask threads, workspaces, shares and API keys are scoped to the caller's organization; another organization's resources answer `404`. Inside an organization, private documents, restricted workspaces and shares narrow access further. Runtime settings (Ask, MCP) and the store definitions are per instance, not per organization: only `admin` (`superadmin` alone with `OIDC_SETTINGS_REQUIRE_SUPERADMIN=true`) can change them. See [Deployment profiles](#deployment-profiles).
 - **`/mcp` is separate**: `AUTH_MODE=oidc` does not gate `/mcp`. Set `MCP_AUTH_MODE=oidc`, keep `MCP_ENABLED=false`, or keep `/mcp` behind an authenticating proxy / loopback only alongside `AUTH_MODE=oidc` on untrusted networks.
+
+### Deployment profiles
+
+| Profile | Settings | Who is who | Isolation |
+|---------|----------|------------|-----------|
+| **Single user** | `AUTH_MODE=disabled` (default) | Everyone who reaches Studio is the system principal in organization `default`. Settings and stores need `ADMIN_TOKEN` when it is set. | None between people: keep Studio on loopback (the default) or behind your own authenticating proxy. |
+| **Single organization** | `AUTH_MODE=oidc`, `OIDC_ISSUER_URL`, `DEFAULT_ORG_ID` | Each person signs in with the provider (Google, Keycloak, Entra ID…) and lands in `DEFAULT_ORG_ID`. Roles come from the token's roles claim. | Per user inside one organization: private documents, restricted workspaces and shares apply; organization-visible content is shared with the team. |
+| **Multi-tenant** | `AUTH_MODE=oidc`, `OIDC_ISSUER_URL`, `DEFAULT_ORG_ID` empty | The provider puts an organization claim in every token (`OIDC_ORG_ID_CLAIM`); a token without one is refused with `403`. | Between organizations: each sees only its own documents and derived data (`404` otherwise). Instance settings and store definitions are still shared and managed by admins, so give `admin` only to people you trust with the whole instance. |
+
+**Roles in the single-organization profile.** `DEFAULT_ORG_ID` gives users an organization, not a role. A user whose token carries no recognised role gets no permission: they can sign in but every document route answers `403`. Nobody becomes `admin` by being first or by this setting. To make someone `admin`, give them the role in the provider and point Studio at it:
+
+- a `roles` or `groups` claim holding `admin` (or `editor`, `viewer`) works as is;
+- otherwise name the claim with `OIDC_ROLES_CLAIM` (Keycloak realm roles: `realm_access.roles`; client roles: `resource_access.<client-id>.roles`) and rename provider roles with `OIDC_ROLE_MAP`, e.g. `{"studio-admins": "admin", "studio-users": "editor"}`.
+
+A provider that cannot put roles in its tokens (plain Google sign-in, for instance) leaves every user without permissions: use a provider or broker that can (Keycloak, Authentik, Entra ID app roles…).
+
+Moving from `AUTH_MODE=disabled` to the single-organization profile with `DEFAULT_ORG_ID=default` keeps the documents created so far, which belong to organization `default`.
 
 ### Host check on the API
 

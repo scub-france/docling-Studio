@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from dataclasses import MISSING, dataclass, field, fields
 from typing import Any
 
@@ -18,6 +19,10 @@ from domain.ask import ANSWER_TEMPERATURE as _ANSWER_TEMPERATURE
 from domain.mcp_config import MAX_ROUNDS_MAX as _MCP_ROUNDS_MAX
 from domain.mcp_config import MAX_ROUNDS_MIN as _MCP_ROUNDS_MIN
 from domain.mcp_config import validate_resource_url
+
+# A configured organization id: the characters an org id may hold verbatim as a
+# storage path segment (see `domain.access_context.safe_org_segment`).
+_ORG_ID_RE = re.compile(r"\A[A-Za-z0-9._-]{1,64}\Z")
 
 logger = logging.getLogger(__name__)
 
@@ -212,6 +217,11 @@ class Settings:
     oidc_roles_claim: str = ""
     oidc_role_map: dict[str, str] = field(default_factory=dict)
     oidc_settings_require_superadmin: bool = False
+    # Single-organization deployments: the org a verified OIDC token without an
+    # org claim belongs to. Empty (default): such tokens fail closed with 403.
+    # A token's own org claim always wins. Also the MCP fallback when
+    # `mcp_single_tenant_org_id` is unset.
+    default_org_id: str = ""
     # Opt-in switch to authenticate `dsk_...` / `X-API-Key` credentials even when
     # `AUTH_MODE=disabled` (in `fake-oidc` and `oidc` modes API keys are always wired).
     api_keys_enabled: bool = False
@@ -325,6 +335,13 @@ class Settings:
             )
         if self.auth_mode == "oidc" and not self.oidc_issuer_url.strip():
             errors.append("oidc_issuer_url must not be empty when auth_mode is 'oidc'")
+        if self.default_org_id and (
+            self.default_org_id in (".", "..") or not _ORG_ID_RE.fullmatch(self.default_org_id)
+        ):
+            errors.append(
+                "default_org_id must be 1-64 characters from [A-Za-z0-9._-] "
+                f"(got '{self.default_org_id}')"
+            )
         if not isinstance(self.oidc_role_map, dict):
             errors.append(
                 "oidc_role_map must be a flat mapping of non-empty strings to non-empty strings"
@@ -348,6 +365,11 @@ class Settings:
     def mcp_effective_issuer_url(self) -> str:
         """The MCP authorization server: its own setting, else the app's issuer."""
         return (self.mcp_oidc_issuer_url or self.oidc_issuer_url).strip()
+
+    @property
+    def mcp_effective_single_tenant_org_id(self) -> str:
+        """The MCP single-tenant fallback: its own setting, else `default_org_id`."""
+        return self.mcp_single_tenant_org_id or self.default_org_id
 
     def _check_mcp_auth(self) -> list[str]:
         if self.mcp_auth_mode not in ("none", "oidc"):
@@ -674,6 +696,8 @@ def _read_auth_env() -> dict[str, Any]:
             "oidc_settings_require_superadmin",
         ),
         "api_keys_enabled": _flag("API_KEYS_ENABLED", "api_keys_enabled"),
+        # Empty or blank counts as unset: compose passes `${DEFAULT_ORG_ID:-}` through.
+        "default_org_id": _str("DEFAULT_ORG_ID", "default_org_id").strip(),
     }
 
 

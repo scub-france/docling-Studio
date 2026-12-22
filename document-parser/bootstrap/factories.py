@@ -681,6 +681,7 @@ def build_auth_components(
         org_id_claim=s.oidc_org_id_claim,
         roles_claim=s.oidc_roles_claim,
         role_map=s.oidc_role_map,
+        default_org_id=s.default_org_id or None,
     )
     api_key_auth = _build_api_key_auth(enabled=True)
 
