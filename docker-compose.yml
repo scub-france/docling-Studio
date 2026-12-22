@@ -275,6 +275,9 @@ services:
       MCP_OIDC_AUDIENCE: ${MCP_OIDC_AUDIENCE:-}
       MCP_OIDC_SCOPES: ${MCP_OIDC_SCOPES:-}
       MCP_REQUIRED_ROLE: ${MCP_REQUIRED_ROLE:-}
+      # Organization of a /mcp token that names none; empty falls back to
+      # DEFAULT_ORG_ID (must stay empty in multi-tenant).
+      MCP_SINGLE_TENANT_ORG_ID: ${MCP_SINGLE_TENANT_ORG_ID:-}
       ANALYSIS_EDITOR_ENABLED: ${ANALYSIS_EDITOR_ENABLED:-true}
       SAMPLE_DOCUMENT_ENABLED: ${SAMPLE_DOCUMENT_ENABLED:-true}
       # Empty means disabled (single user). The single-org and multi-tenant

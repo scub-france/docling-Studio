@@ -28,6 +28,8 @@ flowchart LR
 
 Because `zitadel` publishes `8085:8085` on the host **and** attaches the `zitadel.localhost` network alias on the Compose default network, `http://zitadel.localhost:8085` resolves identically from containers, the host browser, and the host CLI. Core Docling Studio contains zero Zitadel-specific code: all Zitadel claim paths and scopes live strictly in `docker-compose.zitadel.yml` and `scripts/zitadel/seed.py` via the generic `OIDC_ORG_ID_CLAIM`, `OIDC_ROLES_CLAIM`, and `OIDC_SCOPES` environment variables.
 
+Port `8085` is the default. To run the demo beside a stack that already uses it, set `ZITADEL_PORT` (for example `ZITADEL_PORT=9085`) on every `docker compose` command of the overlay: the published port, Zitadel's external port, the issuer URL and the seed script all follow it, and `zitadel.localhost:8085` below becomes `zitadel.localhost:$ZITADEL_PORT`.
+
 ## 1-Command Startup
 
 Start the isolated demo stack (using `CONVERSION_MODE=remote` for fast lightweight builds and port `3080` to avoid colliding with default local listeners on `3000`):

@@ -26,7 +26,10 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-ZITADEL_URL = os.environ.get("ZITADEL_URL", "http://zitadel.localhost:8085").rstrip("/")
+ZITADEL_PORT = os.environ.get("ZITADEL_PORT", "8085").strip() or "8085"
+ZITADEL_URL = (
+    os.environ.get("ZITADEL_URL", "").strip() or f"http://zitadel.localhost:{ZITADEL_PORT}"
+).rstrip("/")
 STUDIO_PORT = os.environ.get("STUDIO_PORT", "3000").strip() or "3000"
 BOOTSTRAP_DIR = Path(os.environ.get("BOOTSTRAP_DIR", "/bootstrap"))
 PAT_PATH = BOOTSTRAP_DIR / "pat.txt"

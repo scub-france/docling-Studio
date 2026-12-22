@@ -303,6 +303,16 @@ def build_mcp_resource_auth(
     s = active_settings if active_settings is not None else settings
     issuer = s.mcp_effective_issuer_url.rstrip("/")
     audience = s.mcp_oidc_audience or None
+    fallback_org = s.mcp_effective_single_tenant_org_id
+    if fallback_org and not s.mcp_required_role:
+        logger.warning(
+            "/mcp places tokens without an organization claim in %s (MCP_SINGLE_TENANT_ORG_ID "
+            "or DEFAULT_ORG_ID) and MCP_REQUIRED_ROLE is empty: anyone %s signs in can read "
+            "that organization over /mcp. Set MCP_REQUIRED_ROLE, and MCP_OIDC_AUDIENCE or "
+            "OIDC_AUDIENCE.",
+            fallback_org,
+            issuer or "the issuer",
+        )
     if token_verifier is None:
         token_verifier = OidcJwksTokenVerifier(
             issuer_url=issuer,

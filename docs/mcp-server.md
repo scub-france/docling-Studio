@@ -174,6 +174,17 @@ can stay behind an authenticating proxy while `/mcp` takes tokens itself.
 | `MCP_REQUIRED_ROLE` | empty | A role the token must carry, read with `OIDC_ROLES_CLAIM` like the web API. Missing: `403`. |
 | `MCP_SINGLE_TENANT_ORG_ID` | `DEFAULT_ORG_ID` | Organization for a `/mcp` token that names none (no org claim, and role grants that do not name exactly one organization). Empty, with `DEFAULT_ORG_ID` empty too: such a token is refused with `403`. A token's own organization always wins. `DEFAULT_ORG_ROLES` and `ADMIN_SUBJECTS` apply to the web API only: on `/mcp` roles come from the token. See [Deployment profiles](configuration.md#deployment-profiles). |
 
+**Set `MCP_REQUIRED_ROLE` whenever `/mcp` has a single-tenant fallback.** With
+an identity provider that issues tokens without an organization claim, setting
+`MCP_SINGLE_TENANT_ORG_ID` or `DEFAULT_ORG_ID` places every such token in that
+organization. If `MCP_REQUIRED_ROLE` is empty, anyone the issuer signs in can
+then read the whole organization over `/mcp`: Studio cannot tell your team from
+any other account of the issuer. Set `MCP_REQUIRED_ROLE` (for example `mcp`)
+so that only tokens carrying that role get in, and `MCP_OIDC_AUDIENCE` (or
+`OIDC_AUDIENCE`) so that a token issued to another application of the same
+issuer is refused. The backend logs a warning at start-up when the fallback is
+active and `MCP_REQUIRED_ROLE` is empty.
+
 Configure `OIDC_ORG_ID_CLAIM` / `OIDC_ROLES_CLAIM` (comma-separated claim keys
 or dot-paths) if your provider places tenant or role claims under non-default
 names, just as for the web API.

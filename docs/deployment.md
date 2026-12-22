@@ -41,6 +41,7 @@ MCP_ENABLED=false            # or MCP_AUTH_MODE=oidc with MCP_RESOURCE_URL
 |---|---|---|---|
 | `OIDC_ISSUER_URL` | — | required | required |
 | `DEFAULT_ORG_ID` | — | required | must be empty |
+| `MCP_SINGLE_TENANT_ORG_ID` | — | optional (default `DEFAULT_ORG_ID`) | must be empty |
 | `ADMIN_SUBJECTS` | — | required: administrators' token subjects or verified emails | — |
 | `DEFAULT_ORG_ROLES` | — | optional: roles of a token without an organisation (not `admin`) | — |
 | `OIDC_ROLE_MAP` | — | optional: rename provider roles, e.g. `{"studio-admins": "admin"}` | optional |
@@ -52,13 +53,15 @@ MCP_ENABLED=false            # or MCP_AUTH_MODE=oidc with MCP_RESOURCE_URL
 
 All of them are described in [Configuration](configuration.md#api-authentication).
 
+On `/mcp`, a token without an organisation lands in `MCP_SINGLE_TENANT_ORG_ID`, or in `DEFAULT_ORG_ID` when that is empty. With a provider that issues such claim-less tokens and `MCP_REQUIRED_ROLE` empty, anyone the issuer signs in can read the whole organisation over `/mcp`. In single-org, set `MCP_REQUIRED_ROLE` (for example `mcp`) and `MCP_OIDC_AUDIENCE` or `OIDC_AUDIENCE`; the backend warns at start-up when the fallback is active without a required role. See [MCP authentication](mcp-server.md#authentication).
+
 ## Checks before start
 
 Compose profiles cannot change the environment of a service, so each OIDC profile starts a small idle marker service (`studio-mode-single-org`, `studio-mode-multi-tenant`). The backend's entrypoint, `document-parser/docker-entrypoint.sh`, finds the marker, switches to `AUTH_MODE=oidc`, and stops the backend with a message naming what to fix when:
 
 - a setting the mode needs is missing, such as `OIDC_ISSUER_URL`, or `DEFAULT_ORG_ID` and `ADMIN_SUBJECTS` in single-org;
 - `AUTH_MODE` says something else, such as `--profile multi-tenant` with `AUTH_MODE=disabled` in `.env`;
-- `DEFAULT_ORG_ID` is set in multi-tenant, which would put every token without an organisation in one tenant;
+- `DEFAULT_ORG_ID` or `MCP_SINGLE_TENANT_ORG_ID` is set in multi-tenant, which would put every token without an organisation in one tenant;
 - `/mcp` would stay open beside a protected `/api`;
 - both profiles are active.
 

@@ -364,3 +364,33 @@ class TestAudienceWarning:
             build_auth_components(_oidc(default_org_id=TEAM, oidc_audience="studio"))
             build_auth_components(_oidc())
         assert "OIDC_AUDIENCE is empty" not in caplog.text
+
+
+class TestMcpRequiredRoleWarning:
+    def _build(self, **overrides) -> None:
+        s = replace(
+            Settings(),
+            mcp_auth_mode="oidc",
+            mcp_resource_url=RESOURCE,
+            mcp_oidc_issuer_url=ISSUER,
+            **overrides,
+        )
+        build_mcp_resource_auth(active_settings=s, api_key_authenticator=object())  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [{"default_org_id": TEAM}, {"mcp_single_tenant_org_id": "mcp-org"}],
+    )
+    def test_warns_when_fallback_active_without_role(self, caplog, overrides) -> None:
+        with caplog.at_level("WARNING", logger="bootstrap.mcp_mount"):
+            self._build(**overrides)
+        assert "MCP_REQUIRED_ROLE is empty" in caplog.text
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [{}, {"default_org_id": TEAM, "mcp_required_role": "mcp"}],
+    )
+    def test_quiet_with_role_or_without_fallback(self, caplog, overrides) -> None:
+        with caplog.at_level("WARNING", logger="bootstrap.mcp_mount"):
+            self._build(**overrides)
+        assert "MCP_REQUIRED_ROLE is empty" not in caplog.text

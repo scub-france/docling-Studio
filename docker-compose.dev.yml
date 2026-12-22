@@ -194,6 +194,9 @@ services:
       MCP_OIDC_AUDIENCE: ${MCP_OIDC_AUDIENCE:-}
       MCP_OIDC_SCOPES: ${MCP_OIDC_SCOPES:-}
       MCP_REQUIRED_ROLE: ${MCP_REQUIRED_ROLE:-}
+      # Organization of a /mcp token that names none; empty falls back to
+      # DEFAULT_ORG_ID (must stay empty in multi-tenant).
+      MCP_SINGLE_TENANT_ORG_ID: ${MCP_SINGLE_TENANT_ORG_ID:-}
       AUTH_MODE: ${AUTH_MODE:-disabled}
       OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-docling-studio}
