@@ -682,7 +682,17 @@ def build_auth_components(
         roles_claim=s.oidc_roles_claim,
         role_map=s.oidc_role_map,
         default_org_id=s.default_org_id or None,
+        default_org_roles=frozenset(s.default_org_roles) if s.default_org_id else frozenset(),
+        admin_subjects=tuple(s.admin_subjects) if s.default_org_id else (),
     )
+    if s.default_org_id and not s.oidc_audience:
+        logger.warning(
+            "DEFAULT_ORG_ID=%s is set and OIDC_AUDIENCE is empty: a token issued to any "
+            "client of %s joins the organization. Set OIDC_AUDIENCE to Studio's client "
+            "audience.",
+            s.default_org_id,
+            s.oidc_issuer_url or "the issuer",
+        )
     api_key_auth = _build_api_key_auth(enabled=True)
 
     if s.auth_mode == "fake-oidc":

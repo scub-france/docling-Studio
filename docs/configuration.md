@@ -199,7 +199,9 @@ With `AUTH_MODE=oidc`, an app-level guard requires a verified `Authorization: Be
 | `OIDC_SCOPES` | `openid profile email` | Space- or comma-separated OAuth/OIDC scopes advertised on `/api/auth/config` for clients to request. |
 | `OIDC_ORG_ID_CLAIM`, `OIDC_ROLES_CLAIM` | empty | Comma-separated claim keys or dot-paths for organization ID (defaults to `org_id`, `organization`) and roles (defaults to `roles`, `groups`). Role claims accept arrays, space/comma strings, or `{role: {org_id: ...}}` grant maps. |
 | `OIDC_ROLE_MAP` | empty | JSON object renaming provider roles to Studio roles, e.g. `{"studio-admins": "admin"}`. Studio's roles are `viewer`, `editor`, `admin` (manages the organization, and Settings and stores unless `OIDC_SETTINGS_REQUIRE_SUPERADMIN=true`), `superadmin` (all of that across the platform) and `mcp`. |
-| `DEFAULT_ORG_ID` | empty | Single-organization deployments: the organization a verified token **without** an organization claim belongs to, e.g. `default` or `acme`. Empty: such a token is refused with `403`. A token that names its own organization (org claim, or role grants for another organization) keeps it: this value never overrides or widens a claim. 1–64 characters from `A-Z a-z 0-9 . _ -`; any other value stops the backend at start-up. It gives an organization, never a role. Also the `/mcp` fallback when `MCP_SINGLE_TENANT_ORG_ID` is unset. |
+| `DEFAULT_ORG_ID` | empty | Single-organization deployments: the organization a verified token **without** an organization claim belongs to, e.g. `default` or `acme`. Empty: such a token is refused with `403`. A token that names its own organization (org claim, or role grants for another organization) keeps it: this value never overrides or widens a claim. 1–64 characters from `A-Z a-z 0-9 . _ -`; any other value stops the backend at start-up. By itself it gives an organization, not a role (see the next two rows). Also the `/mcp` fallback when `MCP_SINGLE_TENANT_ORG_ID` is unset. With `OIDC_AUDIENCE` empty the backend logs a warning at start-up: a token issued to any client of the issuer would join the organization. |
+| `DEFAULT_ORG_ROLES` | empty | Space- or comma-separated roles every login placed in `DEFAULT_ORG_ID` gets on top of its token's roles: `viewer`, `editor`, `mcp`. Never applied to a token carrying its own organization claim. `admin` and `superadmin` are refused at start-up: they would make every account the issuer signs in an administrator. Requires `ADMIN_SUBJECTS`. Ignored without `DEFAULT_ORG_ID`. |
+| `ADMIN_SUBJECTS` | empty | Space- or comma-separated `sub` values or emails of the people who administer the `DEFAULT_ORG_ID` organization: a login placed there whose `sub` matches exactly, or whose email matches (case-insensitively) **and** carries `email_verified: true`, gets `admin` (organization admin, never `superadmin`). Mandatory when `DEFAULT_ORG_ROLES` is set; the backend refuses to start otherwise. Ignored without `DEFAULT_ORG_ID`. |
 
 - **What `AUTH_MODE=oidc` protects today**: unauthenticated callers cannot list, upload, preview, export, analyse, edit or delete documents, or read/write runtime config. Browser-loaded PDFs (including HTTP `Range` requests), fallback page images and exports send the `Authorization` header and render via `blob:` URLs, never query-string tokens.
 - **Isolation follows the organization**: documents, analyses, edits, versions, chunks, page reviews, Ask threads, workspaces, shares and API keys are scoped to the caller's organization; another organization's resources answer `404`. Inside an organization, private documents, restricted workspaces and shares narrow access further. Runtime settings (Ask, MCP) and the store definitions are per instance, not per organization: only `admin` (`superadmin` alone with `OIDC_SETTINGS_REQUIRE_SUPERADMIN=true`) can change them. See [Deployment profiles](#deployment-profiles).
@@ -210,15 +212,33 @@ With `AUTH_MODE=oidc`, an app-level guard requires a verified `Authorization: Be
 | Profile | Settings | Who is who | Isolation |
 |---------|----------|------------|-----------|
 | **Single user** | `AUTH_MODE=disabled` (default) | Everyone who reaches Studio is the system principal in organization `default`. Settings and stores need `ADMIN_TOKEN` when it is set. | None between people: keep Studio on loopback (the default) or behind your own authenticating proxy. |
-| **Single organization** | `AUTH_MODE=oidc`, `OIDC_ISSUER_URL`, `DEFAULT_ORG_ID` | Each person signs in with the provider (Google, Keycloak, Entra ID…) and lands in `DEFAULT_ORG_ID`. Roles come from the token's roles claim. | Per user inside one organization: private documents, restricted workspaces and shares apply; organization-visible content is shared with the team. |
+| **Single organization** | `AUTH_MODE=oidc`, `OIDC_ISSUER_URL`, `DEFAULT_ORG_ID` | Each person signs in with the provider (Google, Keycloak, Entra ID…) and lands in `DEFAULT_ORG_ID`. Roles come from `DEFAULT_ORG_ROLES`, `ADMIN_SUBJECTS` and the token's roles claim. | Per user inside one organization: private documents, restricted workspaces and shares apply; organization-visible content is shared with the team. |
 | **Multi-tenant** | `AUTH_MODE=oidc`, `OIDC_ISSUER_URL`, `DEFAULT_ORG_ID` empty | The provider puts an organization claim in every token (`OIDC_ORG_ID_CLAIM`); a token without one is refused with `403`. | Between organizations: each sees only its own documents and derived data (`404` otherwise). Instance settings and store definitions are still shared and managed by admins, so give `admin` only to people you trust with the whole instance. |
 
-**Roles in the single-organization profile.** `DEFAULT_ORG_ID` gives users an organization, not a role. A user whose token carries no recognised role gets no permission: they can sign in but every document route answers `403`. Nobody becomes `admin` by being first or by this setting. To make someone `admin`, give them the role in the provider and point Studio at it:
+**Roles in the single-organization profile.** `DEFAULT_ORG_ID` alone gives users an organization, not a role. A user whose token carries no recognised role gets no permission: they can sign in but every document route answers `403`. Nobody becomes `admin` by being first. Roles come from three places:
+
+- `DEFAULT_ORG_ROLES` for everyone placed in the organization by the fallback (`viewer`, `editor` or `mcp`, never `admin`);
+- `ADMIN_SUBJECTS` for the named administrators;
+- the token's roles claim, when the provider can put roles in its tokens:
 
 - a `roles` or `groups` claim holding `admin` (or `editor`, `viewer`) works as is;
 - otherwise name the claim with `OIDC_ROLES_CLAIM` (Keycloak realm roles: `realm_access.roles`; client roles: `resource_access.<client-id>.roles`) and rename provider roles with `OIDC_ROLE_MAP`, e.g. `{"studio-admins": "admin", "studio-users": "editor"}`.
 
-A provider that cannot put roles in its tokens (plain Google sign-in, for instance) leaves every user without permissions: use a provider or broker that can (Keycloak, Authentik, Entra ID app roles…).
+**A provider without roles or organizations.** For a team whose provider only proves who people are, give everyone a working role and name the admins:
+
+```bash
+AUTH_MODE=oidc
+OIDC_ISSUER_URL=https://auth.example.com/realms/team   # the provider or broker Studio trusts
+OIDC_CLIENT_ID=docling-studio
+OIDC_AUDIENCE=docling-studio          # only tokens issued for Studio
+DEFAULT_ORG_ID=team
+DEFAULT_ORG_ROLES=editor
+ADMIN_SUBJECTS=alice@example.com      # or the provider's `sub` for Alice
+```
+
+Studio verifies the access token the web app sends as a JWT against the issuer's JWKS. Google's access tokens are opaque, so Google sign-in goes through a broker that issues JWTs (Keycloak, Authentik, Dex, Zitadel…) with Google as its upstream identity provider; the settings above then name the broker. Admins matched by email need the broker to pass `email` and `email_verified` through.
+
+**Who can obtain a token is who can get in.** With `DEFAULT_ORG_ROLES` set, every account the issuer signs in becomes an `editor` (or the roles you chose) of the organization. Studio cannot tell your team from anyone else the issuer authenticates, so restrict sign-in at the provider: a dedicated realm or tenant, an allowed domain (Google Workspace `hd`), self-registration off, or an access policy on Studio's client. Set `OIDC_AUDIENCE` so that a token issued to some other application of the same issuer is refused; the backend warns at start-up when it is empty.
 
 Moving from `AUTH_MODE=disabled` to the single-organization profile with `DEFAULT_ORG_ID=default` keeps the documents created so far, which belong to organization `default`.
 

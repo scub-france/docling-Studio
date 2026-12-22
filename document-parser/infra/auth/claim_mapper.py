@@ -110,6 +110,12 @@ class ClaimMapper:
     # neither an org claim nor a role-grant map naming another organization; an
     # explicit claim always wins. `None`/empty keeps the strict default.
     default_org_id: str | None = None
+    # Roles granted to tokens placed in `default_org_id` by the fallback above,
+    # never to a token carrying its own org claim (`DEFAULT_ORG_ROLES`).
+    default_org_roles: frozenset[str] = frozenset()
+    # `sub` values, or emails the provider verified, made org `admin` when the
+    # token was placed in `default_org_id` by the fallback (`ADMIN_SUBJECTS`).
+    admin_subjects: tuple[str, ...] = ()
 
     def map_claims(self, claims: Mapping[str, Any]) -> Principal:
         """Convert verified JWT `claims` into a `Principal`.
@@ -124,11 +130,18 @@ class ClaimMapper:
         if user_id is None:
             raise AuthenticationError(f"Token missing '{user_key}' claim")
 
-        org_id = self._extract_org_id(claims) or self._fallback_org_id(claims)
+        org_id = self._extract_org_id(claims)
+        fallback = org_id is None
+        if fallback:
+            org_id = self._fallback_org_id(claims)
         if org_id is None:
             raise MissingOrganizationError("Token missing organization context ('org_id')")
 
         roles = self._extract_roles(claims, org_id=org_id)
+        if fallback:
+            roles = roles | self.default_org_roles
+            if self._is_admin_subject(user_id, claims):
+                roles = roles | {"admin"}
         email = _non_empty_str(claims.get("email"))
         display_name = _non_empty_str(claims.get("name")) or _non_empty_str(
             claims.get("preferred_username")
@@ -166,6 +179,19 @@ class ClaimMapper:
         if grant_orgs and grant_orgs != {default}:
             return None
         return default
+
+    def _is_admin_subject(self, user_id: str, claims: Mapping[str, Any]) -> bool:
+        """`sub` matches exactly; an email only when the provider verified it."""
+        if not self.admin_subjects:
+            return False
+        if user_id in self.admin_subjects:
+            return True
+        email = _non_empty_str(claims.get("email"))
+        verified = claims.get("email_verified")
+        if email is None or not (verified is True or verified == "true"):
+            return False
+        email = email.casefold()
+        return any(entry.casefold() == email for entry in self.admin_subjects)
 
     def _extract_roles(self, claims: Mapping[str, Any], *, org_id: str) -> frozenset[str]:
         for key in parse_claim_keys(self.roles_claim, DEFAULT_ROLES_CLAIMS):

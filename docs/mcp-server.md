@@ -172,7 +172,7 @@ can stay behind an authenticating proxy while `/mcp` takes tokens itself.
 | `MCP_OIDC_AUDIENCE` | empty | Expected `aud` claim on `/mcp` tokens. Empty: the audience is not checked (issuer, signature and expiry still are). A token whose `aud` is a list passes when the value is one of its entries. |
 | `MCP_OIDC_SCOPES` | empty | Space- or comma-separated scopes advertised in RFC 9728 metadata and `WWW-Authenticate` challenges. Empty advertises `openid profile email offline_access` plus any extra `OIDC_SCOPES`. |
 | `MCP_REQUIRED_ROLE` | empty | A role the token must carry, read with `OIDC_ROLES_CLAIM` like the web API. Missing: `403`. |
-| `MCP_SINGLE_TENANT_ORG_ID` | `DEFAULT_ORG_ID` | Organization for a `/mcp` token that names none (no org claim, and role grants that do not name exactly one organization). Empty, with `DEFAULT_ORG_ID` empty too: such a token is refused with `403`. A token's own organization always wins. See [Deployment profiles](configuration.md#deployment-profiles). |
+| `MCP_SINGLE_TENANT_ORG_ID` | `DEFAULT_ORG_ID` | Organization for a `/mcp` token that names none (no org claim, and role grants that do not name exactly one organization). Empty, with `DEFAULT_ORG_ID` empty too: such a token is refused with `403`. A token's own organization always wins. `DEFAULT_ORG_ROLES` and `ADMIN_SUBJECTS` apply to the web API only: on `/mcp` roles come from the token. See [Deployment profiles](configuration.md#deployment-profiles). |
 
 Configure `OIDC_ORG_ID_CLAIM` / `OIDC_ROLES_CLAIM` (comma-separated claim keys
 or dot-paths) if your provider places tenant or role claims under non-default

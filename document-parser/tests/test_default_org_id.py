@@ -234,3 +234,133 @@ class TestMcpFallbackChain:
     def test_explicit_claim_wins_on_mcp(self) -> None:
         s = self._mcp_settings(default_org_id=TEAM)
         assert self._mapper(s).map_claims({"sub": "u", "org_id": "org-x"}).org_id == "org-x"
+
+
+class TestDefaultOrgRolesAndAdminSubjects:
+    def _mapper(self, **overrides) -> ClaimMapper:
+        values = {"default_org_id": TEAM, "default_org_roles": frozenset({"editor"})}
+        values.update(overrides)
+        return ClaimMapper(**values)
+
+    def test_roles_granted_to_fallback_tokens(self) -> None:
+        principal = self._mapper().map_claims({"sub": "u"})
+        assert principal.org_id == TEAM
+        assert principal.roles == frozenset({"editor"})
+
+    def test_roles_added_to_the_token_roles(self) -> None:
+        principal = self._mapper().map_claims({"sub": "u", "roles": ["viewer"]})
+        assert principal.roles == frozenset({"viewer", "editor"})
+
+    def test_explicit_claim_tokens_get_no_default_roles_nor_admin(self) -> None:
+        mapper = self._mapper(admin_subjects=("u",))
+        principal = mapper.map_claims({"sub": "u", "org_id": "org-x"})
+        assert principal.org_id == "org-x"
+        assert principal.roles == frozenset()
+        principal = mapper.map_claims({"sub": "u", "org_id": TEAM, "roles": ["viewer"]})
+        assert principal.roles == frozenset({"viewer"})
+
+    def test_admin_via_sub(self) -> None:
+        mapper = self._mapper(admin_subjects=("boss",))
+        assert mapper.map_claims({"sub": "boss"}).roles == frozenset({"editor", "admin"})
+        assert mapper.map_claims({"sub": "Boss"}).roles == frozenset({"editor"})
+
+    def test_admin_via_verified_email_case_insensitive(self) -> None:
+        mapper = self._mapper(admin_subjects=("Boss@Example.test",))
+        for verified in (True, "true"):
+            principal = mapper.map_claims(
+                {"sub": "1234", "email": "boss@example.TEST", "email_verified": verified}
+            )
+            assert "admin" in principal.roles
+
+    @pytest.mark.parametrize("verified", [None, False, "false", "yes", 1])
+    def test_unverified_email_is_not_admin(self, verified) -> None:
+        mapper = self._mapper(admin_subjects=("boss@example.test",))
+        claims = {"sub": "1234", "email": "boss@example.test"}
+        if verified is not None:
+            claims["email_verified"] = verified
+        assert "admin" not in mapper.map_claims(claims).roles
+
+    def test_admin_resolves_to_org_admin_not_platform(self) -> None:
+        principal = self._mapper(admin_subjects=("boss",)).map_claims({"sub": "boss"})
+        scope = RbacAuthorizer().resolve_scope(principal)
+        assert "admin" in scope.roles
+        assert "superadmin" not in scope.roles
+        assert not any(p.resource.value == "platform" for p in scope.permissions)
+
+
+class TestDefaultOrgRolesSettings:
+    def test_env_parsing(self, monkeypatch) -> None:
+        monkeypatch.setenv("DEFAULT_ORG_ID", TEAM)
+        monkeypatch.setenv("DEFAULT_ORG_ROLES", "editor, mcp")
+        monkeypatch.setenv("ADMIN_SUBJECTS", "boss@example.test 1234")
+        s = Settings.from_env()
+        assert s.default_org_roles == ["editor", "mcp"]
+        assert s.admin_subjects == ["boss@example.test", "1234"]
+
+    @pytest.mark.parametrize("role", ["admin", "superadmin"])
+    def test_privileged_roles_rejected(self, role) -> None:
+        with pytest.raises(ValueError, match=f"must not contain '{role}'.*ADMIN_SUBJECTS"):
+            Settings(default_org_id=TEAM, default_org_roles=[role], admin_subjects=["boss"])
+
+    def test_unknown_role_rejected(self) -> None:
+        with pytest.raises(ValueError, match="unknown role 'owner'"):
+            Settings(default_org_id=TEAM, default_org_roles=["owner"], admin_subjects=["boss"])
+
+    def test_admin_subjects_required_with_default_roles(self) -> None:
+        with pytest.raises(ValueError, match="ADMIN_SUBJECTS must name at least one admin"):
+            Settings(default_org_id=TEAM, default_org_roles=["editor"])
+
+    def test_admin_subjects_required_at_startup(self, monkeypatch) -> None:
+        monkeypatch.setenv("DEFAULT_ORG_ID", TEAM)
+        monkeypatch.setenv("DEFAULT_ORG_ROLES", "editor")
+        with pytest.raises(ValueError, match="ADMIN_SUBJECTS"):
+            Settings.from_env()
+
+    def test_ignored_without_default_org_id(self) -> None:
+        s = Settings(default_org_roles=["editor"], admin_subjects=[])
+        mapper = build_auth_components(replace(s, auth_mode="oidc", oidc_issuer_url=ISSUER))
+        claim_mapper = mapper.token_verifier._claim_mapper  # type: ignore[attr-defined]
+        assert claim_mapper.default_org_roles == frozenset()
+        assert claim_mapper.admin_subjects == ()
+        with pytest.raises(MissingOrganizationError):
+            claim_mapper.map_claims({"sub": "u"})
+
+    def test_wired_into_the_api_mapper(self) -> None:
+        components = build_auth_components(
+            _oidc(
+                default_org_id=TEAM,
+                default_org_roles=["editor"],
+                admin_subjects=["boss"],
+                oidc_audience="studio",
+            )
+        )
+        mapper = components.token_verifier._claim_mapper  # type: ignore[attr-defined]
+        assert mapper.map_claims({"sub": "boss"}).roles == frozenset({"editor", "admin"})
+        assert mapper.map_claims({"sub": "u", "org_id": "o"}).roles == frozenset()
+
+    def test_everything_unset_is_strict(self) -> None:
+        mapper = build_auth_components(_oidc()).token_verifier._claim_mapper  # type: ignore[attr-defined]
+        assert (mapper.default_org_id, mapper.default_org_roles, mapper.admin_subjects) == (
+            None,
+            frozenset(),
+            (),
+        )
+        with pytest.raises(MissingOrganizationError):
+            mapper.map_claims({"sub": "u"})
+        assert mapper.map_claims({"sub": "u", "org_id": "o", "roles": ["editor"]}).roles == (
+            frozenset({"editor"})
+        )
+
+
+class TestAudienceWarning:
+    def test_warns_when_audience_empty(self, caplog) -> None:
+        with caplog.at_level("WARNING"):
+            build_auth_components(_oidc(default_org_id=TEAM))
+        assert "OIDC_AUDIENCE is empty" in caplog.text
+        assert "DEFAULT_ORG_ID" in caplog.text
+
+    def test_quiet_with_audience_or_without_default(self, caplog) -> None:
+        with caplog.at_level("WARNING"):
+            build_auth_components(_oidc(default_org_id=TEAM, oidc_audience="studio"))
+            build_auth_components(_oidc())
+        assert "OIDC_AUDIENCE is empty" not in caplog.text
