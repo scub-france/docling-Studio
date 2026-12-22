@@ -11,8 +11,8 @@
       <div class="workspace-title-row">
         <h1 class="ui-title" :title="doc.filename">{{ doc.filename }}</h1>
         <VisibilityBadge
-          :visibility="doc.visibility"
-          :show-org="authStore.mode !== 'disabled'"
+          :visibility="authStore.isSingleUser ? undefined : doc.visibility"
+          :show-org="!authStore.isSingleUser"
           :workspace-name="workspaceName"
         />
       </div>
@@ -72,7 +72,9 @@ const authStore = useAuthStore()
 const collabStore = useCollaborationStore()
 
 const shareOpen = ref(false)
-const canShare = computed(() => !props.doc.isSample && Boolean(props.doc.canManageAccess))
+const canShare = computed(
+  () => !authStore.isSingleUser && !props.doc.isSample && Boolean(props.doc.canManageAccess),
+)
 const workspaceName = computed(() =>
   props.doc.workspaceId
     ? (collabStore.workspaceById.get(props.doc.workspaceId)?.name ?? null)

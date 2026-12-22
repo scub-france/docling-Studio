@@ -83,6 +83,12 @@ export const useAuthStore = defineStore('auth', () => {
   let oidcClientInstance: OidcClient | null = null
   let initPromise: Promise<void> | null = null
 
+  /**
+   * Single-user mode (AUTH_MODE=disabled): one principal (`system`) in one org, nobody
+   * else exists. Collaboration UI (sharing, ownership transfer, groups, access requests,
+   * private-vs-org visibility) has no one to act on and is hidden while this is true.
+   */
+  const isSingleUser = computed(() => mode.value === 'disabled')
   const authenticated = computed(() => mode.value === 'disabled' || principal.value !== null)
   const permissions = computed<string[]>(() => principal.value?.permissions ?? [])
   const isSuperAdmin = computed(
@@ -363,6 +369,7 @@ export const useAuthStore = defineStore('auth', () => {
     permissions,
     isAdmin,
     isSuperAdmin,
+    isSingleUser,
     activePersonaId,
     can,
     getAccessToken,

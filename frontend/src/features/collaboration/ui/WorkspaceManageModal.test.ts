@@ -78,6 +78,8 @@ describe('WorkspaceManageModal', () => {
   })
 
   it('creates a restricted workspace and emits created + close', async () => {
+    // Visibility and members only exist with real users; single-user mode hides them.
+    useAuthStore().mode = 'oidc'
     const created: Workspace = {
       ...wsFixture,
       id: 'ws-new',
@@ -120,7 +122,40 @@ describe('WorkspaceManageModal', () => {
     wrapper.unmount()
   })
 
+  it('single-user mode: keeps the workspace as a folder (name, delete) without visibility, members or ownership', async () => {
+    expect(useAuthStore().isSingleUser).toBe(true)
+    const wrapper = mount(WorkspaceManageModal, {
+      props: { workspace: { ...wsFixture, canManage: true } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    expect(q('[data-e2e="workspace-name-input"]')).not.toBeNull()
+    expect(q('[data-e2e="workspace-save-btn"]')).not.toBeNull()
+    expect(q('[data-e2e="workspace-visibility-toggle"]')).toBeNull()
+    expect(q('[data-e2e="workspace-members-section"]')).toBeNull()
+    expect(q('[data-e2e="workspace-ownership-section"]')).toBeNull()
+    expect(api.fetchWorkspaceMembers).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('oidc mode: shows visibility and members when editing a workspace', async () => {
+    useAuthStore().mode = 'oidc'
+    const wrapper = mount(WorkspaceManageModal, {
+      props: { workspace: wsFixture },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    expect(q('[data-e2e="workspace-visibility-toggle"]')).not.toBeNull()
+    expect(q('[data-e2e="workspace-members-section"]')).not.toBeNull()
+    expect(api.fetchWorkspaceMembers).toHaveBeenCalledWith(wsFixture.id)
+    wrapper.unmount()
+  })
+
   it('edits workspace metadata, manages members, and deletes after confirmation', async () => {
+    // Visibility and members only exist with real users; single-user mode hides them.
+    useAuthStore().mode = 'oidc'
     const store = useCollaborationStore()
     store.workspaces = [wsFixture]
 

@@ -590,6 +590,41 @@ describe('DocsLibraryPage', () => {
     wrapper.unmount()
   })
 
+  it('single-user mode: no Share button, no private badge, no upload visibility; Trash stays', async () => {
+    expect(useAuthStore(pinia).isSingleUser).toBe(true)
+    const wrapper = await mountLibrary(
+      [doc('d1', { canManageAccess: true, visibility: 'private' })],
+      [entry('d1')],
+    )
+
+    expect(wrapper.find(hook('doc-share-btn')).exists()).toBe(false)
+    expect(wrapper.find(hook('visibility-badge-private')).exists()).toBe(false)
+    expect(wrapper.find(hook('upload-visibility-toggle')).exists()).toBe(false)
+    expect(wrapper.find(hook('view-tab-trash')).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('oidc mode: Share button, private badge and upload visibility are offered', async () => {
+    const authStore = useAuthStore(pinia)
+    authStore.mode = 'oidc'
+    authStore.principal = {
+      userId: 'usr_alice',
+      orgId: 'org-alpha',
+      roles: ['editor'],
+      permissions: ['document:read', 'document:write', 'document:delete'],
+    }
+    const wrapper = await mountLibrary(
+      [doc('d1', { canManageAccess: true, visibility: 'private' })],
+      [entry('d1')],
+    )
+
+    expect(wrapper.find(hook('doc-share-btn')).exists()).toBe(true)
+    expect(wrapper.find(hook('visibility-badge-private')).exists()).toBe(true)
+    expect(wrapper.find(hook('upload-visibility-toggle')).exists()).toBe(true)
+    expect(wrapper.find(hook('view-tab-trash')).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('toggles to Trash, restores a document, and permanently deletes with confirmation', async () => {
     const trashedDocs = [
       doc('t1', {

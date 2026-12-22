@@ -995,6 +995,8 @@ const messages: Messages = {
     'apiKeys.title': 'Clés API',
     'apiKeys.subtitle':
       'Créez des clés machine-à-machine (dsk_…) à périmètre restreint pour la CLI, les pipelines CI/CD et les intégrations automatisées.',
+    'apiKeys.singleUserNotice':
+      "L'authentification est désactivée sur cette instance : tout est déjà ouvert, sans clé. Les clés créées ici ne sont pas vérifiées et ne restreignent rien tant que l'authentification reste désactivée.",
     'apiKeys.activeCount': '{n} active(s)',
     'apiKeys.showRevoked': 'Afficher les révoquées',
     'apiKeys.createBtn': 'Nouvelle clé API',
@@ -2084,6 +2086,8 @@ const messages: Messages = {
     'apiKeys.title': 'API Keys',
     'apiKeys.subtitle':
       'Mint least-privilege machine-to-machine keys (dsk_…) for the CLI, CI/CD pipelines, and automated integrations.',
+    'apiKeys.singleUserNotice':
+      'Authentication is disabled on this instance, so everything is already open without a key. Keys created here are not checked and restrict nothing while authentication stays disabled.',
     'apiKeys.activeCount': '{n} active',
     'apiKeys.showRevoked': 'Show revoked',
     'apiKeys.createBtn': 'New API key',

@@ -37,7 +37,8 @@ const authStore = useAuthStore()
 const featureStore = useFeatureFlagStore()
 const version = computed(() => featureStore.appVersion)
 const canManageApiKeys = computed(() => authStore.can('org:manage'))
-const canManageGroups = computed(() => authStore.can('org:manage'))
+// Single-user: one principal, no members to put in a group.
+const canManageGroups = computed(() => !authStore.isSingleUser && authStore.can('org:manage'))
 const { t } = useI18n()
 </script>
 

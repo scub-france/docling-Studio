@@ -24,7 +24,7 @@
         {{ getRouteLabel(route) }}
       </div>
       <div class="topbar-spacer" />
-      <AccessRequestsInbox v-if="showAppShell && authStore.mode !== 'disabled'" />
+      <AccessRequestsInbox v-if="showAppShell && !authStore.isSingleUser" />
       <AuthStatusControl v-if="!showWelcomeGate" />
       <button
         v-if="showWelcomeGate"

@@ -177,6 +177,40 @@ describe('App unauthenticated auth gate', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    ['disabled', false],
+    ['fake-oidc', true],
+    ['oidc', true],
+  ] as const)('%s mode: access-requests inbox in the header shown = %s', async (mode, shown) => {
+    const router = makeTestRouter(vi.fn())
+    await router.push('/')
+    await router.isReady()
+
+    const authStore = useAuthStore()
+    authStore.mode = mode
+    authStore.initialized = true
+    authStore.principal =
+      mode === 'disabled'
+        ? { userId: 'system', orgId: 'default', roles: [] }
+        : { userId: 'usr-alice', orgId: 'org-alpha', roles: ['admin'] }
+
+    const wrapper = mount(App, {
+      global: {
+        plugins: [router],
+        stubs: {
+          AppSidebar: { template: '<aside data-e2e="sidebar">Sidebar</aside>' },
+          AccessRequestsInbox: { template: '<div data-e2e="access-requests-inbox" />' },
+          AuthStatusControl: true,
+        },
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-e2e="access-requests-inbox"]').exists()).toBe(shown)
+    wrapper.unmount()
+  })
+
   it('resets cached domain Pinia stores when switching principals or signing out', async () => {
     const mountedSpy = vi.fn()
     const router = makeTestRouter(mountedSpy)

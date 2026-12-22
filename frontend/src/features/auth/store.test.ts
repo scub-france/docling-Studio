@@ -529,4 +529,18 @@ describe('useAuthStore', () => {
     }
     expect(store.can('platform:manage')).toBe(true)
   })
+
+  it('reports single-user mode only when the auth config says disabled', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ mode: 'disabled' }))
+    const store = useAuthStore()
+    await store.init()
+    expect(store.mode).toBe('disabled')
+    expect(store.isSingleUser).toBe(true)
+
+    store.mode = 'fake-oidc'
+    expect(store.isSingleUser).toBe(false)
+
+    store.mode = 'oidc'
+    expect(store.isSingleUser).toBe(false)
+  })
 })
