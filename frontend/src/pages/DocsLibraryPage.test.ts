@@ -154,6 +154,51 @@ describe('DocsLibraryPage', () => {
     // The name is a real link to the same place.
     const link = row(wrapper, 'd1').getComponent(RouterLinkStub)
     expect(link.props('to')).toEqual({ name: ROUTES.ANALYSIS_DETAIL, params: { id: 'done' } })
+    // Its row says where that analysis stands, not the later run.
+    expect(row(wrapper, 'd1').get(hook('doc-analysis-status')).attributes('data-status')).toBe(
+      'COMPLETED',
+    )
+    expect(row(wrapper, 'd1').get(hook('doc-analysis-chip')).attributes('data-status')).toBe(
+      'COMPLETED',
+    )
+    // The failed re-run still shows, beside it.
+    const later = row(wrapper, 'd1').get(hook('doc-analysis-later'))
+    expect(later.attributes('data-status')).toBe('FAILED')
+    expect(later.text()).toBe('')
+    expect(later.attributes('aria-label')).toBe('dernière analyse en échec')
+  })
+
+  it('hints at a re-run still to come on a document already analysed', async () => {
+    const wrapper = await mountLibrary(
+      [doc('d1'), doc('d2')],
+      [
+        entry('d1', {
+          currentAnalysisId: 'done',
+          analysisCount: 2,
+          latestAnalysis: summary('next', 'd1', 'PENDING'),
+        }),
+        entry('d2', {
+          currentAnalysisId: 'only',
+          analysisCount: 1,
+          latestAnalysis: summary('only', 'd2', 'COMPLETED'),
+        }),
+      ],
+    )
+
+    expect(row(wrapper, 'd1').get(hook('doc-analysis-status')).attributes('data-status')).toBe(
+      'COMPLETED',
+    )
+    expect(row(wrapper, 'd1').get(hook('doc-analysis-later')).attributes('data-status')).toBe(
+      'PENDING',
+    )
+    // Its dot pulses, as a queued or running chip's does.
+    expect(
+      row(wrapper, 'd1')
+        .get(`${hook('doc-analysis-later')} .ui-chip__dot`)
+        .classes(),
+    ).toContain('dot-active')
+    expect(row(wrapper, 'd2').find(hook('doc-analysis-later')).exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('opens a document with no current analysis on the run in progress', async () => {
@@ -229,6 +274,13 @@ describe('DocsLibraryPage', () => {
     const verified = (id: string) => row(wrapper, id).find(hook('doc-verified'))
 
     expect(['done', 'part', 'failed'].map(status)).toEqual(['COMPLETED', 'COMPLETED', 'FAILED'])
+    // The document says it is analysed; a failed one says so too.
+    expect(row(wrapper, 'done').get(hook('doc-analysis-chip')).attributes('data-status')).toBe(
+      'COMPLETED',
+    )
+    expect(row(wrapper, 'failed').get(hook('doc-analysis-chip')).attributes('data-status')).toBe(
+      'FAILED',
+    )
     // The count shows once there is more than one analysis to choose from.
     expect(row(wrapper, 'done').get(hook('doc-analysis-count')).text()).toContain('3')
     expect(row(wrapper, 'part').find(hook('doc-analysis-count')).exists()).toBe(false)
@@ -392,6 +444,9 @@ describe('DocsLibraryPage', () => {
     const status = (id: string) =>
       row(wrapper, id).get(hook('doc-analysis-status')).attributes('data-status')
     expect([status('d1'), status('d2')]).toEqual(['RUNNING', 'PENDING'])
+    // The running one says how far it is in its label, with no second bar.
+    expect(row(wrapper, 'd1').get(hook('doc-analysis-chip')).exists()).toBe(true)
+    expect(row(wrapper, 'd1').find('[role="progressbar"]').exists()).toBe(false)
 
     vi.mocked(fetchAnalysisOverview).mockResolvedValue([
       entry('d1', {

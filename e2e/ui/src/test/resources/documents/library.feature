@@ -4,11 +4,12 @@ Feature: UI - The documents library: each document with its analyses (#460)
   # /docs lists the documents (doc-row, with data-doc-id). A row says where
   # the analysis of its document stands (doc-analysis-status, data-status =
   # NONE | PENDING | RUNNING | COMPLETED | FAILED), how many analyses it has
-  # once there are several (doc-analysis-count) and how far the current one is
-  # verified (doc-verified, data-verified and data-total). A click on the row
-  # opens the current analysis, or the PDF of a document never analysed. Once
-  # the document has analyses, the chevron (doc-versions-toggle, aria-expanded)
-  # unfolds them, its versions (doc-version, with data-analysis-id and
+  # once there are several (doc-analysis-count), a hint of a later run still
+  # to come or failed (doc-analysis-later, data-status), and how far the
+  # current one is verified (doc-verified, data-verified and data-total). A
+  # click on the row opens the current analysis, or the PDF of a document never
+  # analysed. Once the document has analyses, the chevron (doc-versions-toggle,
+  # aria-expanded) unfolds them, its versions (doc-version, with data-analysis-id and
   # data-current): each opens on a click, a completed one can be made current
   # (doc-version-make-current), any can be deleted (doc-version-delete).
   # Assertions avoid translated labels: the UI may be in French or English.
@@ -61,6 +62,37 @@ Feature: UI - The documents library: each document with its analyses (#460)
     * waitForUrl('/docs')
     * waitFor(rowOf(docId) + " [data-e2e=doc-verified][data-verified='2'][data-total='2']")
     * match attribute(rowOf(docId) + ' [data-e2e=doc-verified]', 'class') contains 'verified--complete'
+
+  Scenario: A later run does not take the place of the current analysis on the row
+    * def first = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }
+    * match first.response.status == 'COMPLETED'
+    # A second run, not awaited. Whether the page reads it still to come
+    # depends on timing, so the row is only checked for what holds either way:
+    # it stays on the current analysis. The hint of a run still to come
+    # (doc-analysis-later) is covered by target.test.ts and DocsLibraryPage.test.ts.
+    Given path '/api/analyses'
+    And request { documentId: '#(docId)' }
+    When method POST
+    Then status 200
+    * def secondId = response.id
+
+    * driver uiBaseUrl + '/docs'
+    # The document opens on its current analysis, so the row says where that one stands.
+    * waitFor(rowOf(docId) + ' [data-e2e=doc-analysis-status][data-status=COMPLETED]')
+    * waitFor(rowOf(docId) + ' [data-e2e=doc-analysis-chip][data-status=COMPLETED]')
+    # The new run is one unfold away.
+    * click(rowOf(docId) + ' [data-e2e=doc-versions-toggle]')
+    * waitFor(versionOf(secondId))
+    * waitFor(versionOf(first.jobId))
+
+    # Let it end before the cleanup deletes the document.
+    Given path '/api/analyses', secondId
+    And retry until response.status == 'COMPLETED' || response.status == 'FAILED'
+    When method GET
+    Then status 200
+    * waitFor(rowOf(docId) + ' [data-e2e=doc-analysis-status][data-status=COMPLETED]')
+    # Once it ended, nothing hints at a run still to come.
+    * waitUntil("!document.querySelector(\"" + rowOf(docId) + " [data-e2e=doc-analysis-later][data-status=PENDING], " + rowOf(docId) + " [data-e2e=doc-analysis-later][data-status=RUNNING]\")")
 
   Scenario: Unfold the versions, make an older one current, and open on it
     * def first = call read('classpath:common/helpers/analyze.feature') { docId: '#(docId)' }

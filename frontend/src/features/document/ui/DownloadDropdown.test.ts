@@ -104,7 +104,7 @@ describe('DownloadDropdown', () => {
     await clickItem(wrapper, 'DocLang (XML)')
 
     expect(window.alert).toHaveBeenCalledWith(
-      'Le JSON Docling n’est pas disponible. Veuillez relancer le parsing du document.',
+      'Le JSON Docling n’est pas disponible. Veuillez relancer l’analyse du document.',
     )
     expect(clicked).toEqual([])
   })
