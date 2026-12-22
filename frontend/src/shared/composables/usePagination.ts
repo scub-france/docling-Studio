@@ -1,10 +1,10 @@
 import { ref, computed, watch, type Ref } from 'vue'
 
-export interface PaginationOptions {
+interface PaginationOptions {
   pageSize?: number
 }
 
-export interface PaginationReturn<T> {
+interface PaginationReturn<T> {
   page: Ref<number>
   pageSize: Ref<number>
   pageCount: Ref<number>

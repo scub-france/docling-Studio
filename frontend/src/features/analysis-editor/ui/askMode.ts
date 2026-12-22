@@ -39,7 +39,7 @@ const NONE: ReadonlySet<string> = new Set()
 const HEADINGS: ReadonlySet<string> = new Set(['section_header', 'title'])
 
 /** The heading an element is read under: itself when it is one, else the last one before it. */
-export function findSection(elements: readonly SceneElement[], id: string): AskScope | null {
+function findSection(elements: readonly SceneElement[], id: string): AskScope | null {
   const index = elements.findIndex((element) => element.id === id)
   for (let at = index; at >= 0; at -= 1) {
     const element = elements[at]

@@ -82,7 +82,7 @@ function resolveModeRedirect(
 /**
  * Pure surface + workspace mode redirect check used by `router.beforeEach`.
  */
-export function resolveGuardRedirect(
+function resolveGuardRedirect(
   to: Pick<RouteLocationNormalized, 'name' | 'path' | 'query' | 'hash'>,
   flagStore: Pick<
     ReturnType<typeof useFeatureFlagStore>,

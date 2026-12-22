@@ -14,19 +14,16 @@ import { ROUTES } from './names'
  * `/` is the home page on either surface: it is where the logo leads.
  */
 
-export const STUDIO_SURFACE_ROUTES: ReadonlySet<string> = new Set([
+const STUDIO_SURFACE_ROUTES: ReadonlySet<string> = new Set([
   ROUTES.STUDIO,
   ROUTES.HISTORY,
   ROUTES.DOCUMENTS,
   ROUTES.SEARCH,
 ])
 
-export const RAG_SURFACE_ROUTES: ReadonlySet<string> = new Set([
-  ROUTES.DOCS_LIBRARY,
-  ROUTES.DOC_WORKSPACE,
-])
+const RAG_SURFACE_ROUTES: ReadonlySet<string> = new Set([ROUTES.DOCS_LIBRARY, ROUTES.DOC_WORKSPACE])
 
-export interface SurfaceFlags {
+interface SurfaceFlags {
   studio: boolean
   rag: boolean
 }

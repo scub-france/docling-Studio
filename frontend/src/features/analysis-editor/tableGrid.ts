@@ -15,7 +15,7 @@ export interface Slot {
 }
 
 /** A rectangle of slots. */
-export interface SlotRect extends Slot {
+interface SlotRect extends Slot {
   rowSpan: number
   colSpan: number
 }

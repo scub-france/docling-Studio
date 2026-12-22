@@ -18,7 +18,7 @@ import openrouterLogo from './ui/logos/openrouter.svg'
 import tetraLogo from './ui/logos/tetra.svg'
 import type { AskProvider, LocalProvider } from './types'
 
-export interface ProviderInfo {
+interface ProviderInfo {
   id: AskProvider
   name: string
   /** The provider's logo; none for a server of one's own. */
@@ -144,7 +144,7 @@ export function readHost(url: string): string | null {
 }
 
 /** A model worth downloading into a local runtime, and its size on disk. */
-export interface RecommendedModel {
+interface RecommendedModel {
   name: string
   sizeGb: number
 }
@@ -153,7 +153,7 @@ export interface RecommendedModel {
  * How to get a local runtime running (#470), and what to download into it
  * first. Sizes as each runtime's library gives them.
  */
-export interface LocalRuntimeInfo {
+interface LocalRuntimeInfo {
   downloadUrl: string
   /** A command that installs it, where there is one for every system. */
   installCommand: string | null

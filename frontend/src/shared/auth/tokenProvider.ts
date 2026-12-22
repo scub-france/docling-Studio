@@ -1,4 +1,4 @@
-export type AccessTokenGetter = () => string | null | Promise<string | null>
+type AccessTokenGetter = () => string | null | Promise<string | null>
 
 let registeredGetter: AccessTokenGetter | null = null
 

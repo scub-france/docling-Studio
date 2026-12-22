@@ -6,7 +6,7 @@ export interface IngestionResult {
   embeddingDimension: number
 }
 
-export interface IngestionStatus {
+interface IngestionStatus {
   available: boolean
   opensearchConnected: boolean
 }

@@ -30,5 +30,3 @@ export const ROUTES = {
   // View-only share link: `/share-link#<token>`, redeemed after sign-in.
   SHARE_LINK: 'share-link',
 } as const
-
-export type RouteName = (typeof ROUTES)[keyof typeof ROUTES]

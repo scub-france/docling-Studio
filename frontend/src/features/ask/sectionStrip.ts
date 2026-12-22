@@ -5,7 +5,7 @@
  */
 import type { AskCandidate, AskRead } from './types'
 
-export interface StripBar {
+interface StripBar {
   /** 0 to 1 of the strip's height. */
   height: number
   state: 'read' | 'candidate' | 'rest'

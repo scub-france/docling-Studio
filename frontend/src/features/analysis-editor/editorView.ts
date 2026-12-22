@@ -8,7 +8,7 @@ import type { AnalysisEditCommand, AnalysisEditHistoryEntry, EditorElement } fro
  */
 
 /** Zoom steps of the page view, in percent of the page's printed size. */
-export const ZOOM_LEVELS = [50, 75, 90, 100, 125, 150, 200] as const
+const ZOOM_LEVELS = [50, 75, 90, 100, 125, 150, 200] as const
 /** About 715 px for an A4 page: the page and its block bar fit a laptop screen. */
 export const DEFAULT_ZOOM = 90
 /** CSS pixels per PDF point at 100 %: 96 dpi over 72 points per inch. */
@@ -38,7 +38,7 @@ export const STAGE_PAD_TOP = 64
 export const PAGE_GAP = 24
 
 /** Where one page sits in the scrolled column: its top from the start of the column, and its size. */
-export interface PageSlot {
+interface PageSlot {
   top: number
   width: number
   height: number
@@ -85,7 +85,7 @@ export function findPagesBetween(
 }
 
 /** Room kept clear when a block is revealed: off the top edge, and clear of the dock and the bar above it. */
-export const REVEAL_CLEAR = { top: 24, bottom: 150 }
+const REVEAL_CLEAR = { top: 24, bottom: 150 }
 
 /**
  * Scroll offset that brings `[top, bottom]` into a view (its `scrollTop` and
@@ -205,7 +205,7 @@ export function collectPendingPages(
 }
 
 /** Why an element is no longer in the draft. */
-export type RemovalKind = 'deleted' | 'merged'
+type RemovalKind = 'deleted' | 'merged'
 
 /**
  * Saved elements that the pending commands remove, each with the reason: the

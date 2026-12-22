@@ -5,7 +5,7 @@ import type { AnalysisEditCommand } from './types'
  * restore them. A draft is only valid against the saved stream it was built
  * on, hence the sequence stored next to the commands.
  */
-export interface PendingDraft {
+interface PendingDraft {
   expectedAppliedThroughSequence: number
   commands: AnalysisEditCommand[]
 }

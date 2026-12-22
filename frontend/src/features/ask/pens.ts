@@ -4,7 +4,7 @@
  * taken from the theme: they are drawn on the white PDF page, and a pen keeps
  * its colour whatever the theme.
  */
-export interface AskPen {
+interface AskPen {
   /** The ink laid on the page and behind the quoted words. */
   color: string
   /** Text written on that ink. */

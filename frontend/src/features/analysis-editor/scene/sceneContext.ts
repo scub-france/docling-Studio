@@ -8,7 +8,7 @@ import type { SceneConfidence, SceneElement, SceneQuote, SceneVeil } from './typ
  * and their reading line from it, the rows of Side by side too. The scene
  * provides it once instead of passing the same dozen props down each view.
  */
-export interface SceneContext {
+interface SceneContext {
   documentId: Ref<string>
   /** The document's PDF, loaded once by the scene; null until it is ready. */
   pdfDocument: Ref<PDFDocumentProxy | null>

@@ -8,7 +8,7 @@
 import type { Page } from '@/shared/types'
 
 export type ConfidenceGrade = 'poor' | 'fair' | 'good' | 'excellent'
-export type ConfidenceCriterion = 'parse' | 'layout' | 'ocr' | 'table'
+type ConfidenceCriterion = 'parse' | 'layout' | 'ocr' | 'table'
 
 export const CRITERIA: readonly ConfidenceCriterion[] = ['parse', 'layout', 'ocr', 'table']
 

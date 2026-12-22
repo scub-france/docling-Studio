@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import * as api from './api'
 
-export type IngestionStep = 'embedding' | 'indexing' | 'done'
+type IngestionStep = 'embedding' | 'indexing' | 'done'
 
 export const useIngestionStore = defineStore('ingestion', () => {
   const available = ref(false)

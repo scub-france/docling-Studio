@@ -107,7 +107,7 @@ export function getExportUrl(
  * A failed export is a result, not an exception: the caller picks its message
  * from the status (a 404 on JSON asks the user to parse the document again).
  */
-export type ExportDownload =
+type ExportDownload =
   | { ok: true; blob: Blob; contentDisposition: string | null }
   | { ok: false; status: number }
 

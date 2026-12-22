@@ -23,7 +23,7 @@ export const ELEMENT_COLORS: Readonly<Record<string, string>> = Object.freeze({
   caption: '#EAB308',
 })
 
-export const UNKNOWN_ELEMENT_COLOR = '#94A3B8'
+const UNKNOWN_ELEMENT_COLOR = '#94A3B8'
 
 /**
  * Lookup helper — returns the palette color for `type`, falling back to
@@ -32,17 +32,3 @@ export const UNKNOWN_ELEMENT_COLOR = '#94A3B8'
 export function getElementColor(type: string): string {
   return ELEMENT_COLORS[type] ?? UNKNOWN_ELEMENT_COLOR
 }
-
-/**
- * Layer order shown in the LAYERS bar (mockup-driven). Types not in
- * this list are appended in insertion order from the page's elements.
- */
-export const LAYER_ORDER: readonly string[] = [
-  'section_header',
-  'text',
-  'table',
-  'picture',
-  'list',
-  'formula',
-  'caption',
-] as const

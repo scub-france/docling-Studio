@@ -78,7 +78,7 @@ export interface Thread {
   run: string
 }
 
-export interface ThreadOptions {
+interface ThreadOptions {
   /** Small, for an Overview thumbnail: dots, no arrowheads, no stubs. */
   map?: boolean
   /** The first station of the page is not the first of the document. */

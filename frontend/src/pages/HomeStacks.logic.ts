@@ -14,8 +14,8 @@ export const COLS = 8
 export const FOOT_W = 44
 export const FOOT_H = 57
 /** A cell: the footprint and the street around it. */
-export const CELL_W = 66
-export const CELL_H = 80
+const CELL_W = 66
+const CELL_H = 80
 /** Past this many pages a stack stops growing: a 400-page report would crush the rest. */
 export const PAGE_CAP = 60
 export const PX_PER_PAGE = 1.6
@@ -180,7 +180,7 @@ export function layoutTable(
 const toRadians = (deg: number) => (deg * Math.PI) / 180
 
 /** The size on screen of a w x h area of the table once tilted, stacks included. */
-export function projectSize(w: number, h: number): { width: number; height: number } {
+function projectSize(w: number, h: number): { width: number; height: number } {
   const cos = Math.cos(toRadians(-TURN_Z))
   const sin = Math.sin(toRadians(-TURN_Z))
   return {
@@ -198,7 +198,7 @@ const FIT_SHARE_W = 0.92
 const FIT_SHARE_H = 0.84
 
 /** The scale that fits a w x h area of the table in the stage, at most `max`. */
-export function fitScale(
+function fitScale(
   w: number,
   h: number,
   stage: { width: number; height: number },
@@ -226,7 +226,7 @@ export const DOCUMENT_SCALE = 2.2
 const TABLE_LIFT = 16
 const DOCUMENT_LIFT = 80
 
-export interface Camera {
+interface Camera {
   /** The point of the table brought to the centre of the stage. */
   cx: number
   cy: number
@@ -267,7 +267,7 @@ function findPlate(table: Table, docId: string | null): Plate | undefined {
   return table.plates.find((p) => p.stacks.some((s) => s.doc.id === docId))
 }
 
-export interface FreeView {
+interface FreeView {
   /** The scale on screen: the camera's, times the zoom by hand. */
   scale: number
   /** The move by hand, in screen px, on top of the camera's lift. */

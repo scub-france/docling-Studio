@@ -13,7 +13,7 @@ export async function deleteAskThread(analysisId: string): Promise<void> {
 }
 
 /** One frame of a `text/event-stream`: its event name and its data, still text. */
-export interface SseFrame {
+interface SseFrame {
   event: string
   data: string
 }

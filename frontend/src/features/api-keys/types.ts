@@ -15,7 +15,7 @@ export const API_KEY_PERMISSIONS: readonly Permission[] = [
   'platform:manage',
 ] as const
 
-export interface ApiKeyPermissionGroup {
+interface ApiKeyPermissionGroup {
   id: 'document' | 'store' | 'settings' | 'mcp' | 'admin'
   labelKey: string
   permissions: readonly Permission[]
@@ -78,7 +78,7 @@ export interface ApiKeyCreateResponse extends ApiKeyMetadata {
 
 export type ApiKeyStatus = 'active' | 'revoked' | 'expired'
 
-export function isApiKeyExpired(key: ApiKeyMetadata, nowMs: number = Date.now()): boolean {
+function isApiKeyExpired(key: ApiKeyMetadata, nowMs: number = Date.now()): boolean {
   if (!key.expiresAt) return false
   const ts = new Date(key.expiresAt).getTime()
   return Number.isFinite(ts) && ts <= nowMs

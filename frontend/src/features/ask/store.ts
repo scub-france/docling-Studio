@@ -30,7 +30,7 @@ function newTurn(id: string, question: string, scope: AskScope | null): AskTurn 
 }
 
 /** One event of the stream, applied to the turn it belongs to. */
-export function applyAskEvent(turn: AskTurn, { event, data }: AskEvent): void {
+function applyAskEvent(turn: AskTurn, { event, data }: AskEvent): void {
   switch (event) {
     case 'selection':
       turn.messageId = data.messageId

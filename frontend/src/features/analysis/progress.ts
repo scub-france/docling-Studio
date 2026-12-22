@@ -8,7 +8,7 @@
  */
 import type { Analysis } from '../../shared/types'
 
-export type AnalysisProgress =
+type AnalysisProgress =
   | { kind: 'pages'; percent: number; done: number; total: number }
   | { kind: 'elapsed'; seconds: number }
 

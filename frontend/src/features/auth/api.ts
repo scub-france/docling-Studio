@@ -3,7 +3,7 @@ import type { AuthConfigResponse, PrincipalView } from '@/shared/auth'
 
 export const DEV_PERSONA_GRANT_TYPE = 'urn:docling-studio:params:oauth:grant-type:dev-persona'
 
-export interface DevPersonaTokenResponse {
+interface DevPersonaTokenResponse {
   access_token: string
   id_token?: string
   expires_in?: number
