@@ -101,7 +101,7 @@ def _human_doc_caps(
 async def _fetch_ws_role(
     db: aiosqlite.Connection, workspace_id: str, scope: AccessScope
 ) -> str | None:
-    sql, params = grants_sql("workspace", scope, resource_ids=(workspace_id,))
+    sql, params = grants_sql("workspace", scope, ids=(workspace_id,))
     cur = await db.execute(sql, params)
     return _pick_highest([r["role"] for r in await cur.fetchall()], _WS_RANK)
 
@@ -113,7 +113,7 @@ async def _load_doc_grants(
     workspace_id: str | None,
     now: datetime | None = None,
 ) -> tuple[str | None, str | None, str | None, str | None]:
-    sql, params = grants_sql("document", scope, resource_ids=(doc_id,), now=now)
+    sql, params = grants_sql("document", scope, ids=(doc_id,), now=now)
     s_cur = await db.execute(sql, params)
     share_role = _pick_highest([r["role"] for r in await s_cur.fetchall()], _SHARE_RANK)
     if not workspace_id:
@@ -303,9 +303,7 @@ class SqliteResourceAccessResolver:
         ws_info: dict[str, tuple[str, str]] = {}
         ws_grouped: dict[str, list[str]] = {}
         async with get_connection() as db:
-            sql, params = grants_sql(
-                "document", scope, resource_ids=doc_ids, select_resource_id=True, now=now
-            )
+            sql, params = grants_sql("document", scope, ids=doc_ids, with_id=True, now=now)
             s_cur = await db.execute(sql, params)
             for r in await s_cur.fetchall():
                 share_grouped.setdefault(r["document_id"], []).append(r["role"])
@@ -318,9 +316,7 @@ class SqliteResourceAccessResolver:
                 )
                 for r in await w_cur.fetchall():
                     ws_info[r["id"]] = (r["visibility"], r["created_by_user_id"])
-                sql, params = grants_sql(
-                    "workspace", scope, resource_ids=ws_ids, select_resource_id=True
-                )
+                sql, params = grants_sql("workspace", scope, ids=ws_ids, with_id=True)
                 m_cur = await db.execute(sql, params)
                 for r in await m_cur.fetchall():
                     ws_grouped.setdefault(r["workspace_id"], []).append(r["role"])
