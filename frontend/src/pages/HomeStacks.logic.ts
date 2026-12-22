@@ -293,6 +293,57 @@ export function zoomAround(
   return { scale, pan: { x: at.x - k * (at.x - x), y: at.y - k * (at.y - y) - lift } }
 }
 
+/** How far from the middle of the stage the table's centre may be dragged, as a share of half the stage. */
+const PAN_REACH = 0.6
+
+/** Where the table's centre lands on the stage, from the camera's point, once tilted. */
+function projectTableCentre(table: Table, camera: Camera): { x: number; y: number } {
+  const vx = table.width / 2 - camera.cx
+  const vy = table.height / 2 - camera.cy
+  const cos = Math.cos(toRadians(TURN_Z))
+  const sin = Math.sin(toRadians(TURN_Z))
+  return {
+    x: camera.scale * (vx * cos - vy * sin),
+    y: camera.lift + camera.scale * (vx * sin + vy * cos) * Math.cos(toRadians(TILT_X)),
+  }
+}
+
+/** Hold `value`, the pan along one axis, so the table's centre, `offset` from the middle, stays within reach. */
+function holdWithinReach(value: number, offset: number, half: number, stageHalf: number): number {
+  const limit = Math.max(PAN_REACH * stageHalf, half - (1 - PAN_REACH) * stageHalf)
+  // The camera's own framing (no pan) is always allowed, even when it puts
+  // the centre past the limit (a stack near the edge, zoomed in): the first
+  // drag must not make the table jump.
+  const low = Math.min(-limit - offset, 0)
+  const high = Math.max(limit - offset, 0)
+  return Math.min(high, Math.max(low, value))
+}
+
+/**
+ * The move by hand, held so the table cannot be dragged out of sight. Its
+ * centre stays in the middle of the stage, within `PAN_REACH` of the way to
+ * each edge. A table larger than the stage, zoomed in, can still be moved
+ * until its edge comes past the middle, so every part of it can be reached.
+ * Where the camera itself frames the table past that limit, the hand can
+ * still bring it back toward the middle, but not push it further out.
+ * `camera` carries the scale in effect, the free zoom included.
+ */
+export function clampPan(
+  pan: { x: number; y: number },
+  table: Table,
+  camera: Camera,
+  stage: { width: number; height: number },
+): { x: number; y: number } {
+  const centre = projectTableCentre(table, camera)
+  const size = projectSize(table.width, table.height)
+  const halfWidth = (camera.scale * size.width) / 2
+  const halfHeight = (camera.scale * size.height) / 2
+  return {
+    x: holdWithinReach(pan.x, centre.x, halfWidth, stage.width / 2),
+    y: holdWithinReach(pan.y, centre.y, halfHeight, stage.height / 2),
+  }
+}
+
 /** The sheets of an exploded stack: how many, how far apart, how many green on top. */
 export function explodeStack(
   pageCount: number | null | undefined,

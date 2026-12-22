@@ -7,6 +7,7 @@ import axe from 'axe-core'
 import type { Analysis } from '../../../shared/types'
 import AnalysisWorkspace from './AnalysisWorkspace.vue'
 import AnalysisEditorToolbar from './AnalysisEditorToolbar.vue'
+import AnalysisActionsMenu from './AnalysisActionsMenu.vue'
 import {
   fetchAnalysisEditHistory,
   fetchAnalysisEditor,
@@ -134,13 +135,24 @@ const ANALYSIS: Analysis = {
   createdAt: '2026-01-01T00:00:00Z',
 }
 
+/** Opens or closes the edit history, from the analysis menu as on the page. */
+async function toggleHistory(wrapper: VueWrapper): Promise<void> {
+  await wrapper.get(hook('analysis-actions-trigger')).trigger('click')
+  await wrapper.get(hook('analysis-editor-history')).trigger('click')
+}
+
 /** The toolbar and the workspace while editing, wired as the analysis page wires them. */
 const Harness = defineComponent({
   setup() {
     const historyOpen = ref(false)
     return () =>
       h('div', [
-        h(AnalysisEditorToolbar, {
+        h(AnalysisEditorToolbar),
+        h(AnalysisActionsMenu, {
+          documentId: 'doc-1',
+          analysisId: 'analysis-1',
+          edited: true,
+          historyCount: 0,
           historyOpen: historyOpen.value,
           onToggleHistory: () => (historyOpen.value = !historyOpen.value),
         }),
@@ -239,7 +251,7 @@ describe('AnalysisWorkspace, editing', () => {
     expect(await axeViolations(wrapper.element)).toEqual([])
 
     await showView(wrapper, 'page')
-    await wrapper.get(hook('analysis-editor-history')).trigger('click')
+    await toggleHistory(wrapper)
     expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(true)
     expect(await axeViolations(wrapper.element)).toEqual([])
     wrapper.unmount()
@@ -382,7 +394,7 @@ describe('AnalysisWorkspace, editing', () => {
     await wrapper.get(block(FIRST.selfRef)).trigger('click')
     expect(wrapper.find(hook('analysis-editor-details-panel')).exists()).toBe(true)
 
-    await wrapper.get(hook('analysis-editor-history')).trigger('click')
+    await toggleHistory(wrapper)
     expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(true)
     expect(wrapper.find(hook('analysis-editor-text-panel')).exists()).toBe(false)
 
@@ -926,10 +938,9 @@ describe('AnalysisWorkspace, editing', () => {
       appliedThroughSequence: 2,
     } as never)
 
-    const historyButton = wrapper.get(hook('analysis-editor-history'))
-    expect(historyButton.attributes('aria-expanded')).toBe('false')
-    await historyButton.trigger('click')
-    expect(historyButton.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(false)
+    await toggleHistory(wrapper)
+    expect(wrapper.find(hook('analysis-edit-history')).exists()).toBe(true)
     await wrapper.get(hook('analysis-editor-history-toggle-1')).trigger('click')
     await flushPromises()
 
@@ -1084,7 +1095,7 @@ describe('AnalysisWorkspace, editing', () => {
 
   it('clears the selection with Escape, then closes the history', async () => {
     const { wrapper, store } = await mountEditor()
-    await wrapper.get(hook('analysis-editor-history')).trigger('click')
+    await toggleHistory(wrapper)
     await wrapper.get(block(FIRST.selfRef)).trigger('click')
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))

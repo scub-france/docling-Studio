@@ -181,6 +181,7 @@ class TestDocumentEndpoints:
 
         resp = client.get("/api/documents")
         assert resp.status_code == 200
+        assert resp.headers["X-Total-Count"] == "2"
         data = resp.json()
         assert len(data) == 2
         assert data[0]["id"] == "d1"

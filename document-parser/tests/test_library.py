@@ -97,6 +97,15 @@ async def test_an_empty_library_has_no_overview(library):
     assert await library.read_overview() == []
 
 
+async def test_the_overview_includes_documents_beyond_the_first_200(library):
+    for i in range(201):
+        await _add_document(f"doc-{i}", minutes=i)
+
+    overview = await library.read_overview()
+
+    assert [entry.document_id for entry in overview] == [f"doc-{i}" for i in reversed(range(201))]
+
+
 async def test_a_document_without_analysis_says_so(library):
     await _add_document("plain")
 

@@ -157,6 +157,19 @@ describe('StructureDrawer', () => {
     )
   })
 
+  it('counts the blocks beside its title, and leaves the count out without one', () => {
+    const count = (props: Record<string, unknown>) => {
+      const wrapper = mountDrawer(props)
+      const found = wrapper.find(hook('analysis-structure-count'))
+      const text = found.exists() ? found.text() : null
+      wrapper.unmount()
+      return text
+    }
+    expect(count({ blockCount: 42 })).toBe(t('analysisEditor.blocksMany', { n: 42 }))
+    expect(count({ blockCount: 1 })).toBe(t('analysisEditor.blocksOne'))
+    expect(count({})).toBeNull()
+  })
+
   it('has no axe violation', async () => {
     const wrapper = mountDrawer({ selectedIds: ['s1'] })
     await flushPromises()

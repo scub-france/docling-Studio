@@ -2,7 +2,7 @@
   <aside class="sidebar" data-e2e="sidebar" :class="{ open }">
     <nav class="sidebar-nav">
       <RouterLink
-        v-for="item in items"
+        v-for="item in NAV_ITEMS"
         :key="item.key"
         :to="item.to"
         class="nav-item"
@@ -15,132 +15,27 @@
       </RouterLink>
     </nav>
 
+    <!-- On a narrow screen only: the top bar has no room for these. -->
     <div class="sidebar-footer">
-      <div
-        v-if="ingestionEnabled && ingestionStore.available"
-        class="opensearch-status"
-        :title="
-          ingestionStore.opensearchConnected
-            ? t('ingestion.opensearchConnected')
-            : t('ingestion.opensearchDisconnected')
-        "
-      >
-        <span
-          class="status-dot"
-          :class="ingestionStore.opensearchConnected ? 'connected' : 'disconnected'"
-        />
-        <span class="status-label ui-mono">OpenSearch</span>
-      </div>
-      <div class="footer-row">
-        <span class="version ui-mono">v{{ version }}</span>
-        <a
-          class="github-badge"
-          href="https://github.com/scub-france/Docling-Studio"
-          target="_blank"
-          rel="noopener"
-        >
-          <img
-            src="https://img.shields.io/github/stars/scub-france/Docling-Studio?style=social"
-            alt="GitHub Stars"
-            height="20"
-          />
-        </a>
-      </div>
+      <OpenSearchStatus class="sidebar-status" />
+      <AppVersionBadge class="footer-row" />
     </div>
   </aside>
 </template>
 
 <script setup lang="ts">
-import { computed, h, onMounted, onBeforeUnmount, ref, type Component } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
-import type { RouteLocationRaw } from 'vue-router'
-
-import { useFeatureFlagStore } from '../../features/feature-flags/store'
-import { useIngestionStore } from '../../features/ingestion/store'
+/** The navigation on a narrow screen, opened and folded by the burger. */
+import { RouterLink } from 'vue-router'
 import { useI18n } from '../i18n'
-import { ROUTES } from '../routing/names'
-import { matchesActive } from './navActive'
+import AppVersionBadge from './AppVersionBadge.vue'
+import OpenSearchStatus from './OpenSearchStatus.vue'
+import { NAV_ITEMS, useNavActive } from './navItems'
 
-const featureStore = useFeatureFlagStore()
-const ingestionStore = useIngestionStore()
-const ingestionEnabled = computed(() => featureStore.isEnabled('ingestion'))
-const version = computed(() => featureStore.appVersion)
-const route = useRoute()
 const { t } = useI18n()
+const isActive = useNavActive()
 
 defineProps({
   open: { type: Boolean, default: false },
-})
-
-/** A 24px stroke icon drawn from `paths`, in the current text colour. */
-function strokeIcon(...paths: string[]): Component {
-  return () =>
-    h(
-      'svg',
-      { class: 'ui-icon ui-icon--thin', viewBox: '0 0 24 24', 'aria-hidden': 'true' },
-      paths.map((d) => h('path', { d })),
-    )
-}
-
-// Inline stroke icons, so the sidebar needs no icon library.
-const DocsIcon = strokeIcon(
-  'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z',
-  'M14 3v5h5',
-)
-const SettingsIcon = strokeIcon(
-  'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
-  'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
-)
-
-type NavItem = {
-  key: string
-  to: RouteLocationRaw
-  labelKey: string
-  icon: Component
-  matchPrefixes: readonly string[]
-}
-
-// Two doors (#460): the documents, each with its analyses, and the settings.
-// An analysis is opened from its document, so it lights Documents too.
-const items: NavItem[] = [
-  {
-    key: 'docs',
-    to: { name: ROUTES.DOCS_LIBRARY },
-    labelKey: 'nav.docs',
-    icon: DocsIcon,
-    matchPrefixes: ['/docs', '/analyses'],
-  },
-  {
-    key: 'settings',
-    to: { name: ROUTES.SETTINGS },
-    labelKey: 'nav.settings',
-    icon: SettingsIcon,
-    matchPrefixes: ['/settings'],
-  },
-]
-
-// Until the first navigation has resolved the route is still "/": no entry
-// is marked active before the page that opens is known.
-const routeReady = ref(false)
-void useRouter()
-  .isReady()
-  .then(() => {
-    routeReady.value = true
-  })
-
-function isActive(item: NavItem): boolean {
-  return routeReady.value && matchesActive(route.path, item.matchPrefixes)
-}
-
-onMounted(() => {
-  if (ingestionEnabled.value) {
-    ingestionStore.checkAvailability()
-    ingestionStore.startPolling(30_000)
-  }
-})
-
-onBeforeUnmount(() => {
-  ingestionStore.stopPolling()
 })
 </script>
 
@@ -230,38 +125,8 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.opensearch-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: default;
-}
-
-.status-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-}
-
-.status-dot.connected {
-  background: var(--success);
-}
-
-.status-dot.disconnected {
-  background: var(--error);
-}
-
-.status-label,
-.version {
-  color: var(--text-muted);
-}
-
 .footer-row {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 8px;
   transition: opacity 160ms var(--ease-out);
 }
 
@@ -271,7 +136,7 @@ onBeforeUnmount(() => {
   align-items: center;
 }
 
-.sidebar:not(.open) .status-label {
+.sidebar:not(.open) .sidebar-status :deep(.status-label) {
   display: none;
 }
 
@@ -279,23 +144,6 @@ onBeforeUnmount(() => {
   visibility: hidden;
   height: 0;
   opacity: 0;
-}
-
-.github-badge {
-  display: flex;
-  border-radius: var(--radius-sm);
-  opacity: 0.75;
-  transition: opacity var(--transition);
-}
-
-.github-badge:hover {
-  opacity: 1;
-}
-
-.github-badge:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

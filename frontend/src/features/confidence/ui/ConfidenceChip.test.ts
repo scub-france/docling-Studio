@@ -27,18 +27,23 @@ const confidence = parseConfidence(
 )!
 
 describe('ConfidenceChip', () => {
-  it('shows the score of the document and one bar per page', () => {
+  it('shows the score of the document and fills up to it', () => {
     const wrapper = mount(ConfidenceChip, { props: { confidence, open: false } })
 
     expect(wrapper.get('[data-e2e="confidence-chip-score"]').text()).toBe('0,89')
-    const bars = wrapper.findAll('[data-e2e="confidence-strip-mini"] i')
-    expect(bars.map((bar) => bar.classes().join(' '))).toEqual([
-      'strip-bar--ok',
-      'strip-bar--fair',
-      'strip-bar--poor',
-    ])
+    expect(wrapper.attributes('style')).toContain('--fill: 88.6%')
+    expect(wrapper.classes()).toContain('conf-chip--ok')
+    expect(wrapper.find('[data-e2e="confidence-strip-mini"]').exists()).toBe(false)
     expect(wrapper.attributes('aria-label')).toContain('0,89')
     expect(wrapper.attributes('aria-label')).toContain('Bonne')
+  })
+
+  it('fills in the colour of a poor score', () => {
+    const poor = { ...confidence, mean: 0.31, grade: 'poor' as const }
+    const wrapper = mount(ConfidenceChip, { props: { confidence: poor, open: false } })
+
+    expect(wrapper.attributes('style')).toContain('--fill: 31%')
+    expect(wrapper.classes()).toContain('conf-chip--poor')
   })
 
   it('says whether its panel is open, and asks to toggle it', async () => {

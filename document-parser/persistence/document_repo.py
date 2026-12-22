@@ -68,9 +68,9 @@ class SqliteDocumentRepository:
             await db.commit()
 
     async def find_all(
-        self, *, limit: int = 200, offset: int = 0, filename_like: str | None = None
+        self, *, limit: int | None = None, offset: int = 0, filename_like: str | None = None
     ) -> list[Document]:
-        """Return documents ordered by creation date (newest first).
+        """Return documents newest first, ordered by ID when creation times match.
 
         `filename_like` keeps those whose filename contains it, case-folded
         (ASCII only — SQLite's `lower`).
@@ -81,8 +81,8 @@ class SqliteDocumentRepository:
             params = (f"%{_escape_like(filename_like.lower())}%",)
         async with get_connection() as db:
             cursor = await db.execute(
-                f"SELECT * FROM documents {where}ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                (*params, limit, offset),
+                f"SELECT * FROM documents {where}ORDER BY created_at DESC, id LIMIT ? OFFSET ?",
+                (*params, -1 if limit is None else limit, offset),
             )
             rows = await cursor.fetchall()
             return [_row_to_document(r) for r in rows]

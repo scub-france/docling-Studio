@@ -67,7 +67,8 @@ import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 
 import { useI18n } from '../../../shared/i18n'
-import { downloadExport, type ExportFormat } from '../api'
+import type { ExportFormat } from '../api'
+import { DOWNLOAD_OPTIONS, useExportDownload } from '../useExportDownload'
 
 const props = withDefaults(
   defineProps<{
@@ -87,19 +88,14 @@ const props = withDefaults(
 )
 
 const { t } = useI18n()
+const { download } = useExportDownload()
 const open = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
 const buttonRef = ref<HTMLButtonElement | null>(null)
 const itemRefs = ref<Array<HTMLButtonElement | null>>([])
 const menuId = `download-menu-${props.docId}`
 
-const allDownloadOptions: Array<{ format: ExportFormat; labelKey: string }> = [
-  { format: 'pdf', labelKey: 'docs.downloadPdf' },
-  { format: 'md', labelKey: 'docs.downloadMarkdown' },
-  { format: 'json', labelKey: 'docs.downloadJson' },
-  { format: 'doclang', labelKey: 'docs.downloadDoclang' },
-]
-const downloadOptions = props.pdfOnly ? allDownloadOptions.slice(0, 1) : allDownloadOptions
+const downloadOptions = props.pdfOnly ? DOWNLOAD_OPTIONS.slice(0, 1) : DOWNLOAD_OPTIONS
 
 function toggle() {
   if (open.value) {
@@ -142,86 +138,9 @@ function focusPreviousItem() {
   focusItem((index - 1 + downloadOptions.length) % downloadOptions.length)
 }
 
-function alertDownloadFailure(status: number, format: ExportFormat) {
-  // DocLang is built from the stored Docling JSON: same missing-JSON advice.
-  if (status === 404 && (format === 'json' || format === 'doclang')) {
-    window.alert(t('docs.downloadJsonUnavailable'))
-  } else {
-    window.alert(t('docs.downloadFailed', { format: t(formatLabelKey(format)) }))
-  }
-}
-
-function resolveFilename(disposition: string | null, fallback: string): string {
-  let filename = fallback
-  if (disposition?.includes('attachment')) {
-    const utf8FilenameRegex = /filename\*=utf-8''([^;\n]+)/i
-    const utf8Match = utf8FilenameRegex.exec(disposition)
-    if (utf8Match?.[1]) {
-      filename = decodeURIComponent(utf8Match[1])
-    } else {
-      const filenameRegex = /filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/
-      const matches = filenameRegex.exec(disposition)
-      if (matches?.[1]) {
-        filename = matches[1].replace(/['"]/g, '')
-      }
-    }
-  }
-  return filename
-}
-
-function clickDownloadLink(downloadUrl: string, filename: string) {
-  const a = document.createElement('a')
-  a.style.display = 'none'
-  a.href = downloadUrl
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  window.URL.revokeObjectURL(downloadUrl)
-  document.body.removeChild(a)
-}
-
 async function downloadFormat(format: ExportFormat) {
-  try {
-    const download = await downloadExport(props.docId, format, props.analysisId, props.edited)
-
-    if (!download.ok) {
-      alertDownloadFailure(download.status, format)
-      close()
-      return
-    }
-
-    const downloadUrl = window.URL.createObjectURL(download.blob)
-
-    const filename = resolveFilename(
-      download.contentDisposition,
-      `${props.docId}.${fallbackExtension(format)}`,
-    )
-
-    clickDownloadLink(downloadUrl, filename)
-    close()
-  } catch (err) {
-    console.error('Download error:', err)
-    window.alert(t('docs.downloadUnexpectedError', { format: t(formatLabelKey(format)) }))
-    close()
-  }
-}
-
-function formatLabelKey(format: ExportFormat): string {
-  switch (format) {
-    case 'pdf':
-      return 'docs.downloadPdf'
-    case 'md':
-      return 'docs.downloadMarkdown'
-    case 'json':
-      return 'docs.downloadJson'
-    case 'doclang':
-      return 'docs.downloadDoclang'
-  }
-}
-
-/** The server names the file; this is only used when it does not. */
-function fallbackExtension(format: ExportFormat): string {
-  return format === 'doclang' ? 'dclg.xml' : format
+  await download(props.docId, format, props.analysisId, props.edited)
+  close()
 }
 
 function onClickOutside(event: MouseEvent) {

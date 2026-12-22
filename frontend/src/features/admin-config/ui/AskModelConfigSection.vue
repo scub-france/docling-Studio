@@ -179,7 +179,7 @@
           }}
         </div>
         <div class="diag-line">
-          {{ t('settings.askModel.provider') }}:
+          {{ t('settings.askModel.provider') }}
           <span class="ui-mono">{{ store.view.provider }}</span>
         </div>
         <div class="diag-line provenance ui-mono">{{ store.view.diagnostics.provenance }}</div>

@@ -111,18 +111,16 @@ describe('HomePage', () => {
     expect(stacks.map((stack) => stack.attributes('data-doc-id'))).toEqual(['d1', 'd2'])
     expect(stacks[0].attributes('aria-pressed')).toBe('true')
 
-    const dock = wrapper.get(hook('home-dock'))
-    expect(dock.text()).toContain('d1.pdf')
-    expect(dock.text()).toContain('4 / 10')
-    const open = () =>
+    const view = () =>
       wrapper
         .findAllComponents(RouterLinkStub)
-        .find((l) => l.attributes('data-e2e') === 'home-open')!
-    expect(open().props('to')).toEqual({ name: ROUTES.ANALYSIS_DETAIL, params: { id: 'run-1' } })
+        .find((l) => l.attributes('data-e2e') === 'home-view')!
+    expect(wrapper.get('.sign-name').text()).toBe('d1.pdf')
+    expect(view().props('to')).toEqual({ name: ROUTES.ANALYSIS_DETAIL, params: { id: 'run-1' } })
 
     await stacks[1].trigger('click')
-    expect(wrapper.get(hook('home-dock')).text()).toContain('d2.pdf')
-    expect(open().props('to')).toEqual({ name: ROUTES.DOC_WORKSPACE, params: { id: 'd2' } })
+    expect(wrapper.get('.sign-name').text()).toBe('d2.pdf')
+    expect(view().props('to')).toEqual({ name: ROUTES.DOC_WORKSPACE, params: { id: 'd2' } })
   })
 
   it('fades the stacks the search does not match, and counts the others', async () => {
@@ -136,18 +134,6 @@ describe('HomePage', () => {
       .filter((stack) => stack.classes('stack--dim'))
       .map((stack) => stack.attributes('data-doc-id'))
     expect(dimmed).toEqual(['report-b'])
-  })
-
-  it('views the selected document from its label, as the dock opens it', async () => {
-    const wrapper = await mountHome(
-      [doc('d1')],
-      [entry('d1', { currentAnalysisId: 'run-1', analysisCount: 1 })],
-    )
-
-    const view = wrapper
-      .findAllComponents(RouterLinkStub)
-      .find((l) => l.attributes('data-e2e') === 'home-view')!
-    expect(view.props('to')).toEqual({ name: ROUTES.ANALYSIS_DETAIL, params: { id: 'run-1' } })
   })
 
   it('zooms in and out freely, and a zoom level starts again from its camera', async () => {

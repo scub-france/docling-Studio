@@ -2,14 +2,15 @@
   <div class="library-page">
     <header class="ui-page-header">
       <div class="ui-page-header__main">
-        <div class="ui-eyebrow">
-          <span>{{ t('library.eyebrow') }}</span>
-          <template v-if="docStore.documents.length">
-            <span class="eyebrow-sep" aria-hidden="true">·</span>
-            <span>{{ docStore.documents.length }}</span>
-          </template>
+        <div class="title-row">
+          <h1 class="ui-title">{{ t('docs.title') }}</h1>
+          <span
+            v-if="docStore.documents.length"
+            class="ui-chip ui-mono doc-count"
+            data-e2e="library-count"
+            >{{ docStore.documents.length }}</span
+          >
         </div>
-        <h1 class="ui-title">{{ t('docs.title') }}</h1>
       </div>
       <!-- Filter bar (#212) -->
       <label v-if="docStore.documents.length" class="ui-search filter-field">
@@ -103,6 +104,7 @@
                   </td>
                   <td class="col-toggle" @click.stop>
                     <button
+                      v-if="hasVersions(doc.id)"
                       type="button"
                       class="versions-toggle ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm"
                       :aria-expanded="expanded.has(doc.id)"
@@ -154,21 +156,16 @@
                   </td>
                   <td class="col-analysis">
                     <div class="analysis-cell">
-                      <AnalysisStatusChip
-                        v-if="latestOf(doc.id)"
-                        :analysis="latestOf(doc.id)!"
+                      <!-- The state stays on the cell for the tests. The document
+                           says it is analysed, with a hint of a later run still
+                           to come or failed; its unfolded analyses do not. -->
+                      <DocumentStatusChip
+                        v-if="library.overview.has(doc.id)"
+                        :status="getStatus(doc.id)"
                         hook="doc-analysis-status"
+                        chip-hook="doc-analysis-chip"
+                        later-hook="doc-analysis-later"
                       />
-                      <!-- Said only once known: a list whose analyses could not be
-                           read must not call every document "not analysed". -->
-                      <span
-                        v-else-if="library.overview.has(doc.id)"
-                        class="ui-chip ui-chip--label"
-                        data-e2e="doc-analysis-status"
-                        data-status="NONE"
-                      >
-                        {{ t('library.status.NONE') }}
-                      </span>
                       <span
                         v-if="countOf(doc.id) > 1"
                         class="ui-mono analysis-count"
@@ -239,12 +236,13 @@
                   </td>
                 </tr>
                 <!-- The analyses of the document: its versions (#460). -->
-                <tr v-if="expanded.has(doc.id)" class="versions-row">
+                <tr v-if="expanded.has(doc.id) && hasVersions(doc.id)" class="versions-row">
                   <td colspan="7">
                     <DocumentVersions
                       :document-id="doc.id"
                       :analyses="library.versions.get(doc.id) ?? null"
                       :current-analysis-id="library.overview.get(doc.id)?.currentAnalysisId ?? null"
+                      :page-count="doc.pageCount"
                       :failed="library.versionsFailed.has(doc.id)"
                       :busy="changing"
                       @make-current="(analysisId) => makeCurrent(doc.id, analysisId)"
@@ -351,16 +349,24 @@ import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
 import { AnalysisImportButton } from '../features/analysis'
 import { fetchDocumentAnalysisSummaries } from '../features/analysis/api'
 import {
-  AnalysisStatusChip,
+  DocumentStatusChip,
   DocumentVersions,
+  getDocumentStatus,
   getOpenTarget,
   getVerifiedProgress,
   useLibraryStore,
+  type DocumentStatus,
   type VerifiedProgress,
 } from '../features/library'
 import { useAnalysisStore } from '../features/analysis/store'
 import type { BatchLaunch } from '../features/analysis/store'
-import { keepListed, getSelectionState, toggleListed, toggleOne } from './DocsLibraryPage.logic'
+import {
+  keepListed,
+  getSelectionState,
+  lastActivityAt,
+  toggleListed,
+  toggleOne,
+} from './DocsLibraryPage.logic'
 import { useI18n } from '../shared/i18n'
 import { ROUTES } from '../shared/routing/names'
 import type { AnalysisSummary, Document, OpenedSample } from '../shared/types'
@@ -467,7 +473,7 @@ async function analyzeSelected(): Promise<void> {
 // Table helpers
 // ---------------------------------------------------------------------------
 function formatUpdated(doc: Document): string {
-  return formatRelativeTime(doc.createdAt, appLocale.value)
+  return formatRelativeTime(lastActivityAt(doc.createdAt, latestOf(doc.id)), appLocale.value)
 }
 
 // ---------------------------------------------------------------------------
@@ -477,8 +483,18 @@ function latestOf(documentId: string): AnalysisSummary | null {
   return library.overview.get(documentId)?.latestAnalysis ?? null
 }
 
+function getStatus(documentId: string): DocumentStatus {
+  return getDocumentStatus(library.overview.get(documentId))
+}
+
 function countOf(documentId: string): number {
   return library.overview.get(documentId)?.analysisCount ?? 0
+}
+
+/** Whether the row has analyses to unfold. A document known to have none
+ * shows no arrow; one whose analyses could not be read keeps it. */
+function hasVersions(documentId: string): boolean {
+  return !library.overview.has(documentId) || countOf(documentId) > 0
 }
 
 function verifiedOf(doc: Document): VerifiedProgress | null {
@@ -621,8 +637,17 @@ onBeforeUnmount(() => library.stopFollowing())
   overflow: hidden;
 }
 
-.eyebrow-sep {
-  color: var(--text-faint);
+/* The title, and how many documents the library holds beside it. */
+.title-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.doc-count {
+  height: 20px;
+  padding: 0 7px;
+  font-size: 11px;
 }
 
 /* Filter bar (#212): a search field beside the call to action. */
@@ -679,23 +704,30 @@ onBeforeUnmount(() => library.stopFollowing())
 
 /* Table (#211) */
 .table-card {
-  overflow-x: auto;
+  min-width: 800px;
 }
 
 /* Fixed columns: a long file name is cut in its own cell and never pushes
- * the other columns out of view. */
+ * the other columns out of view. The card holds the minimum width rather than
+ * scrolling on its own, so the page scrolls it and the header can stick. */
 .doc-table {
   width: 100%;
-  min-width: 800px;
   border-collapse: collapse;
   font-size: 14px;
   table-layout: fixed;
 }
 
+/* The header stays in view while the list scrolls. A sticky cell drops its
+ * collapsed border, so the line under it is a shadow. Sticking is measured
+ * inside the scroller's 24 px top padding: -24px pins it to the very top. */
 .doc-table th {
+  position: sticky;
+  z-index: 1;
+  top: -24px;
   height: 38px;
   padding: 0 12px;
-  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+  box-shadow: inset 0 -1px 0 var(--border);
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -703,6 +735,14 @@ onBeforeUnmount(() => library.stopFollowing())
   letter-spacing: 0.1em;
   text-align: left;
   text-transform: uppercase;
+}
+
+.doc-table th:first-child {
+  border-top-left-radius: var(--radius-lg);
+}
+
+.doc-table th:last-child {
+  border-top-right-radius: var(--radius-lg);
 }
 
 .doc-table td {

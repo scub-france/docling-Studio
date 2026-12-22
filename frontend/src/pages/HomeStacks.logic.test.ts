@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Document, DocumentAnalysisOverview } from '../shared/types'
 import {
+  clampPan,
   computeStackHeight,
   computeVerifiedHeight,
   COLS,
@@ -168,6 +169,34 @@ describe('placeCamera', () => {
     expect(placeCamera(table, 'document', null, STAGE)).toEqual(
       placeCamera(table, 'library', null, STAGE),
     )
+  })
+})
+
+describe('clampPan', () => {
+  const docs = Array.from({ length: 13 }, (_, month) =>
+    Array.from({ length: 24 }, (_, i) =>
+      doc(`m${month}-${i}`, `2026-${String((month % 12) + 1).padStart(2, '0')}-05T10:00:00`),
+    ),
+  ).flat()
+  const table = layoutTable(docs, new Map())
+
+  it("leaves the camera's own framing alone, even on a stack at the table's edge", () => {
+    // A wide screen: the stack centred at Document zoom sits past the limit.
+    const wide = { width: 1900, height: 950 }
+    for (const d of docs) {
+      const camera = placeCamera(table, 'document', d.id, wide)
+      const held = clampPan({ x: 0, y: 0 }, table, camera, wide)
+      expect(held.x).toBeCloseTo(0)
+      expect(held.y).toBeCloseTo(0)
+    }
+  })
+
+  it('stops a drag at a cap, whatever its length', () => {
+    const camera = placeCamera(table, 'library', null, STAGE)
+    const far = clampPan({ x: 1e5, y: 1e5 }, table, camera, STAGE)
+    expect(clampPan({ x: 1e7, y: 1e7 }, table, camera, STAGE)).toEqual(far)
+    expect(far.x).toBeLessThan(STAGE.width)
+    expect(far.y).toBeLessThan(STAGE.height)
   })
 })
 

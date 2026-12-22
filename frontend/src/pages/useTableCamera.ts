@@ -3,12 +3,14 @@
  * table fitted into it at the zoom level chosen, and the reader can zoom and
  * move freely on top of that. The wheel (or a pinch on a trackpad) zooms
  * where the pointer is, a drag moves the table, + and − zoom on the centre.
+ * The table cannot be dragged out of sight.
  * Choosing a zoom level, or another document close in, starts again from
  * the camera.
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 
 import {
+  clampPan,
   placeCamera,
   TILT_X,
   TURN_Z,
@@ -47,6 +49,9 @@ export function useTableCamera(
   const freeZoom = ref(1)
   const pan = ref({ x: 0, y: 0 })
   const scale = computed(() => camera.value.scale * freeZoom.value)
+  /** The table is never dragged, nor zoomed, out of sight. */
+  const hold = (next: { x: number; y: number }) =>
+    clampPan(next, table.value, { ...camera.value, scale: scale.value }, stage.value)
 
   function resetFreeView(): void {
     freeZoom.value = 1
@@ -60,12 +65,12 @@ export function useTableCamera(
   /** Zoom by `factor` keeping the point `at` (from the centre of the stage) where it is. */
   function zoomBy(factor: number, at = { x: 0, y: 0 }): void {
     const next = zoomAround({ scale: scale.value, pan: pan.value }, factor, at, camera.value.lift)
-    pan.value = next.pan
     freeZoom.value = next.scale / camera.value.scale
+    pan.value = hold(next.pan)
   }
 
   const wheel = useWheelZoom(stageRef, zoomBy)
-  const drag = useDragPan(stageRef, pan)
+  const drag = useDragPan(stageRef, pan, hold)
   /** The table follows the hand at once, without its transition. */
   const moving = computed(() => wheel.wheeling.value || drag.dragging.value)
 
@@ -139,7 +144,11 @@ function useWheelZoom(
 }
 
 /** A drag moves the table; the click that ends it must not select a stack. */
-function useDragPan(stageRef: Ref<HTMLElement | null>, pan: Ref<{ x: number; y: number }>) {
+function useDragPan(
+  stageRef: Ref<HTMLElement | null>,
+  pan: Ref<{ x: number; y: number }>,
+  hold: (next: { x: number; y: number }) => { x: number; y: number },
+) {
   /** The table is under the hand right now. */
   const dragging = ref(false)
   let drag: Drag | null = null
@@ -166,7 +175,7 @@ function useDragPan(stageRef: Ref<HTMLElement | null>, pan: Ref<{ x: number; y: 
       dragging.value = true
       stageRef.value?.setPointerCapture?.(event.pointerId)
     }
-    pan.value = { x: drag.from.x + dx, y: drag.from.y + dy }
+    pan.value = hold({ x: drag.from.x + dx, y: drag.from.y + dy })
   }
   function onPointerUp(event: PointerEvent): void {
     if (!drag || event.pointerId !== drag.pointerId) return

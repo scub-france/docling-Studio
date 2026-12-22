@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-22
+
+### Changed
+
+- **The navigation moves to the top bar** (#529): **Documents** and **Settings** (a gear), the OpenSearch status, the version and the GitHub link now sit at the right of the top bar, and the sidebar is gone on wide screens, so every page, the analysis first, gets the full width. At 720 px wide or less the burger and the sidebar stay, the sidebar folded to its rail of icons at first. The sun and moon button leaves the top bar: the theme is still chosen in **Settings**.
+- **A shorter header on an analysis** (#529): the header is titled with the name of the document, followed by a pill that fills as its pages are verified. The status and the breadcrumb are gone: the page already says when an analysis is running or failed. The actions come in groups: Confidence and Ask, Undo and Redo, then a new **⋯** menu with **Open document**, **History** and its number of saved edits, the downloads, and **Delete analysis**, in red after a separator. The menu works from the keyboard: the arrows, Home and End move through it, Escape or a choice gives the focus back to **⋯**. The confidence chip is a button like the others, with the score as a coloured bar along its bottom edge. The number of blocks moves beside the title of the **Structure** drawer.
+- **A lighter home page** (#529): **Search a document…** and **Import a document** move to the top right, and the line above the totals is gone. The dock at the bottom is gone too: the label above the selected stack names it and **View** opens it, on its active analysis or on its PDF when it was never analysed. That label now stays in front of every stack, and the table can no longer be dragged out of sight.
+- **Documents and Settings headers** (#529): the number of documents sits beside the **Documents** title instead of on a line above it, and Settings loses that line. The header of the documents table stays in view while the list scrolls, and the arrow that unfolds the analyses shows only on documents that have some.
+- **The document list follows the active analysis**: a row shows the state of its active analysis, so a later run no longer turns "Analysed" into "Pending" (#501): its coloured dot shows beside it, with no label, pulsing while it is queued or running, still once it failed, and "Updated" counts the latest analysis. Among the unfolded analyses, a completed one shows no chip, the running chip loses its duplicate bar, **Active** sits where **Make active** does, and verification reads "3 / 4 pages verified".
+
+### Fixed
+
+- The Documents page now lists every document in libraries with more than 200 documents (#496). `GET /api/documents` returns them all, newest first, and gives their number in the `X-Total-Count` header.
+- An analysis deleted while it runs is no longer polled.
+- **French wording**: strings left in English or jargon are translated, and 21 unused translation keys are removed.
+
 ## [0.7.5] - 2026-12-14
 
 ### Added

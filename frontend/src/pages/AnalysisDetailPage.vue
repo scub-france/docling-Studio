@@ -6,79 +6,54 @@
     </div>
     <template v-else>
       <header class="detail-header ui-page-header">
-        <div class="ui-page-header__main">
-          <div class="ui-eyebrow">
-            <RouterLink :to="{ name: ROUTES.DOCS_LIBRARY }" data-e2e="analysis-back-to-library">
-              {{ t('docs.title') }}
-            </RouterLink>
-            <span class="eyebrow-sep" aria-hidden="true">/</span>
-            <span class="ui-chip ui-chip--label" :class="STATUS_CHIP[analysis.status]">{{
-              analysis.status
-            }}</span>
-            <template v-if="previewPages.length">
-              <span class="eyebrow-sep" aria-hidden="true">·</span>
-              <span>{{ blockCount }}</span>
-            </template>
-            <!-- The way to the document is navigation: it sits with the trail,
-                 the row of buttons keeps the actions on the analysis. -->
-            <span class="eyebrow-sep" aria-hidden="true">·</span>
-            <RouterLink
-              :to="{ name: ROUTES.DOC_WORKSPACE, params: { id: analysis.documentId } }"
-              class="eyebrow-link"
-              data-e2e="analysis-open-document"
-            >
-              {{ t('analyses.openDocument') }}
-            </RouterLink>
-          </div>
-          <h1 class="ui-title" :title="analysis.documentFilename || analysis.documentId">
-            {{ analysis.documentFilename || analysis.documentId }}
-          </h1>
+        <!-- The document names the page. No status beside it: the page body
+             already says when the analysis is running or failed. -->
+        <div class="ui-page-header__main detail-title">
+          <h1 class="ui-title" :title="documentName">{{ documentName }}</h1>
+          <!-- How many pages were checked against the PDF (#459): a state of the
+               document, so it sits beside its name, not among the actions. -->
+          <PageReviewProgress />
         </div>
         <div class="detail-actions">
-          <!-- Docling's confidence in what it read: the way into its panel. -->
-          <ConfidenceChip
-            v-if="confidence"
-            :confidence="confidence"
-            :open="confidenceOpen"
-            @toggle="confidenceOpen = !confidenceOpen"
-          />
-          <!-- How many pages were checked against the PDF (#459). -->
-          <PageReviewProgress />
-          <button
-            v-if="askAvailable"
-            class="ui-btn"
-            :class="{ 'detail-ask--open': askOpen }"
-            type="button"
-            data-e2e="ask-tab"
-            :aria-expanded="askOpen"
-            @click="askOpen = !askOpen"
-          >
-            <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
-            </svg>
-            {{ t('ask.title') }}
-            <span v-if="askThread.turns.length" class="detail-ask-count">{{
-              askThread.turns.length
-            }}</span>
-          </button>
-          <!-- An analysis that can be edited is editable from the start: the
-               status, undo, history and save sit here, with no mode to enter. -->
-          <AnalysisEditorToolbar
-            v-if="editing"
-            :history-open="historyOpen"
-            @toggle-history="historyOpen = !historyOpen"
-          >
-            <DownloadDropdown
-              :doc-id="analysis.documentId"
-              :analysis-id="analysis.id"
-              :edited="true"
+          <!-- The panels beside the document: confidence and Ask. -->
+          <div class="detail-panels">
+            <ConfidenceChip
+              v-if="confidence"
+              :confidence="confidence"
+              :open="confidenceOpen"
+              @toggle="confidenceOpen = !confidenceOpen"
             />
-          </AnalysisEditorToolbar>
-          <DownloadDropdown
-            v-else
-            :doc-id="analysis.documentId"
+            <button
+              v-if="askAvailable"
+              class="ui-btn"
+              :class="{ 'detail-ask--open': askOpen }"
+              type="button"
+              data-e2e="ask-tab"
+              :aria-expanded="askOpen"
+              @click="askOpen = !askOpen"
+            >
+              <svg class="ui-icon ui-icon--15 ui-icon--thin" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
+              </svg>
+              {{ t('ask.title') }}
+              <span v-if="askThread.turns.length" class="detail-ask-count">{{
+                askThread.turns.length
+              }}</span>
+            </button>
+          </div>
+          <!-- An analysis that can be edited is editable from the start: undo,
+               redo and save sit here, with no mode to enter. -->
+          <AnalysisEditorToolbar v-if="editing" />
+          <!-- The rest, less often: the document, the history, the downloads, delete. -->
+          <AnalysisActionsMenu
+            :document-id="analysis.documentId"
             :analysis-id="analysis.id"
-            :edited="false"
+            :edited="editing"
+            :history-count="editing ? editor.history.length : null"
+            :history-open="historyOpen"
+            @open-document="openDocument"
+            @toggle-history="historyOpen = !historyOpen"
+            @delete="deleteThisAnalysis"
           />
         </div>
       </header>
@@ -98,30 +73,22 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
-import { fetchAnalysis, fetchAnalysisSummaries } from '../features/analysis'
+import { useRouter } from 'vue-router'
+import { fetchAnalysis, fetchAnalysisSummaries, useAnalysisStore } from '../features/analysis'
 import { fetchDocumentPages } from '../features/document'
-import type { Analysis, AnalysisStatus, AnalysisSummary, Page } from '../shared/types'
+import type { Analysis, AnalysisSummary, Page } from '../shared/types'
 import { useI18n } from '../shared/i18n'
 import { PageReviewProgress } from '@/features/page-review'
 import { ROUTES } from '../shared/routing/names'
-import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
 import {
+  AnalysisActionsMenu,
   AnalysisEditorToolbar,
   AnalysisWorkspace,
-  parseAnalysisPages,
+  useAnalysisEditorStore,
 } from '../features/analysis-editor'
 import { useFeatureFlagStore } from '../features/feature-flags/store'
 import { useAskStore } from '../features/ask'
 import { ConfidenceChip, parseConfidence } from '../features/confidence'
-
-// One chip tone per lifecycle state, as in the analysis library.
-const STATUS_CHIP: Readonly<Record<AnalysisStatus, string>> = {
-  PENDING: 'ui-chip--warning',
-  RUNNING: 'ui-chip--info',
-  COMPLETED: 'ui-chip--success',
-  FAILED: 'ui-chip--error',
-}
 
 const props = defineProps<{ id: string; focusRef?: string; page?: number }>()
 const { t } = useI18n()
@@ -152,11 +119,30 @@ const askOpen = ref(false)
 /** The confidence panel; the header's chip toggles it. Absent without scores. */
 const confidenceOpen = ref(false)
 const confidence = computed(() => parseConfidence(analysis.value?.confidenceJson))
-const previewPages = computed<Page[]>(() => parseAnalysisPages(analysis.value))
-const blockCount = computed(() => {
-  const n = previewPages.value.reduce((sum, page) => sum + page.elements.length, 0)
-  return n === 1 ? t('analysisEditor.blocksOne') : t('analysisEditor.blocksMany', { n })
-})
+const documentName = computed(() => analysis.value?.documentFilename || analysis.value?.documentId)
+const router = useRouter()
+const editor = useAnalysisEditorStore()
+const analysisStore = useAnalysisStore()
+
+function openDocument(): void {
+  if (analysis.value)
+    void router.push({ name: ROUTES.DOC_WORKSPACE, params: { id: analysis.value.documentId } })
+}
+
+/** Deletes the analysis on screen, once confirmed, and goes back to its document. */
+async function deleteThisAnalysis(): Promise<void> {
+  const current = analysis.value
+  if (!current || !window.confirm(t('analyses.deleteConfirm'))) return
+  // Through the store: an analysis still running is also the one it polls.
+  if (!(await analysisStore.remove(current.id))) {
+    window.alert(t('library.deleteFailed'))
+    return
+  }
+  // The edits not yet saved went with the analysis: dropping them keeps the
+  // editor from asking to leave a page that no longer exists.
+  editor.discard()
+  void router.push({ name: ROUTES.DOC_WORKSPACE, params: { id: current.documentId } })
+}
 
 /** Frame-only analysis built from the light summary and page sizes, shown
  * while the full payload is still downloading. */
@@ -216,28 +202,34 @@ onMounted(async () => {
   flex-direction: column;
   overflow: hidden;
 }
-.eyebrow-sep {
-  color: var(--text-faint);
-}
 /* The title gives way first, so the actions stay on their row when they grow
- * (a history count, a longer status) instead of dropping under the title. */
+ * (a history count, the save buttons) instead of dropping under the title. */
 .detail-header .ui-page-header__main {
-  flex-basis: 280px;
+  flex-basis: 240px;
 }
-.ui-eyebrow .eyebrow-link {
-  color: var(--accent-text);
+/* The name and its review state on one line; the name gives way first. */
+.detail-title {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
 }
-.ui-eyebrow .eyebrow-link:hover {
-  color: var(--accent-text);
-  text-decoration: underline;
+.detail-title > :not(.ui-title) {
+  flex: none;
 }
 .detail-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 12px;
   margin-left: auto;
+}
+/* The panel toggles hold together; the gaps around them part them from the
+ * edit actions and the ⋯ menu on their right. */
+.detail-panels {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .detail-ask--open {
   border-color: var(--border-light);

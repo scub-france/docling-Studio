@@ -63,7 +63,8 @@ describe('DocumentVersions', () => {
     const rows = wrapper.findAll(hook('doc-version'))
     expect(rows.map((row) => row.attributes('data-analysis-id'))).toEqual(['new', 'old'])
     expect(rows.map((row) => row.attributes('data-current'))).toEqual(['false', 'true'])
-    expect(rows[1].find(hook('doc-version-current')).exists()).toBe(true)
+    // The current one is marked where the others offer "Make active".
+    expect(rows[1].find(`.version-actions ${hook('doc-version-current')}`).exists()).toBe(true)
     expect(rows[0].find(hook('doc-version-current')).exists()).toBe(false)
     const links = wrapper.findAllComponents(RouterLinkStub)
     expect(links.map((link) => link.props('to').params.id)).toEqual(['new', 'old'])
@@ -87,9 +88,6 @@ describe('DocumentVersions', () => {
     expect(offers).toEqual(['done'])
     // A failed run says why.
     expect(wrapper.text()).toContain('boom')
-    expect(
-      wrapper.findAll(hook('doc-version-status')).map((chip) => chip.attributes('data-status')),
-    ).toEqual(['FAILED', 'RUNNING', 'COMPLETED', 'COMPLETED'])
   })
 
   it('asks to make an analysis current, and to delete one', async () => {
@@ -119,6 +117,26 @@ describe('DocumentVersions', () => {
       .forEach((button) => expect(button.attributes('disabled')).toBeDefined())
   })
 
+  it('shows a chip only for an analysis that is not completed', () => {
+    const wrapper = mountVersions({
+      analyses: [
+        analysis('pending', 'PENDING'),
+        analysis('running', 'RUNNING', { progressCurrent: 2, progressTotal: 4 }),
+        analysis('failed', 'FAILED', { errorMessage: 'boom' }),
+        analysis('done'),
+      ],
+      currentAnalysisId: 'done',
+    })
+
+    const chips = wrapper.findAll(hook('doc-version-status'))
+    expect(chips.map((chip) => chip.attributes('data-status'))).toEqual([
+      'PENDING',
+      'RUNNING',
+      'FAILED',
+    ])
+    expect(wrapper.find('[role="progressbar"]').exists()).toBe(false)
+  })
+
   it('shows the verified pages of an analysis that has some', () => {
     const wrapper = mountVersions({
       analyses: [analysis('a', 'COMPLETED', { verifiedPageCount: 7 }), analysis('b')],
@@ -127,5 +145,14 @@ describe('DocumentVersions', () => {
 
     expect(first.find('.version-verified').text()).toContain('7')
     expect(second.find('.version-verified').exists()).toBe(false)
+  })
+
+  it('says how many of the document pages an analysis verified', () => {
+    const wrapper = mountVersions({
+      analyses: [analysis('a', 'COMPLETED', { verifiedPageCount: 3 })],
+      pageCount: 4,
+    })
+
+    expect(wrapper.get('.version-verified').text()).toBe('3 / 4 pages vérifiées')
   })
 })

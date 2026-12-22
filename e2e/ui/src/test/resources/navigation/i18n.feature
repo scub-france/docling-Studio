@@ -8,15 +8,15 @@ Feature: UI — Language switch FR/EN
 
     # Ensure we start in EN (idempotent)
     * click('[data-e2e=lang-en]')
-    * waitFor('[data-e2e=sidebar]')
-    * match text('[data-e2e=sidebar]') contains 'Settings'
+    * waitFor('[data-e2e=topnav]')
+    * match attribute('[data-e2e=nav-settings]', 'title') == 'Settings'
 
     # Switch to FR
     * click('[data-e2e=lang-fr]')
-    * waitFor('[data-e2e=sidebar]')
-    * match text('[data-e2e=sidebar]') contains 'Paramètres'
+    * waitFor('[data-e2e=topnav]')
+    * match attribute('[data-e2e=nav-settings]', 'title') == 'Paramètres'
 
     # Switch back to EN (leave clean state)
     * click('[data-e2e=lang-en]')
-    * waitFor('[data-e2e=sidebar]')
-    * match text('[data-e2e=sidebar]') contains 'Settings'
+    * waitFor('[data-e2e=topnav]')
+    * match attribute('[data-e2e=nav-settings]', 'title') == 'Settings'
