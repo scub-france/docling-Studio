@@ -25,16 +25,29 @@ Add `-d --wait` to start in the background and return once everything is healthy
 
 The two OIDC profiles read their settings from `.env`; `.env.example` has a section for each. They set `AUTH_MODE=oidc` themselves.
 
+Studio verifies the access token as a JWT against the issuer's keys. A provider whose access tokens are opaque, such as Google, signs people in through a broker that issues JWTs (Keycloak, Authentik, Dex, Zitadel), and `OIDC_ISSUER_URL` names the broker. A single-organisation `.env`:
+
+```bash
+OIDC_ISSUER_URL=https://auth.example.com/realms/team   # Keycloak realm, Google as its upstream
+OIDC_CLIENT_ID=docling-studio
+OIDC_AUDIENCE=docling-studio
+DEFAULT_ORG_ID=team
+DEFAULT_ORG_ROLES=editor
+ADMIN_SUBJECTS=alice@example.com
+MCP_ENABLED=false            # or MCP_AUTH_MODE=oidc with MCP_RESOURCE_URL
+```
+
 | Variable | Single user | Single organisation | Multi-tenant |
 |---|---|---|---|
 | `OIDC_ISSUER_URL` | — | required | required |
 | `DEFAULT_ORG_ID` | — | required | must be empty |
 | `ADMIN_SUBJECTS` | — | required: administrators' token subjects or verified emails | — |
 | `DEFAULT_ORG_ROLES` | — | optional: roles of a token without an organisation (not `admin`) | — |
+| `OIDC_ROLE_MAP` | — | optional: rename provider roles, e.g. `{"studio-admins": "admin"}` | optional |
 | `OIDC_ORG_ID_CLAIM` | — | optional | optional (default `org_id`, `organization`) |
 | `OIDC_AUDIENCE` | — | recommended (a warning at start-up without it) | optional |
 | `OIDC_CLIENT_ID`, `OIDC_SCOPES`, `OIDC_ROLES_CLAIM` | — | optional | optional |
-| `MCP_AUTH_MODE=oidc` + `MCP_RESOURCE_URL`, or `MCP_ENABLED=false` | — | required | required |
+| `MCP_AUTH_MODE=oidc` + `MCP_RESOURCE_URL`, or `MCP_ENABLED=false` | — | required (`DEFAULT_ORG_ROLES` and `ADMIN_SUBJECTS` do not apply on `/mcp`: its tokens need their own roles, see `MCP_REQUIRED_ROLE`) | required |
 | `AUTH_MODE` | `disabled` or unset | unset or `oidc` | unset or `oidc` |
 
 All of them are described in [Configuration](configuration.md#api-authentication).

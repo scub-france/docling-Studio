@@ -289,6 +289,9 @@ services:
       OIDC_SCOPES: ${OIDC_SCOPES:-}
       OIDC_ORG_ID_CLAIM: ${OIDC_ORG_ID_CLAIM:-}
       OIDC_ROLES_CLAIM: ${OIDC_ROLES_CLAIM:-}
+      # JSON renaming provider roles to Studio roles, e.g. {"studio-admins": "admin"}.
+      OIDC_ROLE_MAP: ${OIDC_ROLE_MAP:-}
+      OIDC_SETTINGS_REQUIRE_SUPERADMIN: ${OIDC_SETTINGS_REQUIRE_SUPERADMIN:-false}
       # single-org profile: the organisation of a token that names none
       # (must stay empty in multi-tenant), the roles such a token gets, and
       # the administrators (token subjects or verified emails).
