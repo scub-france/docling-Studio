@@ -40,6 +40,7 @@ nav:
   - User guide: user-guide.md
   - Analysis editor: analysis-editor.md
   - Configuration: configuration.md
+  - Deployment modes: deployment.md
   - Cloud conversion: cloud-conversion.md
   - MCP server: mcp-server.md
   - Troubleshooting: troubleshooting.md

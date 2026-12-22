@@ -22,6 +22,14 @@
 # The audit pipeline expects this file to flag the dev defaults as such —
 # don't silently strengthen them here without also updating the dev DX.
 # =============================================================================
+#
+# Deployment modes (docs/deployment.md) — pick one, they are exclusive:
+#   docker compose up                            single user, no login (default)
+#   docker compose --profile single-org up       OIDC login, one organisation
+#   docker compose --profile multi-tenant up     OIDC login, one org per tenant
+# The two OIDC profiles read their settings from `.env` (see `.env.example`);
+# `document-parser/docker-entrypoint.sh` checks them before the backend starts.
+# =============================================================================
 
 services:
   # --- Neo4j (graph-native document structure) ---
@@ -137,6 +145,29 @@ services:
         limits:
           memory: 4g
 
+  # --- Deployment-mode markers (docs/deployment.md) ---
+  # Profiles cannot change another service's environment, so each OIDC
+  # profile starts one of these idle markers. The backend's entrypoint finds
+  # it by name, switches to AUTH_MODE=oidc and checks the settings that mode
+  # needs; with no marker the backend runs as configured in the environment.
+  studio-mode-single-org:
+    profiles: ["single-org"]
+    image: &mode-marker-image busybox:1.37
+    command: &mode-marker-command ["sleep", "2147483647"]
+    init: true
+    healthcheck: &mode-marker-healthcheck
+      test: ["CMD", "true"]
+      interval: 2s
+      timeout: 2s
+      retries: 3
+
+  studio-mode-multi-tenant:
+    profiles: ["multi-tenant"]
+    image: *mode-marker-image
+    command: *mode-marker-command
+    init: true
+    healthcheck: *mode-marker-healthcheck
+
   # --- Backend (FastAPI) ---
   document-parser:
     build:
@@ -154,11 +185,28 @@ services:
         # bake=true by release.yml — the single sanctioned HF touch
         # point. See docs/architecture/huggingface-dependency-map.md.
         BAKE_MODELS: ${BAKE_MODELS:-false}
+    # Deployment-mode guard (docs/deployment.md), then the image's command.
+    entrypoint: ["/bin/sh", "/app/docker-entrypoint.sh"]
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      # Only when its profile is active; the backend then starts after it.
+      studio-mode-single-org:
+        condition: service_healthy
+        required: false
+      studio-mode-multi-tenant:
+        condition: service_healthy
+        required: false
     expose:
       - "8000"
     volumes:
       - uploads_data:/app/uploads
       - db_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
     environment:
       DB_PATH: ${DB_PATH:-/app/data/docling_studio.db}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
@@ -229,13 +277,21 @@ services:
       MCP_REQUIRED_ROLE: ${MCP_REQUIRED_ROLE:-}
       ANALYSIS_EDITOR_ENABLED: ${ANALYSIS_EDITOR_ENABLED:-true}
       SAMPLE_DOCUMENT_ENABLED: ${SAMPLE_DOCUMENT_ENABLED:-true}
-      AUTH_MODE: ${AUTH_MODE:-disabled}
+      # Empty means disabled (single user). The single-org and multi-tenant
+      # profiles set it to oidc; they refuse any other value.
+      AUTH_MODE: ${AUTH_MODE:-}
+      # Kept beside the database: data once served with a login is not served
+      # without one unless this is true (docs/deployment.md).
+      ALLOW_AUTH_DOWNGRADE: ${ALLOW_AUTH_DOWNGRADE:-false}
       OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-docling-studio}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
       OIDC_SCOPES: ${OIDC_SCOPES:-}
       OIDC_ORG_ID_CLAIM: ${OIDC_ORG_ID_CLAIM:-}
       OIDC_ROLES_CLAIM: ${OIDC_ROLES_CLAIM:-}
+      # single-org profile: the organisation of a token that names none.
+      # Must stay empty in multi-tenant.
+      DEFAULT_ORG_ID: ${DEFAULT_ORG_ID:-}
     deploy:
       resources:
         limits:
@@ -252,8 +308,14 @@ services:
       - "${STUDIO_BIND_ADDRESS:-127.0.0.1}:3000:80"
     environment:
       NGINX_MAX_BODY_SIZE: ${NGINX_MAX_BODY_SIZE:-200M}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     depends_on:
-      - document-parser
+      document-parser:
+        condition: service_healthy
 
 volumes:
   opensearch_data:

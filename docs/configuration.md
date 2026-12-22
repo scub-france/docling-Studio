@@ -182,6 +182,8 @@ These compose settings are for a laptop: OpenSearch runs without security and Ne
 
 ### API authentication
 
+With Docker Compose, prefer the [deployment modes](deployment.md): `docker compose --profile single-org up` or `--profile multi-tenant up` set `AUTH_MODE=oidc` and check the settings below before starting.
+
 With `AUTH_MODE=disabled` (the default), every `/api/*` route runs without a token as the built-in system principal (`userId="system"`, `orgId="default"`).
 
 With `AUTH_MODE=oidc`, an app-level guard requires a verified `Authorization: Bearer <jwt>` token from `OIDC_ISSUER_URL` on every `/api/*` route (`401` with `WWW-Authenticate: Bearer` when missing or invalid, `403` when the token carries no organization claim and `DEFAULT_ORG_ID` is not set). Only two routes stay public:
@@ -209,10 +211,12 @@ With `AUTH_MODE=oidc`, an app-level guard requires a verified `Authorization: Be
 
 ### Deployment profiles
 
+With Docker Compose, each profile is one command that sets `AUTH_MODE` and checks the settings it needs before starting: see [Deployment modes](deployment.md).
+
 | Profile | Settings | Who is who | Isolation |
 |---------|----------|------------|-----------|
 | **Single user** | `AUTH_MODE=disabled` (default) | Everyone who reaches Studio is the system principal in organization `default`. Settings and stores need `ADMIN_TOKEN` when it is set. | None between people: keep Studio on loopback (the default) or behind your own authenticating proxy. |
-| **Single organization** | `AUTH_MODE=oidc`, `OIDC_ISSUER_URL`, `DEFAULT_ORG_ID` | Each person signs in with the provider (Google, Keycloak, Entra ID…) and lands in `DEFAULT_ORG_ID`. Roles come from `DEFAULT_ORG_ROLES`, `ADMIN_SUBJECTS` and the token's roles claim. | Per user inside one organization: private documents, restricted workspaces and shares apply; organization-visible content is shared with the team. |
+| **Single organization** | `AUTH_MODE=oidc`, `OIDC_ISSUER_URL`, `DEFAULT_ORG_ID` | Each person signs in with a provider that issues JWT access tokens (Keycloak, Authentik, Dex, Entra ID…; Google through such a broker) and lands in `DEFAULT_ORG_ID`. Roles come from `DEFAULT_ORG_ROLES`, `ADMIN_SUBJECTS` and the token's roles claim. | Per user inside one organization: private documents, restricted workspaces and shares apply; organization-visible content is shared with the team. |
 | **Multi-tenant** | `AUTH_MODE=oidc`, `OIDC_ISSUER_URL`, `DEFAULT_ORG_ID` empty | The provider puts an organization claim in every token (`OIDC_ORG_ID_CLAIM`); a token without one is refused with `403`. | Between organizations: each sees only its own documents and derived data (`404` otherwise). Instance settings and store definitions are still shared and managed by admins, so give `admin` only to people you trust with the whole instance. |
 
 **Roles in the single-organization profile.** `DEFAULT_ORG_ID` alone gives users an organization, not a role. A user whose token carries no recognised role gets no permission: they can sign in but every document route answers `403`. Nobody becomes `admin` by being first. Roles come from three places:
