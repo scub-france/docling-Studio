@@ -75,4 +75,17 @@ describe('DocumentActionsMenu', () => {
     expect(nonOwnerEditor.find(hook('document-actions-new-analysis')).exists()).toBe(true)
     expect(nonOwnerEditor.find(hook('document-actions-delete')).exists()).toBe(false)
   })
+
+  it('offers "Move to workspace…" only when asked to, and emits move', async () => {
+    const without = mount(DocumentActionsMenu, { props: { documentId: 'doc-1' } })
+    await without.get(hook('document-actions-trigger')).trigger('click')
+    expect(without.find(hook('document-actions-move-workspace')).exists()).toBe(false)
+    without.unmount()
+
+    const wrapper = mount(DocumentActionsMenu, { props: { documentId: 'doc-1', canMove: true } })
+    await wrapper.get(hook('document-actions-trigger')).trigger('click')
+    await wrapper.get(hook('document-actions-move-workspace')).trigger('click')
+    expect(wrapper.emitted('move')).toHaveLength(1)
+    expect(wrapper.find(hook('document-actions-move-workspace')).exists()).toBe(false)
+  })
 })

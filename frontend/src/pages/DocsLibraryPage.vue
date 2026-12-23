@@ -524,6 +524,16 @@
           {{ t('docs.clearSelection') }}
         </button>
         <button
+          v-if="selectedMovableDocs.length"
+          type="button"
+          class="ui-glass__btn"
+          :disabled="launching || deleting"
+          data-e2e="docs-move-selected"
+          @click="moveDocs = selectedMovableDocs"
+        >
+          {{ t('moveToWorkspace.bulk') }}
+        </button>
+        <button
           v-if="selectedDeletableIds.length"
           type="button"
           class="ui-glass__btn bulk-delete"
@@ -555,6 +565,13 @@
       @deleted="onWorkspaceDeleted"
     />
 
+    <MoveToWorkspaceModal
+      v-if="moveDocs.length"
+      :docs="moveDocs"
+      @close="moveDocs = []"
+      @moved="onDocsMoved"
+    />
+
     <DocumentShareModal
       v-if="shareModalDoc"
       :doc="shareModalDoc"
@@ -579,6 +596,7 @@ import {
 import DownloadDropdown from '../features/document/ui/DownloadDropdown.vue'
 import {
   DocumentShareModal,
+  MoveToWorkspaceModal,
   useCollaborationStore,
   VisibilityBadge,
   WorkspaceBar,
@@ -827,6 +845,21 @@ const selectedDeletableIds = computed(() =>
     .map((doc) => doc.id),
 )
 const selection = computed(() => getSelectionState(selected.value, selectableIds.value))
+// Single-user mode: workspaces are folders and Share is not offered, so the bulk bar files them.
+const selectedMovableDocs = computed(() =>
+  authStore.isSingleUser && collabStore.workspaces.length > 0
+    ? filteredDocs.value.filter(
+        (doc) => selected.value.has(doc.id) && !doc.isSample && Boolean(doc.canManageAccess),
+      )
+    : [],
+)
+const moveDocs = ref<Document[]>([])
+
+function onDocsMoved(moved: Document[]): void {
+  for (const doc of moved) docStore.replaceDocument(doc)
+  clearSelection()
+  void collabStore.loadWorkspaces()
+}
 
 // Only listed selectable documents stay selected, so the count and actions match the rows shown.
 watch(selectableIds, (ids) => {

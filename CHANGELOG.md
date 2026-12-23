@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Changed
 
 - **Single-user web UI (`AUTH_MODE=disabled`)**: the UI no longer offers collaboration that has no one to act on. Hidden in that mode: the Share button and dialog (library row and document header), Transfer ownership (it answered `400`), the private/org visibility badges and upload toggle, Request access and the access-requests inbox, Settings → Groups, and workspace visibility, members and ownership. Workspaces stay as folders (create, rename, delete, filter). Settings → API keys stays, with a notice that keys are not checked while authentication is disabled. `oidc` and `fake-oidc` are unchanged. The auth store exposes `isSingleUser`.
+- **Move to workspace in single-user mode**: with the Share dialog gone, a document already in the library is filed into a workspace (or taken out of it) from **Move to workspace…** in the document's actions menu, or **Move** in the library's selection bar. Offered once a workspace exists; uses the existing `PATCH /api/documents/{id}` (`workspaceId`). Signed-in modes keep doing this from Share and are unchanged.
 
 ### Security
 
