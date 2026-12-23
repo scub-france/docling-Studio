@@ -46,12 +46,20 @@
             :start-disabled="analysisStore.running"
             :can-edit="doc.canEdit"
             :can-delete="doc.canDelete"
+            :can-move="canMoveDoc"
             @start="onLaunchAnalysis"
             @imported="onAnalysisImported"
             @delete="onDeleteDocument"
+            @move="moveOpen = true"
           />
         </template>
       </DocWorkspaceHeader>
+      <MoveToWorkspaceModal
+        v-if="moveOpen"
+        :docs="[doc]"
+        @close="moveOpen = false"
+        @moved="onDocMoved"
+      />
       <AnalysisProgressBar v-if="runningAnalysis" :analysis="runningAnalysis" />
 
       <div class="viewer-content" data-e2e="document-viewer">
@@ -81,7 +89,7 @@ import { deleteDocument, fetchDocument, fetchDocumentPages } from '../features/d
 import { useAnalysisStore } from '../features/analysis/store'
 import { useAuthStore } from '../features/auth'
 import { RequestAccessPanel } from '../features/access-requests'
-import { useCollaborationStore } from '../features/collaboration'
+import { MoveToWorkspaceModal, useCollaborationStore } from '../features/collaboration'
 import { DocumentActionsMenu } from '../features/document'
 import { useI18n } from '../shared/i18n'
 import { isNotFoundOrAccessError } from '@/shared/api/http'
@@ -115,6 +123,20 @@ const pagesFailed = ref(false)
 
 const canEditDoc = computed(() => doc.value?.canEdit ?? authStore.can('document:write'))
 const canDeleteDoc = computed(() => doc.value?.canDelete ?? authStore.can('document:delete'))
+// Single-user mode has no Share dialog, so filing into a workspace gets its own action.
+const canMoveDoc = computed(
+  () =>
+    authStore.isSingleUser &&
+    collabStore.workspaces.length > 0 &&
+    Boolean(doc.value?.canManageAccess) &&
+    !doc.value?.isSample,
+)
+const moveOpen = ref(false)
+
+function onDocMoved(moved: Document[]): void {
+  if (moved[0]) doc.value = moved[0]
+  void collabStore.loadWorkspaces()
+}
 
 async function onLaunchAnalysis(): Promise<void> {
   if (!canEditDoc.value || analysisStore.running) return

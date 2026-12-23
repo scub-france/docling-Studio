@@ -46,6 +46,16 @@
         {{ importing ? t('analysisImport.importing') : t('analysisImport.button') }}
       </button>
       <button
+        v-if="canMove"
+        type="button"
+        role="menuitem"
+        class="ui-menu__item"
+        data-e2e="document-actions-move-workspace"
+        @click="move"
+      >
+        {{ t('moveToWorkspace.action') }}
+      </button>
+      <button
         v-if="canDeleteDocument"
         type="button"
         role="menuitem"
@@ -73,16 +83,20 @@ const props = withDefaults(
     startDisabled?: boolean
     canEdit?: boolean
     canDelete?: boolean
+    /** Offer "Move to workspace…" (single-user mode, where Share is not offered). */
+    canMove?: boolean
   }>(),
   {
     canEdit: undefined,
     canDelete: undefined,
+    canMove: false,
   },
 )
 const emit = defineEmits<{
   start: []
   imported: [analysisId: string]
   delete: []
+  move: []
 }>()
 const { t } = useI18n()
 const authStore = useAuthStore()
@@ -90,7 +104,7 @@ const canRunAnalysis = computed(() => props.canEdit ?? authStore.can('document:w
 const canImportAnalysis = computed(() => props.canEdit ?? authStore.can('document:write'))
 const canDeleteDocument = computed(() => props.canDelete ?? authStore.can('document:delete'))
 const hasAnyAction = computed(
-  () => canRunAnalysis.value || canImportAnalysis.value || canDeleteDocument.value,
+  () => canRunAnalysis.value || canImportAnalysis.value || props.canMove || canDeleteDocument.value,
 )
 const open = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
@@ -101,6 +115,12 @@ function start(): void {
   if (!canRunAnalysis.value) return
   open.value = false
   emit('start')
+}
+
+function move(): void {
+  if (!props.canMove) return
+  open.value = false
+  emit('move')
 }
 
 function remove(): void {
