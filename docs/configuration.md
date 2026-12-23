@@ -244,6 +244,8 @@ Studio verifies the access token the web app sends as a JWT against the issuer's
 
 **Who can obtain a token is who can get in.** With `DEFAULT_ORG_ROLES` set, every account the issuer signs in becomes an `editor` (or the roles you chose) of the organization. Studio cannot tell your team from anyone else the issuer authenticates, so restrict sign-in at the provider: a dedicated realm or tenant, an allowed domain (Google Workspace `hd`), self-registration off, or an access policy on Studio's client. Set `OIDC_AUDIENCE` so that a token issued to some other application of the same issuer is refused; the backend warns at start-up when it is empty.
 
+The same holds on `/mcp`: there a token without an organization claim lands in `MCP_SINGLE_TENANT_ORG_ID`, else `DEFAULT_ORG_ID`. With `MCP_REQUIRED_ROLE` empty, anyone the issuer signs in can read the whole organization over `/mcp`. Set `MCP_REQUIRED_ROLE` (and `MCP_OIDC_AUDIENCE` or `OIDC_AUDIENCE`); the backend warns at start-up when the fallback is active without it. See [MCP authentication](mcp-server.md#authentication).
+
 Moving from `AUTH_MODE=disabled` to the single-organization profile with `DEFAULT_ORG_ID=default` keeps the documents created so far, which belong to organization `default`.
 
 ### Host check on the API

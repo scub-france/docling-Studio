@@ -20,9 +20,10 @@
 # DEV / DEMO ONLY — NOT PRODUCTION-READY:
 #   - Uses a static demo masterkey, plaintext HTTP (tlsMode disabled), and
 #     seeded demo accounts (`alice@docling.localhost`, `bob@docling.localhost`).
-#   - Exposes Zitadel on http://zitadel.localhost:8085 and aliases the same
-#     hostname on the Compose default network so `iss` matches identically
-#     inside containers, host browser, and host CLI.
+#   - Exposes Zitadel on http://zitadel.localhost:${ZITADEL_PORT:-8085} and
+#     aliases the same hostname on the Compose default network so `iss`
+#     matches identically inside containers, host browser, and host CLI.
+#     Set ZITADEL_PORT (default 8085) to run it beside another stack.
 # =============================================================================
 
 services:
@@ -63,9 +64,9 @@ services:
       ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME: zitadel
       ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD: zitadel
       ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE: disable
-      ZITADEL_PORT: "8085"
+      ZITADEL_PORT: "${ZITADEL_PORT:-8085}"
       ZITADEL_EXTERNALDOMAIN: zitadel.localhost
-      ZITADEL_EXTERNALPORT: "8085"
+      ZITADEL_EXTERNALPORT: "${ZITADEL_PORT:-8085}"
       ZITADEL_EXTERNALSECURE: "false"
       ZITADEL_FIRSTINSTANCE_MACHINEKEYPATH: /bootstrap/zitadel-admin-sa.json
       ZITADEL_FIRSTINSTANCE_PATPATH: /bootstrap/pat.txt
@@ -73,7 +74,8 @@ services:
       ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME: Admin
       ZITADEL_FIRSTINSTANCE_ORG_MACHINE_PAT_EXPIRATIONDATE: "2099-12-31T23:59:59Z"
     ports:
-      - "8085:8085"
+      # Same port inside and outside: the issuer URL must match in both.
+      - "${ZITADEL_PORT:-8085}:${ZITADEL_PORT:-8085}"
     networks:
       default:
         aliases:
@@ -87,7 +89,7 @@ services:
   zitadel-seed:
     image: python:3.12-alpine
     environment:
-      ZITADEL_URL: http://zitadel.localhost:8085
+      ZITADEL_URL: http://zitadel.localhost:${ZITADEL_PORT:-8085}
       STUDIO_PORT: ${STUDIO_PORT:-3000}
     volumes:
       - ./scripts/zitadel:/seed:ro
@@ -110,7 +112,7 @@ services:
     command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       AUTH_MODE: oidc
-      OIDC_ISSUER_URL: http://zitadel.localhost:8085
+      OIDC_ISSUER_URL: http://zitadel.localhost:${ZITADEL_PORT:-8085}
       OIDC_ORG_ID_CLAIM: urn:zitadel:iam:org:id,urn:zitadel:iam:user:resourceowner:id
       OIDC_ROLES_CLAIM: urn:zitadel:iam:org:project:roles
       MCP_AUTH_MODE: oidc

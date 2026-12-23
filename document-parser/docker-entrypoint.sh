@@ -57,6 +57,8 @@ case "$mode" in
         else
             [ -z "${DEFAULT_ORG_ID:-}" ] ||
                 fail "the 'multi-tenant' profile takes each user's organisation from the token; DEFAULT_ORG_ID would put every token without one in a single organisation. Unset it, or use the 'single-org' profile."
+            [ -z "${MCP_SINGLE_TENANT_ORG_ID:-}" ] ||
+                fail "the 'multi-tenant' profile takes each user's organisation from the token; MCP_SINGLE_TENANT_ORG_ID would put every /mcp token without one in a single organisation. Unset it, or use the 'single-org' profile."
         fi
         if [ "${MCP_ENABLED:-true}" != "false" ] && [ "${MCP_AUTH_MODE:-none}" != "oidc" ]; then
             fail "the '$mode' profile protects /api with a login, but /mcp would stay open (MCP_AUTH_MODE=${MCP_AUTH_MODE:-none}). Set MCP_AUTH_MODE=oidc and MCP_RESOURCE_URL, or MCP_ENABLED=false."

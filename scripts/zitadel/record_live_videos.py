@@ -59,6 +59,11 @@ DEFAULT_CHROME_REL_PATH = (
 )
 
 VIEWPORT = {"width": 1920, "height": 1080}
+# The IdP shown in the terminal banner; matches docker-compose.zitadel.yml.
+ZITADEL_URL = (
+    os.environ.get("ZITADEL_URL", "").strip()
+    or f"http://zitadel.localhost:{os.environ.get('ZITADEL_PORT', '').strip() or '8085'}"
+).rstrip("/")
 
 # Injected into every page in the browser recording context so cursor glide
 # and click ripples stay crisp and legible at 30fps without obscuring UI.
@@ -824,7 +829,7 @@ def record_terminal_video(
                 page,
                 [
                     '<span class="c-cyan c-bold">Docling Studio &times; Zitadel v2.65.0 &mdash; Live OIDC + OAuth 2.1 MCP Session</span>',
-                    f'<span class="c-dim">Studio: {_escape(studio_url)}  |  IdP: http://zitadel.localhost:8085  |  Zero mocks</span>',
+                    f'<span class="c-dim">Studio: {_escape(studio_url)}  |  IdP: {_escape(ZITADEL_URL)}  |  Zero mocks</span>',
                     "",
                 ],
                 line_delay_ms=80,
