@@ -323,7 +323,7 @@
                           {{ t('sample.chip') }}
                         </span>
                         <VisibilityBadge
-                          :visibility="doc.visibility"
+                          :visibility="authStore.isSingleUser ? undefined : doc.visibility"
                           :workspace-name="rowWorkspaceName(doc)"
                         />
                         <span v-if="doc.pageCount" class="ui-mono doc-pages">
@@ -677,18 +677,17 @@ function canSelectDoc(doc: Document): boolean {
 }
 
 function canManageDocAccess(doc: Document): boolean {
-  return !doc.isSample && Boolean(doc.canManageAccess)
+  // Single-user: nobody to share with, so the Share entry point is not offered.
+  return !authStore.isSingleUser && !doc.isSample && Boolean(doc.canManageAccess)
 }
 
 // ---------------------------------------------------------------------------
 // Collaboration: workspaces, upload visibility, document sharing
 // ---------------------------------------------------------------------------
 const uploadVisibility = ref<DocumentVisibility>('org')
-const showUploadVisibilityToggle = computed(
-  () => authStore.mode !== 'disabled' && canWriteDocument.value,
-)
+const showUploadVisibilityToggle = computed(() => !authStore.isSingleUser && canWriteDocument.value)
 const showWorkspaceBar = computed(
-  () => authStore.mode !== 'disabled' || collabStore.workspaces.length > 0,
+  () => !authStore.isSingleUser || collabStore.workspaces.length > 0,
 )
 const unassignedDocCount = computed(
   () => docStore.documents.filter((doc) => !doc.workspaceId).length,
@@ -698,7 +697,7 @@ const activeWritableWorkspaceId = computed<string | null>(() => {
   return ws && ws.canWrite ? ws.id : null
 })
 const uploadOptions = computed<UploadDocumentOptions | undefined>(() => {
-  if (authStore.mode === 'disabled' && !activeWritableWorkspaceId.value) return undefined
+  if (authStore.isSingleUser && !activeWritableWorkspaceId.value) return undefined
   return {
     visibility: uploadVisibility.value,
     workspaceId: activeWritableWorkspaceId.value,

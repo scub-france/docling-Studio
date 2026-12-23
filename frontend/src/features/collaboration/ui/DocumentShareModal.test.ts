@@ -508,6 +508,18 @@ describe('DocumentShareModal', () => {
     wrapper.unmount()
   })
 
+  it('single-user mode: never offers Transfer ownership (there is no one to hand it to)', async () => {
+    expect(useAuthStore().isSingleUser).toBe(true)
+    const wrapper = mount(DocumentShareModal, {
+      props: { doc: makeDoc({ canManageAccess: true }) },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(q('[data-e2e="doc-ownership-section"]')).toBeNull()
+    expect(q('[data-e2e="share-links-section"]')).toBeNull()
+    wrapper.unmount()
+  })
+
   it('allows owner or org admin to transfer ownership and hides control from delegated non-owners', async () => {
     const authStore = useAuthStore()
     authStore.mode = 'oidc'

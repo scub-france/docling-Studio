@@ -45,6 +45,15 @@
     <div class="section-body">
       <p class="section-intro">{{ t('apiKeys.subtitle') }}</p>
 
+      <p
+        v-if="authStore.isSingleUser"
+        class="notice"
+        role="note"
+        data-e2e="api-keys-single-user-notice"
+      >
+        {{ t('apiKeys.singleUserNotice') }}
+      </p>
+
       <div
         v-if="store.loadError || store.actionError"
         class="notice error"

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import DocWorkspacePage from './DocWorkspacePage.vue'
 import { fetchDocument, fetchDocumentPages } from '../features/document/api'
 import { useCollaborationStore } from '../features/collaboration'
+import { useAuthStore } from '../features/auth'
 import { appLocale } from '../shared/appConfig'
 import { ApiError } from '@/shared/api/http'
 import { createAccessRequest, fetchDocumentAccessStatus } from '../features/access-requests/api'
@@ -90,7 +91,27 @@ describe('DocWorkspacePage not-found / no-access screen', () => {
     wrapper.unmount()
   })
 
+  it('single-user mode: no Request access panel and no access-status call on a missing document', async () => {
+    expect(useAuthStore().isSingleUser).toBe(true)
+    vi.mocked(fetchDocument).mockRejectedValueOnce(new ApiError(404, '404: Document not found'))
+
+    const wrapper = mount(DocWorkspacePage, {
+      props: { id: 'missing-doc' },
+      global: {
+        stubs: ['DocWorkspaceHeader', 'AnalysisProgressBar', 'PagePreviewWithOverlay'],
+      },
+    })
+    await flushPromises()
+
+    expect(fetchDocumentAccessStatus).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-e2e="request-access"]').exists()).toBe(false)
+    expect(wrapper.find('[data-e2e="resource-not-found-title"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('keeps the plain not-found card (no request button) for a cross-org or unknown id', async () => {
+    // Request access only exists with real users; single-user mode hides it.
+    useAuthStore().mode = 'oidc'
     vi.mocked(fetchDocument).mockRejectedValueOnce(new ApiError(404, '404: Document not found'))
 
     const wrapper = mount(DocWorkspacePage, {
@@ -110,6 +131,8 @@ describe('DocWorkspacePage not-found / no-access screen', () => {
   })
 
   it('offers Request access with an optional message for an in-org document without access', async () => {
+    // Request access only exists with real users; single-user mode hides it.
+    useAuthStore().mode = 'oidc'
     vi.mocked(fetchDocument).mockRejectedValueOnce(new ApiError(404, '404: Document not found'))
     vi.mocked(fetchDocumentAccessStatus).mockResolvedValueOnce({
       documentId: 'private-doc-uuid',

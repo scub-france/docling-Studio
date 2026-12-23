@@ -49,7 +49,7 @@
               />
             </div>
 
-            <div class="field-group">
+            <div v-if="!authStore.isSingleUser" class="field-group">
               <span class="ui-label">{{ t('workspaces.visibility') }}</span>
               <div
                 class="ui-segmented visibility-segmented"
@@ -121,7 +121,7 @@
           </form>
 
           <section
-            v-if="isEdit && workspace"
+            v-if="showMembers"
             class="modal-section modal-section--divider"
             data-e2e="workspace-members-section"
           >
@@ -384,6 +384,9 @@ const collabStore = useCollaborationStore()
 const groupsStore = useGroupsStore()
 
 const isEdit = computed(() => Boolean(props.workspace))
+// Single-user: one principal, so members, groups and ownership have no one to act on;
+// the workspace stays useful as a folder (name, description, delete).
+const showMembers = computed(() => isEdit.value && !authStore.isSingleUser)
 const modalTitle = computed(() =>
   isEdit.value ? t('workspaces.manageTitle') : t('workspaces.createTitle'),
 )
@@ -411,7 +414,7 @@ const showOwnerSuggestions = ref(false)
 
 const canTransferOwnership = computed(() => {
   if (!isEdit.value || !props.workspace) return false
-  if (authStore.mode === 'disabled') return Boolean(props.workspace.canManage)
+  if (authStore.isSingleUser) return false
   const uid = authStore.principal?.userId
   if (!uid) return false
   return (
@@ -475,7 +478,7 @@ watch(
     selectedNewOwner.value = null
     showOwnerSuggestions.value = false
     errorMessage.value = null
-    if (ws) void fetchMembers(ws.id)
+    if (ws && !authStore.isSingleUser) void fetchMembers(ws.id)
   },
 )
 
@@ -669,7 +672,7 @@ function onKeydown(e: KeyboardEvent): void {
 
 onMounted(() => {
   document.addEventListener('keydown', onKeydown)
-  if (props.workspace) void fetchMembers(props.workspace.id)
+  if (props.workspace && !authStore.isSingleUser) void fetchMembers(props.workspace.id)
 })
 
 onBeforeUnmount(() => {

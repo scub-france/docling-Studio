@@ -282,7 +282,7 @@
               </ul>
             </section>
 
-            <ShareLinkSection v-if="authStore.mode !== 'disabled'" :doc-id="doc.id" />
+            <ShareLinkSection v-if="!authStore.isSingleUser" :doc-id="doc.id" />
 
             <section
               v-if="canTransferOwnership"
@@ -407,7 +407,8 @@ const showOwnerSuggestions = ref(false)
 
 const canTransferOwnership = computed(() => {
   if (props.doc.isSample) return false
-  if (authStore.mode === 'disabled') return Boolean(props.doc.canManageAccess)
+  // Single-user: there is no other member to hand the document to (the API answers 400).
+  if (authStore.isSingleUser) return false
   const uid = authStore.principal?.userId
   if (!uid) return false
   return (

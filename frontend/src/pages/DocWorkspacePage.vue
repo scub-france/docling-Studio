@@ -9,6 +9,7 @@
     <div v-else-if="docNotFound" class="workspace-state ui-canvas">
       <ResourceNotFoundCard kind="document" :no-access="docNoAccess">
         <RequestAccessPanel
+          v-if="!authStore.isSingleUser"
           :document-id="props.id"
           @status="(s) => (docNoAccess = s?.access === 'none')"
         />

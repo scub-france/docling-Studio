@@ -224,6 +224,54 @@ describe('ApiKeysSection & SettingsPage gating', () => {
     wrapper.unmount()
   })
 
+  it('single-user mode: shows the not-enforced notice on API keys and hides Groups in Settings', async () => {
+    const auth = useAuthStore()
+    auth.mode = 'disabled'
+    auth.principal = { userId: 'system', orgId: 'default', roles: [] }
+
+    const wrapper = mount(SettingsPage, {
+      global: { stubs: { SettingsPanel: true, GroupsSection: true } },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-e2e="api-keys-section"]').exists()).toBe(true)
+    expect(wrapper.get('[data-e2e="api-keys-single-user-notice"]').text()).toContain(
+      'Keys created here are not checked',
+    )
+    expect(wrapper.find('[data-e2e="api-keys-create-btn"]').exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'GroupsSection' }).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('single-user notice is translated in French', async () => {
+    appLocale.value = 'fr'
+    const auth = useAuthStore()
+    auth.mode = 'disabled'
+    auth.principal = { userId: 'system', orgId: 'default', roles: [] }
+
+    const wrapper = mount(ApiKeysSection)
+    await flushPromises()
+
+    expect(wrapper.get('[data-e2e="api-keys-single-user-notice"]').text()).toContain(
+      "L'authentification est désactivée",
+    )
+    wrapper.unmount()
+  })
+
+  it('oidc mode: no single-user notice and Groups stays in Settings for org:manage', async () => {
+    setAdminPrincipal()
+
+    const wrapper = mount(SettingsPage, {
+      global: { stubs: { SettingsPanel: true, GroupsSection: true } },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-e2e="api-keys-section"]').exists()).toBe(true)
+    expect(wrapper.find('[data-e2e="api-keys-single-user-notice"]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'GroupsSection' }).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('toggles showing/hiding revoked keys via includeRevoked query param', async () => {
     setAdminPrincipal()
     vi.mocked(api.listApiKeys)
