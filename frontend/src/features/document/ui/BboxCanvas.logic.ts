@@ -1,7 +1,7 @@
 import type { Rect } from '@/shared/types'
 
 /** Canvas pixel size; an `HTMLCanvasElement` fits. */
-export interface CanvasBounds {
+interface CanvasBounds {
   width: number
   height: number
 }

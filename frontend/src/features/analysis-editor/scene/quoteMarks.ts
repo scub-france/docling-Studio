@@ -6,7 +6,7 @@
 import type { Rect } from '../../../shared/types'
 import type { SceneQuote } from './types'
 
-export interface QuoteStroke {
+interface QuoteStroke {
   key: string
   n: number
   color: string
@@ -15,7 +15,7 @@ export interface QuoteStroke {
   order: number
 }
 
-export interface QuoteFlag {
+interface QuoteFlag {
   n: number
   color: string
   ink: string

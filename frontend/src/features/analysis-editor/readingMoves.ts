@@ -5,7 +5,7 @@ import type { EditorElement } from './types'
  * that puts an element one step earlier or later, and the order a move gives.
  */
 
-export type MoveDirection = 'earlier' | 'later'
+type MoveDirection = 'earlier' | 'later'
 
 export interface MoveTarget {
   targetElementId: string

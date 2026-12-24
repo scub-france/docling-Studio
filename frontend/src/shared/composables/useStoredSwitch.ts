@@ -22,7 +22,7 @@ export function readStoredSwitch(key: StorageKey, fallback: boolean): boolean {
   }
 }
 
-export function writeStoredSwitch(key: StorageKey, on: boolean): void {
+function writeStoredSwitch(key: StorageKey, on: boolean): void {
   try {
     localStorage.setItem(key, on ? 'on' : 'off')
   } catch {

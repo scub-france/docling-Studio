@@ -8,7 +8,7 @@
  */
 import type { AnalysisOutcome } from '../features/analysis'
 
-export type OutcomeReaction =
+type OutcomeReaction =
   | { kind: 'open'; analysisId: string }
   | { kind: 'error'; reason: string | null }
   | { kind: 'none' }

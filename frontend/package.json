@@ -31,9 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
-    "@types/cytoscape": "^3.21.4",
     "@types/cytoscape-dagre": "^2.3.3",
-    "@types/dompurify": "^3.2.0",
     "@vitejs/plugin-vue": "^6.0.5",
     "@vitest/mocker": "^4.1.2",
     "@vue/test-utils": "^2.4.6",

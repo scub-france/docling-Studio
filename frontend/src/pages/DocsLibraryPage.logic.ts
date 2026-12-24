@@ -6,7 +6,7 @@
  * unit-tested without a DOM; every helper returns a new set.
  */
 
-export type SelectionState = 'none' | 'some' | 'all'
+type SelectionState = 'none' | 'some' | 'all'
 
 /** How much of the listed documents the selection covers. */
 export function getSelectionState(

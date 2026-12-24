@@ -10,7 +10,7 @@ export interface SearchResultItem {
   headings: string[]
 }
 
-export interface SearchResponse {
+interface SearchResponse {
   results: SearchResultItem[]
   total: number
   query: string

@@ -64,7 +64,7 @@ export function sortInReadingOrder(ids: string[], readingOrder: string[]): strin
 }
 
 /** i18n keys (`shared/i18n.ts`) explaining why a merge selection is refused. */
-export type MergeValidationKey =
+type MergeValidationKey =
   | 'analysisEditor.merge.needTwo'
   | 'analysisEditor.merge.unavailable'
   | 'analysisEditor.merge.textOnly'

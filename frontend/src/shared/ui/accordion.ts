@@ -12,7 +12,7 @@ import { computed, ref, type ComputedRef, type InjectionKey } from 'vue'
  * missing, blocked or holds anything unexpected just falls back to the
  * defaults.
  */
-export interface Accordion {
+interface Accordion {
   isOpen(id: string): boolean
   toggle(id: string): void
   register(id: string): void
@@ -27,7 +27,7 @@ export const ACCORDION_KEY: InjectionKey<Accordion> = Symbol('accordion')
 
 type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem'>
 
-export interface AccordionOptions {
+interface AccordionOptions {
   storageKey: string
   /** Sections folded until the viewer says otherwise. */
   defaultClosed?: readonly string[]

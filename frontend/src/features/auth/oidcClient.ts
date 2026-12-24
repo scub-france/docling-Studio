@@ -6,8 +6,8 @@ import {
 } from 'oidc-client-ts'
 import type { AuthConfigResponse } from '@/shared/auth'
 
-export const DEFAULT_OIDC_CLIENT_ID = 'docling-studio'
-export const DEFAULT_OIDC_SCOPES = ['openid', 'profile', 'email']
+const DEFAULT_OIDC_CLIENT_ID = 'docling-studio'
+const DEFAULT_OIDC_SCOPES = ['openid', 'profile', 'email']
 
 export interface OidcClient {
   readonly settings: UserManagerSettings

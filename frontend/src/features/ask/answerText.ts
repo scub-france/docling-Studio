@@ -5,7 +5,7 @@
  * so a `[3]` of its own prose (a reference of the paper) stays text.
  */
 
-export type AnswerPart =
+type AnswerPart =
   | { kind: 'text'; text: string }
   | { kind: 'quote'; text: string; n: number }
   | { kind: 'cite'; n: number }

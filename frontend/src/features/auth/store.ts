@@ -12,10 +12,10 @@ import { fetchAuthConfig, fetchCurrentPrincipal, requestDevPersonaToken } from '
 import { createOidcClient, type OidcClient } from './oidcClient'
 
 export const DEV_TOKEN_STORAGE_KEY = 'docling-auth-dev-token'
-export const DEV_PERSONA_STORAGE_KEY = 'docling-auth-dev-persona'
+const DEV_PERSONA_STORAGE_KEY = 'docling-auth-dev-persona'
 export const RETURN_TO_STORAGE_KEY = 'docling-auth-return-to'
 
-export interface LoginOptions {
+interface LoginOptions {
   loginHint?: string
   returnTo?: string
 }

@@ -7,7 +7,7 @@ import type { McpServerView, McpTool } from './types'
  */
 
 /** The server name clients register Docling Studio under. */
-export const MCP_SERVER_NAME = 'docling-studio'
+const MCP_SERVER_NAME = 'docling-studio'
 
 /**
  * The URL a client should connect to. The UI's own origin is right: Vite and
@@ -55,7 +55,7 @@ export function isHostAllowed(host: string, allowedHosts: string[]): boolean {
   })
 }
 
-export interface ToolGroups {
+interface ToolGroups {
   /** What the model calls to read and cite. */
   loop: McpTool[]
   /** Model-callable tools that render a card. */

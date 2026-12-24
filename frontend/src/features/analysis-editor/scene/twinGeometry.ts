@@ -8,7 +8,7 @@ export const TWIN_GUTTER = 96
 /** Horizontal padding of the view, on both sides together. */
 const TWIN_PAD = 48
 
-export interface TwinSize {
+interface TwinSize {
   page: { width: number; height: number; scale: number }
   textWidth: number
 }
@@ -39,7 +39,7 @@ export interface RibbonLink {
   rowBottom: number
 }
 
-export interface Ribbons {
+interface Ribbons {
   /** Thin lines from the middle of a block to the middle of its row. */
   plain: string
   /** Lines of blocks read after a block that sits lower in the same column. */

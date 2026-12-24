@@ -11,7 +11,7 @@
 import type { GraphNode } from './graphApi'
 import { GRAPH_NODE_COLORS } from './graphColors'
 
-export interface LegendChip {
+interface LegendChip {
   /** Stable ID used as the key in the `hiddenChips` Set + as a CSS slug. */
   key: string
   /** Display label shown in the chip. Kept English for now — matches
