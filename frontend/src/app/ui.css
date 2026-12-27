@@ -285,8 +285,11 @@
 }
 .ui-menu__item:hover:not(:disabled),
 .ui-menu__item:focus-visible {
-  outline: none;
   background: var(--bg-elevated);
+}
+.ui-menu__item:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
 }
 .ui-menu__item:disabled {
   color: var(--text-faint);
@@ -837,6 +840,16 @@
   from {
     opacity: 0;
     transform: translateY(6px);
+  }
+}
+
+/* Forced colors suppress the shadows used for focus rings. Override scoped
+   outline resets and draw the checkbox ring on its visible switch instead. */
+@media (forced-colors: active) {
+  :focus-visible:not(.ui-switch-input),
+  .ui-switch-input:focus-visible + .ui-switch {
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px;
   }
 }
 
