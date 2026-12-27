@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Single-user web UI (`AUTH_MODE=disabled`)**: the UI no longer offers collaboration that has no one to act on. Hidden in that mode: the Share button and dialog (library row and document header), Transfer ownership (it answered `400`), the private/org visibility badges and upload toggle, Request access and the access-requests inbox, Settings → Groups, and workspace visibility, members and ownership. Workspaces stay as folders (create, rename, delete, filter). Settings → API keys stays, with a notice that keys are not checked while authentication is disabled. `oidc` and `fake-oidc` are unchanged. The auth store exposes `isSingleUser`.
 - **Move to workspace in single-user mode**: with the Share dialog gone, a document already in the library is filed into a workspace (or taken out of it) from **Move to workspace…** in the document's actions menu, or **Move** in the library's selection bar. Offered once a workspace exists; uses the existing `PATCH /api/documents/{id}` (`workspaceId`). Signed-in modes keep doing this from Share and are unchanged.
 
+### Fixed
+
+- **Keyboard focus** (#297): menu items, table cell editors and confidence marks now have visible outlines. In forced colors, an outline replaces focus shadows that the browser hides.
+
 ### Security
 
 - **`/mcp` single-tenant fallback without a required role**: the backend now logs a start-up warning when `MCP_SINGLE_TENANT_ORG_ID` or `DEFAULT_ORG_ID` places claim-less `/mcp` tokens in an organization and `MCP_REQUIRED_ROLE` is empty, since anyone the issuer signs in could then read that organization over `/mcp`; the docs say so and recommend `MCP_REQUIRED_ROLE` and an audience. `docker-compose.yml` and `docker-compose.dev.yml` now forward `MCP_SINGLE_TENANT_ORG_ID` (empty by default), and the `multi-tenant` profile refuses it like `DEFAULT_ORG_ID`. The Zitadel demo overlay takes its port from `ZITADEL_PORT` (default `8085`).

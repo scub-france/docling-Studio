@@ -538,7 +538,8 @@ watch(
   cursor: default;
 }
 .conf-mark:focus-visible {
-  outline: none;
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
 }
 .conf-mark span {
   align-self: center;

@@ -762,8 +762,13 @@ defineExpose({ commit })
   color: var(--text);
   field-sizing: content;
   font: inherit;
-  outline: none;
   resize: none;
+}
+
+/* The selected cell stays highlighted even after focus leaves the editor. */
+.grid-input:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -3px;
 }
 
 .grid-empty {
