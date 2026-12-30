@@ -27,6 +27,7 @@ from domain.analysis_editing import (
     resolve_active_edit_commands,
 )
 from domain.models import AnalysisJob, AnalysisStatus
+from domain.table_edit_history import check_table_edit_order
 
 if TYPE_CHECKING:
     from domain.ports import (
@@ -209,6 +210,7 @@ class AnalysisEditService:
             raise AnalysisEditError(f"Saved edit #{target_sequence} is already in that state")
         action = "reapply" if activation.active else "revert"
         try:
+            check_table_edit_order(stored, activation.to_command())
             return await self.save(
                 document_id, [activation.to_command()], expected_sequence, analysis_id
             )

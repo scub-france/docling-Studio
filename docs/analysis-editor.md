@@ -77,7 +77,7 @@ The button at the top left, or **Escape**, goes back to the page.
 
 Open **History** in the editor. Each saved edit has a **Revert** or **Reapply** action and a current status. Reverting an edit updates the saved result but leaves the edit visible in the history. Reapply turns it on again. The toolbar's **Undo** and **Redo** use saved history when there are no pending edits to undo or redo.
 
-Save or discard your current draft before changing saved history. If a later edit needs the one you are reverting, the editor rejects the action and keeps the saved result as it was. Revert the dependent edit first, then try again.
+Save or discard your current draft before changing saved history. If a later edit needs the one you are reverting, the editor rejects the action and keeps the saved result as it was. Revert the dependent edit first, then try again. This includes a table: a row inserted above a cell corrected later cannot be reverted, or reapplied, on its own, because the correction would land on another cell.
 
 ## Download and downstream use
 

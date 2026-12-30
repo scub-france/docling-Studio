@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Fixed
+
+- **Reverting a table correction no longer moves the others**: in **History**, reverting or reapplying an inserted or deleted row or column, a merge or a split is refused when a later correction of the same table relies on it. That correction used to land on another cell, over a good value, without a word. **Redo** now brings saved edits back in the order they were made.
+
 ## [0.7.6] - 2026-12-22
 
 ### Changed
