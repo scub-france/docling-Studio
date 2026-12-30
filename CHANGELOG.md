@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Fixed
 
 - **Reverting a table correction no longer moves the others**: in **History**, reverting or reapplying an inserted or deleted row or column, a merge or a split is refused when a later correction of the same table relies on it. That correction used to land on another cell, over a good value, without a word. **Redo** now brings saved edits back in the order they were made.
+- **A save is never sent twice**: when the edits were saved but the page could not read them back (network, request limit), the editor said the save had failed and kept them pending, and saving again applied them a second time. It now says they are saved and offers **Reload**.
 
 ## [0.7.6] - 2026-12-22
 

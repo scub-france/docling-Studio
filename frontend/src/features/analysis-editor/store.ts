@@ -51,6 +51,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
   /** A save the server refused (not a 409): the pending edits stay on screen. */
   const saveError = ref<string | null>(null)
   const historyError = ref<string | null>(null)
+  /** What was saved could not be read back: the edits are safe, the view may lag. */
+  const refreshError = ref<string | null>(null)
   const previewScheduler = new PreviewScheduler(PREVIEW_DEBOUNCE_MS)
 
   const effective = computed(() => preview.value ?? saved.value)
@@ -76,6 +78,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     () =>
       !saving.value &&
       !loading.value &&
+      // Without the last history, undo would aim at the wrong edit.
+      !refreshError.value &&
       !pendingCommands.value.length &&
       !redoCommands.value.length &&
       !recoveredPendingCommands.value?.length,
@@ -100,6 +104,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     loading.value = true
     error.value = null
     historyError.value = null
+    refreshError.value = null
     saveError.value = null
     try {
       saved.value = await api.fetchAnalysisEditor(id, undefined, analysisId)
@@ -269,8 +274,34 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     }
   }
 
-  async function reloadHistory(id: string): Promise<void> {
-    history.value = await api.fetchAnalysisEditHistory(id, baseAnalysisId.value ?? undefined)
+  /** Whether this analysis is still the one being edited, once an answer arrives. */
+  function isOpen(id: string, analysisId: string | undefined): boolean {
+    return documentId.value === id && (baseAnalysisId.value ?? undefined) === analysisId
+  }
+
+  /**
+   * Read back what was just saved: the editor, unless the caller has it, and
+   * its history. A failure here is not a failed save: the edits are on the
+   * server, and sending them again would apply them twice.
+   */
+  async function refreshSaved(next?: AnalysisEditorResponse): Promise<void> {
+    if (!documentId.value) return
+    const id = documentId.value
+    const analysisId = baseAnalysisId.value ?? undefined
+    refreshError.value = null
+    try {
+      const editor = next ?? (await api.fetchAnalysisEditor(id, undefined, analysisId))
+      if (!isOpen(id, analysisId)) return
+      saved.value = editor
+      const entries = await api.fetchAnalysisEditHistory(id, analysisId)
+      if (!isOpen(id, analysisId)) return
+      history.value = entries
+      // The saved state now has the order a move asked for.
+      if (!pendingCommands.value.length) optimisticOrder.value = null
+    } catch (e) {
+      if (!isOpen(id, analysisId)) return
+      refreshError.value = (e as Error).message || 'Failed to reload the saved edits'
+    }
   }
 
   /** A 409 is a conflict with someone else's save; anything else lands in `target`. */
@@ -280,7 +311,15 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     else target.value = message
   }
 
-  function resetPendingEdits(): void {
+  /**
+   * The server has the pending edits: they leave the queue at once. Until it
+   * is read back, the saved state is the draft that was on screen, under the
+   * sequence the server gave it, so that the next save follows this one.
+   */
+  function settlePendingEdits(appliedThroughSequence: number): void {
+    const shown = preview.value ?? saved.value
+    if (shown) saved.value = { ...shown, appliedThroughSequence }
+    previewScheduler.abort()
     preview.value = null
     pendingCommands.value = []
     redoCommands.value = []
@@ -290,28 +329,25 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
 
   async function save(): Promise<void> {
     if (!documentId.value || !saved.value || pendingCommands.value.length === 0) return
+    const id = documentId.value
+    const analysisId = baseAnalysisId.value ?? undefined
     saving.value = true
     previewScheduler.clearDebounce()
     saveError.value = null
     historyError.value = null
     conflict.value = null
     try {
-      await api.saveAnalysisEdits(
-        documentId.value,
+      const { appliedThroughSequence } = await api.saveAnalysisEdits(
+        id,
         {
           commands: pendingCommands.value,
           expectedAppliedThroughSequence: saved.value.appliedThroughSequence,
         },
-        baseAnalysisId.value ?? undefined,
+        analysisId,
       )
-      const next = await api.fetchAnalysisEditor(
-        documentId.value,
-        undefined,
-        baseAnalysisId.value ?? undefined,
-      )
-      saved.value = next
-      await reloadHistory(documentId.value)
-      resetPendingEdits()
+      if (!isOpen(id, analysisId)) return
+      settlePendingEdits(appliedThroughSequence)
+      await refreshSaved()
     } catch (e) {
       recordEditFailure(e, 'Failed to save analysis edits', saveError)
     } finally {
@@ -332,8 +368,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
         { sequence, active, expectedAppliedThroughSequence: saved.value.appliedThroughSequence },
         baseAnalysisId.value ?? undefined,
       )
-      saved.value = next
-      await reloadHistory(documentId.value)
+      await refreshSaved(next)
       mergeSelection.value = []
       if (!next.model.elements.some((element) => element.id === selectedElementId.value)) {
         selectedElementId.value =
@@ -432,6 +467,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     previewError,
     saveError,
     historyError,
+    refreshError,
+    refreshSaved,
     load,
     queueReplaceText,
     queueHeadingLevel,
