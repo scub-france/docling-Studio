@@ -47,7 +47,12 @@ export function useEditMode(props: EditProps, bindings: EditBindings) {
 
   function editText(id: string, text: string): void {
     const element = draft.elementsById.value.get(id)
-    if (element?.editable && text !== (element.text ?? '')) store.queueReplaceText(id, text)
+    if (!element?.editable) return
+    // A text pending may not be on screen yet: typing the old one back undoes it.
+    const pending = store.pendingCommands.some(
+      (command) => command.type === 'replaceText' && command.elementId === id,
+    )
+    if (pending || text !== (element.text ?? '')) store.queueReplaceText(id, text)
   }
   /** Text typed in the block panel, for the one selected element. */
   function replaceSelectedText(text: string): void {

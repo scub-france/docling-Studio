@@ -7,7 +7,7 @@
     data-e2e="analysis-editor-text"
     rows="1"
     :aria-label="t('analysisEditor.blockText')"
-    @input="commit"
+    @input="emit('edit', draft)"
     @focus="editing = true"
     @blur="editing = false"
   />
@@ -39,10 +39,6 @@ watch(
 )
 watch(draft, () => void nextTick(fit))
 onMounted(fit)
-
-function commit(): void {
-  if (draft.value !== (props.text ?? '')) emit('edit', draft.value)
-}
 
 function fit(): void {
   const el = area.value

@@ -480,6 +480,64 @@ describe('analysis editor selection state', () => {
       expect(store.refreshError).toBeNull()
     })
 
+    const type = (text: string) => ({ type: 'replaceText', elementId: 'a', text })
+
+    it('keeps the text typed while the save is on its way, and saves it next', async () => {
+      const stream = startServer()
+      const store = useAnalysisEditorStore()
+      await store.load('doc-1', 'analysis-1')
+      store.queueReplaceText('a', 'Hello')
+      vi.mocked(previewAnalysisEdits).mockClear()
+
+      const saving = store.save()
+      store.queueReplaceText('a', 'Hello w')
+      store.queueReplaceText('a', 'Hello world')
+      await saving
+
+      expect(stream).toEqual([type('Hello')])
+      expect(store.pendingCommands).toEqual([type('Hello world')])
+      // Previewed once, on the sequence the save left.
+      expect(previewAnalysisEdits).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(previewAnalysisEdits).mock.calls[0][1]).toEqual({
+        commands: [type('Hello world')],
+        expectedAppliedThroughSequence: 1,
+      })
+      await store.save()
+      expect(stream).toEqual([type('Hello'), type('Hello world')])
+      expect(store.hasUnsavedChanges).toBe(false)
+    })
+
+    it('folds the text typed meanwhile back into the draft when the save fails', async () => {
+      startServer()
+      const store = useAnalysisEditorStore()
+      await store.load('doc-1', 'analysis-1')
+      store.queueReplaceText('a', 'Hello')
+      vi.mocked(saveAnalysisEdits).mockRejectedValueOnce(new Error('Failed to fetch'))
+
+      const saving = store.save()
+      store.queueReplaceText('a', 'Hello world')
+      await saving
+
+      expect(store.pendingCommands).toEqual([type('Hello world')])
+      expect(store.saveError).toBe('Failed to fetch')
+    })
+
+    it('applies a table correction made during a save once it is over', async () => {
+      const stream = startServer()
+      const store = useAnalysisEditorStore()
+      await store.load('doc-1', 'analysis-1')
+      await store.queueTableEdit('table', insertRow)
+
+      const saving = store.save()
+      const correction = store.queueTableEdit('table', { operation: 'deleteRow', row: 0 })
+      await Promise.all([saving, correction])
+
+      expect(stream).toHaveLength(1)
+      expect(store.pendingCommands).toEqual([
+        { type: 'editTable', elementId: 'table', operation: 'deleteRow', row: 0 },
+      ])
+    })
+
     it('reads the saved edits back on demand', async () => {
       startServer()
       const store = useAnalysisEditorStore()

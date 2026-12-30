@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
 import * as api from './api'
 import {
@@ -9,7 +9,7 @@ import {
   undoPending,
   type CommandStacks,
 } from './commandStacks'
-import { canMerge, sortInReadingOrder, validateMerge } from './commands'
+import { canMerge, coalesceCommands, sortInReadingOrder, validateMerge } from './commands'
 import { applyMove, collectDescendants } from './readingMoves'
 import { buildPendingDraftKey, readPendingDraft, writePendingDraft } from './pendingDraft'
 import { PreviewScheduler } from './previewScheduler'
@@ -54,6 +54,10 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
   /** What was saved could not be read back: the edits are safe, the view may lag. */
   const refreshError = ref<string | null>(null)
   const previewScheduler = new PreviewScheduler(PREVIEW_DEBOUNCE_MS)
+  /** How many of the pending edits a save is sending: those are not folded into any more. */
+  let sentCount = 0
+  /** An edit was made while a save, or a change of history, was on its way. */
+  let editedMeanwhile = false
 
   const effective = computed(() => preview.value ?? saved.value)
   const elements = computed(() => effective.value?.model.elements ?? [])
@@ -106,6 +110,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     historyError.value = null
     refreshError.value = null
     saveError.value = null
+    sentCount = 0
+    editedMeanwhile = false
     try {
       saved.value = await api.fetchAnalysisEditor(id, undefined, analysisId)
       baseAnalysisId.value = saved.value.model.baseAnalysisId
@@ -125,13 +131,47 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     }
   }
 
+  /**
+   * Add an edit to the draft. One made during a save waits behind the edits
+   * being sent, and is previewed once they are settled.
+   */
   function queue(command: AnalysisEditCommand): void {
-    if (saving.value) return
-    setCommandStacks(queueCommand(pendingCommands.value, command))
+    const sent = pendingCommands.value.slice(0, sentCount)
+    const { pending, redo } = queueCommand(pendingCommands.value.slice(sentCount), command)
+    setCommandStacks({ pending: [...sent, ...pending], redo })
     conflict.value = null
     persistPendingCommands()
     previewError.value = null
+    if (saving.value) {
+      editedMeanwhile = true
+      return
+    }
     previewScheduler.debounce(() => void previewNow())
+  }
+
+  /** Resolves once no save, nor change of history, is on its way. */
+  function waitForSave(): Promise<void> {
+    return new Promise((resolve) => {
+      const stop = watch(
+        saving,
+        (busy) => {
+          if (busy) return
+          stop()
+          resolve()
+        },
+        { flush: 'sync' },
+      )
+    })
+  }
+
+  /** The save, or the change of history, is over: show the edits made meanwhile. */
+  function endSaving(): void {
+    // A save that failed gives its edits back: they fold with the later ones again.
+    if (sentCount) pendingCommands.value = coalesceCommands(pendingCommands.value)
+    sentCount = 0
+    saving.value = false
+    if (editedMeanwhile) void previewNow()
+    editedMeanwhile = false
   }
 
   function refreshPreview(): void {
@@ -209,9 +249,15 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
    * Correct the grid of a table (#461). One deliberate gesture: previewed at once.
    *
    * A correction the table refuses (a 400 says why) is taken back: left in
-   * the queue, it would make every later correction fail with it.
+   * the queue, it would make every later correction fail with it. During a
+   * save it waits: only a preview can tell whether the table takes it.
    */
   async function queueTableEdit(elementId: string, operation: TableOperation): Promise<void> {
+    if (saving.value) {
+      const [id, analysisId] = [documentId.value, baseAnalysisId.value ?? undefined]
+      await waitForSave()
+      if (!id || !isOpen(id, analysisId)) return
+    }
     const before = { pending: pendingCommands.value, redo: redoCommands.value }
     tableEditError.value = null
     queue({ type: 'editTable', elementId, ...operation })
@@ -247,6 +293,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
 
   async function previewNow(): Promise<void> {
     if (!documentId.value || !saved.value || pendingCommands.value.length === 0) return
+    // The sequence is about to change: `endSaving` previews what is left.
+    if (saving.value) return
     const controller = previewScheduler.begin()
     previewing.value = true
     previewError.value = null
@@ -312,7 +360,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
   }
 
   /**
-   * The server has the pending edits: they leave the queue at once. Until it
+   * The server has the edits it was sent: they leave the queue at once, and
+   * those made meanwhile stay. Until it
    * is read back, the saved state is the draft that was on screen, under the
    * sequence the server gave it, so that the next save follows this one.
    */
@@ -321,7 +370,8 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     if (shown) saved.value = { ...shown, appliedThroughSequence }
     previewScheduler.abort()
     preview.value = null
-    pendingCommands.value = []
+    pendingCommands.value = pendingCommands.value.slice(sentCount)
+    sentCount = 0
     redoCommands.value = []
     mergeSelection.value = []
     persistPendingCommands()
@@ -329,9 +379,11 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
 
   async function save(): Promise<void> {
     if (!documentId.value || !saved.value || pendingCommands.value.length === 0) return
+    if (saving.value) return
     const id = documentId.value
     const analysisId = baseAnalysisId.value ?? undefined
     saving.value = true
+    sentCount = pendingCommands.value.length
     previewScheduler.clearDebounce()
     saveError.value = null
     historyError.value = null
@@ -351,7 +403,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     } catch (e) {
       recordEditFailure(e, 'Failed to save analysis edits', saveError)
     } finally {
-      saving.value = false
+      endSaving()
     }
   }
 
@@ -377,7 +429,7 @@ export const useAnalysisEditorStore = defineStore('analysis-editor', () => {
     } catch (e) {
       recordEditFailure(e, 'Failed to change saved edit history', historyError)
     } finally {
-      saving.value = false
+      endSaving()
     }
   }
 
