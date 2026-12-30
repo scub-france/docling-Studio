@@ -1034,6 +1034,24 @@ describe('AnalysisWorkspace, editing', () => {
     wrapper.unmount()
   })
 
+  it('takes the old text typed back before the first change was previewed', async () => {
+    const { wrapper, store } = await mountEditor()
+    await wrapper.get(block(FIRST.selfRef)).trigger('click')
+    await wrapper.get(hook('analysis-editor-edit-text')).trigger('click')
+    await flushPromises()
+    const field = wrapper.get(hook('analysis-editor-text'))
+    const original = (field.element as HTMLTextAreaElement).value
+
+    await field.setValue(`${original}x`)
+    await field.setValue(original)
+
+    expect(store.pendingCommands).toEqual([
+      { type: 'replaceText', elementId: FIRST.id, text: original },
+    ])
+    store.discard()
+    wrapper.unmount()
+  })
+
   it('holds the verified mark of a page while it has unsaved edits, and reads it again once saved', async () => {
     vi.mocked(saveAnalysisEdits).mockResolvedValue({} as never)
     const { wrapper } = await mountEditor()

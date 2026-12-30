@@ -459,6 +459,51 @@ async def test_a_saved_table_correction_survives_a_reload_and_can_be_reverted(se
     assert "8B" in reverted.projection.content_markdown
 
 
+async def _set_active(service, sequence: int, active: bool, expected: int):
+    return await service.set_command_active(DOC, CommandActivation(sequence, active), expected)
+
+
+async def test_a_row_cannot_be_reverted_under_a_correction_made_below_it(service):
+    commands = [
+        _table_command("insertRow", row=1),
+        _table_command("setCellText", row=3, col=0, text="Fixed"),
+    ]
+    saved = await service.save(DOC, commands, 0)
+
+    with pytest.raises(AnalysisEditError, match=r"Cannot revert edit #1.*edit #2"):
+        await _set_active(service, 1, False, 2)
+    assert (await service.load_editor(DOC)).job.document_json == saved.job.document_json
+
+    # The dependent edit first, then the row, as Undo does; Redo the other way.
+    await _set_active(service, 2, False, 2)
+    await _set_active(service, 1, False, 3)
+    with pytest.raises(AnalysisEditError, match=r"Cannot reapply edit #2.*edit #1"):
+        await _set_active(service, 2, True, 4)
+    await _set_active(service, 1, True, 4)
+    redone = await _set_active(service, 2, True, 5)
+    assert redone.job.document_json == saved.job.document_json
+
+
+async def test_a_row_cannot_be_reapplied_above_a_correction_made_without_it(service):
+    await service.save(DOC, [_table_command("insertRow", row=1)], 0)
+    await _set_active(service, 1, False, 1)
+    await service.save(DOC, [_table_command("setCellText", row=2, col=0, text="Fixed")], 2)
+
+    with pytest.raises(AnalysisEditError, match=r"Cannot reapply edit #1.*without edit #1"):
+        await _set_active(service, 1, True, 3)
+
+
+async def test_a_row_can_be_reverted_when_the_later_corrections_are_above_it(service):
+    commands = [
+        _table_command("insertRow", row=3),
+        _table_command("setCellText", row=2, col=0, text="Fixed"),
+    ]
+    await service.save(DOC, commands, 0)
+
+    reverted = await _set_active(service, 1, False, 2)
+    assert "Fixed" in reverted.projection.content_markdown
+
+
 async def test_a_preview_changes_nothing_that_is_saved(service):
     preview = await service.preview(DOC, [_table_command("deleteColumn", col=2)])
 

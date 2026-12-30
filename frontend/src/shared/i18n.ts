@@ -629,6 +629,8 @@ const messages: Messages = {
     'analysisEditor.selectedCount': '{n} élément(s) sélectionné(s)',
     'analysisEditor.saveRejected':
       "Le serveur a refusé l'enregistrement. Vos modifications restent en attente : corrigez-les puis réessayez, ou annulez-les.",
+    'analysisEditor.refreshFailed':
+      "Vos modifications sont enregistrées, mais l'affichage n'a pas pu être mis à jour.",
     'analysisEditor.leaveConfirm':
       'Des modifications ne sont pas enregistrées. Quitter l’éditeur ?',
     'analysisEditor.recoveredDraft': '{n} modification(s) non enregistrée(s) retrouvée(s).',
@@ -1416,6 +1418,7 @@ const messages: Messages = {
     'analysisEditor.selectedCount': '{n} selected',
     'analysisEditor.saveRejected':
       'The server refused to save. Your edits are still pending: fix them and save again, or discard them.',
+    'analysisEditor.refreshFailed': 'Your edits are saved, but the view could not be updated.',
     'analysisEditor.leaveConfirm': 'You have unsaved changes. Leave the editor?',
     'analysisEditor.recoveredDraft': 'Recovered {n} unsaved change(s).',
     'analysisEditor.restoreDraft': 'Restore',

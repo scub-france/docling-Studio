@@ -42,9 +42,22 @@ export function findSavedUndoTarget(
   return [...history].reverse().find((entry) => entry.active === true)
 }
 
-/** Latest saved command deactivated: the one a saved redo reactivates. */
+/**
+ * The saved command a redo reactivates: the last one deactivated. Undo goes
+ * from the newest edit to the oldest, so redo comes back from the oldest: a
+ * later edit can rely on it (a cell corrected under an inserted row).
+ */
 export function findSavedRedoTarget(
   history: AnalysisEditHistoryEntry[],
 ): AnalysisEditHistoryEntry | undefined {
-  return [...history].reverse().find((entry) => entry.active === false)
+  const newestFirst = [...history].reverse()
+  const inactive = new Map(
+    newestFirst.filter((entry) => entry.active === false).map((entry) => [entry.sequence, entry]),
+  )
+  for (const { commandType, payload } of newestFirst) {
+    if (commandType !== 'setCommandActive' || payload.active !== false) continue
+    const target = inactive.get(Number(payload.targetSequence))
+    if (target) return target
+  }
+  return inactive.values().next().value
 }

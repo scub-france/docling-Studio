@@ -427,4 +427,129 @@ describe('analysis editor selection state', () => {
     )
     expect(store.history[0]?.active).toBe(true)
   })
+
+  describe('saving', () => {
+    const insertRow = { operation: 'insertRow', row: 1 } as const
+    const snapshot = (appliedThroughSequence: number) =>
+      ({
+        appliedThroughSequence,
+        model: { baseAnalysisId: 'analysis-1', elements: [] },
+        readingOrder: [],
+        result: {},
+      }) as never
+
+    /** A server that appends what it is sent, and refuses a stale sequence. */
+    function startServer(): unknown[] {
+      const stream: unknown[] = []
+      vi.mocked(saveAnalysisEdits).mockImplementation(async (_id, body) => {
+        if (body.expectedAppliedThroughSequence !== stream.length) throw new Error('409: stale')
+        stream.push(...body.commands)
+        return { appliedThroughSequence: stream.length } as never
+      })
+      vi.mocked(fetchAnalysisEditor).mockImplementation(async () => snapshot(stream.length))
+      vi.mocked(fetchAnalysisEditHistory).mockResolvedValue([])
+      vi.mocked(previewAnalysisEdits).mockImplementation(async () => snapshot(stream.length))
+      return stream
+    }
+
+    it.each([
+      ['the history', fetchAnalysisEditHistory],
+      ['the editor', fetchAnalysisEditor],
+    ])('does not send saved edits again when %s cannot be read back', async (_what, read) => {
+      const stream = startServer()
+      const store = useAnalysisEditorStore()
+      await store.load('doc-1', 'analysis-1')
+      await store.queueTableEdit('table', insertRow)
+      vi.mocked(read).mockRejectedValueOnce(new Error('429: Too many requests'))
+
+      await store.save()
+
+      expect(store.hasUnsavedChanges).toBe(false)
+      expect(store.saveError).toBeNull()
+      expect(store.refreshError).toBe('429: Too many requests')
+      // The history on screen is behind: undo waits for it.
+      expect(store.canChangeSavedHistory).toBe(false)
+      await store.save()
+      expect(stream).toHaveLength(1)
+
+      // The next edit is saved after the first one, with no false conflict.
+      await store.queueTableEdit('table', { operation: 'insertRow', row: 4 })
+      await store.save()
+      expect(store.conflict).toBeNull()
+      expect(stream).toHaveLength(2)
+      expect(store.refreshError).toBeNull()
+    })
+
+    const type = (text: string) => ({ type: 'replaceText', elementId: 'a', text })
+
+    it('keeps the text typed while the save is on its way, and saves it next', async () => {
+      const stream = startServer()
+      const store = useAnalysisEditorStore()
+      await store.load('doc-1', 'analysis-1')
+      store.queueReplaceText('a', 'Hello')
+      vi.mocked(previewAnalysisEdits).mockClear()
+
+      const saving = store.save()
+      store.queueReplaceText('a', 'Hello w')
+      store.queueReplaceText('a', 'Hello world')
+      await saving
+
+      expect(stream).toEqual([type('Hello')])
+      expect(store.pendingCommands).toEqual([type('Hello world')])
+      // Previewed once, on the sequence the save left.
+      expect(previewAnalysisEdits).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(previewAnalysisEdits).mock.calls[0][1]).toEqual({
+        commands: [type('Hello world')],
+        expectedAppliedThroughSequence: 1,
+      })
+      await store.save()
+      expect(stream).toEqual([type('Hello'), type('Hello world')])
+      expect(store.hasUnsavedChanges).toBe(false)
+    })
+
+    it('folds the text typed meanwhile back into the draft when the save fails', async () => {
+      startServer()
+      const store = useAnalysisEditorStore()
+      await store.load('doc-1', 'analysis-1')
+      store.queueReplaceText('a', 'Hello')
+      vi.mocked(saveAnalysisEdits).mockRejectedValueOnce(new Error('Failed to fetch'))
+
+      const saving = store.save()
+      store.queueReplaceText('a', 'Hello world')
+      await saving
+
+      expect(store.pendingCommands).toEqual([type('Hello world')])
+      expect(store.saveError).toBe('Failed to fetch')
+    })
+
+    it('applies a table correction made during a save once it is over', async () => {
+      const stream = startServer()
+      const store = useAnalysisEditorStore()
+      await store.load('doc-1', 'analysis-1')
+      await store.queueTableEdit('table', insertRow)
+
+      const saving = store.save()
+      const correction = store.queueTableEdit('table', { operation: 'deleteRow', row: 0 })
+      await Promise.all([saving, correction])
+
+      expect(stream).toHaveLength(1)
+      expect(store.pendingCommands).toEqual([
+        { type: 'editTable', elementId: 'table', operation: 'deleteRow', row: 0 },
+      ])
+    })
+
+    it('reads the saved edits back on demand', async () => {
+      startServer()
+      const store = useAnalysisEditorStore()
+      await store.load('doc-1', 'analysis-1')
+      await store.queueTableEdit('table', insertRow)
+      vi.mocked(fetchAnalysisEditor).mockRejectedValueOnce(new Error('Failed to fetch'))
+      await store.save()
+
+      await store.refreshSaved()
+
+      expect(store.refreshError).toBeNull()
+      expect(store.canChangeSavedHistory).toBe(true)
+    })
+  })
 })

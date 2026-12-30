@@ -56,4 +56,17 @@ describe('command stacks', () => {
     expect(findSavedRedoTarget(history)?.sequence).toBe(4)
     expect(findSavedUndoTarget([])).toBeUndefined()
   })
+
+  it('redoes saved edits in the opposite order of their undo', () => {
+    const undone = (sequence: number, targetSequence: number, active = false) => ({
+      ...entry(sequence, null),
+      commandType: 'setCommandActive',
+      payload: { targetSequence, active },
+    })
+    // Undo took back #2, then #1: redo starts with #1, which #2 can rely on.
+    const history = [entry(1, false), entry(2, false), undone(3, 2), undone(4, 1)]
+    expect(findSavedRedoTarget(history)?.sequence).toBe(1)
+    const afterRedo = [entry(1, true), ...history.slice(1), undone(5, 1, true)]
+    expect(findSavedRedoTarget(afterRedo)?.sequence).toBe(2)
+  })
 })

@@ -15,6 +15,17 @@
     <div v-if="historyError" class="banner banner--error" role="alert">
       {{ historyError }}
     </div>
+    <div
+      v-if="refreshError"
+      class="banner banner--warning"
+      data-e2e="analysis-editor-refresh-error"
+      role="alert"
+    >
+      <span class="banner-text">{{ t('analysisEditor.refreshFailed') }}</span>
+      <button type="button" class="ui-btn ui-btn--sm" @click="emit('refresh')">
+        {{ t('analysisEditor.conflictReload') }}
+      </button>
+    </div>
     <div v-if="conflict" class="banner banner--error" role="alert">
       <span class="banner-text">{{ t('analysisEditor.conflict') }}</span>
       <button type="button" class="ui-btn ui-btn--sm" @click="emit('reloadConflict')">
@@ -57,7 +68,7 @@
 <script setup lang="ts">
 /**
  * The editor's notices, above the page, in display order: preview, save and
- * history errors, the save conflict, the recovered draft and the stale-chunks
+ * history errors, a saved state not read back, the save conflict, the recovered draft and the stale-chunks
  * warning. Nothing is rendered when there is nothing to say.
  */
 import { computed } from 'vue'
@@ -68,6 +79,8 @@ const props = defineProps<{
   /** A save the server refused for another reason than a conflict (e.g. a 422). */
   saveError: string | null
   historyError: string | null
+  /** The edits are saved, but the saved state could not be read back. */
+  refreshError: string | null
   /** The 409 message of a save that lost the race, if any. */
   conflict: string | null
   /** Number of unsaved commands found in session storage. */
@@ -76,6 +89,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  refresh: []
   reloadConflict: []
   copyConflict: []
   discardConflict: []
@@ -89,6 +103,7 @@ const hasBanner = computed(() =>
     props.previewError ||
     props.saveError ||
     props.historyError ||
+    props.refreshError ||
     props.conflict ||
     props.recoveredCount ||
     props.chunksStale,
